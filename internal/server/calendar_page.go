@@ -441,6 +441,8 @@ func calendarNotice(notice string) string {
 		return "Event saved. Guests could not be notified."
 	case "response-failed":
 		return "The response is saved on the calendar. Delivery is incomplete."
+	case "schedule-uncertain", "response-uncertain":
+		return "The mail server may have accepted the message. Delivery could not be confirmed."
 	}
 	return ""
 }
@@ -713,6 +715,8 @@ func calendarDeliveryNotice(ev calendar.Event) string {
 		return "scheduled"
 	case "failed":
 		return "schedule-failed"
+	case "uncertain":
+		return "schedule-uncertain"
 	default:
 		return "sent"
 	}
@@ -763,7 +767,20 @@ func (s *Server) handleCalendarNotify(w http.ResponseWriter, r *http.Request) {
 		s.renderCalendarPage(w, r, q, &ev, nil, false, http.StatusConflict, "This event changed. Review it before notifying guests.")
 		return
 	}
-	saved, err := s.calendar.SaveEvent(r.Context(), ev, true)
+	if !ev.CanEdit || ev.Cancelled || len(ev.Attendees) == 0 || ev.MailAccount == "" {
+		s.renderCalendarPage(w, r, q, &ev, nil, false, http.StatusUnprocessableEntity, "Add guests and a sending address to an active event.")
+		return
+	}
+	if ev.ScheduleStatus == "pending" || ev.ScheduleStatus == "uncertain" {
+		s.redirectCalendarEvent(w, r, q, ev, calendarDeliveryNotice(ev))
+		return
+	}
+	var saved calendar.Event
+	if ev.ScheduleStatus == "failed" {
+		saved, err = s.calendar.RetryScheduling(r.Context(), ev.ID, ev.Revision)
+	} else {
+		saved, err = s.calendar.SaveEvent(r.Context(), ev, true)
+	}
 	if err != nil {
 		if saved.ID != 0 && (saved.ScheduleStatus == "failed" || saved.ScheduleStatus == "pending") {
 			s.redirectCalendarEvent(w, r, q, saved, "schedule-failed")
@@ -808,6 +825,8 @@ func (s *Server) handleCalendarRespond(w http.ResponseWriter, r *http.Request) {
 		response = "response-pending"
 	case "failed":
 		response = "response-failed"
+	case "uncertain":
+		response = "response-uncertain"
 	}
 	s.redirectCalendarEvent(w, r, q, saved, response)
 }

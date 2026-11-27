@@ -4,13 +4,19 @@ package mail
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
 	"time"
 
 	emmail "github.com/emersion/go-message/mail"
+	"github.com/emersion/go-smtp"
+
+	"github.com/mattmezza/mimux/internal/config"
 )
+
+var ErrCalendarDeliveryUncertain = errors.New("the SMTP server may have accepted the calendar message")
 
 // SendCalendarScheduling delivers a calendar operation through the selected
 // mailbox. The calendar service determines the method, identity and recipients.
@@ -67,12 +73,57 @@ func (m *Manager) SendCalendarScheduling(ctx context.Context, accountName, sende
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := smtpSend(a.cfg, token, sender, recipients, raw); err != nil {
+	if err := sendCalendarSMTP(a.cfg, token, sender, recipients, raw); err != nil {
 		return err
 	}
 	if a.cfg.Provider != "gmail" {
 		_ = m.appendSent(ctx, a, raw)
 	}
+	return nil
+}
+
+func sendCalendarSMTP(cfg config.Account, token, from string, to []string, raw []byte) error {
+	c, err := dialSMTP(cfg)
+	if err != nil {
+		return fmt.Errorf("smtp: dial: %w", err)
+	}
+	defer func() { _ = c.Close() }()
+	c.CommandTimeout = 30 * time.Second
+	c.SubmissionTimeout = 45 * time.Second
+	if err := smtpAuth(c, cfg, token); err != nil {
+		return fmt.Errorf("smtp: auth: %w", err)
+	}
+	utf8Address := func(address string) bool {
+		return strings.IndexFunc(address, func(r rune) bool { return r > 127 }) >= 0
+	}
+	utf8 := utf8Address(from)
+	for _, recipient := range to {
+		utf8 = utf8 || utf8Address(recipient)
+	}
+	if err := c.Mail(from, &smtp.MailOptions{UTF8: utf8}); err != nil {
+		return err
+	}
+	for _, recipient := range to {
+		if err := c.Rcpt(recipient, nil); err != nil {
+			return err
+		}
+	}
+	body, err := c.Data()
+	if err != nil {
+		return err
+	}
+	if _, err := body.Write(raw); err != nil {
+		return err
+	}
+	if err := body.Close(); err != nil {
+		var smtpErr *smtp.SMTPError
+		if errors.As(err, &smtpErr) && smtpErr.Code >= 400 && smtpErr.Code < 600 {
+			return err
+		}
+		return fmt.Errorf("%w: %v", ErrCalendarDeliveryUncertain, err)
+	}
+	// Acceptance is final after DATA. QUIT cannot turn it into a failure.
+	_ = c.Quit()
 	return nil
 }
 

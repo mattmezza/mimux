@@ -36,7 +36,8 @@ type entry struct {
 const entrySelect = `SELECT e.id, o.calendar_id, e.uid, e.recurrence_id, e.mail_account,
 	e.attendee, e.message_id, e.response, e.revision, o.href, o.etag, o.data, s.kind, s.writable,
 	s.auto_schedule, s.scheduling_addresses,
-	COALESCE((SELECT state FROM calendar_scheduling j WHERE j.event_id = e.id ORDER BY j.id DESC LIMIT 1), '')
+	COALESCE((SELECT CASE state WHEN 'sending' THEN 'pending' ELSE state END
+		FROM calendar_scheduling j WHERE j.event_id = e.id ORDER BY j.id DESC LIMIT 1), '')
 	FROM calendar_entries e JOIN calendar_objects o ON o.id = e.object_id
 	JOIN calendar_sources s ON s.id = o.calendar_id `
 
@@ -116,7 +117,7 @@ func (r entry) view(c *ical.Component, accounts []config.Account) Event {
 		if item.Organizer != "" && identity(account, item.Organizer) != "" {
 			item.MailAccount = account.Name
 			item.CanEdit = r.writable && r.attendee == ""
-			item.ProviderSchedules = r.canSchedule(item.Organizer)
+			item.ProviderSchedules = r.providerManaged(c, item.Organizer)
 			break
 		}
 		if r.autoSchedule && r.writable && !item.Cancelled && item.Organizer != "" {
@@ -145,6 +146,11 @@ func (r entry) canSchedule(address string) bool {
 		}
 	}
 	return false
+}
+
+func (r entry) providerManaged(c *ical.Component, address string) bool {
+	p := c.Props.Get(ical.PropOrganizer)
+	return p != nil && r.canSchedule(address) && !strings.EqualFold(p.Params.Get("SCHEDULE-AGENT"), "CLIENT")
 }
 
 func (s *Service) Event(ctx context.Context, id int64) (Event, error) {

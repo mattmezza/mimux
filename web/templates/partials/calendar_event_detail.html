@@ -22,6 +22,7 @@
   {{if $e.Status}}<p class="text-sm font-medium text-indigo-300">{{$e.Status}}</p>{{end}}
   {{if eq $e.ScheduleStatus "pending"}}<p class="text-xs text-zinc-400">Invitation delivery pending.</p>{{end}}
   {{if eq $e.ScheduleStatus "failed"}}<p class="text-xs text-amber-300">Invitation delivery incomplete.</p>{{end}}
+  {{if eq $e.ScheduleStatus "uncertain"}}<p class="text-xs text-amber-300">The mail server may have accepted the invitation. Delivery could not be confirmed.</p>{{end}}
 
   {{if $e.Location}}<p class="break-words">{{$e.Location}}</p>{{end}}
   {{if $e.Description}}<p class="whitespace-pre-wrap break-words">{{$e.Description}}</p>{{end}}
@@ -47,7 +48,7 @@
   <div class="calendar-actions">
     {{if $e.CanEdit}}
     <a class="calendar-control" href="{{$e.EditURL}}">{{if $e.Recurring}}Edit series{{else}}Edit{{end}}</a>
-    {{if and $e.MailAccount $e.Attendees (not $e.Cancelled) (ne $e.ScheduleStatus "pending")}}
+    {{if and $e.MailAccount $e.Attendees (not $e.Cancelled) (ne $e.ScheduleStatus "pending") (ne $e.ScheduleStatus "uncertain")}}
     <form method="post" action="{{$e.NotifyURL}}">
       <input type="hidden" name="csrf_token" value="{{.CSRF}}">
       <input type="hidden" name="revision" value="{{$e.Revision}}">

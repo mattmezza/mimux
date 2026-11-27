@@ -300,11 +300,17 @@ func (a *api) workspaceInvite(ctx context.Context, id int64) (calendar.Event, er
 	if err != nil {
 		return calendar.Event{}, err
 	}
+	if !event.CanEdit {
+		return calendar.Event{}, calendar.ErrReadOnly
+	}
 	if event.MailAccount == "" || len(event.Attendees) == 0 || event.Cancelled {
 		return calendar.Event{}, fmt.Errorf("%w: add guests and a sending account to an active event", calendar.ErrInvalid)
 	}
-	if event.ScheduleStatus == "pending" {
+	if event.ScheduleStatus == "pending" || event.ScheduleStatus == "uncertain" {
 		return event, nil
+	}
+	if event.ScheduleStatus == "failed" {
+		return a.deps.Calendar.RetryScheduling(ctx, event.ID, event.Revision)
 	}
 	return a.deps.Calendar.SaveEvent(ctx, event, true)
 }

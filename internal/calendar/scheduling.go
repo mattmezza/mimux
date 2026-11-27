@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/emersion/go-ical"
+
+	"github.com/mattmezza/mimux/internal/mail"
 )
 
 type scheduleJob struct {
@@ -50,7 +52,7 @@ func prepareJob(ctx context.Context, tx *sql.Tx, job scheduleJob, cal *ical.Cale
 
 func cloneProps(props ical.Props) ical.Props {
 	copyProps := make(ical.Props, len(props))
-	for name, list := range props {
+	for _, list := range props {
 		for _, property := range list {
 			clone := property
 			clone.Params = make(ical.Params, len(property.Params))
@@ -59,7 +61,6 @@ func cloneProps(props ical.Props) ical.Props {
 			}
 			copyProps.Add(&clone)
 		}
-		copyProps[name] = copyProps.Values(name)
 	}
 	return copyProps
 }
@@ -99,6 +100,32 @@ func (s *Service) wakeScheduler() {
 	case s.notify <- struct{}{}:
 	default:
 	}
+}
+
+func (s *Service) RetryScheduling(ctx context.Context, id, revision int64) (Event, error) {
+	s.mutations.Lock()
+	defer s.mutations.Unlock()
+	r, err := s.entry(ctx, id)
+	if err != nil {
+		return Event{}, err
+	}
+	if revision != r.revision || r.scheduleStatus != "failed" {
+		return Event{}, ErrConflict
+	}
+	if err := s.retryLatestScheduling(ctx, id); err != nil {
+		return Event{}, err
+	}
+	return s.Event(ctx, id)
+}
+
+func (s *Service) retryLatestScheduling(ctx context.Context, id int64) error {
+	result, err := s.store.DB.ExecContext(ctx, `UPDATE calendar_scheduling SET state='pending',last_error=''
+		WHERE id=(SELECT id FROM calendar_scheduling WHERE event_id=? ORDER BY id DESC LIMIT 1) AND state='failed'`, id)
+	if err := requireUpdated(result, err); err != nil {
+		return err
+	}
+	s.wakeScheduler()
+	return nil
 }
 
 func (s *Service) startScheduler(ctx context.Context) {
@@ -153,7 +180,9 @@ func (s *Service) dispatch(ctx context.Context) (bool, error) {
 		err = s.mail.SendCalendarScheduling(ctx, job.account, job.sender, to, job.method, job.subject, []byte(job.data))
 	}
 	state, lastError := "sent", ""
-	if err != nil {
+	if errors.Is(err, mail.ErrCalendarDeliveryUncertain) {
+		state, lastError = "uncertain", "Mail delivery could not be confirmed"
+	} else if err != nil {
 		state, lastError = "failed", "Mail delivery failed"
 	}
 	finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

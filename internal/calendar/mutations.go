@@ -136,12 +136,12 @@ func (s *Service) SaveEvent(ctx context.Context, event Event, notify bool) (Even
 	if href == "" {
 		href = event.UID + ".ics"
 	}
-	native := src.Kind == "caldav" && src.autoSchedule &&
-		(entry{autoSchedule: true, writable: true, schedulingAddresses: src.schedulingAddresses}).canSchedule(event.Organizer)
+	native := src.Kind == "caldav" &&
+		(entry{autoSchedule: src.autoSchedule, writable: true, schedulingAddresses: src.schedulingAddresses}).providerManaged(component, event.Organizer)
 	if native && !notify && (len(event.Attendees) > 0 || len(previous.Attendees) > 0) {
 		return Event{}, fmt.Errorf("%w: this provider sends updates for meetings with guests", ErrInvalid)
 	}
-	if src.Kind == "caldav" && src.autoSchedule && !native {
+	if src.Kind == "caldav" && !native {
 		disableProviderScheduling(component)
 	}
 	raw, err := encodeCalendar(cal)
@@ -166,6 +166,11 @@ func (s *Service) SaveEvent(ctx context.Context, event Event, notify bool) (Even
 		return Event{}, err
 	}
 	id := ids[key]
+	if notify && native && (len(event.Attendees) > 0 || len(previous.Attendees) > 0) {
+		if err := recordChange(ctx, tx, src, "calendar.invitation.sent", id, "mimux"); err != nil {
+			return Event{}, err
+		}
+	}
 	if notify && !native {
 		if err := queueMeetingUpdates(ctx, tx, id, src, event, previous, cal, component); err != nil {
 			return Event{}, err
@@ -208,9 +213,12 @@ func (s *Service) DeleteEventRevision(ctx context.Context, id, revision int64, n
 	if err != nil {
 		return err
 	}
-	native := r.canSchedule(event.Organizer)
+	native := r.providerManaged(component, event.Organizer)
 	if native && !notify && len(event.Attendees) > 0 {
 		return fmt.Errorf("%w: this provider sends cancellations to guests", ErrInvalid)
+	}
+	if notify && !native && len(event.Attendees) > 0 && (event.MailAccount == "" || event.Organizer == "") {
+		return fmt.Errorf("%w: choose a sender for the cancellation", ErrInvalid)
 	}
 	cancel := ical.NewComponent(ical.CompEvent)
 	cancel.Props = cloneProps(component.Props)
@@ -245,12 +253,14 @@ func (s *Service) DeleteEventRevision(ctx context.Context, id, revision int64, n
 	}
 	defer func() { _ = tx.Rollback() }()
 	if notify && !native && len(event.Attendees) > 0 {
-		if event.MailAccount == "" || event.Organizer == "" {
-			return fmt.Errorf("%w: choose a sender for the cancellation", ErrInvalid)
-		}
 		job := meetingJob(id, src, event, "CANCEL", event.Attendees)
 		job.operation = fmt.Sprintf("cancel:%d:%d", id, r.revision)
 		if err := prepareJob(ctx, tx, job, cal, cancel); err != nil {
+			return err
+		}
+	}
+	if notify && native && len(event.Attendees) > 0 {
+		if err := recordChange(ctx, tx, src, "calendar.invitation.sent", id, "mimux"); err != nil {
 			return err
 		}
 	}

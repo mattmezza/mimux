@@ -87,6 +87,7 @@
       {{end}}
       {{if eq .Delivery "pending"}}<p class="text-xs text-zinc-400">Response delivery pending.</p>{{end}}
       {{if eq .Delivery "failed"}}<p class="text-xs text-amber-300">Response delivery incomplete.</p>{{end}}
+      {{if eq .Delivery "uncertain"}}<p class="text-xs text-amber-300">The mail server may have accepted the response. Delivery could not be confirmed.</p>{{end}}
       {{if .OpenURL}}<a href="{{.OpenURL}}" class="inline-flex min-h-11 items-center text-xs font-medium text-indigo-300 hover:text-indigo-400">Open in Calendar <span class="ml-1" aria-hidden="true">↗</span></a>{{end}}
       {{if .CopyURL}}<a href="{{.CopyURL}}" class="inline-flex min-h-11 items-center text-xs font-medium text-indigo-300 hover:text-indigo-400 {{if .OpenURL}}ml-3{{end}}">Open personal copy <span class="ml-1" aria-hidden="true">↗</span></a>{{end}}
       {{if .Copies}}

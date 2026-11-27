@@ -321,12 +321,7 @@ func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry
 	} else {
 		cal = newCalendar()
 	}
-	native := false
-	if r.canSchedule(inv.attendee) && component != nil {
-		if organizer := component.Props.Get(ical.PropOrganizer); organizer != nil {
-			native = organizer.Params.Get("SCHEDULE-AGENT") != "CLIENT"
-		}
-	}
+	native := component != nil && r.providerManaged(component, inv.attendee)
 	sameSequence := component != nil && sequence(component) == sequence(inv.component)
 	var existingResponse string
 	if component != nil {
@@ -335,6 +330,11 @@ func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry
 		}
 	}
 	if sameSequence && (r.response == response || native && existingResponse == response) {
+		if r.scheduleStatus == "failed" {
+			if err := s.retryLatestScheduling(ctx, r.id); err != nil {
+				return Event{}, err
+			}
+		}
 		return s.Event(ctx, r.id)
 	}
 	if native && !sameSequence {
@@ -402,6 +402,9 @@ func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry
 		}
 		if inv.key.recurrence != "" || r.id != 0 || !recorded ||
 			legacy.Sequence != sequence(component) || !strings.EqualFold(legacy.PartStat, response) {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM calendar_scheduling WHERE event_id=? AND method='REPLY' AND state='pending'`, id); err != nil {
+				return Event{}, err
+			}
 			if err := prepareJob(ctx, tx, job, cal, reply); err != nil {
 				return Event{}, err
 			}
