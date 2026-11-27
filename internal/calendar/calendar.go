@@ -77,14 +77,16 @@ type Service struct {
 	// with sync and scheduling so an older snapshot cannot overwrite its result.
 	mutations sync.Mutex
 	notify    chan struct{}
+	syncWake  chan struct{}
 }
 
 func New(st *store.Store, mail mailer) *Service {
-	return &Service{store: st, mail: mail, notify: make(chan struct{}, 1)}
+	return &Service{store: st, mail: mail, notify: make(chan struct{}, 1), syncWake: make(chan struct{}, 1)}
 }
 
 func (s *Service) Start(ctx context.Context) {
 	s.startScheduler(ctx)
+	s.startSync(ctx)
 }
 
 type source struct {
@@ -92,10 +94,11 @@ type source struct {
 	endpoint, collection, username, password string
 	syncToken, schedulingAddresses           string
 	autoSchedule                             bool
+	generation                               int64
 }
 
 const sourceColumns = `id, name, kind, writable, automation, last_synced, sync_error,
-	endpoint, collection, username, password, sync_token, scheduling_addresses, auto_schedule`
+	endpoint, collection, username, password, sync_token, scheduling_addresses, auto_schedule, generation`
 
 type scanner interface {
 	Scan(...any) error
@@ -105,7 +108,7 @@ func scanSource(row scanner) (source, error) {
 	var s source
 	var synced int64
 	err := row.Scan(&s.ID, &s.Name, &s.Kind, &s.Writable, &s.Automation, &synced, &s.SyncError,
-		&s.endpoint, &s.collection, &s.username, &s.password, &s.syncToken, &s.schedulingAddresses, &s.autoSchedule)
+		&s.endpoint, &s.collection, &s.username, &s.password, &s.syncToken, &s.schedulingAddresses, &s.autoSchedule, &s.generation)
 	if synced > 0 {
 		s.LastSynced = time.Unix(synced, 0)
 	}

@@ -443,6 +443,24 @@ func replyComponent(original *ical.Component, attendee, response string) *ical.C
 	return out
 }
 
+func (s *Service) MessageCopy(ctx context.Context, messageID int64) (Event, error) {
+	return s.messageCopy(ctx, messageID, 0)
+}
+
+func (s *Service) messageCopy(ctx context.Context, messageID, calendarID int64) (Event, error) {
+	var id int64
+	err := s.store.DB.QueryRowContext(ctx, `SELECT e.id FROM calendar_entries e JOIN calendar_objects o ON o.id=e.object_id
+		WHERE e.message_id=? AND e.attendee='' AND e.mail_account='' AND (?=0 OR o.calendar_id=?) ORDER BY e.id DESC LIMIT 1`,
+		messageID, calendarID, calendarID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Event{}, ErrNotFound
+	}
+	if err != nil {
+		return Event{}, err
+	}
+	return s.Event(ctx, id)
+}
+
 func (s *Service) AddMessageCopy(ctx context.Context, msg *store.Message, calendarID int64) (Event, error) {
 	inv, err := s.readInvitation(ctx, msg)
 	if err != nil {
@@ -459,6 +477,9 @@ func (s *Service) AddMessageCopy(ctx context.Context, msg *store.Message, calend
 			return Event{}, err
 		}
 		calendarID = dst.ID
+	}
+	if existing, err := s.messageCopy(ctx, msg.ID, calendarID); !errors.Is(err, ErrNotFound) {
+		return existing, err
 	}
 	src, err := s.source(ctx, calendarID)
 	if err != nil {

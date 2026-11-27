@@ -108,7 +108,7 @@ func (r entry) view(c *ical.Component, accounts []config.Account) Event {
 	item.MessageID, item.MailAccount = r.messageID, r.account
 	item.Response, item.ScheduleStatus = r.response, r.scheduleStatus
 	item.CanEdit = r.writable && r.attendee == "" && item.Organizer == ""
-	item.CanRespond = !item.Cancelled && r.attendee != "" && item.Organizer != ""
+	item.CanRespond = r.writable && !item.Cancelled && r.attendee != "" && item.Organizer != ""
 	for _, account := range accounts {
 		if r.account != "" && account.Name != r.account {
 			continue
@@ -180,16 +180,8 @@ func (s *Service) Events(ctx context.Context, from, to time.Time) ([]Event, erro
 		uid, href  string
 	}
 	exceptions := make(map[seriesKey]map[string]bool)
-	for _, r := range entries {
-		if r.recurrence != "" {
-			key := seriesKey{r.calendarID, r.uid, r.href}
-			if exceptions[key] == nil {
-				exceptions[key] = make(map[string]bool)
-			}
-			exceptions[key][r.recurrence] = true
-		}
-	}
-	result := make([]Event, 0)
+	cancelled := make(map[seriesKey]bool)
+	decoded := make(map[int64]*ical.Component, len(entries))
 	for _, r := range entries {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -198,11 +190,28 @@ func (s *Service) Events(ctx context.Context, from, to time.Time) ([]Event, erro
 		if err != nil {
 			return nil, err
 		}
+		decoded[r.id] = component
+		key := seriesKey{r.calendarID, r.uid, r.href}
+		if r.recurrence != "" {
+			if exceptions[key] == nil {
+				exceptions[key] = make(map[string]bool)
+			}
+			exceptions[key][r.recurrence] = true
+		} else if field(component.Props, ical.PropStatus) == "CANCELLED" {
+			cancelled[key] = true
+		}
+	}
+	result := make([]Event, 0)
+	for _, r := range entries {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		component := decoded[r.id]
 		event := r.view(component, accounts)
-		if event.Cancelled || event.Response == "declined" {
+		key := seriesKey{r.calendarID, r.uid, r.href}
+		if cancelled[key] || event.Cancelled || event.Response == "declined" {
 			continue
 		}
-		key := seriesKey{r.calendarID, r.uid, r.href}
 		result = append(result, occurrences(component, event, from, to, exceptions[key])...)
 	}
 	sortedEvents(result)
@@ -325,7 +334,7 @@ func persistObject(ctx context.Context, tx *sql.Tx, src source, href, etag, raw 
 			}
 		}
 	}
-	return ids, nil
+	return ids, invalidateSnapshot(ctx, tx, src, origin)
 }
 
 func removeObject(ctx context.Context, tx *sql.Tx, src source, href, origin string, emit bool) error {
@@ -356,6 +365,17 @@ func removeObject(ctx context.Context, tx *sql.Tx, src source, href, origin stri
 		}
 	}
 	_, err = tx.ExecContext(ctx, `DELETE FROM calendar_objects WHERE calendar_id=? AND href=?`, src.ID, href)
+	if err != nil {
+		return err
+	}
+	return invalidateSnapshot(ctx, tx, src, origin)
+}
+
+func invalidateSnapshot(ctx context.Context, tx *sql.Tx, src source, origin string) error {
+	if src.Kind == "local" || origin == "provider" {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE calendar_sources SET generation=generation+1 WHERE id=?`, src.ID)
 	return err
 }
 

@@ -1,0 +1,1 @@
+ALTER TABLE calendar_sources ADD COLUMN generation INTEGER NOT NULL DEFAULT 0;
