@@ -25,6 +25,18 @@ var WebhookEvents = []struct{ ID, Label string }{
 	{"message.deleted", "A message vanished from a folder"},
 	{"sync.error", "An account failed to sync"},
 	{"search.completed", "A deep-search job finished"},
+	{"calendar.event.created", "A calendar event was created"},
+	{"calendar.event.updated", "A calendar event changed"},
+	{"calendar.event.deleted", "A calendar event was removed"},
+	{"calendar.invitation.sent", "A calendar invitation or cancellation was sent"},
+	{"calendar.invitation.responded", "A calendar invitation response was recorded"},
+	{"contacts.contact.created", "A contact was created"},
+	{"contacts.contact.updated", "A contact changed"},
+	{"contacts.contact.deleted", "A contact was removed"},
+}
+
+func IsWorkspaceWebhook(event string) bool {
+	return strings.HasPrefix(event, "calendar.") || strings.HasPrefix(event, "contacts.")
 }
 
 // Delivery states. A row is pending until the first attempt, failed while
@@ -306,8 +318,10 @@ func (s *Store) EnqueueWebhookDelivery(d *WebhookDelivery) error {
 	if d.ID, err = res.LastInsertId(); err != nil {
 		return err
 	}
-	_, err = s.DB.Exec(`DELETE FROM webhook_deliveries WHERE endpoint_id = ? AND id NOT IN (
-		SELECT id FROM webhook_deliveries WHERE endpoint_id = ? ORDER BY id DESC LIMIT ?)`,
+	_, err = s.DB.Exec(`DELETE FROM webhook_deliveries WHERE endpoint_id = ?
+		AND event_type NOT GLOB 'calendar.*' AND event_type NOT GLOB 'contacts.*' AND id NOT IN (
+		SELECT id FROM webhook_deliveries WHERE endpoint_id = ?
+		AND event_type NOT GLOB 'calendar.*' AND event_type NOT GLOB 'contacts.*' ORDER BY id DESC LIMIT ?)`,
 		d.EndpointID, d.EndpointID, webhookDeliveryKeep)
 	return err
 }

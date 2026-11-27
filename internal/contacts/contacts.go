@@ -119,6 +119,11 @@ func (s *Service) book(ctx context.Context, id int64) (bookRecord, error) {
 	return scanBook(s.db.QueryRowContext(ctx, `SELECT `+bookColumns+` FROM contact_books WHERE id = ?`, id))
 }
 
+func (s *Service) Book(ctx context.Context, id int64) (Book, error) {
+	b, err := s.book(ctx, id)
+	return b.Book, err
+}
+
 func (s *Service) SetAutomation(ctx context.Context, id int64, enabled bool) error {
 	result, err := s.db.ExecContext(ctx, `UPDATE contact_books SET automation = ? WHERE id = ?`, enabled, id)
 	return affected(result, err)

@@ -22,7 +22,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/mattmezza/mimux/internal/calendar"
 	"github.com/mattmezza/mimux/internal/config"
+	"github.com/mattmezza/mimux/internal/contacts"
 	"github.com/mattmezza/mimux/internal/ext"
 	"github.com/mattmezza/mimux/internal/mail"
 	"github.com/mattmezza/mimux/internal/store"
@@ -78,13 +80,15 @@ var retryLadder = []time.Duration{
 const listenBuffer = 64
 
 type webhooks struct {
-	store   *store.Store
-	mail    *mail.Manager
-	cfg     *config.Config
-	licence *licenceGate
-	client  *http.Client
-	tick    time.Duration
-	ladder  []time.Duration
+	store    *store.Store
+	mail     *mail.Manager
+	cfg      *config.Config
+	licence  *licenceGate
+	calendar *calendar.Service
+	contacts *contacts.Service
+	client   *http.Client
+	tick     time.Duration
+	ladder   []time.Duration
 
 	mu        sync.Mutex
 	listeners map[*listener]struct{}
@@ -117,10 +121,12 @@ type liveEvent struct {
 // is the only way to make that impossible to forget at a call site.
 func newWebhooks(deps ext.Deps, licence *licenceGate) *webhooks {
 	return &webhooks{
-		store:   deps.Store,
-		mail:    deps.Mail,
-		cfg:     deps.Cfg,
-		licence: licence,
+		store:    deps.Store,
+		mail:     deps.Mail,
+		cfg:      deps.Cfg,
+		licence:  licence,
+		calendar: deps.Calendar,
+		contacts: deps.Contacts,
 		client: &http.Client{
 			Timeout: webhookTimeout,
 			CheckRedirect: func(_ *http.Request, via []*http.Request) error {
@@ -164,15 +170,15 @@ func (e *webhooks) addListener(events []string) (*listener, func()) {
 // process. So a listener that has stopped reading loses events and is told how
 // many, which is the honest version of what a local debugging stream is.
 func (e *webhooks) tee(event string, data any) {
+	id, body, err := envelope(event, data)
+	if err == nil {
+		e.teeEnvelope(event, id, body)
+	}
+}
+
+func (e *webhooks) teeEnvelope(event, id, body string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if len(e.listeners) == 0 {
-		return
-	}
-	id, body, err := envelope(event, data)
-	if err != nil {
-		return // already logged by the caller's own envelope call, or about to be
-	}
 	for l := range e.listeners {
 		if len(l.events) > 0 && !l.events[event] {
 			continue
@@ -228,6 +234,7 @@ func (e *webhooks) run(ctx context.Context) {
 func (e *webhooks) drainLoop(ctx context.Context, nudge <-chan struct{}) {
 	t := time.NewTicker(e.tick)
 	defer t.Stop()
+	e.collectWorkspace(ctx)
 	e.drain(ctx)
 	for {
 		select {
@@ -236,6 +243,7 @@ func (e *webhooks) drainLoop(ctx context.Context, nudge <-chan struct{}) {
 		case <-nudge:
 			e.drain(ctx)
 		case <-t.C:
+			e.collectWorkspace(ctx)
 			e.drain(ctx)
 		}
 	}
@@ -411,13 +419,17 @@ func (e *webhooks) queue(ep *store.WebhookEndpoint, event string, data any) *sto
 // a delivery row, and tee, which streams it to a live listener — so a local
 // listener sees byte-for-byte what production posts.
 func envelope(event string, data any) (id, body string, err error) {
+	return envelopeAt(event, data, time.Now())
+}
+
+func envelopeAt(event string, data any, created time.Time) (id, body string, err error) {
 	buf := make([]byte, 16)
 	_, _ = rand.Read(buf)
 	id = hex.EncodeToString(buf)
 	b, err := json.Marshal(map[string]any{
 		"id":         id,
 		"event":      event,
-		"created_at": time.Now().UTC().Format(time.RFC3339),
+		"created_at": created.UTC().Format(time.RFC3339),
 		"data":       data,
 	})
 	return id, string(b), err
@@ -450,6 +462,9 @@ func (e *webhooks) drain(ctx context.Context) {
 		// A paused or auto-disabled endpoint keeps its queue: the rows stay
 		// pending and go out when it is switched back on.
 		if !ep.Active {
+			continue
+		}
+		if store.IsWorkspaceWebhook(d.EventType) && !e.checkWorkspaceDelivery(ctx, d) {
 			continue
 		}
 		e.attempt(ctx, ep, d)
@@ -489,6 +504,11 @@ func (e *webhooks) attempt(ctx context.Context, ep *store.WebhookEndpoint, d *st
 	}
 	if err := e.store.SaveWebhookDelivery(d); err != nil {
 		slog.Error("webhooks: save delivery", "endpoint", ep.ID, "err", err)
+	}
+	if store.IsWorkspaceWebhook(d.EventType) && (d.Status == store.WebhookOK || d.Status == store.WebhookDead) {
+		if err := e.store.PruneWorkspaceWebhookLog(ctx, ep.ID); err != nil {
+			slog.Error("webhooks: prune workspace delivery log", "endpoint", ep.ID, "err", err)
+		}
 	}
 	if exhausted {
 		if err := e.store.AutoDisableWebhookEndpoint(ep.ID, time.Now()); err != nil {

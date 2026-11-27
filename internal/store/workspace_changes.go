@@ -4,6 +4,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"time"
 )
 
 // WorkspaceChange describes a committed calendar or contact mutation. The
@@ -37,7 +38,32 @@ func (s *Store) WorkspaceChangesAfter(ctx context.Context, after int64, limit in
 	return changes, rows.Err()
 }
 
-func (s *Store) PruneWorkspaceChanges(ctx context.Context, through int64) error {
-	_, err := s.DB.ExecContext(ctx, `DELETE FROM workspace_changes WHERE id <= ?`, through)
+// QueueWorkspaceChanges consumes a journal batch and records all associated
+// deliveries in one transaction, so an interrupted drain can replay the batch.
+func (s *Store) QueueWorkspaceChanges(ctx context.Context, through int64, deliveries []WebhookDelivery) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, d := range deliveries {
+		created := d.CreatedAt.UTC().Format(time.RFC3339)
+		if _, err := tx.ExecContext(ctx, `INSERT INTO webhook_deliveries
+			(endpoint_id,event_type,delivery_id,payload,status,next_attempt_at,created_at)
+			VALUES(?,?,?,?,?,?,?)`, d.EndpointID, d.EventType, d.DeliveryID, d.Payload, WebhookPending, created, created); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM workspace_changes WHERE id <= ?`, through); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) PruneWorkspaceWebhookLog(ctx context.Context, endpoint int64) error {
+	_, err := s.DB.ExecContext(ctx, `DELETE FROM webhook_deliveries WHERE id IN (
+		SELECT id FROM webhook_deliveries WHERE endpoint_id=? AND status IN (?,?)
+		AND (event_type GLOB 'calendar.*' OR event_type GLOB 'contacts.*')
+		ORDER BY id DESC LIMIT -1 OFFSET ?)`, endpoint, WebhookOK, WebhookDead, webhookDeliveryKeep)
 	return err
 }
