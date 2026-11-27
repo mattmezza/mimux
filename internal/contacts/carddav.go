@@ -143,7 +143,7 @@ func (s *Service) Connect(ctx context.Context, cfg ConnectionConfig) (Connection
 	if err := tx.Commit(); err != nil {
 		return Connection{}, err
 	}
-	s.requestSync()
+	s.ScheduleRefresh()
 	return Connection{ID: id, Name: cfg.Name, ReadOnly: cfg.ReadOnly}, nil
 }
 
@@ -205,7 +205,8 @@ func (s *Service) Start(ctx context.Context) {
 	})
 }
 
-func (s *Service) requestSync() {
+// ScheduleRefresh asks the worker to refresh the configured address books.
+func (s *Service) ScheduleRefresh() {
 	select {
 	case s.refresh <- struct{}{}:
 	default:

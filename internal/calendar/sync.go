@@ -296,7 +296,7 @@ func (s *Service) Connect(ctx context.Context, input Setup, paths []string) ([]C
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	s.wakeSync()
+	s.ScheduleRefresh()
 	return result, nil
 }
 
@@ -319,11 +319,13 @@ type syncedItem struct {
 }
 
 type snapshot struct {
-	items    []syncedItem
-	deleted  []string
-	token    string
-	full     bool
-	writable bool
+	items        []syncedItem
+	deleted      []string
+	token        string
+	full         bool
+	writable     bool
+	autoSchedule bool
+	addresses    string
 }
 
 func subscriptionData(ctx context.Context, client *dav.Client, etag string) (*ical.Calendar, string, error) {
@@ -399,7 +401,7 @@ func pullSnapshot(ctx context.Context, src source) (snapshot, error) {
 		full = true
 	}
 	var updates []caldav.CalendarObject
-	snap := snapshot{full: full, writable: info.writable}
+	snap := snapshot{full: full, writable: info.writable, autoSchedule: src.autoSchedule, addresses: src.schedulingAddresses}
 	if syncErr == nil && delta.SyncToken != "" {
 		snap.token = delta.SyncToken
 		updates = delta.Updated
@@ -446,6 +448,18 @@ func pullSnapshot(ctx context.Context, src source) (snapshot, error) {
 			return snapshot{}, err
 		}
 		snap.items = append(snap.items, syncedItem{href, etag, data, update.Data})
+	}
+	// A restored source has no trusted scheduling claims. Discover them from
+	// the provider before enabling server-side invitation delivery.
+	if src.LastSynced.IsZero() && info.writable && !src.autoSchedule {
+		probeCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		defer cancel()
+		if principal, err := c.FindCurrentUserPrincipal(probeCtx); err == nil {
+			if props, err := probeCollection(probeCtx, client, escapedDAVPath(principal)); err == nil {
+				snap.addresses = props.addresses
+				snap.autoSchedule = props.addresses != "" && autoScheduling(probeCtx, client, src.collection)
+			}
+		}
 	}
 	return snap, nil
 }
@@ -529,14 +543,16 @@ func (s *Service) Sync(ctx context.Context, id int64) error {
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE calendar_sources SET sync_token=?,writable=?,last_synced=unixepoch(),sync_error='',generation=generation+1 WHERE id=?`,
-		snap.token, snap.writable, id); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE calendar_sources SET sync_token=?,writable=?,auto_schedule=?,scheduling_addresses=?,
+		last_synced=unixepoch(),sync_error='',generation=generation+1 WHERE id=?`,
+		snap.token, snap.writable, snap.autoSchedule, snap.addresses, id); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-func (s *Service) wakeSync() {
+// ScheduleRefresh asks the worker to refresh the configured sources.
+func (s *Service) ScheduleRefresh() {
 	select {
 	case s.syncWake <- struct{}{}:
 	default:
@@ -547,7 +563,7 @@ func (s *Service) startSync(ctx context.Context) {
 	go func() {
 		ticker := time.NewTicker(2 * time.Minute)
 		defer ticker.Stop()
-		s.wakeSync()
+		s.ScheduleRefresh()
 		for {
 			select {
 			case <-ctx.Done():

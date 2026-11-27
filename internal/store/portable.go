@@ -14,9 +14,10 @@ import (
 // shape changes so future imports can migrate older files. v2 added filters,
 // signatures, templates, saved searches, trusted senders and message labels;
 // v3 added the API tokens and the webhook endpoints; v4 added the per-folder
-// "sync continuously" choices. Older files still import —
+// "sync continuously" choices; v5 added local workspaces and DAV connections.
+// Older files still import —
 // the sections they lack are simply absent.
-const ExportVersion = 4
+const ExportVersion = 5
 
 // TokenExport is an OAuth2 token in the portable dump (RFC3339 expiry string).
 type TokenExport struct {
@@ -89,14 +90,15 @@ type FolderSyncExport struct {
 // and per-account sync overrides), every app_settings row (prefs +
 // translate/AI keys + colors), OAuth tokens, filter rules, signatures with
 // their identity links, templates, saved searches, trusted senders, the API
-// tokens, the webhook endpoints, and the local-only message labels.
+// tokens, the webhook endpoints, local-only message labels, local calendar
+// objects and contacts, and configured calendar and address book connections.
 //
 // It excludes sessions and the login user, all mail data (folders, messages,
-// bodies, drafts, outbox, calendar RSVPs), the webhook delivery log and the
+// bodies, drafts, outbox), provider caches, scheduling and webhook deliveries, and
 // derived caches (translations, summaries, search index/cache/history) —
 // everything there either re-syncs from IMAP or is recomputed on demand.
 //
-// SECURITY: this contains account passwords, OAuth tokens, API keys, API-token
+// SECURITY: this contains account and DAV passwords, OAuth tokens, API keys, API-token
 // hashes and webhook signing secrets in cleartext.
 type ConfigExport struct {
 	Version        int                `json:"version"`
@@ -112,6 +114,7 @@ type ConfigExport struct {
 	Webhooks       []WebhookExport    `json:"webhooks,omitempty"`
 	FolderSync     []FolderSyncExport `json:"folder_sync,omitempty"`
 	Labels         []LabelExport      `json:"labels,omitempty"`
+	Workspace      *WorkspaceExport   `json:"workspace,omitempty"`
 }
 
 // Export builds a ConfigExport snapshot of the current instance.
@@ -188,11 +191,15 @@ func (s *Store) Export() (ConfigExport, error) {
 	if err != nil {
 		return ConfigExport{}, err
 	}
+	workspace, err := s.exportWorkspace()
+	if err != nil {
+		return ConfigExport{}, err
+	}
 	return ConfigExport{
 		Version: ExportVersion, Accounts: accts, Settings: settings, Tokens: tokens,
 		Filters: rules, Signatures: sigs, Templates: tpls, SavedSearches: saved,
 		TrustedSenders: senders, APITokens: apiToks, Webhooks: hooks,
-		FolderSync: fsync, Labels: labels,
+		FolderSync: fsync, Labels: labels, Workspace: workspace,
 	}, nil
 }
 
@@ -339,18 +346,22 @@ func (s *Store) exportLabels() ([]LabelExport, error) {
 
 // ImportSummary reports what an Import touched.
 type ImportSummary struct {
-	Accounts   int
-	Settings   int
-	Tokens     int
-	Filters    int
-	Signatures int
-	Templates  int
-	Searches   int
-	Senders    int
-	APITokens  int
-	Webhooks   int
-	FolderSync int
-	Labels     int
+	Accounts           int
+	Settings           int
+	Tokens             int
+	Filters            int
+	Signatures         int
+	Templates          int
+	Searches           int
+	Senders            int
+	APITokens          int
+	Webhooks           int
+	FolderSync         int
+	Labels             int
+	CalendarSources    int
+	CalendarObjects    int
+	CardDAVConnections int
+	Contacts           int
 }
 
 // Import upserts everything in a ConfigExport. Idempotent: importing a dump taken
@@ -501,6 +512,11 @@ func (s *Store) Import(e ConfigExport) (ImportSummary, error) {
 		}
 		if n, _ := res.RowsAffected(); n > 0 {
 			sum.Labels++
+		}
+	}
+	if e.Version >= 5 {
+		if err := s.importWorkspace(e.Workspace, &sum); err != nil {
+			return sum, err
 		}
 	}
 	return sum, nil

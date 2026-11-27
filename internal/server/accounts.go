@@ -193,6 +193,7 @@ func (s *Server) handleConfigExport(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Content-Disposition", `attachment; filename="mimux-config.json"`)
+	w.Header().Set("Cache-Control", "no-store")
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(exp); err != nil {
@@ -219,14 +220,19 @@ func (s *Server) handleConfigImport(w http.ResponseWriter, r *http.Request) {
 	}
 	s.refreshAccounts()
 	s.mail.Reload()
+	if exp.Version >= 5 && exp.Workspace != nil {
+		s.calendar.ScheduleRefresh()
+		s.contacts.ScheduleRefresh()
+	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	// Zeros are shown on purpose: "0 labelled message(s)" is how the user learns
 	// labels found no synced mail to re-attach to yet (see store.Import).
 	_, _ = fmt.Fprintf(w,
 		"Imported %d account(s), %d setting(s), %d token(s), %d filter(s), %d signature(s), "+
 			"%d template(s), %d saved search(es), %d trusted sender(s), %d API token(s), "+
-			"%d webhook(s), %d folder sync choice(s), %d labelled message(s).",
+			"%d webhook(s), %d folder sync choice(s), %d labelled message(s), "+
+			"%d local calendar item(s), %d local contact(s), %d calendar connection(s), and %d CardDAV connection(s).",
 		sum.Accounts, sum.Settings, sum.Tokens, sum.Filters, sum.Signatures,
 		sum.Templates, sum.Searches, sum.Senders, sum.APITokens, sum.Webhooks,
-		sum.FolderSync, sum.Labels)
+		sum.FolderSync, sum.Labels, sum.CalendarObjects, sum.Contacts, sum.CalendarSources, sum.CardDAVConnections)
 }

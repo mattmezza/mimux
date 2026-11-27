@@ -1,0 +1,383 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package store
+
+import (
+	"bytes"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"strings"
+
+	"github.com/emersion/go-ical"
+	"github.com/emersion/go-vcard"
+
+	"github.com/mattmezza/mimux/internal/dav"
+)
+
+// WorkspaceExport is the user-owned workspace and provider configuration.
+// Local resources travel with stable keys. Remote resources are synced again.
+type WorkspaceExport struct {
+	CalendarAutomation bool                 `json:"personal_calendar_automation"`
+	ContactsAutomation bool                 `json:"personal_contacts_automation"`
+	Calendars          []calendarLinkExport `json:"calendar_sources,omitempty"`
+	Defaults           []calendarDestExport `json:"calendar_defaults,omitempty"`
+	Events             []calendarItemExport `json:"local_calendar_objects,omitempty"`
+	AddressBooks       []cardDAVLinkExport  `json:"carddav_connections,omitempty"`
+	Contacts           []contactItemExport  `json:"local_contacts,omitempty"`
+}
+
+type calendarKeyExport struct {
+	Kind       string `json:"kind"`
+	Endpoint   string `json:"endpoint,omitempty"`
+	Collection string `json:"collection,omitempty"`
+	Username   string `json:"username,omitempty"`
+}
+
+func (k *calendarKeyExport) scanArgs() []any {
+	return []any{&k.Kind, &k.Endpoint, &k.Collection, &k.Username}
+}
+
+type calendarLinkExport struct {
+	calendarKeyExport
+	Name       string `json:"name"`
+	Password   string `json:"password,omitempty"`
+	Automation bool   `json:"automation"`
+}
+
+type calendarDestExport struct {
+	Calendar calendarKeyExport `json:"calendar"`
+	Account  string            `json:"account"`
+}
+
+type calendarItemExport struct {
+	Href    string                `json:"href"`
+	Data    string                `json:"icalendar"`
+	Entries []calendarEntryExport `json:"entries"`
+}
+
+type calendarEntryExport struct {
+	UID          string `json:"uid"`
+	RecurrenceID string `json:"recurrence_id,omitempty"`
+	MailAccount  string `json:"mail_account,omitempty"`
+	Attendee     string `json:"attendee,omitempty"`
+	Response     string `json:"response,omitempty"`
+}
+
+type cardDAVLinkExport struct {
+	URL      string                  `json:"url"`
+	Username string                  `json:"username,omitempty"`
+	Password string                  `json:"password,omitempty"`
+	Name     string                  `json:"name"`
+	ReadOnly bool                    `json:"read_only"`
+	Books    []cardDAVBookLinkExport `json:"books,omitempty"`
+}
+
+type cardDAVBookLinkExport struct {
+	Path       string `json:"path"`
+	Name       string `json:"name"`
+	Automation bool   `json:"automation"`
+}
+
+type contactItemExport struct {
+	UID       string          `json:"uid"`
+	Name      string          `json:"name"`
+	SearchKey string          `json:"search_key"`
+	Fields    json.RawMessage `json:"fields"`
+	VCard     string          `json:"vcard,omitempty"`
+}
+
+func portableRows[T any](tx *sql.Tx, query string, scan func(*sql.Rows, *T) error, args ...any) ([]T, error) {
+	rows, err := tx.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var values []T
+	for rows.Next() {
+		var v T
+		if err := scan(rows, &v); err != nil {
+			return nil, err
+		}
+		values = append(values, v)
+	}
+	return values, rows.Err()
+}
+
+func (s *Store) exportWorkspace() (*WorkspaceExport, error) {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var out WorkspaceExport
+	if err := tx.QueryRow(`SELECT
+		(SELECT automation FROM calendar_sources WHERE kind='local'),
+		(SELECT automation FROM contact_books WHERE kind='local')`).Scan(
+		&out.CalendarAutomation, &out.ContactsAutomation); err != nil {
+		return nil, err
+	}
+	out.Calendars, err = portableRows(tx, `SELECT kind,endpoint,collection,username,name,password,automation
+		FROM calendar_sources WHERE kind<>'local' ORDER BY kind,endpoint,collection,username`,
+		func(rows *sql.Rows, c *calendarLinkExport) error {
+			return rows.Scan(append(c.scanArgs(), &c.Name, &c.Password, &c.Automation)...)
+		})
+	if err != nil {
+		return nil, err
+	}
+	out.Defaults, err = portableRows(tx, `SELECT s.kind,s.endpoint,s.collection,s.username,d.account
+		FROM calendar_defaults d JOIN calendar_sources s ON s.id=d.calendar_id
+		JOIN accounts a ON a.name=d.account ORDER BY d.account`,
+		func(rows *sql.Rows, d *calendarDestExport) error {
+			return rows.Scan(append(d.Calendar.scanArgs(), &d.Account)...)
+		})
+	if err != nil {
+		return nil, err
+	}
+	out.Events, err = portableRows(tx, `SELECT o.href,o.data FROM calendar_objects o
+		JOIN calendar_sources s ON s.id=o.calendar_id WHERE s.kind='local' ORDER BY o.href`,
+		func(rows *sql.Rows, o *calendarItemExport) error { return rows.Scan(&o.Href, &o.Data) })
+	if err != nil {
+		return nil, err
+	}
+	for i := range out.Events {
+		o := &out.Events[i]
+		o.Entries, err = portableRows(tx, `SELECT e.uid,e.recurrence_id,e.mail_account,e.attendee,e.response
+			FROM calendar_entries e JOIN calendar_objects o ON o.id=e.object_id
+			JOIN calendar_sources s ON s.id=o.calendar_id WHERE s.kind='local' AND o.href=?
+			ORDER BY e.uid,e.recurrence_id`,
+			func(rows *sql.Rows, e *calendarEntryExport) error {
+				return rows.Scan(&e.UID, &e.RecurrenceID, &e.MailAccount, &e.Attendee, &e.Response)
+			}, o.Href)
+		if err != nil {
+			return nil, err
+		}
+	}
+	out.AddressBooks, err = portableRows(tx, `SELECT url,username,password,name,read_only
+		FROM contact_connections ORDER BY url,username`,
+		func(rows *sql.Rows, c *cardDAVLinkExport) error {
+			return rows.Scan(&c.URL, &c.Username, &c.Password, &c.Name, &c.ReadOnly)
+		})
+	if err != nil {
+		return nil, err
+	}
+	for i := range out.AddressBooks {
+		c := &out.AddressBooks[i]
+		c.Books, err = portableRows(tx, `SELECT b.remote_path,b.name,b.automation FROM contact_books b
+			JOIN contact_connections c ON c.id=b.connection_id WHERE c.url=? AND c.username=?
+			ORDER BY b.remote_path`,
+			func(rows *sql.Rows, b *cardDAVBookLinkExport) error {
+				return rows.Scan(&b.Path, &b.Name, &b.Automation)
+			}, c.URL, c.Username)
+		if err != nil {
+			return nil, err
+		}
+	}
+	out.Contacts, err = portableRows(tx, `SELECT c.uid,c.name,c.search_key,c.fields,c.raw FROM contacts c
+		JOIN contact_books b ON b.id=c.book_id WHERE b.kind='local' ORDER BY c.uid`,
+		func(rows *sql.Rows, c *contactItemExport) error {
+			var fields string
+			err := rows.Scan(&c.UID, &c.Name, &c.SearchKey, &fields, &c.VCard)
+			c.Fields = json.RawMessage(fields)
+			return err
+		})
+	if err != nil {
+		return nil, err
+	}
+	return &out, tx.Commit()
+}
+
+func (s *Store) importWorkspace(w *WorkspaceExport, sum *ImportSummary) error {
+	if w == nil {
+		return nil
+	}
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	for _, c := range w.Calendars {
+		if _, err := dav.NewClient(c.Endpoint, c.Username, c.Password); err != nil {
+			return fmt.Errorf("import: invalid calendar connection: %w", err)
+		}
+		if strings.TrimSpace(c.Name) == "" || !(c.Kind == "caldav" && isDAVPath(c.Collection) || c.Kind == "ics" && c.Collection == "") {
+			return errors.New("import: invalid calendar source")
+		}
+		if _, err := tx.Exec(`INSERT INTO calendar_sources
+			(kind,endpoint,collection,username,name,password,automation) VALUES(?,?,?,?,?,?,?)
+			ON CONFLICT(kind,endpoint,collection,username) DO UPDATE SET name=excluded.name,
+				password=excluded.password,automation=excluded.automation,
+				writable=CASE WHEN password<>excluded.password THEN 0 ELSE writable END,
+				auto_schedule=CASE WHEN password<>excluded.password THEN 0 ELSE auto_schedule END,
+				scheduling_addresses=CASE WHEN password<>excluded.password THEN '' ELSE scheduling_addresses END,
+				sync_token=CASE WHEN password<>excluded.password THEN '' ELSE sync_token END,
+				last_synced=CASE WHEN password<>excluded.password THEN 0 ELSE last_synced END,
+				generation=generation+(password<>excluded.password)`,
+			c.Kind, c.Endpoint, c.Collection, c.Username, c.Name, c.Password, c.Automation); err != nil {
+			return err
+		}
+		sum.CalendarSources++
+	}
+	if _, err := tx.Exec(`UPDATE calendar_sources SET automation=? WHERE kind='local'`, w.CalendarAutomation); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE contact_books SET automation=? WHERE kind='local'`, w.ContactsAutomation); err != nil {
+		return err
+	}
+	for _, d := range w.Defaults {
+		key := d.Calendar
+		// Match the connection and the account's stable name. A restored remote
+		// calendar is unavailable as a default until its permissions are verified.
+		if _, err := tx.Exec(`INSERT INTO calendar_defaults(account,calendar_id)
+			SELECT ?, s.id FROM calendar_sources s JOIN accounts a ON a.name=?
+			WHERE s.kind=? AND s.endpoint=? AND s.collection=? AND s.username=? AND s.kind<>'ics'
+			ON CONFLICT(account) DO UPDATE SET calendar_id=excluded.calendar_id`,
+			d.Account, d.Account, key.Kind, key.Endpoint, key.Collection, key.Username); err != nil {
+			return err
+		}
+	}
+	for _, o := range w.Events {
+		if err := importCalendarObject(tx, o); err != nil {
+			return err
+		}
+		sum.CalendarObjects++
+	}
+	for _, c := range w.AddressBooks {
+		if err := importCardDAVLink(tx, c); err != nil {
+			return err
+		}
+		sum.CardDAVConnections++
+	}
+	for _, c := range w.Contacts {
+		if err := importLocalContact(tx, c); err != nil {
+			return err
+		}
+		sum.Contacts++
+	}
+	return tx.Commit()
+}
+
+func isDAVPath(value string) bool {
+	u, err := url.Parse(value)
+	return err == nil && strings.HasPrefix(value, "/") && u.Host == "" && u.RawQuery == "" && u.Fragment == ""
+}
+
+func importCalendarObject(tx *sql.Tx, o calendarItemExport) error {
+	cal, err := ical.NewDecoder(strings.NewReader(o.Data)).Decode()
+	if err != nil || cal == nil || o.Href == "" || len(cal.Events()) == 0 || len(cal.Events()) != len(o.Entries) {
+		return errors.New("import: invalid local calendar event")
+	}
+	validUIDs := make(map[string]int)
+	for _, component := range cal.Events() {
+		uid, _ := component.Props.Text(ical.PropUID)
+		validUIDs[uid]++
+	}
+	keys := make(map[[2]string]bool)
+	for _, e := range o.Entries {
+		key := [2]string{e.UID, e.RecurrenceID}
+		if e.UID == "" || validUIDs[e.UID] == 0 || keys[key] {
+			return errors.New("import: invalid local calendar entry")
+		}
+		validUIDs[e.UID]--
+		keys[key] = true
+	}
+	var id int64
+	var oldData string
+	err = tx.QueryRow(`SELECT o.id,o.data FROM calendar_objects o JOIN calendar_sources s ON s.id=o.calendar_id
+		WHERE s.kind='local' AND o.href=?`, o.Href).Scan(&id, &oldData)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		if err := tx.QueryRow(`INSERT INTO calendar_objects (calendar_id,href,data)
+			SELECT id,?,? FROM calendar_sources WHERE kind='local' RETURNING id`, o.Href, o.Data).Scan(&id); err != nil {
+			return err
+		}
+	case err != nil:
+		return err
+	default:
+		if oldData != o.Data {
+			if _, err := tx.Exec(`UPDATE calendar_objects SET data=? WHERE id=?`, o.Data, id); err != nil {
+				return err
+			}
+		}
+	}
+	for _, e := range o.Entries {
+		if _, err := tx.Exec(`INSERT INTO calendar_entries (object_id,uid,recurrence_id,mail_account,attendee,response)
+			VALUES(?,?,?,?,?,?) ON CONFLICT(object_id,uid,recurrence_id) DO UPDATE SET
+				message_id=CASE WHEN mail_account=excluded.mail_account AND attendee=excluded.attendee THEN message_id ELSE 0 END,
+				mail_account=excluded.mail_account,attendee=excluded.attendee,response=excluded.response,revision=revision+1
+			WHERE ? OR mail_account<>excluded.mail_account OR attendee<>excluded.attendee OR response<>excluded.response`,
+			id, e.UID, e.RecurrenceID, e.MailAccount, e.Attendee, e.Response, oldData != o.Data); err != nil {
+			return err
+		}
+	}
+	existing, err := portableRows(tx, `SELECT uid,recurrence_id FROM calendar_entries WHERE object_id=?`,
+		func(rows *sql.Rows, key *[2]string) error { return rows.Scan(&key[0], &key[1]) }, id)
+	if err != nil {
+		return err
+	}
+	for _, key := range existing {
+		if keys[key] {
+			continue
+		}
+		if _, err := tx.Exec(`DELETE FROM calendar_entries WHERE object_id=? AND uid=? AND recurrence_id=?`,
+			id, key[0], key[1]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func importCardDAVLink(tx *sql.Tx, c cardDAVLinkExport) error {
+	if _, err := dav.NewClient(c.URL, c.Username, c.Password); err != nil {
+		return fmt.Errorf("import: invalid CardDAV connection: %w", err)
+	}
+	if strings.TrimSpace(c.Name) == "" {
+		return errors.New("import: invalid CardDAV connection name")
+	}
+	var id int64
+	if err := tx.QueryRow(`INSERT INTO contact_connections (url,username,password,name,read_only)
+		VALUES(?,?,?,?,?) ON CONFLICT(url,username) DO UPDATE SET password=excluded.password,name=excluded.name,
+			read_only=excluded.read_only RETURNING id`, c.URL, c.Username, c.Password, c.Name, c.ReadOnly).Scan(&id); err != nil {
+		return err
+	}
+	if c.ReadOnly {
+		if _, err := tx.Exec(`UPDATE contact_books SET writable=0 WHERE connection_id=?`, id); err != nil {
+			return err
+		}
+	}
+	for _, b := range c.Books {
+		// A new placeholder book stays read-only until the provider confirms its
+		// permissions. Discovery matches the path and installs the current name.
+		if !strings.HasPrefix(b.Path, "/") || strings.HasPrefix(b.Path, "//") {
+			return errors.New("import: invalid CardDAV address book path")
+		}
+		if _, err := tx.Exec(`INSERT INTO contact_books (connection_id,name,kind,writable,automation,remote_path)
+			VALUES(?,?,'carddav',0,?,?) ON CONFLICT(connection_id,remote_path) DO UPDATE SET automation=excluded.automation`,
+			id, b.Name, b.Automation, b.Path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func importLocalContact(tx *sql.Tx, c contactItemExport) error {
+	var fields bytes.Buffer
+	if c.UID == "" || c.Name == "" || json.Compact(&fields, c.Fields) != nil || fields.Bytes()[0] != '{' {
+		return errors.New("import: invalid local contact")
+	}
+	if c.VCard != "" {
+		card, err := vcard.NewDecoder(strings.NewReader(c.VCard)).Decode()
+		if err != nil || strings.TrimSpace(card.Value(vcard.FieldUID)) != c.UID {
+			return errors.New("import: invalid local vCard")
+		}
+	}
+	_, err := tx.Exec(`INSERT INTO contacts (book_id,uid,name,search_key,fields,raw)
+		SELECT id,?,?,?,?,? FROM contact_books WHERE kind='local'
+		ON CONFLICT(book_id,uid) DO UPDATE SET name=excluded.name,search_key=excluded.search_key,
+			fields=excluded.fields,raw=excluded.raw,revision=revision+1
+		WHERE name<>excluded.name OR search_key<>excluded.search_key OR fields<>excluded.fields OR raw<>excluded.raw`,
+		c.UID, c.Name, c.SearchKey, fields.String(), c.VCard)
+	return err
+}
