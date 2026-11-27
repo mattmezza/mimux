@@ -282,6 +282,7 @@ func (s *Server) Handler() http.Handler {
 	r.Group(func(r chi.Router) {
 		r.Use(s.requireAuth)
 		s.mountContactRoutes(r)
+		s.mountCalendarRoutes(r)
 		r.Get("/", s.handleInbox)
 		r.Get("/events", s.handleEvents)
 		r.Get("/search", s.handleSearch)
@@ -312,9 +313,7 @@ func (s *Server) Handler() http.Handler {
 		r.Get("/messages/{id}/raw", s.handleMessageRaw)
 		r.Get("/messages/{id}/ext-banner", s.handleExtBanner)
 		r.Get("/messages/{id}/attachment/{part}", s.handleAttachment)
-		r.Get("/messages/{id}/invite", s.handleInvite)
 		r.Get("/messages/{id}/summary", s.handleMessageSummary)
-		r.Post("/messages/{id}/rsvp", s.handleRSVP)
 		r.Post("/messages/{id}/read", s.handleMarkRead(true))
 		r.Post("/messages/{id}/unread", s.handleMarkRead(false))
 		r.Post("/messages/{id}/star", s.handleStar(true))
