@@ -37,31 +37,38 @@ type Calendar struct {
 }
 
 type Event struct {
-	ID                int64     `json:"id"`
-	CalendarID        int64     `json:"calendar_id"`
-	MessageID         int64     `json:"message_id,omitempty"`
-	Revision          int64     `json:"revision"`
-	UID               string    `json:"uid"`
-	RecurrenceID      string    `json:"recurrence_id,omitempty"`
-	Title             string    `json:"title"`
-	Description       string    `json:"description,omitempty"`
-	Location          string    `json:"location,omitempty"`
-	TimeZone          string    `json:"time_zone,omitempty"`
-	MailAccount       string    `json:"mail_account,omitempty"`
-	Organizer         string    `json:"organizer,omitempty"`
-	Response          string    `json:"response,omitempty"`
-	ScheduleStatus    string    `json:"schedule_status,omitempty"`
-	RecurrenceRule    string    `json:"recurrence_rule,omitempty"`
-	Start             time.Time `json:"start"`
-	End               time.Time `json:"end"`
-	AllDay            bool      `json:"all_day"`
-	Cancelled         bool      `json:"cancelled"`
-	CanEdit           bool      `json:"can_edit"`
-	CanDelete         bool      `json:"can_delete"`
-	CanRespond        bool      `json:"can_respond"`
-	ProviderSchedules bool      `json:"provider_schedules"`
-	Recurring         bool      `json:"recurring"`
-	Attendees         []string  `json:"attendees,omitempty"`
+	ID                int64           `json:"id"`
+	CalendarID        int64           `json:"calendar_id"`
+	MessageID         int64           `json:"message_id,omitempty"`
+	Revision          int64           `json:"revision"`
+	UID               string          `json:"uid"`
+	RecurrenceID      string          `json:"recurrence_id,omitempty"`
+	Title             string          `json:"title"`
+	Description       string          `json:"description,omitempty"`
+	Location          string          `json:"location,omitempty"`
+	TimeZone          string          `json:"time_zone,omitempty"`
+	MailAccount       string          `json:"mail_account,omitempty"`
+	Organizer         string          `json:"organizer,omitempty"`
+	Response          string          `json:"response,omitempty"`
+	ScheduleStatus    string          `json:"schedule_status,omitempty"`
+	RecurrenceRule    string          `json:"recurrence_rule,omitempty"`
+	Start             time.Time       `json:"start"`
+	End               time.Time       `json:"end"`
+	AllDay            bool            `json:"all_day"`
+	Cancelled         bool            `json:"cancelled"`
+	CanEdit           bool            `json:"can_edit"`
+	CanDelete         bool            `json:"can_delete"`
+	CanRespond        bool            `json:"can_respond"`
+	ProviderSchedules bool            `json:"provider_schedules"`
+	Recurring         bool            `json:"recurring"`
+	Attendees         []string        `json:"attendees,omitempty"`
+	GuestResponses    []GuestResponse `json:"guest_responses,omitempty"`
+}
+
+type GuestResponse struct {
+	Address  string `json:"address"`
+	Name     string `json:"name,omitempty"`
+	Response string `json:"response"`
 }
 
 type mailer interface {

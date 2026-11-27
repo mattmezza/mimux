@@ -135,6 +135,13 @@ func eventView(component *ical.Component) Event {
 	for _, p := range props.Values(ical.PropAttendee) {
 		if address := mailbox(p.Value); address != "" {
 			event.Attendees = append(event.Attendees, address)
+			status := strings.ToLower(p.Params.Get(ical.ParamParticipationStatus))
+			if status == "" {
+				status = "needs-action"
+			}
+			event.GuestResponses = append(event.GuestResponses, GuestResponse{
+				Address: address, Name: p.Params.Get(ical.ParamCommonName), Response: status,
+			})
 		}
 	}
 	return event

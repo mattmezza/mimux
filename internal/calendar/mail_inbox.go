@@ -146,6 +146,15 @@ func (s *Service) processCalendarMail(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
+	if inv.method == "REPLY" {
+		s.mutations.Lock()
+		err := s.applyGuestReply(ctx, inv, mailbox(msg.FromAddress))
+		s.mutations.Unlock()
+		if err != nil {
+			return err
+		}
+		return s.completeCalendarMail(ctx, id)
+	}
 	if !inv.canReply() && inv.method != "CANCEL" {
 		return s.completeCalendarMail(ctx, id)
 	}

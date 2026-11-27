@@ -226,3 +226,47 @@ func TestCalendarInboxTracksUpdatesAndCancellation(t *testing.T) {
 		t.Fatalf("cancelled response = %v, want conflict", err)
 	}
 }
+
+func TestGuestReplyUpdatesOnlyMatchedInvitedAddress(t *testing.T) {
+	ctx := t.Context()
+	m := &calendarTestMail{}
+	s := newCalendarTest(t, m)
+	start := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
+	event, err := s.SaveEvent(ctx, Event{Title: "Planning", MailAccount: "work", Attendees: []string{"guest@example.net", "other@example.net"},
+		Start: start, End: start.Add(time.Hour)}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const guest = "guest@example.net"
+	ics := strings.NewReplacer("METHOD:REQUEST", "METHOD:REPLY", "UID:original-1", "UID:"+event.UID,
+		"host@example.net", "me@example.com", "alias@example.com", guest,
+		"SEQUENCE:0", "SEQUENCE:1", "PARTSTAT=NEEDS-ACTION", "PARTSTAT=ACCEPTED").Replace(meetingRequest)
+	makeReply := func(payload string) invitation {
+		t.Helper()
+		m.data = map[int64]string{50: payload}
+		inv, err := s.readInvitation(ctx, &store.Message{ID: 50, Account: "work"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return inv
+	}
+	if err := s.applyGuestReply(ctx, makeReply(ics), "different@example.net"); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := s.Event(ctx, event.ID)
+	if err != nil || pending.GuestResponses[0].Response != "needs-action" {
+		t.Fatalf("unexpected response from a different sender: %+v, %v", pending, err)
+	}
+	if err := s.applyGuestReply(ctx, makeReply(ics), guest); err != nil {
+		t.Fatal(err)
+	}
+	older := strings.NewReplacer("DTSTAMP:20261126", "DTSTAMP:20261125", "PARTSTAT=ACCEPTED", "PARTSTAT=DECLINED").Replace(ics)
+	if err := s.applyGuestReply(ctx, makeReply(older), guest); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := s.Event(ctx, event.ID)
+	if err != nil || len(saved.GuestResponses) != 2 || saved.GuestResponses[0].Address != guest ||
+		saved.GuestResponses[0].Response != "accepted" || saved.GuestResponses[1].Response != "needs-action" {
+		t.Fatalf("unexpected guest responses: %+v, %v", saved.GuestResponses, err)
+	}
+}

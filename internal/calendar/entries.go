@@ -33,13 +33,17 @@ type entry struct {
 	writable, autoSchedule           bool
 }
 
-const entrySelect = `SELECT e.id, o.calendar_id, e.uid, e.recurrence_id, e.mail_account,
-	e.attendee, e.message_id, e.response, e.revision, o.href, o.etag, o.data, s.kind, s.writable,
+const entrySelectHead = `SELECT e.id, o.calendar_id, e.uid, e.recurrence_id, e.mail_account,
+	e.attendee, e.message_id, e.response, e.revision, o.href, o.etag, `
+const entrySelectTail = `, s.kind, s.writable,
 	s.auto_schedule, s.scheduling_addresses,
 	COALESCE((SELECT CASE state WHEN 'sending' THEN 'pending' ELSE state END
 		FROM calendar_scheduling j WHERE j.event_id = e.id ORDER BY j.id DESC LIMIT 1), '')
 	FROM calendar_entries e JOIN calendar_objects o ON o.id = e.object_id
 	JOIN calendar_sources s ON s.id = o.calendar_id `
+const entrySelect = entrySelectHead + "o.data" + entrySelectTail
+const projectionEntries = entrySelectHead + `CASE WHEN e.id=(SELECT first.id FROM calendar_entries first
+	WHERE first.object_id=o.id ORDER BY first.id LIMIT 1) THEN o.data ELSE '' END` + entrySelectTail
 
 func scanEntry(row scanner) (entry, error) {
 	var r entry
@@ -57,7 +61,11 @@ func (s *Service) entry(ctx context.Context, id int64) (entry, error) {
 }
 
 func (s *Service) entries(ctx context.Context, where string, params ...any) ([]entry, error) {
-	rows, err := s.store.DB.QueryContext(ctx, entrySelect+where, params...)
+	return s.queryEntries(ctx, entrySelect+where, params...)
+}
+
+func (s *Service) queryEntries(ctx context.Context, query string, params ...any) ([]entry, error) {
+	rows, err := s.store.DB.QueryContext(ctx, query, params...)
 	if err != nil {
 		return nil, err
 	}
@@ -173,7 +181,7 @@ func (s *Service) Events(ctx context.Context, from, to time.Time) ([]Event, erro
 	if from.IsZero() || !to.After(from) || to.Sub(from) > 370*24*time.Hour {
 		return nil, fmt.Errorf("%w: choose a date range of up to one year", ErrInvalid)
 	}
-	entries, err := s.entries(ctx, "")
+	entries, err := s.queryEntries(ctx, projectionEntries)
 	if err != nil {
 		return nil, err
 	}
@@ -185,26 +193,40 @@ func (s *Service) Events(ctx context.Context, from, to time.Time) ([]Event, erro
 		calendarID int64
 		uid, href  string
 	}
+	type objectKey struct {
+		calendarID int64
+		href       string
+	}
+	objects := make(map[objectKey]map[entryKey]*ical.Component)
 	exceptions := make(map[seriesKey]map[string]bool)
 	cancelled := make(map[seriesKey]bool)
-	decoded := make(map[int64]*ical.Component, len(entries))
 	for _, r := range entries {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		_, component, err := r.calendarData()
-		if err != nil {
-			return nil, err
+		if r.data != "" {
+			cal, err := parseCalendar([]byte(r.data))
+			if err != nil {
+				return nil, err
+			}
+			components := make(map[entryKey]*ical.Component)
+			for _, c := range cal.Children {
+				if c.Name == ical.CompEvent {
+					key := entryKey{field(c.Props, ical.PropUID), recurrenceKey(c.Props.Get(ical.PropRecurrenceID))}
+					components[key] = c
+					if key.recurrence == "" && strings.EqualFold(propValue(c.Props, ical.PropStatus), "CANCELLED") {
+						cancelled[seriesKey{r.calendarID, key.uid, r.href}] = true
+					}
+				}
+			}
+			objects[objectKey{r.calendarID, r.href}] = components
 		}
-		decoded[r.id] = component
 		key := seriesKey{r.calendarID, r.uid, r.href}
 		if r.recurrence != "" {
 			if exceptions[key] == nil {
 				exceptions[key] = make(map[string]bool)
 			}
 			exceptions[key][r.recurrence] = true
-		} else if field(component.Props, ical.PropStatus) == "CANCELLED" {
-			cancelled[key] = true
 		}
 	}
 	result := make([]Event, 0)
@@ -212,7 +234,10 @@ func (s *Service) Events(ctx context.Context, from, to time.Time) ([]Event, erro
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		component := decoded[r.id]
+		component := objects[objectKey{r.calendarID, r.href}][r.entryKey]
+		if component == nil {
+			return nil, ErrNotFound
+		}
 		event := r.view(component, accounts)
 		key := seriesKey{r.calendarID, r.uid, r.href}
 		if cancelled[key] || event.Cancelled || event.Response == "declined" {

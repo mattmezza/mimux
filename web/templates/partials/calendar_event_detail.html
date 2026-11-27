@@ -30,7 +30,16 @@
   <details>
     <summary class="font-medium text-zinc-200">Guests{{if $e.Attendees}} · {{len $e.Attendees}}{{end}}</summary>
     {{if $e.Organizer}}<p class="break-words text-xs text-zinc-400">Organized by {{$e.Organizer}}</p>{{end}}
-    {{if $e.Attendees}}<ul class="text-sm text-zinc-300">{{range $e.Attendees}}<li class="break-words">{{.}}</li>{{end}}</ul>{{end}}
+    {{if $e.Guests}}
+    <ul class="divide-y divide-zinc-800 text-sm text-zinc-300">
+      {{range $e.Guests}}
+      <li class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
+        <span class="min-w-0 break-words">{{if .Name}}{{.Name}} <span class="text-zinc-400">{{.Email}}</span>{{else}}{{.Email}}{{end}}</span>
+        <span class="shrink-0 text-xs text-zinc-400">{{.Status}}</span>
+      </li>
+      {{end}}
+    </ul>
+    {{end}}
   </details>
   {{end}}
 

@@ -174,6 +174,7 @@ type calendarDetail struct {
 	CalendarName, Time, Status  string
 	EditURL, RemoveURL, MailURL string
 	RespondURL, NotifyURL       string
+	Guests                      []attendeeView
 	ConfirmRemove               bool
 	ReadOnly                    bool
 }
@@ -431,6 +432,9 @@ func (s *Server) renderCalendarPage(w http.ResponseWriter, r *http.Request, q ca
 			EditURL: q.path(path + "/edit"), RemoveURL: q.path(path + "/remove"),
 			RespondURL: q.path(path+"/respond", "occurrence", q.Occurrence),
 			NotifyURL:  q.path(path + "/notify"),
+		}
+		for _, guest := range detail.GuestResponses {
+			view.Event.Guests = append(view.Event.Guests, attendeeView{Name: guest.Name, Email: guest.Address, Status: partStatHuman(guest.Response)})
 		}
 		if ev.MessageID > 0 {
 			if msg, err := s.store.MessageByID(ev.MessageID); err == nil && msg != nil {
