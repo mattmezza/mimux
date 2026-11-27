@@ -456,7 +456,7 @@ func buildReplyEmail(cfg config.Account, ev CalEvent, partstat, fromAddr, toAddr
 // alias or the primary address). The reply is addressed to the event's
 // organizer. Mirrors Manager.Send's delivery + Sent-append behaviour.
 func (m *Manager) SendCalendarReply(ctx context.Context, accountName, fromAddr string, ev CalEvent, partstat string) error {
-	a := m.accounts[accountName]
+	a := m.account(accountName)
 	if a == nil {
 		return fmt.Errorf("unknown account %q", accountName)
 	}
@@ -501,14 +501,22 @@ func (m *Manager) SendCalendarReply(ctx context.Context, accountName, fromAddr s
 // carries no invite. It reuses the cached parsed body (LRU → SQLite → IMAP), so
 // opening an invite costs no IMAP fetch beyond the one the body already does.
 func (m *Manager) CalendarInvite(ctx context.Context, msg *store.Message) (*Invite, error) {
+	data, err := m.CalendarData(ctx, msg)
+	if err != nil || len(data) == 0 {
+		return nil, err
+	}
+	return parseICS(data), nil
+}
+
+// CalendarData returns the original calendar payload from the same body cache
+// used by the message detail. The caller may preserve recurrence overrides and
+// provider properties that do not belong in the reading-pane view model.
+func (m *Manager) CalendarData(ctx context.Context, msg *store.Message) ([]byte, error) {
 	body, err := m.parsedBody(ctx, msg, false)
 	if err != nil {
 		return nil, err
 	}
-	if len(body.calendar) == 0 {
-		return nil, nil
-	}
-	return parseICS(body.calendar), nil
+	return body.calendar, nil
 }
 
 func capitalize(s string) string {

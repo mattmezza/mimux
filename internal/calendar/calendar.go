@@ -1,0 +1,252 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Package calendar manages local events, connected calendars and invitations.
+package calendar
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/mail"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/mattmezza/mimux/internal/config"
+	"github.com/mattmezza/mimux/internal/store"
+)
+
+var (
+	ErrNotFound = errors.New("calendar or event not found")
+	ErrReadOnly = errors.New("calendar action is read-only")
+	ErrConflict = errors.New("the calendar changed, reload it and try again")
+	ErrInvalid  = errors.New("invalid calendar action")
+)
+
+const LocalID int64 = 1
+
+type Calendar struct {
+	ID         int64     `json:"id"`
+	Name       string    `json:"name"`
+	Kind       string    `json:"kind"`
+	Writable   bool      `json:"writable"`
+	Automation bool      `json:"automation"`
+	LastSynced time.Time `json:"last_synced,omitempty"`
+	SyncError  string    `json:"sync_error,omitempty"`
+}
+
+type Event struct {
+	ID                int64     `json:"id"`
+	CalendarID        int64     `json:"calendar_id"`
+	MessageID         int64     `json:"message_id,omitempty"`
+	Revision          int64     `json:"revision"`
+	UID               string    `json:"uid"`
+	RecurrenceID      string    `json:"recurrence_id,omitempty"`
+	Title             string    `json:"title"`
+	Description       string    `json:"description,omitempty"`
+	Location          string    `json:"location,omitempty"`
+	TimeZone          string    `json:"time_zone,omitempty"`
+	MailAccount       string    `json:"mail_account,omitempty"`
+	Organizer         string    `json:"organizer,omitempty"`
+	Response          string    `json:"response,omitempty"`
+	ScheduleStatus    string    `json:"schedule_status,omitempty"`
+	RecurrenceRule    string    `json:"recurrence_rule,omitempty"`
+	Start             time.Time `json:"start"`
+	End               time.Time `json:"end"`
+	AllDay            bool      `json:"all_day"`
+	Cancelled         bool      `json:"cancelled"`
+	CanEdit           bool      `json:"can_edit"`
+	CanDelete         bool      `json:"can_delete"`
+	CanRespond        bool      `json:"can_respond"`
+	ProviderSchedules bool      `json:"provider_schedules"`
+	Recurring         bool      `json:"recurring"`
+	Attendees         []string  `json:"attendees,omitempty"`
+}
+
+type mailer interface {
+	CalendarData(context.Context, *store.Message) ([]byte, error)
+	SendCalendarScheduling(context.Context, string, string, []string, string, string, []byte) error
+}
+
+type Service struct {
+	store *store.Store
+	mail  mailer
+
+	// A provider write cannot be part of a SQLite transaction. Serialize it
+	// with sync and scheduling so an older snapshot cannot overwrite its result.
+	mutations sync.Mutex
+	notify    chan struct{}
+}
+
+func New(st *store.Store, mail mailer) *Service {
+	return &Service{store: st, mail: mail, notify: make(chan struct{}, 1)}
+}
+
+type source struct {
+	Calendar
+	endpoint, collection, username, password string
+	syncToken, schedulingAddresses           string
+	autoSchedule                             bool
+}
+
+const sourceColumns = `id, name, kind, writable, automation, last_synced, sync_error,
+	endpoint, collection, username, password, sync_token, scheduling_addresses, auto_schedule`
+
+type scanner interface {
+	Scan(...any) error
+}
+
+func scanSource(row scanner) (source, error) {
+	var s source
+	var synced int64
+	err := row.Scan(&s.ID, &s.Name, &s.Kind, &s.Writable, &s.Automation, &synced, &s.SyncError,
+		&s.endpoint, &s.collection, &s.username, &s.password, &s.syncToken, &s.schedulingAddresses, &s.autoSchedule)
+	if synced > 0 {
+		s.LastSynced = time.Unix(synced, 0)
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return source{}, ErrNotFound
+	}
+	return s, err
+}
+
+func (s *Service) source(ctx context.Context, id int64) (source, error) {
+	return scanSource(s.store.DB.QueryRowContext(ctx, "SELECT "+sourceColumns+" FROM calendar_sources WHERE id = ?", id))
+}
+
+func (s *Service) Calendar(ctx context.Context, id int64) (Calendar, error) {
+	src, err := s.source(ctx, id)
+	return src.Calendar, err
+}
+
+func (s *Service) sources(ctx context.Context) ([]source, error) {
+	rows, err := s.store.DB.QueryContext(ctx, "SELECT "+sourceColumns+" FROM calendar_sources ORDER BY id")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	result := make([]source, 0)
+	for rows.Next() {
+		item, err := scanSource(rows)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, item)
+	}
+	return result, rows.Err()
+}
+
+func (s *Service) Calendars(ctx context.Context) ([]Calendar, error) {
+	sources, err := s.sources(ctx)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]Calendar, 0, len(sources))
+	for _, item := range sources {
+		result = append(result, item.Calendar)
+	}
+	return result, nil
+}
+
+func (s *Service) DefaultCalendar(ctx context.Context, account string) (Calendar, error) {
+	var id int64
+	err := s.store.DB.QueryRowContext(ctx, "SELECT calendar_id FROM calendar_defaults WHERE account = ?", account).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		id = LocalID
+	} else if err != nil {
+		return Calendar{}, err
+	}
+	dst, err := s.Calendar(ctx, id)
+	if err == nil && !dst.Writable {
+		return s.Calendar(ctx, LocalID)
+	}
+	return dst, err
+}
+
+func (s *Service) SetDefault(ctx context.Context, account string, id int64) error {
+	if _, err := s.account(account); err != nil {
+		return err
+	}
+	src, err := s.source(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !src.Writable {
+		return ErrReadOnly
+	}
+	_, err = s.store.DB.ExecContext(ctx, "INSERT INTO calendar_defaults(account,calendar_id) VALUES(?,?) ON CONFLICT(account) DO UPDATE SET calendar_id=excluded.calendar_id", account, id)
+	return err
+}
+
+func (s *Service) SetAutomation(ctx context.Context, id int64, allowed bool) error {
+	result, err := s.store.DB.ExecContext(ctx, "UPDATE calendar_sources SET automation = ? WHERE id = ?", allowed, id)
+	return requireUpdated(result, err)
+}
+
+func (s *Service) Disconnect(ctx context.Context, id int64) error {
+	if id == LocalID {
+		return ErrReadOnly
+	}
+	s.mutations.Lock()
+	defer s.mutations.Unlock()
+	result, err := s.store.DB.ExecContext(ctx, "DELETE FROM calendar_sources WHERE id = ?", id)
+	return requireUpdated(result, err)
+}
+
+func requireUpdated(result sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err == nil && n == 0 {
+		return ErrNotFound
+	}
+	return err
+}
+
+func (s *Service) account(name string) (config.Account, error) {
+	accounts, err := s.store.ListAccounts()
+	if err != nil {
+		return config.Account{}, err
+	}
+	for _, account := range accounts {
+		if account.Name == name {
+			return account, nil
+		}
+	}
+	return config.Account{}, fmt.Errorf("%w: select a mail account", ErrInvalid)
+}
+
+func identity(account config.Account, wanted string) string {
+	if wanted == "" || strings.EqualFold(wanted, account.Email) {
+		return account.Email
+	}
+	for _, alias := range account.Aliases {
+		if strings.EqualFold(wanted, alias.Email) {
+			return alias.Email
+		}
+	}
+	return ""
+}
+
+func mailbox(value string) string {
+	value = strings.TrimSpace(value)
+	if len(value) >= 7 && strings.EqualFold(value[:7], "mailto:") {
+		value = value[7:]
+	}
+	addr, err := mail.ParseAddress(value)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(addr.Address)
+}
+
+func sortedEvents(events []Event) {
+	sort.SliceStable(events, func(i, j int) bool {
+		if events[i].Start.Equal(events[j].Start) {
+			return events[i].ID < events[j].ID
+		}
+		return events[i].Start.Before(events[j].Start)
+	})
+}
