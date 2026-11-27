@@ -103,12 +103,13 @@
     const error = status.querySelector("[data-contacts-request-error]");
     const mutation = requestConfig.verb !== "get";
     const message = elt.dataset.contactsPending || "Loading contacts…";
-    const state = { target, elt, xhr, error, progress, progressText, mutation, timer: undefined };
+    const state = { target, elt, xhr, error, progress, progressText, mutation };
     pending = state;
     requestState.set(xhr, state);
     error.textContent = "";
     progressText.textContent = message;
-    progress.dataset.visible = "";
+    if (mutation) progress.dataset.visible = "";
+    else state.show = setTimeout(() => { progress.dataset.visible = ""; }, 140);
     if (elt.tagName === "FORM") elt.setAttribute("aria-busy", "true");
 
     state.timer = setTimeout(() => {
@@ -152,6 +153,7 @@
     const { xhr } = event.detail;
     const state = requestState.get(xhr);
     if (!state) return;
+    clearTimeout(state.show);
     clearTimeout(state.timer);
     if (pending === state) pending = null;
     delete state.progress.dataset.visible;

@@ -188,8 +188,13 @@
       finish(info);
     }
   });
-  document.addEventListener("htmx:sendError", (event) => finish(event.detail, "Connection lost. Try again."));
-  document.addEventListener("htmx:timeout", (event) => finish(event.detail, "The request timed out. Try again."));
+  function connectionError(info, message) {
+    finish(info, requests.get(info?.xhr)?.mutation
+      ? message + " The change couldn’t be confirmed. Check Calendar before trying again."
+      : message + " Try again.");
+  }
+  document.addEventListener("htmx:sendError", (event) => connectionError(event.detail, "Connection lost."));
+  document.addEventListener("htmx:timeout", (event) => connectionError(event.detail, "The request timed out."));
   document.addEventListener("htmx:sendAbort", (event) => finish(event.detail));
   document.addEventListener("htmx:afterSwap", (event) => {
     if (!isWorkspaceTarget(event.detail.target)) return;
