@@ -162,20 +162,25 @@ func (s *Server) handleContactsDisconnect(w http.ResponseWriter, r *http.Request
 	contactRedirect(w, r, "/settings/contacts", result)
 }
 
+type contactDetailsView struct {
+	Contact                                contacts.Contact
+	ContactBook                            contacts.Book
+	ListURL, EditURL, DeleteURL, ExportURL string
+	AllowCompose                           bool
+}
+
 type contactsPageView struct {
-	CSRF, Mode, Query, Error, Notice    string
-	ListURL, NewURL, EditURL, DeleteURL string
-	SaveURL, PrevURL, NextURL           string
-	ImportURL, ExportURL, ClearURL      string
-	BookID                              int64
-	SelectedBook                        contacts.Book
-	Books, WritableBooks                []contacts.Book
-	BookNames                           map[int64]string
-	Rows                                []contactRow
-	Contact                             contacts.Contact
-	ContactBook                         contacts.Book
-	AllowCompose                        bool
-	Page                                int
+	contactDetailsView
+	CSRF, Mode, Query, Error, Notice  string
+	NewURL, SaveURL, PrevURL, NextURL string
+	ImportURL, ClearURL               string
+	BookID, SelectedID                int64
+	SelectedBook                      contacts.Book
+	Books, WritableBooks              []contacts.Book
+	BookNames                         map[int64]string
+	Rows                              []contactRow
+	Backdrop                          *contactDetailsView
+	Page                              int
 }
 
 type contactRow struct {
@@ -222,6 +227,14 @@ func (l contactLocation) link(path string) string {
 	return path + "?" + q.Encode()
 }
 
+func contactEditorOrigin(href string, id int64) string {
+	separator := "?"
+	if strings.Contains(href, "?") {
+		separator = "&"
+	}
+	return href + separator + "from=" + strconv.FormatInt(id, 10)
+}
+
 func contactPathID(r *http.Request, name string) int64 {
 	id, _ := strconv.ParseInt(chi.URLParam(r, name), 10, 64)
 	return max(0, id)
@@ -253,6 +266,18 @@ func (s *Server) renderContactsPage(w http.ResponseWriter, r *http.Request, scre
 func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc contactLocation, screen contactsScreen) {
 	ctx := r.Context()
 	mode, selected := screen.mode, screen.selected
+	var previous contacts.Contact
+	if mode == "new" || mode == "import" {
+		id, _ := strconv.ParseInt(r.URL.Query().Get("from"), 10, 64)
+		if id > 0 {
+			var err error
+			previous, err = s.contacts.Get(ctx, id)
+			if err != nil && !errors.Is(err, contacts.ErrNotFound) {
+				s.handleContactsError(w, r, err)
+				return
+			}
+		}
+	}
 	books, err := s.contacts.Books(ctx)
 	if err != nil {
 		s.handleContactsError(w, r, err)
@@ -266,10 +291,21 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 	v := contactsPageView{
 		CSRF: auth.EnsureCSRF(w, r, s.secure), Mode: mode, Query: loc.query, Error: screen.message, Notice: screen.notice,
 		BookID: loc.book, Books: books, BookNames: make(map[int64]string, len(books)), Page: loc.page,
-		ListURL: loc.link("/contacts"), NewURL: loc.link("/contacts/new"), SaveURL: loc.link("/contacts"),
-		ImportURL:    loc.link("/contacts/import"),
-		ClearURL:     (contactLocation{book: loc.book, page: 1}).link("/contacts"),
-		AllowCompose: len(s.accounts()) > 0,
+		contactDetailsView: contactDetailsView{ListURL: loc.link("/contacts"), AllowCompose: len(s.accounts()) > 0},
+		NewURL:             loc.link("/contacts/new"), SaveURL: loc.link("/contacts"),
+		ImportURL: loc.link("/contacts/import"),
+		ClearURL:  (contactLocation{book: loc.book, page: 1}).link("/contacts"),
+	}
+	if previous.ID > 0 {
+		path := "/contacts/" + strconv.FormatInt(previous.ID, 10)
+		v.Backdrop = &contactDetailsView{
+			Contact: previous, AllowCompose: v.AllowCompose, ListURL: v.ListURL,
+			EditURL: loc.link(path + "/edit"), DeleteURL: loc.link(path + "/delete"), ExportURL: path + "/export",
+		}
+		v.SelectedID = previous.ID
+		v.ListURL = loc.link(path)
+		v.SaveURL = contactEditorOrigin(v.SaveURL, previous.ID)
+		v.ImportURL = contactEditorOrigin(v.ImportURL, previous.ID)
 	}
 	for _, b := range books {
 		v.BookNames[b.ID] = b.Name
@@ -285,16 +321,24 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 		if selected != nil && b.ID == selected.BookID {
 			v.ContactBook = b
 		}
+		if v.Backdrop != nil && b.ID == previous.BookID {
+			v.Backdrop.ContactBook = b
+		}
 	}
 	if selected != nil {
 		v.Contact = *selected
 		if v.Contact.ID > 0 {
+			v.SelectedID = v.Contact.ID
 			path := "/contacts/" + strconv.FormatInt(v.Contact.ID, 10)
 			if mode == "edit" || mode == "delete" {
 				v.ListURL = loc.link(path)
 			}
 			v.EditURL, v.DeleteURL, v.SaveURL = loc.link(path+"/edit"), loc.link(path+"/delete"), loc.link(path+"/edit")
 			v.ExportURL = path + "/export"
+			if mode == "detail" {
+				v.NewURL = contactEditorOrigin(v.NewURL, v.Contact.ID)
+				v.ImportURL = contactEditorOrigin(v.ImportURL, v.Contact.ID)
+			}
 		}
 	}
 	if v.Notice == "" {

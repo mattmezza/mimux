@@ -42,9 +42,9 @@
         <ul>
           {{range .Rows}}
           <li>
-            <a id="contact-row-{{.ID}}" href="{{.URL}}" {{if eq .ID $.Contact.ID}}aria-current="page"{{end}}
+            <a id="contact-row-{{.ID}}" href="{{.URL}}" {{if eq .ID $.SelectedID}}aria-current="page"{{end}}
               data-contacts-pending="Opening contact…"
-              class="flex min-h-14 items-center gap-3 px-3 py-2.5 border-b border-zinc-800/60 hover:bg-zinc-800/60 focus:bg-zinc-800 transition-colors {{if eq .ID $.Contact.ID}}bg-indigo-500/10 border-l-2 border-l-indigo-500 !pl-2.5{{end}}">
+              class="flex min-h-14 items-center gap-3 px-3 py-2.5 border-b border-zinc-800/60 hover:bg-zinc-800/60 focus:bg-zinc-800 transition-colors {{if eq .ID $.SelectedID}}bg-indigo-500/10 border-l-2 border-l-indigo-500 !pl-2.5{{end}}">
               <span aria-hidden="true" class="size-8 shrink-0 rounded-full flex items-center justify-center select-none text-xs font-semibold text-white"
                 style="background-color:{{avatarColor .UID}}">{{avatarInitials .Name ""}}</span>
               <span class="min-w-0 flex-1">
@@ -94,6 +94,8 @@
       class="{{if eq .Mode "detail"}}flex{{else}}hidden md:flex{{end}} min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain">
       {{if gt .Contact.ID 0}}
       {{template "contact_detail" .}}
+      {{else if .Backdrop}}
+      {{template "contact_detail" .Backdrop}}
       {{else}}
       <div class="empty-state flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
         {{template "contacts_book_icon" .}}
@@ -129,7 +131,7 @@
   class="contacts-dialog text-zinc-300 {{if eq .Mode "delete"}}contacts-dialog-compact{{end}}">
   <header class="flex shrink-0 items-center gap-2 border-b border-zinc-800 px-3 py-1.5 md:px-5">
     <a href="{{.ListURL}}" data-contacts-close hx-push-url="false" hx-replace-url="true"
-      aria-label="{{if or (eq .Mode "edit") (eq .Mode "delete")}}Back to contact{{else}}Back to contacts{{end}}"
+      aria-label="{{if or .Backdrop (eq .Mode "edit") (eq .Mode "delete")}}Back to contact{{else}}Back to contacts{{end}}"
       class="grid size-11 shrink-0 place-items-center rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 md:hidden">
       {{template "contacts_back_icon" .}}
     </a>

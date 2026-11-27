@@ -139,6 +139,20 @@ func TestContactsHTMXReturnsRoutableScreensAndKeepsRejectedInput(t *testing.T) {
 		!strings.Contains(saved.Body.String(), "Contact saved.") || !strings.Contains(saved.Body.String(), "mira@example.net") {
 		t.Fatalf("HTMX save did not return a routable contact: %d %q, %s", saved.Code, path, saved.Body.String())
 	}
+	id := strings.TrimPrefix(strings.SplitN(path, "?", 2)[0], "/contacts/")
+	fromDetail := request(http.MethodGet, "/contacts/new?q=mira&from="+id, nil, cookies[0], true)
+	if fromDetail.Code != http.StatusOK || !strings.Contains(fromDetail.Body.String(), "Mira Example") ||
+		!strings.Contains(fromDetail.Body.String(), `href="/contacts/`+id+`?q=mira"`) ||
+		!strings.Contains(fromDetail.Body.String(), `action="/contacts?q=mira&amp;from=`+id+`"`) {
+		t.Fatalf("new contact editor lost its previous contact: %d, %s", fromDetail.Code, fromDetail.Body.String())
+	}
+	remove := url.Values{"csrf_token": {cookies[0].Value}, "revision": {"999"}}
+	stale := request(http.MethodPost, "/contacts/"+id+"/delete", remove, cookies[0], true)
+	if stale.Code != http.StatusConflict || !strings.Contains(stale.Body.String(), `name="revision" value="999"`) ||
+		stale.Header().Get("HX-Replace-Url") != "" {
+		t.Fatalf("stale deletion discarded the revision guard: %d, %s", stale.Code, stale.Body.String())
+	}
+
 	restore := httptest.NewRequest(http.MethodGet, path, nil)
 	restore.Header.Set("HX-Request", "true")
 	restore.Header.Set("HX-Target", "contacts-workspace")
