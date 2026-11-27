@@ -1,0 +1,145 @@
+{{define "title"}}Calendar — mimux{{end}}
+{{define "content"}}
+<link rel="stylesheet" href="/static/css/calendar.css">
+<script defer src="/static/js/calendar.js"></script>
+<div class="calendar-shell h-full min-h-0 flex flex-col" data-calendar-workspace>
+  <header class="shrink-0 border-b border-zinc-800 px-3 sm:px-5 flex items-center justify-between gap-2">
+    {{template "workspace_nav" .}}
+    <a href="/settings/calendar" class="calendar-control text-xs">Calendar settings</a>
+  </header>
+
+  {{$p := .Calendar}}
+  <main id="main-content" class="calendar-main flex-1 min-h-0 overflow-y-auto">
+    <div class="calendar-inner">
+      <div class="calendar-toolbar">
+        <div class="min-w-0">
+          <h1 class="text-lg font-semibold text-zinc-100">Calendar</h1>
+          <p class="text-sm font-medium text-zinc-200">{{$p.Title}} <span class="text-xs font-normal text-zinc-500">{{$p.TimeZone}}</span></p>
+        </div>
+        <div class="calendar-actions">
+          <div class="calendar-actions" role="group" aria-label="Choose week">
+            <a class="calendar-control px-2" href="{{$p.PreviousURL}}" aria-label="Previous week">
+              <svg class="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </a>
+            <a class="calendar-control" href="{{$p.TodayURL}}">Today</a>
+            <a class="calendar-control px-2" href="{{$p.NextURL}}" aria-label="Next week">
+              <svg class="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </a>
+          </div>
+          <div class="calendar-actions calendar-view-choice" role="group" aria-label="Calendar view">
+            <a class="calendar-control" href="{{$p.WeekURL}}" {{if eq $p.Query.Layout "week"}}aria-current="page"{{end}}>Week</a>
+            <a class="calendar-control" href="{{$p.AgendaURL}}" {{if eq $p.Query.Layout "agenda"}}aria-current="page"{{end}}>Agenda</a>
+          </div>
+          {{if $p.CanCreate}}
+          <a class="calendar-control calendar-primary" href="{{$p.NewURL}}">New event</a>
+          {{end}}
+        </div>
+      </div>
+
+      {{if $p.Error}}<p role="alert" class="calendar-feedback border-red-400/40 text-red-400">{{$p.Error}}</p>{{end}}
+      {{if $p.Notice}}<p role="status" class="calendar-feedback text-zinc-200">{{$p.Notice}}</p>{{end}}
+
+      <div class="calendar-layout{{if or $p.Editor $p.Event}} calendar-has-pane{{end}}">
+        <aside class="calendar-sources" aria-label="Calendars">
+          <details data-calendar-sources>
+            <summary class="font-medium text-zinc-100">Calendars{{if $p.Query.Filtered}} <span class="text-xs text-zinc-400">· Filtered</span>{{end}}</summary>
+            <form action="/calendar" method="get">
+              <input type="hidden" name="date" value="{{$p.Query.Date.Format "2006-01-02"}}">
+              <input type="hidden" name="view" value="{{$p.Query.Layout}}">
+              <input type="hidden" name="filter" value="1">
+              {{range $p.Sources}}
+              <label class="calendar-source">
+                <input type="checkbox" name="source" value="{{.ID}}" {{if .Checked}}checked{{end}}>
+                <span class="calendar-source-dot" data-calendar-color="{{.Color}}" aria-hidden="true"></span>
+                <span class="min-w-0 break-words">
+                  {{.Name}}
+                  {{if not .Writable}}<span class="block text-xs text-zinc-500">Read-only</span>{{end}}
+                  {{if .SyncError}}<span class="block text-xs text-amber-300" {{if not .LastSynced.IsZero}}title="Last synced {{absTime .LastSynced}}"{{end}}>Sync unavailable</span>{{end}}
+                </span>
+              </label>
+              {{end}}
+              {{if $p.Sources}}<button type="submit" class="calendar-control">Apply</button>{{end}}
+            </form>
+          </details>
+        </aside>
+
+        <section aria-label="Schedule" class="calendar-schedule{{if eq $p.Query.Layout "week"}} calendar-week-selected{{end}}">
+          {{if not $p.HasEvents}}
+          <div class="calendar-empty border border-zinc-800 rounded-md text-zinc-400">No events this week.</div>
+          {{else}}
+          <div class="calendar-agenda" data-calendar-event-list>
+            {{range $p.Days}}
+            {{if .Agenda}}
+            <section>
+              <h2 class="calendar-agenda-day {{if .Today}}text-indigo-300{{else}}text-zinc-200{{end}}">{{if .Today}}Today · {{end}}{{.Label}}</h2>
+              <ul>
+                {{range .Agenda}}
+                <li>
+                  <a class="calendar-agenda-event" data-calendar-event href="{{.URL}}" data-calendar-color="{{.Color}}" {{if .Selected}}aria-current="true"{{end}}>
+                    <span class="calendar-event-time">{{.Time}}</span>
+                    <span class="min-w-0">
+                      <strong class="block break-words font-medium text-zinc-100">{{.Title}}</strong>
+                      <span class="text-xs text-zinc-400">{{.CalendarName}}{{if .Status}} · {{.Status}}{{end}}</span>
+                    </span>
+                    <svg class="w-4 h-4 shrink-0 text-zinc-500" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </a>
+                </li>
+                {{end}}
+              </ul>
+            </section>
+            {{end}}
+            {{end}}
+          </div>
+
+          {{if eq $p.Query.Layout "week"}}
+          <div class="calendar-week" data-calendar-event-list>
+            <div class="calendar-week-row calendar-week-head">
+              <div></div>
+              {{range $p.Days}}<div {{if .Today}}aria-current="date"{{end}} title="{{.Label}}"><span>{{.Date.Format "Mon"}}</span> <strong>{{.Date.Day}}</strong></div>{{end}}
+            </div>
+            {{if $p.HasAllDay}}
+            <div class="calendar-week-row calendar-all-day">
+              <div>All day</div>
+              {{range $p.Days}}
+              <div>
+                {{range .AllDay}}
+                <a class="calendar-all-day-event" data-calendar-event href="{{.URL}}" data-calendar-color="{{.Color}}" {{if .Selected}}aria-current="true"{{end}} title="{{.Title}} · {{.CalendarName}}">{{.Title}}</a>
+                {{end}}
+              </div>
+              {{end}}
+            </div>
+            {{end}}
+            <div class="calendar-week-row calendar-time-grid" style="--calendar-grid-height:{{$p.WeekHeight}}px">
+              <div class="calendar-hours" aria-hidden="true">{{range $p.Hours}}<span>{{.}}</span>{{end}}</div>
+              {{range $p.Days}}
+              <div class="calendar-time-column" aria-label="{{.Label}}">
+                {{range .Timed}}
+                <a class="calendar-time-event" data-calendar-event style="{{.Style}}" href="{{.URL}}" data-calendar-color="{{.Color}}" {{if .Selected}}aria-current="true"{{end}}
+                   aria-label="{{.Title}}, {{.Time}}, {{.CalendarName}}{{if .Status}}, {{.Status}}{{end}}" title="{{.Title}} · {{.Time}} · {{.CalendarName}}">
+                  <strong>{{.Title}}</strong><span>{{.Time}}</span>
+                </a>
+                {{end}}
+              </div>
+              {{end}}
+            </div>
+          </div>
+          {{end}}
+          {{end}}
+        </section>
+
+        {{if $p.Editor}}
+        <section class="calendar-pane" aria-labelledby="calendar-pane-title">
+          <a href="{{$p.Editor.CancelURL}}" class="calendar-back" data-calendar-back>← Back</a>
+          {{template "calendar_editor" (dict "Page" $p "CSRF" .CSRF)}}
+        </section>
+        {{else if $p.Event}}
+        <section class="calendar-pane" aria-labelledby="calendar-pane-title">
+          <a href="{{$p.BackURL}}" class="calendar-back" data-calendar-back>← Back to calendar</a>
+          {{template "calendar_event_detail" (dict "Page" $p "CSRF" .CSRF)}}
+        </section>
+        {{end}}
+      </div>
+    </div>
+  </main>
+</div>
+{{end}}

@@ -1,0 +1,69 @@
+{{define "calendar_editor"}}
+{{$p := .Page}}
+{{$e := $p.Editor}}
+<h2 id="calendar-pane-title" class="text-lg font-semibold text-zinc-100">{{if $e.Recurring}}Edit series{{else if $e.Editing}}Edit event{{else}}New event{{end}}</h2>
+<form method="post" action="{{$e.Action}}" class="calendar-form" data-calendar-editor>
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+  {{if $e.Editing}}<input type="hidden" name="revision" value="{{$e.Revision}}">{{end}}
+  <label class="calendar-field">Title<input required name="title" value="{{$e.Title}}" maxlength="512"></label>
+  <label class="calendar-check"><input type="checkbox" name="all_day" value="1" {{if $e.AllDay}}checked{{end}}> All day</label>
+  <div class="calendar-form-row">
+    <label class="calendar-field">Start date<input required type="date" name="start_date" value="{{$e.StartDate}}"></label>
+    <label class="calendar-field" data-calendar-timed>Start time<input type="time" name="start_time" value="{{$e.StartTime}}"></label>
+  </div>
+  <div class="calendar-form-row">
+    <label class="calendar-field"><span data-calendar-end-label>{{if $e.AllDay}}Last day{{else}}End date{{end}}</span><input required type="date" name="end_date" value="{{$e.EndDate}}"></label>
+    <label class="calendar-field" data-calendar-timed>End time<input type="time" name="end_time" value="{{$e.EndTime}}"></label>
+  </div>
+  <label class="calendar-field" data-calendar-timed>Time zone <span class="text-xs font-normal text-zinc-500">Optional. Uses {{$p.TimeZone}} when blank.</span>
+    <input name="timezone" placeholder="Europe/Zurich" value="{{$e.TimeZone}}" autocapitalize="off" spellcheck="false">
+  </label>
+
+  {{if $e.Editing}}
+  {{range $p.Sources}}{{if eq .ID $e.CalendarID}}<p class="text-sm text-zinc-300">Calendar · {{.Name}}</p>{{end}}{{end}}
+  {{else}}
+  <label class="calendar-field">Calendar
+    <select name="calendar" required>
+      {{range $p.Sources}}{{if .Writable}}<option value="{{.ID}}" {{if eq .ID $e.CalendarID}}selected{{end}}>{{.Name}}</option>{{end}}{{end}}
+    </select>
+  </label>
+  {{end}}
+
+  <label class="calendar-field">Location<input name="location" value="{{$e.Location}}"></label>
+  <label class="calendar-field">Description<textarea name="description" rows="3">{{$e.Description}}</textarea></label>
+
+  <div class="calendar-field">
+    <label for="calendar-attendees">Guests</label>
+    <div class="relative min-w-0">
+      <input id="calendar-attendees" name="attendees" value="{{$e.Attendees}}" inputmode="email" autocapitalize="off" spellcheck="false"
+             autocomplete="off" data-addr-input role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="attendees-suggest"
+             hx-get="/compose/suggest" hx-trigger="input changed delay:200ms" hx-params="attendees" hx-target="#attendees-suggest" hx-swap="innerHTML" hx-push-url="false"
+             aria-describedby="calendar-attendees-hint">
+      <div id="attendees-suggest" role="listbox" aria-label="Guest address suggestions"
+           class="empty:hidden absolute top-full left-0 right-0 mt-1 z-50 rounded-md bg-zinc-900 border border-zinc-700 shadow-xl max-h-56 overflow-y-auto"></div>
+    </div>
+    <span id="calendar-attendees-hint" class="text-xs font-normal text-zinc-500">Separate email addresses with commas.</span>
+  </div>
+
+  {{if and $e.Editing $e.Identity}}
+  <p class="break-words text-sm text-zinc-300">Organizer · {{$e.Identity}}</p>
+  <input type="hidden" name="identity" value="{{$e.Identity}}">
+  {{else if $p.Identities}}
+  <label class="calendar-field">Send invitations as
+    <select name="identity">
+      <option value="">Choose a mail address</option>
+      {{range $p.Identities}}<option value="{{.Address}}" {{if eq .Address $e.Identity}}selected{{end}}>{{.Address}}{{if .Label}} · {{.Label}}{{end}}</option>{{end}}
+    </select>
+  </label>
+  {{end}}
+
+  {{if or $e.Editing $p.CanCreate}}
+  <div class="calendar-actions">
+    {{if not (and $e.ProviderSchedules $e.HasExistingGuests)}}<button type="submit" name="notify" value="0" class="calendar-control calendar-primary">Save event</button>{{end}}
+    {{if $p.Identities}}<button type="submit" name="notify" value="1" class="calendar-control{{if and $e.ProviderSchedules $e.HasExistingGuests}} calendar-primary{{end}}">{{if $e.Editing}}Save and notify guests{{else}}Save and send invitations{{end}}</button>{{end}}
+  </div>
+  {{else}}
+  <p role="status" class="text-zinc-400">Choose a writable calendar in Settings to create an event.</p>
+  {{end}}
+</form>
+{{end}}

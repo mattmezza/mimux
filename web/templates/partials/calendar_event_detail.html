@@ -1,0 +1,63 @@
+{{define "calendar_event_detail"}}
+{{$p := .Page}}
+{{$e := $p.Event}}
+{{if $e.ConfirmRemove}}
+<h2 id="calendar-pane-title" class="text-lg font-semibold text-zinc-100">{{if $e.Recurring}}Remove series{{else}}Remove event{{end}}</h2>
+<p class="mt-2 break-words text-zinc-300">{{$e.Title}}</p>
+<p class="text-sm text-zinc-500">{{$e.Time}}</p>
+{{if $e.Recurring}}<p class="mt-2 text-xs text-zinc-400">This removes the entire series.</p>{{end}}
+<form method="post" action="{{$e.RemoveURL}}" class="calendar-actions mt-4">
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+  <input type="hidden" name="revision" value="{{$e.Revision}}">
+  {{if not (and $e.ProviderSchedules $e.Attendees)}}
+  <button type="submit" name="notify" value="0" class="calendar-control calendar-danger">{{if and $e.CanEdit $e.MailAccount $e.Attendees}}Remove without notifying{{else}}Remove{{end}}</button>
+  {{end}}
+  {{if and $e.CanEdit $e.MailAccount $e.Attendees}}<button type="submit" name="notify" value="1" class="calendar-control calendar-danger">Remove and send cancellation</button>{{end}}
+</form>
+{{else}}
+<article class="calendar-event-detail">
+  <p class="text-xs text-zinc-400">{{$e.CalendarName}}{{if $e.ReadOnly}} · Read-only{{end}}{{if $e.Recurring}} · Recurring{{end}}</p>
+  <h2 class="text-lg font-semibold text-zinc-100 break-words" id="calendar-pane-title">{{$e.Title}}</h2>
+  <p class="text-sm text-zinc-300">{{$e.Time}}</p>
+  {{if $e.Status}}<p class="text-sm font-medium text-indigo-300">{{$e.Status}}</p>{{end}}
+  {{if eq $e.ScheduleStatus "pending"}}<p class="text-xs text-zinc-400">Invitation delivery pending.</p>{{end}}
+  {{if eq $e.ScheduleStatus "failed"}}<p class="text-xs text-amber-300">Invitation delivery incomplete.</p>{{end}}
+
+  {{if $e.Location}}<p class="break-words">{{$e.Location}}</p>{{end}}
+  {{if $e.Description}}<p class="whitespace-pre-wrap break-words">{{$e.Description}}</p>{{end}}
+  {{if or $e.Organizer $e.Attendees}}
+  <details>
+    <summary class="font-medium text-zinc-200">Guests{{if $e.Attendees}} · {{len $e.Attendees}}{{end}}</summary>
+    {{if $e.Organizer}}<p class="break-words text-xs text-zinc-400">Organized by {{$e.Organizer}}</p>{{end}}
+    {{if $e.Attendees}}<ul class="text-sm text-zinc-300">{{range $e.Attendees}}<li class="break-words">{{.}}</li>{{end}}</ul>{{end}}
+  </details>
+  {{end}}
+
+  {{if and $e.CanRespond (not $e.Cancelled)}}
+  <form method="post" action="{{$e.RespondURL}}" class="calendar-actions" aria-label="Respond to invitation">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <input type="hidden" name="revision" value="{{$e.Revision}}">
+    {{if $e.Recurring}}<p class="text-xs basis-full text-zinc-400">Respond to the series</p>{{end}}
+    <button type="submit" name="response" value="accepted" class="calendar-control" aria-pressed="{{eq $e.Response "accepted"}}">Accept</button>
+    <button type="submit" name="response" value="tentative" class="calendar-control" aria-pressed="{{eq $e.Response "tentative"}}">Maybe</button>
+    <button type="submit" name="response" value="declined" class="calendar-control" aria-pressed="{{eq $e.Response "declined"}}">Decline</button>
+  </form>
+  {{end}}
+
+  <div class="calendar-actions">
+    {{if $e.CanEdit}}
+    <a class="calendar-control" href="{{$e.EditURL}}">{{if $e.Recurring}}Edit series{{else}}Edit{{end}}</a>
+    {{if and $e.MailAccount $e.Attendees (not $e.Cancelled) (ne $e.ScheduleStatus "pending")}}
+    <form method="post" action="{{$e.NotifyURL}}">
+      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+      <input type="hidden" name="revision" value="{{$e.Revision}}">
+      <button class="calendar-control" type="submit">{{if eq $e.ScheduleStatus "failed"}}Retry invitations{{else if eq $e.ScheduleStatus "sent"}}Send update{{else}}Send invitations{{end}}</button>
+    </form>
+    {{end}}
+    {{end}}
+    {{if $e.CanDelete}}<a class="calendar-control calendar-danger" href="{{$e.RemoveURL}}">Remove</a>{{end}}
+    {{if $e.MailURL}}<a class="calendar-control" href="{{$e.MailURL}}">View invitation email</a>{{end}}
+  </div>
+</article>
+{{end}}
+{{end}}

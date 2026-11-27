@@ -1,6 +1,6 @@
 {{define "calendar_invite"}}
 {{if .HasCard}}
-<div class="shrink-0 border-b border-zinc-800 px-4 py-3" id="calendar-invite">
+<div class="message-invite-card shrink-0 border-b border-zinc-800 px-4 py-3">
   <div class="rounded-lg border border-zinc-700 bg-zinc-800/40 overflow-hidden">
     {{if .StatusStrip}}
     <div class="px-3 py-1.5 text-xs font-medium {{if .Cancelled}}bg-red-500/10 text-red-400{{else}}bg-amber-500/10 text-amber-300{{end}}">
@@ -65,41 +65,51 @@
       </div>
     </div>
 
-    {{if .ShowButtons}}
-    {{$id := .MsgID}}
-    <div class="flex gap-2 px-3 pb-3 border-t border-zinc-800/80 pt-3">
-      {{/* Accept */}}
-      <button type="button"
-        hx-post="/messages/{{$id}}/rsvp" hx-vals='{"response":"accept"}'
-        hx-target="#calendar-invite" hx-swap="outerHTML"
-        class="flex-1 flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium border transition-colors duration-150
-          {{if eq .MyStatus "accepted"}}bg-emerald-600 text-white border-emerald-600{{else}}border-zinc-600 text-zinc-300 hover:bg-zinc-750{{end}}">
-        <svg class="w-3.5 h-3.5 shrink-0 {{if eq .MyStatus "accepted"}}text-white{{else}}text-emerald-500{{end}}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5"/></svg>
-        Accept
-      </button>
-      {{/* Tentative */}}
-      <button type="button"
-        hx-post="/messages/{{$id}}/rsvp" hx-vals='{"response":"tentative"}'
-        hx-target="#calendar-invite" hx-swap="outerHTML"
-        class="flex-1 flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium border transition-colors duration-150
-          {{if eq .MyStatus "tentative"}}bg-amber-500 text-white border-amber-500{{else}}border-zinc-600 text-zinc-300 hover:bg-zinc-750{{end}}">
-        <svg class="w-3.5 h-3.5 shrink-0 {{if eq .MyStatus "tentative"}}text-white{{else}}text-amber-400{{end}}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9.879 7.519c1.171-1.025 3.071-1.025 4.242 0 1.172 1.025 1.172 2.687 0 3.712-.203.179-.43.326-.67.442-.745.361-1.45.999-1.45 1.827v.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 5.25h.008v.008H12v-.008Z"/></svg>
-        Maybe
-      </button>
-      {{/* Decline */}}
-      <button type="button"
-        hx-post="/messages/{{$id}}/rsvp" hx-vals='{"response":"decline"}'
-        hx-target="#calendar-invite" hx-swap="outerHTML"
-        class="flex-1 flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium border transition-colors duration-150
-          {{if eq .MyStatus "declined"}}bg-red-600 text-white border-red-600{{else}}border-zinc-600 text-zinc-300 hover:bg-zinc-750{{end}}">
-        <svg class="w-3.5 h-3.5 shrink-0 {{if eq .MyStatus "declined"}}text-white{{else}}text-red-400{{end}}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12"/></svg>
-        Decline
-      </button>
+    {{if or .ShowButtons .OpenURL .Delivery .Copies .Notice .Error}}
+    <div class="space-y-2 px-3 pb-3 border-t border-zinc-800/80 pt-3">
+      {{if .ShowButtons}}
+      <p class="text-xs text-zinc-400 break-words">Reply as {{.ReplyAs}}{{if .Calendar}} · Calendar {{.Calendar}}{{end}}</p>
+      {{if .Overlap}}<p class="text-xs text-amber-300">{{.Overlap}}</p>{{end}}
+      <form method="post" action="/messages/{{.MsgID}}/rsvp" hx-post="/messages/{{.MsgID}}/rsvp"
+            hx-target="closest .message-invite-card" hx-swap="outerHTML" hx-disabled-elt="find fieldset">
+        <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+        <fieldset class="min-w-0 grid grid-cols-3 gap-1.5 sm:gap-2" aria-label="Respond to invitation">
+          <button type="submit" name="response" value="accepted" aria-pressed="{{eq .MyStatus "accepted"}}"
+                  class="min-h-11 rounded-md px-1.5 py-1.5 text-xs font-medium border {{if eq .MyStatus "accepted"}}bg-emerald-600 text-white border-emerald-600{{else}}border-zinc-600 text-zinc-300 hover:bg-zinc-750{{end}}">Accept</button>
+          <button type="submit" name="response" value="tentative" aria-pressed="{{eq .MyStatus "tentative"}}"
+                  class="min-h-11 rounded-md px-1.5 py-1.5 text-xs font-medium border {{if eq .MyStatus "tentative"}}bg-amber-500 text-zinc-900 border-amber-500{{else}}border-zinc-600 text-zinc-300 hover:bg-zinc-750{{end}}">Maybe</button>
+          <button type="submit" name="response" value="declined" aria-pressed="{{eq .MyStatus "declined"}}"
+                  class="min-h-11 rounded-md px-1.5 py-1.5 text-xs font-medium border {{if eq .MyStatus "declined"}}bg-red-600 text-white border-red-600{{else}}border-zinc-600 text-zinc-300 hover:bg-zinc-750{{end}}">Decline</button>
+        </fieldset>
+      </form>
+      {{else if .MyStatus}}
+      <p class="text-xs text-zinc-400">You {{if eq .MyStatus "accepted"}}accepted{{else if eq .MyStatus "tentative"}}tentatively accepted{{else}}declined{{end}} this invitation.</p>
+      {{end}}
+      {{if eq .Delivery "pending"}}<p class="text-xs text-zinc-400">Response delivery pending.</p>{{end}}
+      {{if eq .Delivery "failed"}}<p class="text-xs text-amber-300">Response delivery incomplete.</p>{{end}}
+      {{if .OpenURL}}<a href="{{.OpenURL}}" class="inline-flex min-h-11 items-center text-xs font-medium text-indigo-300 hover:text-indigo-400">Open in Calendar <span class="ml-1" aria-hidden="true">↗</span></a>{{end}}
+      {{if .Copies}}
+      <details>
+        <summary class="min-h-11 content-center cursor-pointer text-xs font-medium text-zinc-200">Add a copy to calendar</summary>
+        <form class="flex flex-wrap items-stretch gap-2" method="post" action="/messages/{{.MsgID}}/calendar-copy"
+              hx-post="/messages/{{.MsgID}}/calendar-copy" hx-target="closest .message-invite-card" hx-swap="outerHTML" hx-disabled-elt="find button">
+          <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+          <label class="min-w-0 flex-1">
+            <span class="sr-only">Calendar</span>
+            <select name="calendar" class="w-full min-h-11 rounded-md border border-zinc-700 bg-zinc-900 px-2 py-1 text-base sm:text-xs text-zinc-200">
+              {{$default := .CopyDefault}}
+              {{range .Copies}}<option value="{{.ID}}" {{if eq .ID $default}}selected{{end}}>{{.Name}}</option>{{end}}
+            </select>
+          </label>
+          <button type="submit" class="min-h-11 rounded-md border border-zinc-600 px-3 text-xs font-medium text-zinc-200 hover:bg-zinc-750">Add copy</button>
+        </form>
+      </details>
+      {{end}}
+      {{if .Notice}}<p role="status" class="text-xs text-zinc-200">{{.Notice}}</p>{{end}}
+      {{if .Error}}<p role="alert" class="text-xs text-red-400">{{.Error}}</p>{{end}}
     </div>
     {{else if .MyStatus}}
-    <div class="px-3 pb-3 border-t border-zinc-800/80 pt-2 text-xs text-zinc-400">
-      You {{if eq .MyStatus "accepted"}}accepted{{else if eq .MyStatus "tentative"}}tentatively accepted{{else}}declined{{end}} this invitation.
-    </div>
+    <p class="px-3 pb-3 text-xs text-zinc-400">You {{if eq .MyStatus "accepted"}}accepted{{else if eq .MyStatus "tentative"}}tentatively accepted{{else}}declined{{end}} this invitation.</p>
     {{end}}
   </div>
 </div>

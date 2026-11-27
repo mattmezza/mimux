@@ -2,11 +2,16 @@
 package server
 
 import (
+	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mattmezza/mimux/internal/auth"
+	"github.com/mattmezza/mimux/internal/calendar"
 	"github.com/mattmezza/mimux/internal/mail"
+	"github.com/mattmezza/mimux/internal/store"
 )
 
 // attendeeView is one row in the card's expandable attendee list.
@@ -44,6 +49,15 @@ type inviteView struct {
 	Cancelled   bool
 	MyStatus    string // "accepted" | "tentative" | "declined" | "" (for button highlight)
 	ShowButtons bool
+	OpenURL     string
+	ReplyAs     string
+	Calendar    string
+	Overlap     string
+	Delivery    string
+	Notice      string
+	Error       string
+	Copies      []calendar.Calendar
+	CopyDefault int64
 }
 
 // accountEmails returns an account's identity addresses: its primary plus every
@@ -77,12 +91,13 @@ func partStatHuman(ps string) string {
 
 // buildInviteView turns a parsed event into the card model, applying the local
 // account identities (for the user's own attendee entry) and any recorded RSVP.
-func (s *Server) buildInviteView(msgID int64, csrf, account, method string, inv *mail.Invite) inviteView {
-	v := inviteView{MsgID: msgID, CSRF: csrf}
+func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf string, inv *mail.Invite) inviteView {
+	v := inviteView{MsgID: msg.ID, CSRF: csrf}
 	if inv == nil || len(inv.Events) == 0 {
 		return v
 	}
 	ev := inv.Events[0]
+	ctx := r.Context()
 	v.HasCard = true
 	v.MoreCount = len(inv.Events) - 1
 	v.Title = ev.Summary
@@ -100,6 +115,9 @@ func (s *Server) buildInviteView(msgID int64, csrf, account, method string, inv 
 	start := ev.Start
 	if !start.IsZero() {
 		local := start.Local()
+		if ev.AllDay {
+			local = start
+		}
 		v.DateMonth = strings.ToUpper(local.Format("Jan"))
 		v.DateDay = local.Format("2")
 		v.When = local.Format("Mon, 2 Jan 2006")
@@ -125,10 +143,10 @@ func (s *Server) buildInviteView(msgID int64, csrf, account, method string, inv 
 	v.AttendeeCount = len(v.Attendees)
 
 	// The user's own attendee entry + any recorded response.
-	_, matched := ev.MatchAttendee(s.accountEmails(account))
-	rsvp, hasRSVP, _ := s.store.GetRSVP(account, ev.UID)
+	attendee, matched := ev.MatchAttendee(s.accountEmails(msg.Account))
+	rsvp, hasRSVP, _ := s.store.GetRSVP(msg.Account, ev.UID)
 
-	v.Cancelled = method == "CANCEL" || ev.Cancelled
+	v.Cancelled = inv.Method == "CANCEL" || ev.Cancelled
 	switch {
 	case v.Cancelled:
 		v.StatusStrip = "This event was cancelled"
@@ -141,12 +159,74 @@ func (s *Server) buildInviteView(msgID int64, csrf, account, method string, inv 
 	if hasRSVP && rsvp.Sequence >= ev.Sequence {
 		v.MyStatus = strings.ToLower(rsvp.PartStat)
 	}
-	v.ShowButtons = method == "REQUEST" && matched && ev.Organizer.Email != "" && !v.Cancelled
+	v.ShowButtons = inv.Method == "REQUEST" && ev.UID != "" && matched && ev.Organizer.Email != "" && !v.Cancelled
+	matching, _ := s.calendar.InviteEvent(ctx, msg)
+	if matching.ID != 0 {
+		date, _ := eventDisplayTimes(matching, time.Local)
+		q := calendarQuery{Date: date, Layout: "week"}
+		v.OpenURL = calendarEventLink(q, matching)
+		v.MyStatus = calendarResponse(matching.Response)
+		v.Delivery = matching.ScheduleStatus
+	}
+	calendars, _ := s.calendar.Calendars(ctx)
+	if v.ShowButtons {
+		v.ReplyAs = attendee.Email
+		if matching.CalendarID > 0 {
+			for _, source := range calendars {
+				if source.ID == matching.CalendarID {
+					v.Calendar = source.Name
+					break
+				}
+			}
+		}
+		if v.Calendar == "" {
+			if source, err := s.calendar.DefaultCalendar(ctx, msg.Account); err == nil {
+				v.Calendar = source.Name
+			}
+		}
+		v.Overlap = s.invitationOverlap(r, ev, matching.ID)
+	}
+	if v.OpenURL == "" && !v.Cancelled && (inv.Method == "REQUEST" || inv.Method == "PUBLISH" || inv.Method == "") {
+		for _, source := range calendars {
+			if source.Writable {
+				v.Copies = append(v.Copies, source)
+			}
+		}
+		if len(v.Copies) > 0 {
+			if source, err := s.calendar.DefaultCalendar(ctx, msg.Account); err == nil {
+				v.CopyDefault = source.ID
+			}
+		}
+	}
 	return v
 }
 
-// handleInvite lazy-loads the calendar-invite card (hx-get on open), mirroring
-// the attachments strip. Renders nothing when the message carries no invite.
+func (s *Server) invitationOverlap(r *http.Request, invite mail.CalEvent, existingID int64) string {
+	start, end := invite.Start, invite.End
+	if start.IsZero() || !end.After(start) || end.Sub(start) > 31*24*time.Hour {
+		return ""
+	}
+	events, err := s.calendar.Events(r.Context(), start, end)
+	if err != nil {
+		return ""
+	}
+	count := 0
+	for _, event := range events {
+		if event.ID != existingID && event.UID != invite.UID && !event.Cancelled && event.Response != "declined" {
+			count++
+		}
+	}
+	switch count {
+	case 0:
+		return ""
+	case 1:
+		return "Overlaps with one event on your calendars."
+	default:
+		return fmt.Sprintf("Overlaps with %d events on your calendars.", count)
+	}
+}
+
+// handleInvite is loaded on demand with the message attachments.
 func (s *Server) handleInvite(w http.ResponseWriter, r *http.Request) {
 	msg := s.messageFromReq(w, r)
 	if msg == nil {
@@ -154,53 +234,87 @@ func (s *Server) handleInvite(w http.ResponseWriter, r *http.Request) {
 	}
 	inv, err := s.mail.CalendarInvite(r.Context(), msg)
 	if err != nil || inv == nil {
-		s.renderPartial(w, "calendar_invite", inviteView{})
 		return
 	}
-	csrf := auth.EnsureCSRF(w, r, s.secure)
-	s.renderPartial(w, "calendar_invite", s.buildInviteView(msg.ID, csrf, msg.Account, inv.Method, inv))
+	s.renderInvite(w, r, msg, inv, "", "")
 }
 
-// handleRSVP builds + sends an iTIP REPLY for the message's invite with the
-// chosen PARTSTAT, records it locally only on a successful send, then re-renders
-// the card. A send failure surfaces a toast and leaves the response unrecorded.
+func (s *Server) renderInvite(w http.ResponseWriter, r *http.Request, msg *store.Message, inv *mail.Invite, notice, problem string, copied ...calendar.Event) {
+	if r.Method == http.MethodPost && r.Header.Get("HX-Request") != "true" {
+		if notice != "" {
+			s.mail.Toast(notice)
+		}
+		if problem != "" {
+			s.mail.Toast(problem)
+		}
+		http.Redirect(w, r, fmt.Sprintf("/?t=%d&src=%d", msg.ID, msg.FolderID), http.StatusSeeOther)
+		return
+	}
+	view := s.buildInviteView(r, msg, auth.EnsureCSRF(w, r, s.secure), inv)
+	if len(copied) > 0 {
+		date, _ := eventDisplayTimes(copied[0], time.Local)
+		view.OpenURL = calendarEventLink(calendarQuery{Date: date, Layout: "week"}, copied[0])
+		view.Copies = nil
+	}
+	view.Notice = notice
+	view.Error = problem
+	s.renderPartial(w, "calendar_invite", view)
+}
+
 func (s *Server) handleRSVP(w http.ResponseWriter, r *http.Request) {
 	msg := s.messageFromReq(w, r)
 	if msg == nil {
 		return
 	}
-	partstat := map[string]string{
-		"accept":    "ACCEPTED",
-		"tentative": "TENTATIVE",
-		"decline":   "DECLINED",
-	}[strings.ToLower(r.FormValue("response"))]
-	if partstat == "" {
-		http.Error(w, "invalid response", http.StatusBadRequest)
+	inv, err := s.mail.CalendarInvite(r.Context(), msg)
+	if err != nil || inv == nil || len(inv.Events) == 0 {
+		http.NotFound(w, r)
+		return
+	}
+	response := calendarResponse(r.PostFormValue("response"))
+	if response == "" {
+		s.renderInvite(w, r, msg, inv, "", "Choose Accept, Maybe, or Decline.")
+		return
+	}
+	event, err := s.calendar.RespondToMessage(r.Context(), msg, response)
+	if err != nil {
+		if event.ID != 0 && event.Response == response {
+			s.renderInvite(w, r, msg, inv, "Response saved on the calendar.", "Delivery is incomplete.")
+			return
+		}
+		_, problem := calendarError(err, "Couldn’t respond to this invitation.")
+		s.renderInvite(w, r, msg, inv, "", problem)
+		return
+	}
+	s.renderInvite(w, r, msg, inv, "Response saved.", "")
+}
+
+func (s *Server) handleCalendarCopy(w http.ResponseWriter, r *http.Request) {
+	msg := s.messageFromReq(w, r)
+	if msg == nil {
 		return
 	}
 	inv, err := s.mail.CalendarInvite(r.Context(), msg)
 	if err != nil || inv == nil || len(inv.Events) == 0 {
-		http.Error(w, "no invite on this message", http.StatusBadRequest)
+		http.NotFound(w, r)
 		return
 	}
-	ev := inv.Events[0]
-	fromAddr := ""
-	if att, ok := ev.MatchAttendee(s.accountEmails(msg.Account)); ok {
-		fromAddr = att.Email
-	}
-
-	csrf := auth.EnsureCSRF(w, r, s.secure)
-	if err := s.mail.SendCalendarReply(r.Context(), msg.Account, fromAddr, ev, partstat); err != nil {
-		s.mail.Toast("Could not send response: " + err.Error())
-		// Re-render unchanged (do NOT record) so the user can retry.
-		s.renderPartial(w, "calendar_invite", s.buildInviteView(msg.ID, csrf, msg.Account, inv.Method, inv))
+	calendarID, err := strconv.ParseInt(r.PostFormValue("calendar"), 10, 64)
+	if err != nil || calendarID <= 0 {
+		s.renderInvite(w, r, msg, inv, "", "Choose a writable calendar.")
 		return
 	}
-	if err := s.store.SaveRSVP(msg.Account, ev.UID, partstat, ev.Sequence); err != nil {
-		s.mail.Toast("Response sent but not saved locally.")
+	event, err := s.calendar.AddMessageCopy(r.Context(), msg, calendarID)
+	if err != nil {
+		_, problem := calendarError(err, "Couldn’t add a copy to the calendar.")
+		s.renderInvite(w, r, msg, inv, "", problem)
+		return
 	}
-	v := s.buildInviteView(msg.ID, csrf, msg.Account, inv.Method, inv)
-	v.MyStatus = map[string]string{"ACCEPTED": "accepted", "TENTATIVE": "tentative", "DECLINED": "declined"}[partstat]
-	v.StatusStrip = "" // clear the "updated invitation" nudge now that we've responded
-	s.renderPartial(w, "calendar_invite", v)
+	if r.Header.Get("HX-Request") != "true" {
+		date, _ := eventDisplayTimes(event, time.Local)
+		q := calendarQuery{Date: date, Layout: "week"}
+		http.Redirect(w, r, calendarEventLink(q, event), http.StatusSeeOther)
+		return
+	}
+	s.renderInvite(w, r, msg, inv, "Personal copy added.", "", event)
 }
