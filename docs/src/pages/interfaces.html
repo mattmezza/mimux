@@ -45,6 +45,84 @@ description: The keyboard-driven mimux web interface and its full shortcut set, 
   allow a sender permanently.
 </p>
 
+<h2 id="calendar-and-contacts">Calendar and contacts</h2>
+
+<p>
+  Use the <strong>Calendar</strong> and <strong>Contacts</strong> links next to
+  Mail. The Calendar opens as an agenda on phones, with a week grid and an agenda
+  option on wider screens. Filter the view by calendar and open any event for
+  details. The Personal calendar and address book work immediately on your mimux
+  server.
+</p>
+
+<h3>Connect a calendar</h3>
+
+<ol>
+  <li>Open <strong>Settings → Calendar</strong> and select <strong>CalDAV</strong>
+    or <strong>iCalendar subscription</strong>.</li>
+  <li>Enter the server URL, a direct shared calendar collection URL, or the
+    subscription URL. Supply the username and password or app password your
+    provider expects. Private iCalendar feeds can use credentials if required.</li>
+  <li>Choose <strong>Find calendars</strong>, select what to add, and connect.
+    Choose <strong>Sync now</strong> to refresh a calendar on demand.</li>
+</ol>
+
+<p>
+  A shared CalDAV calendar works when the server presents a compatible collection
+  and grants access to your credentials. Its permissions decide whether mimux can
+  edit it. An iCalendar feed is read-only, including a password-protected feed.
+  Use the CalDAV or feed URL supplied by your provider. A browser-only share link
+  may need to be opened at the provider to find the underlying calendar URL.
+</p>
+
+<h3>Events and invitations</h3>
+
+<p>
+  Choose <strong>New event</strong> to select a writable calendar, title, times,
+  location, and guests. Use <strong>Save event</strong> or
+  <strong>Save and send invitations</strong> as appropriate. An event can also
+  be edited, removed, or used to send an update or cancellation. Some CalDAV
+  servers handle scheduling themselves and require guest notifications when a
+  meeting changes. For repeating events, the editor opened from the series
+  edits the series.
+</p>
+
+<p>
+  An invitation in Mail offers <strong>Accept</strong>, <strong>Maybe</strong>,
+  and <strong>Decline</strong> when the receiving account or an alias is an
+  attendee. The card shows the reply address and destination calendar. Adjust
+  the destination for each mailbox under <strong>Settings → Calendar →
+  Invitation defaults</strong>. Use <strong>Open in Calendar</strong> to reach
+  the linked event or <strong>Add a copy to calendar</strong> to save a personal
+  copy without sending a reply. Calendar also shows response controls on
+  supported events. A pending delivery status means the response or invitation
+  is still queued.
+</p>
+
+<h3>Connect an address book</h3>
+
+<p>
+  Open <strong>Settings → Contacts</strong>, choose <strong>Connect an address
+  book</strong>, and enter the CardDAV URL and credentials. Select
+  <strong>Sync as read-only</strong> to restrict a connection to reads. In Contacts
+  you can search across books, create, edit, or remove contacts in writable books,
+  import vCards into Personal, and export individual vCards. Saved contacts appear
+  as suggestions in mail and event guest fields.
+</p>
+
+<p>
+  These connections use generic CalDAV, CardDAV, and iCalendar support. Google
+  and Microsoft accounts need a compatible endpoint and authentication that the
+  connector supports. Dedicated Google Calendar and Microsoft Graph adapters
+  are currently unavailable. Calendar and Contacts remain usable with local data.
+</p>
+
+<p>
+  Pro access is off for each calendar and address book until enabled in its
+  Settings panel. The web workspace works with that setting off. See
+  <a href="../automation/#workspace-access">calendar and contacts automation</a>.
+</p>
+
 <h2>AI summaries</h2>
 
 <p>

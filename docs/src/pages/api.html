@@ -307,6 +307,39 @@ POST /v1/filters        # mail:modify</code></pre>
   <a href="../webhooks/">Webhooks</a>.
 </p>
 
+<h2 id="calendar-and-contacts">Calendar and contacts</h2>
+
+<p>
+  Enable Pro access for each calendar or address book before using these
+  endpoints. Use scoped tokens and the IDs returned by the list endpoints.
+  See <a href="../automation/#workspace-access">workspace access</a>.
+</p>
+
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Route</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>GET /v1/calendars</code></td><td>List accessible calendars and their write permissions.</td></tr>
+    <tr><td><code>GET /v1/calendar/events</code></td><td>List events in the requested RFC 3339 <code>from</code> and <code>to</code> range. Set <code>calendar_id</code> to limit results to one calendar.</td></tr>
+    <tr><td><code>GET /v1/calendar/events/{id}</code></td><td>Read an event or recurring series by ID.</td></tr>
+    <tr><td><code>POST /v1/calendar/events</code>, <code>PUT /v1/calendar/events/{id}</code>, <code>DELETE /v1/calendar/events/{id}</code></td><td>Create, replace, or remove an event. Set <code>notify=true</code> with <code>calendar:invite</code> to send guest invitations, updates, or cancellations.</td></tr>
+    <tr><td><code>POST /v1/calendar/events/{id}/invitations</code></td><td>Send invitations or an update for a saved event.</td></tr>
+    <tr><td><code>POST /v1/calendar/events/{id}/rsvp</code>, <code>POST /v1/messages/{id}/calendar-rsvp</code></td><td>Respond with <code>accepted</code>, <code>tentative</code>, or <code>declined</code>. The message form also needs <code>mail:read</code>.</td></tr>
+    <tr><td><code>POST /v1/messages/{id}/calendar-copy</code></td><td>Save a personal copy of the invitation to the selected calendar or mailbox default. Needs <code>mail:read</code> and <code>calendar:write</code>.</td></tr>
+    <tr><td><code>GET /v1/address-books</code>, <code>GET /v1/contacts</code>, <code>GET /v1/contacts/{id}</code></td><td>List books, search with <code>q</code>, page with <code>cursor</code>, and read a full contact.</td></tr>
+    <tr><td><code>POST /v1/contacts</code>, <code>PUT /v1/contacts/{id}</code>, <code>DELETE /v1/contacts/{id}</code></td><td>Create, replace, or remove a contact in a writable address book.</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>
+  For all-day events, send a start at midnight UTC and an exclusive end at
+  midnight UTC the day after the final day. Include the current
+  <code>revision</code> on edits and deletes to catch concurrent changes. A
+  confirmed write can return <code>schedule_status: "pending"</code> while
+  invitation delivery is queued. See the <a href="../reference/">OpenAPI reference</a>.
+</p>
+
 <h2>Health</h2>
 
 <pre><code>curl -s "$BASE/api/health"

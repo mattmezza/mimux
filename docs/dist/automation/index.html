@@ -73,7 +73,7 @@
     <tr><td><a href="../api/">REST API</a></td><td><code>/api/v1</code></td><td>Scripts, integrations, anything that speaks HTTP and JSON.</td></tr>
     <tr><td><a href="../mcp/">MCP server</a></td><td><code>/api/mcp</code></td><td>AI agents, over streamable HTTP or the bundled stdio bridge.</td></tr>
     <tr><td><a href="../cli/">CLI</a></td><td><code>mimux mail</code></td><td>Shells, scripts and cron — and agents with a bash harness but no MCP client.</td></tr>
-    <tr><td><a href="../webhooks/">Webhooks</a></td><td>outbound</td><td>Signed POSTs to your URL when mail arrives, so nothing has to poll.</td></tr>
+    <tr><td><a href="../webhooks/">Webhooks</a></td><td>outbound</td><td>Signed POSTs for mail activity and opted-in calendar and contact changes.</td></tr>
   </tbody>
 </table>
 </div>
@@ -212,13 +212,19 @@
     <tr><td><code>mail:send</code></td><td>Send mail, and create or update drafts.</td></tr>
     <tr><td><code>mail:modify</code></td><td>Change mail: read/star flags, labels, move, archive, spam, trash — and create filter rules.</td></tr>
     <tr><td><code>accounts:read</code></td><td>Read the account list and its sync state.</td></tr>
+    <tr><td><code>calendar:read</code></td><td>List opted-in calendars and read their events.</td></tr>
+    <tr><td><code>calendar:write</code></td><td>Create, edit, and remove events on opted-in writable calendars. Copying an event from mail also requires <code>mail:read</code>.</td></tr>
+    <tr><td><code>calendar:rsvp</code></td><td>Respond to invitations on opted-in calendars. Responding from a message also requires <code>mail:read</code>.</td></tr>
+    <tr><td><code>calendar:invite</code></td><td>Send invitations, updates, and cancellations in combination with <code>calendar:write</code>.</td></tr>
+    <tr><td><code>contacts:read</code></td><td>List opted-in address books and read or search their contacts.</td></tr>
+    <tr><td><code>contacts:write</code></td><td>Create, edit, and remove contacts in opted-in writable address books.</td></tr>
     <tr><td><code>webhooks:manage</code></td><td>Manage webhook endpoints, including reading them.</td></tr>
   </tbody>
 </table>
 </div>
 
 <p>
-  A token's scopes are a space-separated subset of those five; an unrecognised
+  A token's scopes are a space-separated subset of the listed scopes. An unrecognised
   scope is dropped on the way in, so a typo can never be stored and later
   honoured as a grant. A token created with nothing ticked gets
   <code>mail:read</code>, because a credential that authenticates and can do
@@ -236,6 +242,26 @@
   Grant the narrowest set that works. An agent that triages but must never send
   gets <code>mail:read mail:modify</code> and physically cannot send — on the
   MCP surface the send tools are not even listed.
+</p>
+
+<h3 id="workspace-access">Calendar and contact access</h3>
+
+<p>
+  Calendar and Contacts have a second permission check for each collection.
+  In <strong>Settings → Calendar</strong> choose <strong>Allow automation</strong>
+  for the calendar. In <strong>Settings → Contacts</strong> choose
+  <strong>Allow Pro access</strong> for the address book. Local sources also
+  start with access off. This controls REST, MCP, CLI, and webhook visibility.
+  Provider permissions still determine whether the collection can be written.
+</p>
+
+<p>
+  Start with a read scope for searches and listing. Add a write scope only for
+  collections the integration needs to modify. A <code>404 not_found</code>
+  for a known ID can mean that collection has automation off. Webhook endpoint
+  subscriptions are configured separately in Settings → Webhooks. See the
+  <a href="../interfaces/#calendar-and-contacts">workspace setup</a> and
+  <a href="../webhooks/#workspace-events">workspace webhook events</a>.
 </p>
 
 <h2>Authenticating</h2>
