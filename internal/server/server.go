@@ -52,20 +52,24 @@ type Server struct {
 
 	cliMu      sync.Mutex
 	cliTickets map[string]cliTicket // one-shot CLI login codes; see cliauth.go
+
+	calendarSetupMu sync.Mutex
+	calendarSetups  map[string]calendarSetupTicket
 }
 
 func New(cfg *config.Config, st *store.Store, mgr *mail.Manager, version string) (*Server, error) {
 	s := &Server{
-		cfg:        cfg,
-		store:      st,
-		mail:       mgr,
-		calendar:   calendar.New(st, mgr),
-		contacts:   contacts.New(st),
-		secure:     strings.HasPrefix(cfg.Server.BaseURL, "https://"),
-		version:    version,
-		pro:        len(ext.All()) > 0,
-		pending:    map[int64]*time.Timer{},
-		cliTickets: map[string]cliTicket{},
+		cfg:            cfg,
+		store:          st,
+		mail:           mgr,
+		calendar:       calendar.New(st, mgr),
+		contacts:       contacts.New(st),
+		secure:         strings.HasPrefix(cfg.Server.BaseURL, "https://"),
+		version:        version,
+		pro:            len(ext.All()) > 0,
+		pending:        map[int64]*time.Timer{},
+		cliTickets:     map[string]cliTicket{},
+		calendarSetups: map[string]calendarSetupTicket{},
 	}
 	s.refreshAccounts()
 	if err := s.parseTemplates(); err != nil {
@@ -285,6 +289,7 @@ func (s *Server) Handler() http.Handler {
 		r.Use(s.requireAuth)
 		s.mountContactRoutes(r)
 		s.mountCalendarRoutes(r)
+		s.mountCalendarSettings(r)
 		r.Get("/", s.handleInbox)
 		r.Get("/events", s.handleEvents)
 		r.Get("/search", s.handleSearch)

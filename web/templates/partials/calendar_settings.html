@@ -1,0 +1,141 @@
+{{define "calendar_settings_forms"}}
+<form id="calendar-discover" action="/settings/calendar/discover" method="post" hidden><input type="hidden" name="csrf_token" value="{{.CSRF}}"></form>
+{{if .CalendarSettings.Ticket}}
+<form id="calendar-connect" action="/settings/calendar/connect" method="post" hidden>
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+  <input type="hidden" name="setup" value="{{.CalendarSettings.Ticket}}">
+</form>
+{{end}}
+{{range .CalendarSettings.Calendars}}
+{{if ne .Kind "local"}}
+<form id="calendar-sync-{{.ID}}" action="/settings/calendar/{{.ID}}/sync" method="post" hidden><input type="hidden" name="csrf_token" value="{{$.CSRF}}"></form>
+<form id="calendar-disconnect-{{.ID}}" action="/settings/calendar/{{.ID}}/disconnect" method="post" hidden><input type="hidden" name="csrf_token" value="{{$.CSRF}}"></form>
+{{end}}
+{{if $.Pro.Active}}
+<form id="calendar-automation-{{.ID}}" action="/settings/calendar/{{.ID}}/automation" method="post" hidden><input type="hidden" name="csrf_token" value="{{$.CSRF}}"></form>
+{{end}}
+{{end}}
+{{range $i, $account := .CalendarSettings.Defaults}}
+<form id="calendar-default-{{$i}}" action="/settings/calendar/defaults" method="post" hidden>
+  <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+  <input type="hidden" name="account" value="{{$account.Name}}">
+</form>
+{{end}}
+{{end}}
+
+{{define "calendar_settings"}}
+<section class="space-y-6">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <h2 class="text-sm font-semibold text-zinc-100">Calendars</h2>
+    <a href="/calendar" class="inline-flex min-h-11 items-center text-sm text-indigo-400 hover:underline">Open Calendar</a>
+  </div>
+  {{with .CalendarSettings.Notice}}<p role="status" class="text-sm text-emerald-400">{{.}}</p>{{end}}
+  {{with .CalendarSettings.Error}}<p role="alert" class="text-sm text-red-400">{{.}}</p>{{end}}
+
+  <ul class="divide-y divide-zinc-800 rounded-md border border-zinc-800">
+    {{range .CalendarSettings.Calendars}}
+    <li class="space-y-2 px-3 py-3">
+      <div class="min-w-0">
+        <div class="text-sm font-medium text-zinc-100 [overflow-wrap:anywhere]">{{.Name}}</div>
+        <div class="text-xs text-zinc-500">
+          {{if eq .Kind "local"}}On this mimux server{{else if eq .Kind "ics"}}Subscription{{else}}CalDAV{{end}}
+          · {{if .Writable}}Can edit{{else}}Read-only{{end}}
+          {{if not .LastSynced.IsZero}} · Synced {{.LastSynced.Local.Format "Jan 2, 15:04"}}{{end}}
+        </div>
+      </div>
+      {{with .SyncError}}<p class="text-sm text-red-400 [overflow-wrap:anywhere]">{{.}}</p>{{end}}
+      <div class="flex flex-wrap gap-2">
+        {{if ne .Kind "local"}}
+        <button form="calendar-sync-{{.ID}}" class="min-h-11 rounded-md border border-zinc-700 px-3 text-sm text-zinc-200 hover:bg-zinc-800">Sync now</button>
+        {{end}}
+        {{if $.Pro.Active}}
+        <button form="calendar-automation-{{.ID}}" name="automation" value="{{if .Automation}}0{{else}}1{{end}}" class="min-h-11 rounded-md border border-zinc-700 px-3 text-sm text-zinc-200 hover:bg-zinc-800">
+          {{if .Automation}}Disable automation{{else}}Allow automation{{end}}
+        </button>
+        {{end}}
+      </div>
+      {{if ne .Kind "local"}}
+      <details>
+        <summary class="flex min-h-11 cursor-pointer items-center text-sm text-zinc-400 hover:text-zinc-200">Disconnect…</summary>
+        <p class="mb-2 text-sm text-zinc-400">Remove this calendar from mimux? It will stay on the provider.</p>
+        <button form="calendar-disconnect-{{.ID}}" name="confirm" value="1" class="min-h-11 rounded-md border border-red-800 px-3 text-sm text-red-400 hover:bg-red-950">Disconnect calendar</button>
+      </details>
+      {{end}}
+    </li>
+    {{end}}
+  </ul>
+
+  <div class="space-y-3">
+    {{if .CalendarSettings.Ticket}}
+    <h3 class="text-sm font-semibold text-zinc-100">Choose calendars</h3>
+    <fieldset class="space-y-2">
+      <legend class="sr-only">Discovered calendars</legend>
+      {{range .CalendarSettings.Candidates}}
+      <label class="flex min-h-11 items-center gap-3 rounded-md border border-zinc-800 px-3 py-2 text-sm text-zinc-200">
+        <input type="checkbox" form="calendar-connect" name="calendar" value="{{.Path}}" {{if eq (len $.CalendarSettings.Candidates) 1}}checked{{end}}
+          class="size-4 shrink-0 rounded border-zinc-600 bg-zinc-800">
+        <span class="min-w-0 grow [overflow-wrap:anywhere]">{{.Name}}</span>
+        <small class="shrink-0 text-zinc-500">{{if .Writable}}Can edit{{else}}Read-only{{end}}</small>
+      </label>
+      {{end}}
+    </fieldset>
+    <div class="flex flex-wrap gap-2">
+      <button form="calendar-connect" class="min-h-11 rounded-md bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-500">Connect selected</button>
+      <button form="calendar-connect" name="cancel" value="1" class="min-h-11 rounded-md px-3 text-sm text-zinc-300 hover:bg-zinc-800">Cancel</button>
+    </div>
+    {{else}}
+    <h3 class="text-sm font-semibold text-zinc-100">Connect a calendar</h3>
+    <p class="text-sm text-zinc-400">Use a CalDAV server or shared calendar address for provider calendars. Use an iCalendar feed URL for a read-only subscription.</p>
+    <div class="grid gap-3 sm:grid-cols-2">
+      <label class="block space-y-1">
+        <span class="text-sm text-zinc-200">Connection type</span>
+        <select form="calendar-discover" name="kind" class="block min-h-11 w-full rounded-md border border-zinc-700 bg-zinc-800 px-3 text-base text-zinc-100">
+          <option value="caldav">CalDAV</option>
+          <option value="ics">iCalendar subscription</option>
+        </select>
+      </label>
+      <label class="block space-y-1">
+        <span class="text-sm text-zinc-200">Display name <span class="text-zinc-500">(optional)</span></span>
+        <input form="calendar-discover" name="name" maxlength="120" class="block min-h-11 w-full rounded-md border border-zinc-700 bg-zinc-800 px-3 text-base text-zinc-100">
+      </label>
+      <label class="block space-y-1 sm:col-span-2">
+        <span class="text-sm text-zinc-200">Calendar URL</span>
+        <input form="calendar-discover" name="url" type="url" required maxlength="2048" placeholder="https://" autocapitalize="none" spellcheck="false"
+          class="block min-h-11 w-full rounded-md border border-zinc-700 bg-zinc-800 px-3 text-base text-zinc-100">
+      </label>
+      <label class="block space-y-1">
+        <span class="text-sm text-zinc-200">Username <span class="text-zinc-500">(if required)</span></span>
+        <input form="calendar-discover" name="username" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="320"
+          class="block min-h-11 w-full rounded-md border border-zinc-700 bg-zinc-800 px-3 text-base text-zinc-100">
+      </label>
+      <label class="block space-y-1">
+        <span class="text-sm text-zinc-200">Password or app password</span>
+        <input form="calendar-discover" name="password" type="password" autocomplete="off" maxlength="1024"
+          class="block min-h-11 w-full rounded-md border border-zinc-700 bg-zinc-800 px-3 text-base text-zinc-100">
+      </label>
+    </div>
+    <button form="calendar-discover" class="min-h-11 rounded-md bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-500">Find calendars</button>
+    {{end}}
+  </div>
+
+  {{if .CalendarSettings.Defaults}}
+  <div class="space-y-3 border-t border-zinc-800 pt-4">
+    <h3 class="text-sm font-semibold text-zinc-100">Invitation defaults</h3>
+    <p class="text-sm text-zinc-400">Choose where invitations for each mailbox are added when you respond.</p>
+    {{range $i, $account := .CalendarSettings.Defaults}}
+    <div class="flex flex-wrap items-end gap-2">
+      <label class="min-w-0 grow basis-56 space-y-1">
+        <span class="block text-sm text-zinc-200 [overflow-wrap:anywhere]">{{$account.Address}}</span>
+        <select form="calendar-default-{{$i}}" name="calendar_id" class="block min-h-11 w-full rounded-md border border-zinc-700 bg-zinc-800 px-3 text-base text-zinc-100">
+          {{range $.CalendarSettings.Writable}}
+          <option value="{{.ID}}" {{if eq .ID $account.CalendarID}}selected{{end}}>{{.Name}}</option>
+          {{end}}
+        </select>
+      </label>
+      <button form="calendar-default-{{$i}}" class="min-h-11 rounded-md border border-zinc-700 px-3 text-sm text-zinc-200 hover:bg-zinc-800">Save</button>
+    </div>
+    {{end}}
+  </div>
+  {{end}}
+</section>
+{{end}}
