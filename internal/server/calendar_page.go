@@ -20,6 +20,7 @@ import (
 func (s *Server) mountCalendarRoutes(r chi.Router) {
 	r.Get("/calendar", s.handleCalendarPage)
 	r.Get("/calendar/timezones", s.handleCalendarTimeZones)
+	r.Post("/calendar/display", s.handleCalendarDisplay)
 	r.Get("/calendar/events/new", s.handleCalendarNew)
 	r.Post("/calendar/events", s.handleCalendarSave)
 	r.Get("/calendar/events/{id}", s.handleCalendarEvent)
@@ -134,6 +135,7 @@ type calendarPageView struct {
 	Title, TimeZone, Error, Notice, EmptyMessage                string
 	BackURL, TodayURL, PreviousURL, NextURL, WeekURL, AgendaURL string
 	PreviousLabel, NextLabel, NewURL                            string
+	DisplayURL, PrimaryZoneLabel                                string
 	Hours                                                       []string
 	HourRows                                                    []calendarHourView
 	WeekHeight, SlotMinutes, HourPixels, FirstHour, ColumnCount int
@@ -349,6 +351,8 @@ func (q calendarQuery) occurrenceDate(allDay bool) (time.Time, bool) {
 
 func calendarNotice(notice string) string {
 	switch notice {
+	case "display-saved":
+		return "Display settings saved."
 	case "saved":
 		return "Event saved."
 	case "sent":
@@ -392,7 +396,7 @@ func calendarError(err error, fallback string) (int, string) {
 }
 
 func (s *Server) handleCalendarPage(w http.ResponseWriter, r *http.Request) {
-	s.renderCalendarPage(w, r, calendarQueryFor(r), nil, nil, false, http.StatusOK, "")
+	s.renderCalendarPage(w, r, s.calendarQueryFor(r), nil, nil, false, http.StatusOK, "")
 }
 
 func (s *Server) calendarEventFor(r *http.Request) (calendar.Event, error) {
@@ -404,7 +408,7 @@ func (s *Server) calendarEventFor(r *http.Request) (calendar.Event, error) {
 }
 
 func (s *Server) showCalendarEvent(w http.ResponseWriter, r *http.Request, confirmRemove bool) {
-	q := calendarQueryFor(r)
+	q := s.calendarQueryFor(r)
 	ev, err := s.calendarEventFor(r)
 	if err != nil {
 		status, problem := calendarError(err, "Couldn’t load this event.")
@@ -434,7 +438,7 @@ func (s *Server) handleCalendarRemove(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCalendarNew(w http.ResponseWriter, r *http.Request) {
-	q := calendarQueryFor(r)
+	q := s.calendarQueryFor(r)
 	ev := calendarSelection(q, r.URL.Query())
 	if source, err := s.calendar.DefaultCalendar(r.Context(), ""); err == nil && source.Writable {
 		ev.CalendarID = source.ID
@@ -444,7 +448,7 @@ func (s *Server) handleCalendarNew(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCalendarEdit(w http.ResponseWriter, r *http.Request) {
-	q := calendarQueryFor(r)
+	q := s.calendarQueryFor(r)
 	ev, err := s.calendarEventFor(r)
 	if err != nil {
 		status, problem := calendarError(err, "Couldn’t open this event for editing.")
@@ -606,7 +610,7 @@ func calendarGuestAddresses(raw string) ([]string, error) {
 }
 
 func (s *Server) handleCalendarSave(w http.ResponseWriter, r *http.Request) {
-	q := calendarQueryFor(r)
+	q := s.calendarQueryFor(r)
 	var existing calendar.Event
 	if chi.URLParam(r, "id") != "" {
 		var err error
@@ -673,7 +677,7 @@ func (s *Server) redirectCalendarEvent(w http.ResponseWriter, r *http.Request, q
 }
 
 func (s *Server) handleCalendarDelete(w http.ResponseWriter, r *http.Request) {
-	q := calendarQueryFor(r)
+	q := s.calendarQueryFor(r)
 	ev, err := s.calendarEventFor(r)
 	if err != nil {
 		status, problem := calendarError(err, "Couldn’t load this event.")
@@ -698,7 +702,7 @@ func (s *Server) handleCalendarDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCalendarNotify(w http.ResponseWriter, r *http.Request) {
-	q := calendarQueryFor(r)
+	q := s.calendarQueryFor(r)
 	ev, err := s.calendarEventFor(r)
 	if err != nil {
 		status, problem := calendarError(err, "Couldn’t load this event.")
@@ -736,7 +740,7 @@ func (s *Server) handleCalendarNotify(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCalendarRespond(w http.ResponseWriter, r *http.Request) {
-	q := calendarQueryFor(r)
+	q := s.calendarQueryFor(r)
 	ev, err := s.calendarEventFor(r)
 	if err != nil {
 		status, problem := calendarError(err, "Couldn’t load this event.")
@@ -766,7 +770,7 @@ func (s *Server) handleCalendarRespond(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCalendarPendingResponse(w http.ResponseWriter, r *http.Request) {
-	q := calendarQueryFor(r)
+	q := s.calendarQueryFor(r)
 	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	if err != nil || id <= 0 {
 		http.NotFound(w, r)

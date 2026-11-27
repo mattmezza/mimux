@@ -30,7 +30,7 @@ func TestCalendarViewRangesAndNavigation(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.layout, func(t *testing.T) {
 			q := calendarQueryFor(httptest.NewRequest(http.MethodGet, "/calendar?date=2026-11-27&view="+tt.layout+
-				"&timezone=Pacific%2FAuckland&secondary_timezone=America%2FNew_York&secondary_timezone=America%2FNew_York&secondary_timezone=x&density=10&filter=1&source=3&source=3", nil))
+				"&timezone=Pacific%2FAuckland&secondary_timezone=America%2FNew_York&secondary_timezone=America%2FNew_York&secondary_timezone=x&density=10&filter=1&source=3&source=3", nil), calendarDisplayPreferences{})
 			layout := calendarLayoutFor(q.Layout)
 			visible := layout.visible(q.Date)
 			if got := visible.Start.Format(time.DateOnly); got != tt.start {
@@ -62,18 +62,18 @@ func TestCalendarViewRangesAndNavigation(t *testing.T) {
 			}
 		})
 	}
-	q := calendarQueryFor(httptest.NewRequest(http.MethodGet, "/calendar?date=2024-01-31&view=month", nil))
+	q := calendarQueryFor(httptest.NewRequest(http.MethodGet, "/calendar?date=2024-01-31&view=month", nil), calendarDisplayPreferences{})
 	if got := calendarLayoutFor(q.Layout).advance(q.Date, 1).Format(time.DateOnly); got != "2024-02-29" {
 		t.Errorf("month navigation from the 31st = %s", got)
 	}
-	q = calendarQueryFor(httptest.NewRequest(http.MethodGet, "/calendar?view=invalid&density=11", nil))
+	q = calendarQueryFor(httptest.NewRequest(http.MethodGet, "/calendar?view=invalid&density=11", nil), calendarDisplayPreferences{})
 	if q.Layout != "week" || q.Density != 30 {
 		t.Fatalf("invalid query fell through to %+v", q)
 	}
 }
 
 func TestCalendarMonthAndYearRespectCivilDates(t *testing.T) {
-	q := calendarQueryFor(httptest.NewRequest(http.MethodGet, "/calendar?date=2024-02-29&view=year&timezone=America%2FNew_York", nil))
+	q := calendarQueryFor(httptest.NewRequest(http.MethodGet, "/calendar?date=2024-02-29&view=year&timezone=America%2FNew_York", nil), calendarDisplayPreferences{})
 	civil, _ := parseCalendarDate("2024-02-29")
 	loc := q.displayLocation()
 	events := []calendar.Event{
@@ -112,7 +112,7 @@ func TestCalendarMonthAndYearRespectCivilDates(t *testing.T) {
 
 func TestCalendarSelectionsAndTimeScalesAcrossDST(t *testing.T) {
 	q := calendarQueryFor(httptest.NewRequest(http.MethodGet, "/calendar?date=2026-03-29&view=day&timezone=Europe%2FZurich"+
-		"&secondary_timezone=Asia%2FKathmandu&density=15", nil))
+		"&secondary_timezone=Asia%2FKathmandu&density=15", nil), calendarDisplayPreferences{})
 	_, hours := calendarHours(calendarLayoutFor("day").visible(q.Date), q)
 	if got := hours[2].Secondary[0]; got != "" {
 		t.Errorf("secondary zone should have no converted time for the skipped hour, got %q", got)

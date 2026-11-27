@@ -19,15 +19,16 @@ const calendarDefaultDensity = 30
 const calendarMaxSecondaryZones = 3
 
 type calendarQuery struct {
-	Date           time.Time // UTC midnight represents the selected civil date.
-	Layout         string
-	TimeZone       string
-	SecondaryZones []string
-	Density        int
-	Sources        []int64
-	Filtered       bool
-	Occurrence     string
-	location       *time.Location
+	Date            time.Time // UTC midnight represents the selected civil date.
+	Layout          string
+	TimeZone        string
+	SecondaryZones  []string
+	Density         int
+	Sources         []int64
+	Filtered        bool
+	DisplayOverride bool
+	Occurrence      string
+	location        *time.Location
 }
 
 type calendarLayout struct {
@@ -58,35 +59,18 @@ func calendarLayoutFor(value string) calendarLayout {
 	return calendarWeekLayout
 }
 
-func calendarQueryFor(r *http.Request) calendarQuery {
+func calendarQueryFor(r *http.Request, display calendarDisplayPreferences) calendarQuery {
 	values := r.URL.Query()
-	loc := time.Local
 	q := calendarQuery{
 		Layout: calendarLayoutFor(values.Get("view")).ID, Filtered: values.Get("filter") == "1",
-		Density: calendarDefaultDensity,
+		DisplayOverride: values.Has("timezone") || values.Has("secondary_timezone") || values.Has("density"),
 	}
-	if zone, ok := calendarLocation(values.Get("timezone")); ok && zone != time.Local {
-		q.TimeZone, loc = zone.String(), zone
-	}
-	q.location = loc
+	q.setDisplay(calendarDisplayFromValues(values, display))
 	date, ok := parseCalendarDate(values.Get("date"))
 	if !ok {
-		date = calendarCivil(time.Now().In(loc))
+		date = calendarCivil(time.Now().In(q.displayLocation()))
 	}
 	q.Date = date
-	for _, raw := range values["secondary_timezone"] {
-		zone, ok := calendarLocation(raw)
-		if !ok || zone.String() == loc.String() || slices.Contains(q.SecondaryZones, zone.String()) {
-			continue
-		}
-		q.SecondaryZones = append(q.SecondaryZones, zone.String())
-		if len(q.SecondaryZones) == calendarMaxSecondaryZones {
-			break
-		}
-	}
-	if density, err := strconv.Atoi(values.Get("density")); err == nil {
-		q.Density = validCalendarDensity(density)
-	}
 	if occurrence, err := strconv.ParseInt(values.Get("occurrence"), 10, 64); err == nil {
 		q.Occurrence = strconv.FormatInt(occurrence, 10)
 	}
@@ -137,14 +121,15 @@ func (q calendarQuery) path(path string, extra ...string) string {
 	if q.Layout != "" && q.Layout != "week" {
 		values.Set("view", q.Layout)
 	}
-	if q.TimeZone != "" {
+	if q.DisplayOverride {
 		values.Set("timezone", q.TimeZone)
-	}
-	for _, zone := range q.SecondaryZones {
-		values.Add("secondary_timezone", zone)
-	}
-	if density := validCalendarDensity(q.Density); density != calendarDefaultDensity {
-		values.Set("density", strconv.Itoa(density))
+		values.Set("density", strconv.Itoa(q.Density))
+		if len(q.SecondaryZones) == 0 {
+			values.Set("secondary_timezone", "")
+		}
+		for _, zone := range q.SecondaryZones {
+			values.Add("secondary_timezone", zone)
+		}
 	}
 	if q.Filtered {
 		values.Set("filter", "1")
@@ -319,14 +304,16 @@ func (q calendarQuery) applyView(view *calendarPageView, layout calendarLayout, 
 	loc := q.displayLocation()
 	view.Title = layout.title(q.Date, visible)
 	view.TimeZone = loc.String()
+	view.PrimaryZoneLabel = calendarZoneShortLabel(view.TimeZone)
 	if loc == time.Local {
 		_, offset := calendarDateBoundary(q.Date, loc).Zone()
 		view.TimeZone = time.Unix(0, 0).In(time.FixedZone("", offset)).Format("UTC-07:00")
 	}
 	for _, id := range q.SecondaryZones {
-		view.SecondaryZones = append(view.SecondaryZones, calendarZoneChoice{ID: id, Label: calendarZoneLabel(id)})
+		view.SecondaryZones = append(view.SecondaryZones, calendarZoneChoice{ID: id, Label: calendarZoneLabel(id), ShortLabel: calendarZoneShortLabel(id)})
 	}
 	view.BackURL = q.path("/calendar")
+	view.DisplayURL = q.path("/calendar/display")
 	view.TodayURL = q.forDate(time.Now().In(loc)).path("/calendar")
 	view.PreviousURL = q.forDate(layout.advance(q.Date, -1)).path("/calendar")
 	view.NextURL = q.forDate(layout.advance(q.Date, 1)).path("/calendar")

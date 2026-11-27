@@ -21,8 +21,9 @@ var calendarZones = strings.Fields(calendarZoneNames)
 var calendarZonePunctuation = strings.NewReplacer("_", " ", "/", " ")
 
 type calendarZoneChoice struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
+	ID         string `json:"id"`
+	Label      string `json:"label"`
+	ShortLabel string `json:"-"`
 }
 
 func calendarLocation(id string) (*time.Location, bool) {
@@ -42,6 +43,10 @@ func calendarZoneLabel(id string) string {
 		return "Server time"
 	}
 	return strings.ReplaceAll(id, "_", " ")
+}
+
+func calendarZoneShortLabel(id string) string {
+	return strings.ReplaceAll(id[strings.LastIndex(id, "/")+1:], "_", " ")
 }
 
 func calendarZoneSearchText(input string) string {
