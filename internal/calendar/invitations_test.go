@@ -149,3 +149,80 @@ func TestCalendarMailRetriesOnlyDefiniteFailures(t *testing.T) {
 		t.Fatalf("retry changed the payload or sent an extra message: %+v", m.sent)
 	}
 }
+
+func TestCalendarInboxTracksUpdatesAndCancellation(t *testing.T) {
+	ctx := t.Context()
+	m := &calendarTestMail{data: map[int64]string{}}
+	s := newCalendarTest(t, m)
+	st := s.store
+	folder, err := st.UpsertFolder("work", "Inbox", "inbox", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	stamp := func(t time.Time) string { return t.Format("20060102T150405Z") }
+	request := strings.NewReplacer("20261126T123000Z", stamp(now),
+		"20261127T123000Z", stamp(now.Add(24*time.Hour)),
+		"20261127T130000Z", stamp(now.Add(25*time.Hour))).Replace(meetingRequest)
+	seed := func(uid uint32, data string) *store.Message {
+		t.Helper()
+		if err := st.UpsertMessage(&store.Message{Account: "work", FolderID: folder, UID: uid,
+			FromAddress: "host@example.net", Date: now, StructureUnknown: true}); err != nil {
+			t.Fatal(err)
+		}
+		msg, err := st.MessageByFolderUID(folder, uid)
+		if err != nil || msg == nil {
+			t.Fatalf("message %d: %+v, %v", uid, msg, err)
+		}
+		m.data[msg.ID] = data
+		if err := st.SetMessageStructure(folder, uid, false, "", true); err != nil {
+			t.Fatal(err)
+		}
+		return msg
+	}
+	wantPending := func(expected ...int64) {
+		t.Helper()
+		pending, err := s.PendingInvitations(ctx)
+		if err != nil || len(pending) != len(expected) {
+			t.Fatalf("pending = %+v, err = %v, want IDs %v", pending, err, expected)
+		}
+		for i, id := range expected {
+			if pending[i].MessageID != id {
+				t.Fatalf("pending invitation %d = %+v, want message %d", i, pending[i], id)
+			}
+		}
+	}
+	msg := seed(1, request)
+	seed(2, request)
+	s.pollCalendarMail(ctx)
+	wantPending(msg.ID)
+	event, err := s.RespondToMessage(ctx, msg, "maybe")
+	if err != nil || event.Response != "tentative" {
+		t.Fatalf("response = %+v, %v", event, err)
+	}
+	wantPending()
+
+	update := strings.NewReplacer(stamp(now), stamp(now.Add(time.Second)), "SUMMARY:Planning", "SUMMARY:Planning update").Replace(request)
+	updated := seed(3, update)
+	s.pollCalendarMail(ctx)
+	wantPending(updated.ID)
+	linked, err := s.Event(ctx, event.ID)
+	if err != nil || linked.Title != "Planning update" || linked.Response != "" {
+		t.Fatalf("updated event = %+v, %v", linked, err)
+	}
+	if _, err := s.RespondToMessage(ctx, msg, "accepted"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("stale response = %v, want conflict", err)
+	}
+
+	cancellation := strings.NewReplacer("METHOD:REQUEST", "METHOD:CANCEL", stamp(now.Add(time.Second)), stamp(now.Add(2*time.Second))).Replace(update)
+	seed(4, cancellation)
+	s.pollCalendarMail(ctx)
+	wantPending()
+	linked, err = s.Event(ctx, event.ID)
+	if err != nil || !linked.Cancelled {
+		t.Fatalf("cancelled event = %+v, %v", linked, err)
+	}
+	if _, err := s.RespondToMessage(ctx, updated, "accepted"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("cancelled response = %v, want conflict", err)
+	}
+}

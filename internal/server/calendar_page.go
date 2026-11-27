@@ -30,6 +30,7 @@ func (s *Server) mountCalendarRoutes(r chi.Router) {
 	r.Post("/calendar/events/{id}/remove", s.handleCalendarDelete)
 	r.Post("/calendar/events/{id}/respond", s.handleCalendarRespond)
 	r.Post("/calendar/events/{id}/notify", s.handleCalendarNotify)
+	r.Post("/calendar/invitations/{id}/respond", s.handleCalendarPendingResponse)
 	r.Get("/messages/{id}/invite", s.handleInvite)
 	r.Post("/messages/{id}/rsvp", s.handleRSVP)
 	r.Post("/messages/{id}/calendar-copy", s.handleCalendarCopy)
@@ -177,11 +178,16 @@ type calendarDetail struct {
 	ReadOnly                    bool
 }
 
+type calendarPendingCard struct {
+	Title, When, Organizer, RespondURL, MailURL string
+}
+
 type calendarPageView struct {
 	Query                                                       calendarQuery
 	Days                                                        []calendarDayView
 	Sources                                                     []calendarSourceView
 	Identities                                                  []calendarIdentityView
+	Invitations                                                 []calendarPendingCard
 	Event                                                       *calendarDetail
 	Editor                                                      *calendarEditor
 	Title, TimeZone, Error, Notice                              string
@@ -190,6 +196,7 @@ type calendarPageView struct {
 	Hours                                                       []string
 	WeekHeight                                                  int
 	HasEvents, HasAllDay, CanCreate                             bool
+	MoreInvitations                                             bool
 }
 
 func calendarStatus(event calendar.Event) string {
@@ -376,6 +383,25 @@ func (s *Server) renderCalendarPage(w http.ResponseWriter, r *http.Request, q ca
 	view.Sources, byID = calendarSources(cals, q)
 	for _, source := range view.Sources {
 		view.CanCreate = view.CanCreate || source.Writable
+	}
+	if ev == nil && editor == nil {
+		pending, err := s.calendar.PendingInvitations(r.Context())
+		if err == nil {
+			const limit = 25
+			view.MoreInvitations = len(pending) > limit
+			for _, invitation := range pending[:min(len(pending), limit)] {
+				title := invitation.Title
+				if title == "" {
+					title = "Untitled invitation"
+				}
+				view.Invitations = append(view.Invitations, calendarPendingCard{
+					Title: title, When: calendarEventTime(invitation.Event, q.Date.Location(), true),
+					Organizer:  invitation.Organizer,
+					RespondURL: q.path(fmt.Sprintf("/calendar/invitations/%d/respond", invitation.MessageID)),
+					MailURL:    fmt.Sprintf("/?t=%d&src=%d", invitation.MessageID, invitation.FolderID),
+				})
+			}
+		}
 	}
 	for _, id := range identities(s.accounts()) {
 		if id.Address != "" {
@@ -820,15 +846,47 @@ func (s *Server) handleCalendarRespond(w http.ResponseWriter, r *http.Request) {
 		s.renderCalendarPage(w, r, q, &ev, nil, false, status, problem)
 		return
 	}
-	switch saved.ScheduleStatus {
-	case "pending":
-		response = "response-pending"
-	case "failed":
-		response = "response-failed"
-	case "uncertain":
-		response = "response-uncertain"
+	s.redirectCalendarEvent(w, r, q, saved, calendarResponseNotice(saved, response))
+}
+
+func (s *Server) handleCalendarPendingResponse(w http.ResponseWriter, r *http.Request) {
+	q := calendarQueryFor(r)
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil || id <= 0 {
+		http.NotFound(w, r)
+		return
 	}
-	s.redirectCalendarEvent(w, r, q, saved, response)
+	msg, err := s.store.MessageByID(id)
+	if err == nil && msg == nil {
+		err = calendar.ErrNotFound
+	}
+	response := calendarResponse(r.PostFormValue("response"))
+	if response == "" {
+		s.renderCalendarPage(w, r, q, nil, nil, false, http.StatusUnprocessableEntity, "Choose Accept, Maybe, or Decline.")
+		return
+	}
+	var saved calendar.Event
+	if err == nil {
+		saved, err = s.calendar.RespondToMessage(r.Context(), msg, response)
+	}
+	if err != nil {
+		status, problem := calendarError(err, "Couldn’t respond to this invitation.")
+		s.renderCalendarPage(w, r, q, nil, nil, false, status, problem)
+		return
+	}
+	s.redirectCalendarEvent(w, r, q, saved, calendarResponseNotice(saved, response))
+}
+
+func calendarResponseNotice(event calendar.Event, response string) string {
+	switch event.ScheduleStatus {
+	case "pending":
+		return "response-pending"
+	case "failed":
+		return "response-failed"
+	case "uncertain":
+		return "response-uncertain"
+	}
+	return response
 }
 
 func staleCalendarForm(r *http.Request, event calendar.Event) bool {

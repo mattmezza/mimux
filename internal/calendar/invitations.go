@@ -50,10 +50,11 @@ func (s *Service) readInvitation(ctx context.Context, msg *store.Message) (invit
 			continue
 		}
 		addr := matchedAttendee(c, account)
-		if inv.component == nil || inv.attendee == "" && addr != "" {
+		master := c.Props.Get(ical.PropRecurrenceID) == nil
+		if inv.component == nil || addr != "" && (inv.attendee == "" || master) {
 			inv.component, inv.attendee = c, addr
 		}
-		if addr != "" && c.Props.Get(ical.PropRecurrenceID) == nil {
+		if addr != "" && master {
 			break
 		}
 	}
@@ -147,15 +148,18 @@ func (s *Service) refreshInvitation(ctx context.Context, r entry, inv invitation
 		return 0, err
 	}
 	prior := eventComponent(cal, inv.key.uid, inv.key.recurrence)
-	if prior != nil && (sequence(prior) > sequence(inv.component) ||
-		inv.method == "REQUEST" && sequence(prior) == sequence(inv.component)) {
-		return 0, nil
+	if prior != nil {
+		if newerInvitation(prior, inv.component) || !newerInvitation(inv.component, prior) &&
+			(inv.method == "REQUEST" || eventView(prior).Cancelled) {
+			return 0, nil
+		}
 	}
 	if prior == nil && sequence(old) > sequence(inv.component) {
 		return 0, nil
 	}
 	incoming := ical.NewComponent(ical.CompEvent)
 	incoming.Props = cloneProps(inv.component.Props)
+	incoming.Children = inv.component.Children
 	if inv.method == "CANCEL" {
 		original := prior
 		if original == nil {
@@ -235,6 +239,11 @@ func (s *Service) RespondToMessage(ctx context.Context, msg *store.Message, resp
 	}
 	s.mutations.Lock()
 	defer s.mutations.Unlock()
+	if cancelled, err := s.cancellationReceived(ctx, inv); err != nil {
+		return Event{}, err
+	} else if cancelled {
+		return Event{}, ErrConflict
+	}
 	r, err := s.locateInvitation(ctx, inv)
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return Event{}, err
@@ -244,10 +253,9 @@ func (s *Service) RespondToMessage(ctx context.Context, msg *store.Message, resp
 		if err != nil {
 			return Event{}, err
 		}
-		if inv.key.recurrence == r.recurrence && (sequence(c) > sequence(inv.component) || eventView(c).Cancelled) {
-			if sequence(c) >= sequence(inv.component) {
-				return Event{}, ErrConflict
-			}
+		if inv.key.recurrence == r.recurrence && (newerInvitation(c, inv.component) ||
+			eventView(c).Cancelled && !newerInvitation(inv.component, c)) {
+			return Event{}, ErrConflict
 		}
 	}
 	return s.respondInvitation(ctx, inv, r, response)
@@ -322,7 +330,7 @@ func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry
 		cal = newCalendar()
 	}
 	native := component != nil && r.providerManaged(component, inv.attendee)
-	sameSequence := component != nil && sequence(component) == sequence(inv.component)
+	sameSequence := component != nil && sequence(component) == sequence(inv.component) && !newerInvitation(inv.component, component)
 	var existingResponse string
 	if component != nil {
 		if p := attendeeProp(component, inv.attendee); p != nil {
@@ -334,6 +342,9 @@ func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry
 			if err := s.retryLatestScheduling(ctx, r.id); err != nil {
 				return Event{}, err
 			}
+		}
+		if err := clearPendingInvitation(ctx, s.store.DB, inv); err != nil {
+			return Event{}, err
 		}
 		return s.Event(ctx, r.id)
 	}
@@ -409,6 +420,9 @@ func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry
 				return Event{}, err
 			}
 		}
+	}
+	if err := clearPendingInvitation(ctx, tx, inv); err != nil {
+		return Event{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return Event{}, err

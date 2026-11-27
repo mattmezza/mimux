@@ -87,6 +87,7 @@ func New(st *store.Store, mail mailer) *Service {
 func (s *Service) Start(ctx context.Context) {
 	s.startScheduler(ctx)
 	s.startSync(ctx)
+	s.startCalendarMail(ctx)
 }
 
 type source struct {

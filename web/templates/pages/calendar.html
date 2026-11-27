@@ -36,6 +36,34 @@
       {{if $p.Error}}<p role="alert" class="calendar-feedback border-red-400/40 text-red-400">{{$p.Error}}</p>{{end}}
       {{if $p.Notice}}<p role="status" class="calendar-feedback text-zinc-200">{{$p.Notice}}</p>{{end}}
 
+      {{if $p.Invitations}}
+      <details class="mb-3 rounded-md border border-zinc-800 px-3">
+        <summary class="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium text-zinc-100">
+          Invitations <span class="text-zinc-400">{{len $p.Invitations}}{{if $p.MoreInvitations}}+{{end}}</span>
+        </summary>
+        <ul class="divide-y divide-zinc-800">
+          {{range $p.Invitations}}
+          <li class="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800 py-2">
+            <div class="min-w-0">
+              <h2 class="break-words text-sm font-medium text-zinc-100">{{.Title}}</h2>
+              <p class="text-sm text-zinc-300">{{.When}}</p>
+              <p class="break-all text-xs text-zinc-400">{{.Organizer}}</p>
+            </div>
+            <div class="calendar-actions">
+              <form action="{{.RespondURL}}" method="post" class="calendar-actions">
+                <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+                <button class="calendar-control" name="response" value="accepted">Accept</button>
+                <button class="calendar-control" name="response" value="tentative">Maybe</button>
+                <button class="calendar-control" name="response" value="declined">Decline</button>
+              </form>
+              <a class="calendar-control" href="{{.MailURL}}">View email</a>
+            </div>
+          </li>
+          {{end}}
+        </ul>
+      </details>
+      {{end}}
+
       <div class="calendar-layout{{if or $p.Editor $p.Event}} calendar-has-pane{{end}}">
         <aside class="calendar-sources" aria-label="Calendars">
           <details data-calendar-sources>

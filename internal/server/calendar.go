@@ -98,6 +98,19 @@ func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf strin
 		return v
 	}
 	ev := inv.Events[0]
+	addresses := s.accountEmails(msg.Account)
+	for _, candidate := range inv.Events {
+		if candidate.UID == "" {
+			continue
+		}
+		_, matched := candidate.MatchAttendee(addresses)
+		if _, previousMatched := ev.MatchAttendee(addresses); ev.UID == "" || matched && (!previousMatched || !candidate.Exception) {
+			ev = candidate
+		}
+		if matched && !candidate.Exception {
+			break
+		}
+	}
 	ctx := r.Context()
 	v.HasCard = true
 	v.MoreCount = len(inv.Events) - 1
@@ -144,7 +157,7 @@ func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf strin
 	v.AttendeeCount = len(v.Attendees)
 
 	// The user's own attendee entry + any recorded response.
-	attendee, matched := ev.MatchAttendee(s.accountEmails(msg.Account))
+	attendee, matched := ev.MatchAttendee(addresses)
 	rsvp, hasRSVP, _ := s.store.GetRSVP(msg.Account, ev.UID)
 
 	v.Cancelled = inv.Method == "CANCEL" || ev.Cancelled
@@ -166,6 +179,10 @@ func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf strin
 		v.OpenURL = invitationCalendarURL(matching)
 		v.MyStatus = calendarResponse(matching.Response)
 		v.Delivery = matching.ScheduleStatus
+		if matching.Cancelled {
+			v.Cancelled, v.ShowButtons = true, false
+			v.StatusStrip = "This event was cancelled"
+		}
 	}
 	if copy, err := s.calendar.MessageCopy(ctx, msg.ID); err == nil {
 		v.CopyURL = invitationCalendarURL(copy)

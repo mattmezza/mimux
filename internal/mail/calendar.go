@@ -45,6 +45,7 @@ type CalEvent struct {
 	Organizer   CalPerson
 	Attendees   []CalAttendee
 	Recurrence  string // human summary, e.g. "Weekly on Tuesday" ("" if none)
+	Exception   bool   // VEVENT addresses one occurrence of a series
 	Cancelled   bool   // STATUS:CANCELLED on the event itself
 }
 
@@ -142,6 +143,7 @@ func parseEvent(ev *ical.Event) CalEvent {
 		Description: propText(ev.Props, ical.PropDescription),
 		Location:    propText(ev.Props, ical.PropLocation),
 	}
+	out.Exception = ev.Props.Get(ical.PropRecurrenceID) != nil
 	if seq := ev.Props.Get(ical.PropSequence); seq != nil {
 		out.Sequence, _ = strconv.Atoi(strings.TrimSpace(seq.Value))
 	}

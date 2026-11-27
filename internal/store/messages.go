@@ -125,9 +125,26 @@ func (s *Store) SetStructureRetry(folderID int64, uid uint32, next time.Time) er
 	return err
 }
 
-func (s *Store) SetMessageStructure(folderID int64, uid uint32, attachment bool, snippet string) error {
-	_, err := s.DB.Exec(`UPDATE messages SET structure_known=1, structure_retry='', has_attachment=?, snippet=CASE WHEN ?='' THEN snippet ELSE ? END WHERE folder_id=? AND uid=?`, b2i(attachment), snippet, snippet, folderID, uid)
-	return err
+func (s *Store) SetMessageStructure(folderID int64, uid uint32, attachment bool, snippet string, calendarCandidate bool) error {
+	const update = `UPDATE messages SET structure_known=1, structure_retry='', has_attachment=?, snippet=CASE WHEN ?='' THEN snippet ELSE ? END WHERE folder_id=? AND uid=?`
+	if !calendarCandidate {
+		_, err := s.DB.Exec(update, b2i(attachment), snippet, snippet, folderID, uid)
+		return err
+	}
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(update, b2i(attachment), snippet, snippet, folderID, uid); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO calendar_mail(message_id)
+		SELECT id FROM messages WHERE folder_id=? AND uid=? AND size <= 8388608 AND unixepoch(date) >= unixepoch()-45*86400
+		ON CONFLICT(message_id) DO NOTHING`, folderID, uid); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) MessageByID(id int64) (*Message, error) {

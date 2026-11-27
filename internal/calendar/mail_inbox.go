@@ -1,0 +1,233 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package calendar
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"log/slog"
+	"time"
+
+	"github.com/emersion/go-ical"
+)
+
+type PendingInvitation struct {
+	MessageID, FolderID int64
+	Event
+}
+
+func (s *Service) PendingInvitations(ctx context.Context) ([]PendingInvitation, error) {
+	rows, err := s.store.DB.QueryContext(ctx, `SELECT m.id,m.folder_id,i.title,i.organizer,i.starts,i.ends,i.all_day
+		FROM calendar_mail i JOIN messages m ON m.id=i.message_id
+		WHERE i.state='pending' AND i.ends >= unixepoch()-86400
+		ORDER BY i.starts,i.message_id LIMIT 26`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var invitations []PendingInvitation
+	for rows.Next() {
+		var inv PendingInvitation
+		var start, end int64
+		if err := rows.Scan(&inv.MessageID, &inv.FolderID, &inv.Title, &inv.Organizer, &start, &end, &inv.AllDay); err != nil {
+			return nil, err
+		}
+		inv.Start, inv.End = time.Unix(start, 0).UTC(), time.Unix(end, 0).UTC()
+		invitations = append(invitations, inv)
+	}
+	return invitations, rows.Err()
+}
+
+func (s *Service) startCalendarMail(ctx context.Context) {
+	if s.mail == nil {
+		return
+	}
+	go func() {
+		ticker := time.NewTicker(10 * time.Second)
+		defer ticker.Stop()
+		for ctx.Err() == nil {
+			s.pollCalendarMail(ctx)
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+}
+
+func (s *Service) pollCalendarMail(ctx context.Context) {
+	rows, err := s.store.DB.QueryContext(ctx, `SELECT message_id FROM calendar_mail
+		WHERE state='queued' AND next_attempt <= unixepoch() ORDER BY next_attempt,message_id LIMIT 16`)
+	if err != nil {
+		if ctx.Err() == nil {
+			slog.Warn("calendar mail queue", "err", err)
+		}
+		return
+	}
+	var pending []int64
+	for rows.Next() {
+		var id int64
+		if err = rows.Scan(&id); err != nil {
+			break
+		}
+		pending = append(pending, id)
+	}
+	if err == nil {
+		err = rows.Err()
+	}
+	_ = rows.Close()
+	if err != nil {
+		if ctx.Err() == nil {
+			slog.Warn("read calendar mail queue", "err", err)
+		}
+		return
+	}
+	for _, id := range pending {
+		if ctx.Err() != nil {
+			return
+		}
+		messageCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		err := s.processCalendarMail(messageCtx, id)
+		cancel()
+		if err != nil && ctx.Err() == nil {
+			_, retryErr := s.store.DB.ExecContext(ctx, `UPDATE calendar_mail
+				SET attempts=attempts+1,next_attempt=unixepoch()+60*(1 << min(attempts,6)),
+				    state=CASE WHEN attempts >= 5 THEN 'done' ELSE 'queued' END
+				WHERE message_id=? AND state='queued'`, id)
+			if retryErr != nil {
+				slog.Warn("reschedule calendar mail", "message", id, "err", retryErr)
+			}
+		}
+	}
+}
+
+func (s *Service) processCalendarMail(ctx context.Context, id int64) error {
+	msg, err := s.store.MessageByID(id)
+	if err != nil || msg == nil {
+		return err
+	}
+	inv, err := s.readInvitation(ctx, msg)
+	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrInvalid) {
+		return s.completeCalendarMail(ctx, id)
+	}
+	if err != nil {
+		return err
+	}
+	if !inv.canReply() && inv.method != "CANCEL" {
+		return s.completeCalendarMail(ctx, id)
+	}
+	organizer := inviter(inv.component)
+	if organizer == "" || inv.method == "CANCEL" && organizer != mailbox(msg.FromAddress) {
+		return s.completeCalendarMail(ctx, id)
+	}
+	s.mutations.Lock()
+	defer s.mutations.Unlock()
+	state := "done"
+	match, err := s.locateInvitation(ctx, inv)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	if inv.canReply() {
+		switch {
+		case match.id == 0:
+			state = "pending"
+		default:
+			_, c, err := match.calendarData()
+			if err != nil {
+				return err
+			}
+			reply := attendeeProp(c, inv.attendee)
+			var response string
+			if reply != nil {
+				response, _ = normalizeResponse(reply.Params.Get(ical.ParamParticipationStatus))
+			}
+			if newerInvitation(inv.component, c) || !newerInvitation(c, inv.component) &&
+				(match.recurrence != inv.key.recurrence || match.response == "" && response == "" && !eventView(c).Cancelled) {
+				state = "pending"
+			}
+		}
+	}
+	if match.kind == "local" && organizer == mailbox(msg.FromAddress) {
+		if _, err := s.refreshInvitation(ctx, match, inv); err != nil {
+			return err
+		}
+	}
+	return s.indexCalendarMail(ctx, inv, organizer, state)
+}
+
+func (s *Service) completeCalendarMail(ctx context.Context, id int64) error {
+	_, err := s.store.DB.ExecContext(ctx, "UPDATE calendar_mail SET state='done' WHERE message_id=?", id)
+	return err
+}
+
+func invitationStamp(c *ical.Component) int64 {
+	t, err := parseTime(c.Props.Get(ical.PropDateTimeStamp), time.UTC)
+	if err != nil {
+		return 0
+	}
+	return t.Unix()
+}
+
+func newerInvitation(a, b *ical.Component) bool {
+	return sequence(a) > sequence(b) || sequence(a) == sequence(b) && invitationStamp(a) > invitationStamp(b)
+}
+
+func (s *Service) indexCalendarMail(ctx context.Context, inv invitation, organizer, state string) error {
+	ev := eventView(inv.component)
+	if state == "pending" && (ev.Start.IsZero() || ev.End.IsZero()) {
+		return s.completeCalendarMail(ctx, inv.messageID)
+	}
+	n, stamp := sequence(inv.component), invitationStamp(inv.component)
+	tx, err := s.store.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var alreadySeen bool
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM calendar_mail WHERE message_id<>? AND account=? AND uid=?
+		AND recurrence_id=? AND organizer=? AND (sequence>? OR (sequence=? AND stamp>=?)))`,
+		inv.messageID, inv.account, inv.key.uid, inv.key.recurrence, organizer, n, n, stamp).Scan(&alreadySeen)
+	if err != nil {
+		return err
+	}
+	if alreadySeen && inv.method != "CANCEL" {
+		_, err = tx.ExecContext(ctx, "UPDATE calendar_mail SET state='done' WHERE message_id=?", inv.messageID)
+	} else {
+		if err := clearPendingInvitation(ctx, tx, inv); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE calendar_mail SET state=?, account=?, uid=?, recurrence_id=?, organizer=?, method=?,
+			sequence=?, stamp=?, title=?, starts=?, ends=?, all_day=? WHERE message_id=?`,
+			state, inv.account, inv.key.uid, inv.key.recurrence, organizer, inv.method, n, stamp,
+			ev.Title, ev.Start.Unix(), ev.End.Unix(), ev.AllDay, inv.messageID)
+	}
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+type calendarMailUpdater interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+func clearPendingInvitation(ctx context.Context, db calendarMailUpdater, inv invitation) error {
+	n := sequence(inv.component)
+	_, err := db.ExecContext(ctx, `UPDATE calendar_mail SET state='done'
+		WHERE state='pending' AND account=? AND uid=? AND (recurrence_id=? OR ?)
+		AND organizer=? AND (sequence<? OR (sequence=? AND stamp<=?))`,
+		inv.account, inv.key.uid, inv.key.recurrence, inv.method == "CANCEL" && inv.key.recurrence == "",
+		inviter(inv.component), n, n, invitationStamp(inv.component))
+	return err
+}
+
+func (s *Service) cancellationReceived(ctx context.Context, inv invitation) (bool, error) {
+	var cancelled bool
+	n := sequence(inv.component)
+	err := s.store.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM calendar_mail WHERE account=? AND uid=?
+		AND (recurrence_id=? OR recurrence_id='') AND organizer=? AND method='CANCEL'
+		AND (sequence>? OR (sequence=? AND stamp>=?)))`,
+		inv.account, inv.key.uid, inv.key.recurrence, inviter(inv.component), n, n, invitationStamp(inv.component)).Scan(&cancelled)
+	return cancelled, err
+}

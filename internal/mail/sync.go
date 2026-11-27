@@ -604,7 +604,19 @@ func (a *account) enrichStructureOn(c *imapclient.Client, f *store.Folder, uid u
 	if snippet != nil {
 		preview = partSnippet(snippet, data[0].BodyStructure)
 	}
-	return a.m.st.SetMessageStructure(f.ID, uid, hasAttachment(data[0].BodyStructure), preview)
+	structure := data[0].BodyStructure
+	return a.m.st.SetMessageStructure(f.ID, uid, hasAttachment(structure), preview, f.SpecialUse == "inbox" && hasCalendarPart(structure))
+}
+
+func hasCalendarPart(bs imap.BodyStructure) bool {
+	found := false
+	bs.Walk(func(_ []int, part imap.BodyStructure) bool {
+		if p, ok := part.(*imap.BodyStructureSinglePart); ok {
+			found = found || p.MediaType() == "text/calendar" || strings.HasSuffix(strings.ToLower(p.Filename()), ".ics")
+		}
+		return !found
+	})
+	return found
 }
 
 // fetchFlagChanges pulls \Seen/\Flagged/keyword changes since the stored
