@@ -1,0 +1,583 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package contacts
+
+import (
+	"context"
+	"database/sql"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"path"
+	"strings"
+	"time"
+
+	"github.com/emersion/go-webdav/carddav"
+
+	"github.com/mattmezza/mimux/internal/dav"
+)
+
+const contactRefreshInterval = 5 * time.Minute
+
+type Connection struct {
+	ID       int64
+	Name     string
+	ReadOnly bool
+}
+
+type ConnectionConfig struct {
+	Name, URL, Username, Password string
+	ReadOnly                      bool
+}
+
+type connectionRecord struct {
+	id int64
+	ConnectionConfig
+}
+
+func (s *Service) Connections(ctx context.Context) ([]Connection, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id,name,read_only FROM contact_connections ORDER BY name COLLATE NOCASE, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	result := []Connection{}
+	for rows.Next() {
+		var v Connection
+		if err := rows.Scan(&v.ID, &v.Name, &v.ReadOnly); err != nil {
+			return nil, err
+		}
+		result = append(result, v)
+	}
+	return result, rows.Err()
+}
+
+func (s *Service) connection(ctx context.Context, id int64) (connectionRecord, error) {
+	v := connectionRecord{id: id}
+	err := s.db.QueryRowContext(ctx, `SELECT name,url,username,password,read_only FROM contact_connections WHERE id=?`, id).
+		Scan(&v.Name, &v.URL, &v.Username, &v.Password, &v.ReadOnly)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrNotFound
+	}
+	return v, err
+}
+
+type remoteBookClient struct {
+	transport *dav.Client
+	carddav   *carddav.Client
+}
+
+func newRemoteBook(cfg ConnectionConfig) (remoteBookClient, error) {
+	transport, err := dav.NewClient(cfg.URL, cfg.Username, cfg.Password)
+	if err != nil {
+		return remoteBookClient{}, fmt.Errorf("%w: %s", ErrInvalid, err)
+	}
+	client, err := carddav.NewClient(transport, transport.Endpoint())
+	return remoteBookClient{transport: transport, carddav: client}, err
+}
+
+func (r remoteBookClient) discover(ctx context.Context) ([]carddav.AddressBook, error) {
+	// An explicit collection URL keeps its scope even if the credentials
+	// grant access to other collections through the principal.
+	endpoint, err := url.Parse(r.transport.Endpoint())
+	if err != nil {
+		return nil, err
+	}
+	direct, _ := r.carddav.FindAddressBooks(ctx, endpoint.Path)
+	for _, book := range direct {
+		if path.Clean(book.Path) == path.Clean(endpoint.Path) {
+			return []carddav.AddressBook{book}, nil
+		}
+	}
+	principal, err := r.carddav.FindCurrentUserPrincipal(ctx)
+	if err == nil {
+		if home, err := r.carddav.FindAddressBookHomeSet(ctx, principal); err == nil && home != "" {
+			books, err := r.carddav.FindAddressBooks(ctx, home)
+			if err == nil && len(books) > 0 {
+				return books, nil
+			}
+		}
+	}
+	if len(direct) > 0 {
+		return direct, nil
+	}
+	return nil, errors.New("couldn't find an address book at that CardDAV URL. Check the URL and credentials")
+}
+
+func (s *Service) Connect(ctx context.Context, cfg ConnectionConfig) (Connection, error) {
+	cfg.Name = strings.TrimSpace(cfg.Name)
+	cfg.URL = strings.TrimSpace(cfg.URL)
+	cfg.Username = strings.TrimSpace(cfg.Username)
+	if cfg.Name == "" || len(cfg.Name) > 120 || len(cfg.URL) > 4096 || len(cfg.Username) > 512 || len(cfg.Password) > 1024 {
+		return Connection{}, fmt.Errorf("%w: enter a name and valid CardDAV connection details", ErrInvalid)
+	}
+	remote, err := newRemoteBook(cfg)
+	if err != nil {
+		return Connection{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
+	defer cancel()
+	books, err := remote.discover(ctx)
+	if err != nil {
+		return Connection{}, err
+	}
+	s.mutations.Lock()
+	defer s.mutations.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Connection{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var id int64
+	err = tx.QueryRowContext(ctx, `INSERT INTO contact_connections (name,url,username,password,read_only) VALUES (?,?,?,?,?)
+		ON CONFLICT(url,username) DO UPDATE SET name=excluded.name,password=excluded.password,read_only=excluded.read_only
+		RETURNING id`, cfg.Name, cfg.URL, cfg.Username, cfg.Password, cfg.ReadOnly).Scan(&id)
+	if err != nil {
+		return Connection{}, err
+	}
+	if err := registerBooks(ctx, tx, connectionRecord{id: id, ConnectionConfig: cfg}, books); err != nil {
+		return Connection{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Connection{}, err
+	}
+	s.requestSync()
+	return Connection{ID: id, Name: cfg.Name, ReadOnly: cfg.ReadOnly}, nil
+}
+
+func registerBooks(ctx context.Context, tx *sql.Tx, connection connectionRecord, books []carddav.AddressBook) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE contact_books SET writable=0 WHERE connection_id=?`, connection.id); err != nil {
+		return err
+	}
+	for _, b := range books {
+		if b.Path == "" || !strings.HasPrefix(b.Path, "/") {
+			return errors.New("CardDAV returned an invalid address book path")
+		}
+		name := strings.TrimSpace(b.Name)
+		if name == "" {
+			name = path.Base(b.Path)
+		}
+		if name != connection.Name {
+			name = connection.Name + " · " + name
+		}
+		version := "3.0"
+		if !b.SupportsAddressData("text/vcard", "3.0") && b.SupportsAddressData("text/vcard", "4.0") {
+			version = "4.0"
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO contact_books
+			(connection_id,name,kind,writable,remote_path,vcard_version) VALUES (?,?,'carddav',?,?,?)
+			ON CONFLICT(connection_id,remote_path) DO UPDATE SET name=excluded.name,writable=excluded.writable,vcard_version=excluded.vcard_version`,
+			connection.id, name, !connection.ReadOnly && !b.ReadOnly, b.Path, version); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Service) Disconnect(ctx context.Context, id int64) error {
+	s.mutations.Lock()
+	defer s.mutations.Unlock()
+	result, err := s.db.ExecContext(ctx, `DELETE FROM contact_connections WHERE id=?`, id)
+	return affected(result, err)
+}
+
+// Start starts the single background address book worker. Connections are
+// mirrored at startup, when added, and on the periodic refresh.
+func (s *Service) Start(ctx context.Context) {
+	s.start.Do(func() {
+		go func() {
+			ticker := time.NewTicker(contactRefreshInterval)
+			defer ticker.Stop()
+			s.refreshAll(ctx)
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					s.refreshAll(ctx)
+				case <-s.refresh:
+					s.refreshAll(ctx)
+				}
+			}
+		}()
+	})
+}
+
+func (s *Service) requestSync() {
+	select {
+	case s.refresh <- struct{}{}:
+	default:
+	}
+}
+
+func (s *Service) refreshAll(ctx context.Context) {
+	connections, err := s.Connections(ctx)
+	if err != nil {
+		return
+	}
+	for _, c := range connections {
+		if ctx.Err() != nil {
+			return
+		}
+		_ = s.Sync(ctx, c.ID)
+	}
+}
+
+func (s *Service) Sync(ctx context.Context, id int64) error {
+	s.mutations.Lock()
+	defer s.mutations.Unlock()
+	connection, err := s.connection(ctx, id)
+	if err != nil {
+		return err
+	}
+	remote, err := newRemoteBook(connection.ConnectionConfig)
+	if err != nil {
+		return err
+	}
+	remoteCtx, cancel := context.WithTimeout(ctx, 75*time.Second)
+	defer cancel()
+	books, err := remote.discover(remoteCtx)
+	if err != nil {
+		if _, statusErr := s.db.ExecContext(ctx, `UPDATE contact_books SET sync_error=? WHERE connection_id=?`, "Couldn't reach the address book. Check the CardDAV connection.", id); statusErr != nil {
+			return statusErr
+		}
+		return err
+	}
+	if err := s.updateBooks(ctx, connection, books); err != nil {
+		return err
+	}
+	var syncErr error
+	for _, book := range books {
+		b, err := scanBook(s.db.QueryRowContext(ctx, `SELECT `+bookColumns+` FROM contact_books WHERE connection_id=? AND remote_path=?`, id, book.Path))
+		if err == nil {
+			err = s.syncBook(remoteCtx, b, remote)
+		}
+		if err != nil {
+			if _, statusErr := s.db.ExecContext(ctx, `UPDATE contact_books SET sync_error=? WHERE connection_id=? AND remote_path=?`,
+				"Couldn't refresh this address book. The last synced contacts are still available.", id, book.Path); statusErr != nil {
+				return statusErr
+			}
+			syncErr = err
+		}
+	}
+	return syncErr
+}
+
+func (s *Service) updateBooks(ctx context.Context, c connectionRecord, books []carddav.AddressBook) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := registerBooks(ctx, tx, c, books); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Service) bookRecords(ctx context.Context, bookID int64) ([]contactRecord, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+contactColumns+` FROM contacts WHERE book_id=?`, bookID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []contactRecord
+	for rows.Next() {
+		r, err := scanContact(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *Service) syncBook(ctx context.Context, b bookRecord, remote remoteBookClient) error {
+	current, err := s.bookRecords(ctx, b.ID)
+	if err != nil {
+		return err
+	}
+	incoming, err := remote.snapshot(ctx, b, current)
+	if err != nil {
+		return err
+	}
+	// Apply the whole verified collection together. Interrupted or partial
+	// listings never turn against the existing cache as false deletions.
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	origin := "provider"
+	if b.LastSynced.IsZero() {
+		origin = ""
+	}
+	existing := make(map[string]contactRecord, len(current))
+	for _, old := range current {
+		existing[old.UID] = old
+		new, seen := incoming[old.UID]
+		if !seen {
+			if err := deleteRecordTx(ctx, tx, old, origin); err != nil {
+				return err
+			}
+		} else if new.remotePath != old.remotePath {
+			if _, err := tx.ExecContext(ctx, `UPDATE contacts SET remote_path='' WHERE id=?`, old.ID); err != nil {
+				return err
+			}
+		}
+	}
+	for uid, r := range incoming {
+		old, exists := existing[uid]
+		if exists && r.raw == old.raw && r.etag == old.etag && r.remotePath == old.remotePath {
+			continue
+		}
+		if exists {
+			r.ID, r.Revision = old.ID, old.Revision
+		}
+		if _, err := saveRecordTx(ctx, tx, r, origin); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE contact_books SET last_synced=?,sync_error='' WHERE id=?`, time.Now().UTC().Format(time.RFC3339Nano), b.ID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+type listedCard struct {
+	path, etag string
+}
+
+func (r remoteBookClient) snapshot(ctx context.Context, b bookRecord, current []contactRecord) (map[string]contactRecord, error) {
+	listing, err := r.listCards(ctx, b.remotePath)
+	if err != nil {
+		return nil, err
+	}
+	previous := make(map[string]contactRecord, len(current))
+	for _, item := range current {
+		previous[item.remotePath] = item
+	}
+	out := make(map[string]contactRecord, len(listing))
+	for _, file := range listing {
+		record := previous[file.path]
+		if record.etag == "" || record.etag != file.etag {
+			record, err = r.fetch(ctx, file.path, b.ID)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if _, exists := out[record.UID]; exists {
+			return nil, errors.New("CardDAV returned duplicate contact identifiers")
+		}
+		out[record.UID] = record
+	}
+	return out, nil
+}
+
+func (r remoteBookClient) listCards(ctx context.Context, collection string) ([]listedCard, error) {
+	safePath := (&url.URL{Path: collection}).EscapedPath()
+	resource, err := r.transport.Resolve(safePath)
+	if err != nil {
+		return nil, err
+	}
+	body := strings.NewReader(`<propfind xmlns="DAV:"><prop><resourcetype/><getetag/></prop></propfind>`)
+	req, err := http.NewRequestWithContext(ctx, "PROPFIND", resource, body)
+	if err != nil {
+		return nil, errors.New("couldn't build the CardDAV address book request")
+	}
+	req.Header.Set("Depth", "1")
+	req.Header.Set("Content-Type", "application/xml; charset=utf-8")
+	res, err := r.transport.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = res.Body.Close() }()
+	unavailable := errors.New("couldn't read a complete CardDAV address book")
+	if res.StatusCode != http.StatusMultiStatus {
+		return nil, unavailable
+	}
+	var listing struct {
+		XMLName   xml.Name `xml:"DAV: multistatus"`
+		Responses []struct {
+			Href   string `xml:"DAV: href"`
+			Status string `xml:"DAV: status"`
+			Props  []struct {
+				Status   string `xml:"DAV: status"`
+				Resource *struct {
+					Collection *struct{} `xml:"DAV: collection"`
+				} `xml:"DAV: prop>resourcetype"`
+				ETag string `xml:"DAV: prop>getetag"`
+			} `xml:"DAV: propstat"`
+		} `xml:"DAV: response"`
+	}
+	if err := xml.NewDecoder(res.Body).Decode(&listing); err != nil {
+		return nil, unavailable
+	}
+	var files []listedCard
+	hasRoot := false
+	for _, entry := range listing.Responses {
+		if entry.Href == "" || (entry.Status != "" && !davOK(entry.Status)) {
+			return nil, unavailable
+		}
+		href, err := r.transport.Resolve(entry.Href)
+		if err != nil {
+			return nil, err
+		}
+		u, err := url.Parse(href)
+		if err != nil {
+			return nil, unavailable
+		}
+		hasType, isCollection, etag := false, false, ""
+		for _, props := range entry.Props {
+			if !davOK(props.Status) {
+				continue
+			}
+			if props.Resource != nil {
+				hasType = true
+				isCollection = props.Resource.Collection != nil
+			}
+			if props.ETag != "" {
+				etag = strings.TrimSpace(props.ETag)
+			}
+		}
+		if !hasType {
+			return nil, unavailable
+		}
+		clean := path.Clean(u.Path)
+		if clean == path.Clean(collection) {
+			hasRoot = isCollection
+		} else if path.Dir(clean) != path.Clean(collection) {
+			return nil, errors.New("CardDAV returned a contact outside its address book")
+		} else if !isCollection {
+			files = append(files, listedCard{path: u.Path, etag: etag})
+		}
+	}
+	if !hasRoot {
+		return nil, errors.New("CardDAV address book listing omitted the collection")
+	}
+	return files, nil
+}
+
+func davOK(status string) bool {
+	fields := strings.Fields(status)
+	return len(fields) >= 2 && fields[1] == "200"
+}
+
+func (r remoteBookClient) fetch(ctx context.Context, href string, bookID int64) (contactRecord, error) {
+	res, err := r.request(ctx, http.MethodGet, href, "", "", false)
+	if err != nil {
+		return contactRecord{}, err
+	}
+	defer func() { _ = res.Body.Close() }()
+	buf, err := io.ReadAll(io.LimitReader(res.Body, MaxVCardImportBytes+1))
+	if err != nil || len(buf) > MaxVCardImportBytes {
+		return contactRecord{}, errors.New("couldn't read the CardDAV contact")
+	}
+	raw := string(buf)
+	card, err := decodeCard(raw)
+	if err != nil {
+		return contactRecord{}, errors.New("CardDAV returned an unreadable vCard")
+	}
+	c := fromCard(card)
+	if c.UID == "" {
+		return contactRecord{}, errors.New("CardDAV returned a contact without an identifier")
+	}
+	c.BookID = bookID
+	return contactRecord{Contact: c, raw: raw, remotePath: href, etag: res.Header.Get("ETag")}, nil
+}
+
+func (r remoteBookClient) request(ctx context.Context, method, href, raw, tag string, create bool) (*http.Response, error) {
+	safePath := (&url.URL{Path: href}).EscapedPath()
+	resource, err := r.transport.Resolve(safePath)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, method, resource, strings.NewReader(raw))
+	if err != nil {
+		return nil, errors.New("couldn't build the CardDAV request")
+	}
+	if method == http.MethodPut {
+		req.Header.Set("Content-Type", "text/vcard; charset=utf-8")
+	}
+	if create {
+		req.Header.Set("If-None-Match", "*")
+	} else if tag != "" {
+		req.Header.Set("If-Match", tag)
+	}
+	res, err := r.transport.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if res.StatusCode >= 200 && res.StatusCode < 300 {
+		return res, nil
+	}
+	_ = res.Body.Close()
+	switch res.StatusCode {
+	case http.StatusForbidden:
+		return nil, ErrReadOnly
+	case http.StatusNotFound:
+		return nil, ErrNotFound
+	case http.StatusConflict, http.StatusPreconditionFailed:
+		return nil, ErrConflict
+	case http.StatusUnauthorized:
+		return nil, errors.New("the CardDAV server rejected the credentials")
+	default:
+		return nil, fmt.Errorf("the CardDAV server returned HTTP %d", res.StatusCode)
+	}
+}
+
+func (s *Service) saveRemote(ctx context.Context, b bookRecord, r contactRecord) (Contact, error) {
+	connection, err := s.connection(ctx, b.connectionID)
+	if err != nil {
+		return Contact{}, err
+	}
+	remote, err := newRemoteBook(connection.ConnectionConfig)
+	if err != nil {
+		return Contact{}, err
+	}
+	create := r.ID == 0
+	if create {
+		r.remotePath = strings.TrimRight(b.remotePath, "/") + "/" + r.UID + ".vcf"
+	} else if !strongETag(r.etag) {
+		return Contact{}, fmt.Errorf("%w: refresh this address book to get a version for editing", ErrConflict)
+	}
+	res, err := remote.request(ctx, http.MethodPut, r.remotePath, r.raw, r.etag, create)
+	if err != nil {
+		return Contact{}, err
+	}
+	r.etag = res.Header.Get("ETag")
+	_ = res.Body.Close()
+	if r.etag == "" {
+		if updated, err := remote.fetch(ctx, r.remotePath, r.BookID); err == nil && updated.UID == r.UID {
+			updated.ID, updated.Revision = r.ID, r.Revision
+			r = updated
+		}
+	}
+	return s.saveRecord(ctx, r, "mimux")
+}
+
+func (s *Service) deleteRemote(ctx context.Context, b bookRecord, r contactRecord) error {
+	if !strongETag(r.etag) {
+		return fmt.Errorf("%w: refresh this address book to get a version for deletion", ErrConflict)
+	}
+	connection, err := s.connection(ctx, b.connectionID)
+	if err != nil {
+		return err
+	}
+	remote, err := newRemoteBook(connection.ConnectionConfig)
+	if err != nil {
+		return err
+	}
+	res, err := remote.request(ctx, http.MethodDelete, r.remotePath, "", r.etag, false)
+	if err != nil {
+		return err
+	}
+	_ = res.Body.Close()
+	return nil
+}
+
+func strongETag(etag string) bool {
+	return len(etag) >= 2 && strings.HasPrefix(etag, `"`) && strings.HasSuffix(etag, `"`)
+}

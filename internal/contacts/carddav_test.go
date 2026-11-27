@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package contacts
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+)
+
+func vcardFixture(uid, name string) string {
+	return "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:" + uid + "\r\nFN:" + name + "\r\nN:" + name + ";;;;\r\nX-PROVIDER:keep-me\r\nEND:VCARD\r\n"
+}
+
+func TestCardDAVMirrorsAndWritesWithRevision(t *testing.T) {
+	ctx := t.Context()
+	s := openTestService(t)
+	type resource struct{ raw, etag string }
+	resources := map[string]resource{
+		"/user/personal/one.vcf": {vcardFixture("one", "Ada"), `"one"`},
+		"/user/personal/two.vcf": {vcardFixture("two", "Berta"), `"two"`},
+	}
+	var mutex sync.Mutex
+	partial := false
+	const bookPath = "/user/personal/"
+	response := func(href, properties string) string {
+		return "<d:response><d:href>" + href + "</d:href><d:propstat><d:prop>" + properties +
+			"</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"
+	}
+	book := response(bookPath, "<d:resourcetype><d:collection/><a:addressbook/></d:resourcetype>"+
+		"<d:displayname>People</d:displayname><d:current-user-privilege-set><d:privilege><d:write/></d:privilege></d:current-user-privilege-set>")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, password, _ := r.BasicAuth()
+		if user != "user" || password != "fixture" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		mutex.Lock()
+		defer mutex.Unlock()
+		switch r.Method {
+		case "PROPFIND":
+			if r.URL.Path != bookPath {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "application/xml")
+			w.WriteHeader(http.StatusMultiStatus)
+			_, _ = fmt.Fprint(w, `<d:multistatus xmlns:d="DAV:" xmlns:a="urn:ietf:params:xml:ns:carddav">`, book)
+			for href, item := range resources {
+				_, _ = fmt.Fprint(w, response(href, "<d:resourcetype/><d:getetag>"+item.etag+"</d:getetag>"))
+			}
+			if partial {
+				_, _ = fmt.Fprint(w, `<d:response><d:href>/user/personal/unreadable.vcf</d:href><d:status>HTTP/1.1 403 Forbidden</d:status></d:response>`)
+			}
+			_, _ = fmt.Fprint(w, "</d:multistatus>")
+		case http.MethodGet:
+			found, ok := resources[r.URL.Path]
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("ETag", found.etag)
+			_, _ = fmt.Fprint(w, found.raw)
+		case http.MethodPut:
+			old, exists := resources[r.URL.Path]
+			if (exists && r.Header.Get("If-Match") != old.etag) || (!exists && r.Header.Get("If-None-Match") != "*") {
+				w.WriteHeader(http.StatusPreconditionFailed)
+				return
+			}
+			data, err := io.ReadAll(r.Body)
+			if err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			resources[r.URL.Path] = resource{string(data), `"saved"`}
+			w.Header().Set("ETag", `"saved"`)
+			w.WriteHeader(http.StatusCreated)
+		case http.MethodDelete:
+			old, exists := resources[r.URL.Path]
+			if !exists || r.Header.Get("If-Match") != old.etag {
+				w.WriteHeader(http.StatusPreconditionFailed)
+				return
+			}
+			delete(resources, r.URL.Path)
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		}
+	}))
+	defer server.Close()
+
+	cfg := ConnectionConfig{Name: "Work", URL: server.URL + bookPath, Username: "user", Password: "fixture"}
+	link, err := s.Connect(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	books, err := s.Books(ctx)
+	if err != nil || len(books) != 2 || !books[1].Writable {
+		t.Fatalf("books = %+v, err = %v", books, err)
+	}
+	bookID := books[1].ID
+	if err := s.SetAutomation(ctx, bookID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Sync(ctx, link.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.List(ctx, bookID, "", 10)
+	if err != nil || len(got) != 2 || got[0].Name != "Ada" {
+		t.Fatalf("contacts after initial sync = %+v, err = %v", got, err)
+	}
+	ada := got[0]
+	mutex.Lock()
+	resources["/user/personal/one.vcf"] = resource{vcardFixture("one", "Ada revised"), `"provider"`}
+	delete(resources, "/user/personal/two.vcf")
+	partial = true
+	mutex.Unlock()
+	if _, err := s.Save(ctx, ada); !errors.Is(err, ErrConflict) {
+		t.Fatalf("stale write = %v", err)
+	}
+	if err := s.Sync(ctx, link.ID); err == nil {
+		t.Fatal("partial collection unexpectedly succeeded")
+	}
+	if got, err := s.List(ctx, bookID, "", 10); err != nil || len(got) != 2 {
+		t.Fatalf("partial listing dropped contacts: %+v, err = %v", got, err)
+	}
+	mutex.Lock()
+	partial = false
+	mutex.Unlock()
+	if err := s.Sync(ctx, link.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.List(ctx, bookID, "", 10)
+	if err != nil || len(got) != 1 || got[0].ID != ada.ID || got[0].Name != "Ada revised" {
+		t.Fatalf("contacts after complete refresh = %+v, err = %v", got, err)
+	}
+	ada = got[0]
+	ada.Title = "Engineer"
+	if ada, err = s.Save(ctx, ada); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := s.ExportContact(ctx, ada.ID)
+	if err != nil || !strings.Contains(raw, "X-PROVIDER:keep-me") || !strings.Contains(raw, "TITLE:Engineer") {
+		t.Fatalf("edited vCard = %q, err = %v", raw, err)
+	}
+	created, err := s.Save(ctx, Contact{BookID: bookID, Name: "New"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteRevision(ctx, created.ID, created.Revision); err != nil {
+		t.Fatal(err)
+	}
+	cfg.ReadOnly = true
+	if _, err := s.Connect(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Delete(ctx, ada.ID); !errors.Is(err, ErrReadOnly) {
+		t.Fatalf("delete from read-only book = %v", err)
+	}
+	if err := s.Disconnect(ctx, link.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Get(ctx, ada.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("disconnected contact = %v", err)
+	}
+	mutex.Lock()
+	defer mutex.Unlock()
+	if len(resources) != 1 {
+		t.Fatalf("remote collection after disconnect = %+v", resources)
+	}
+}
+
+func TestVCardImportRetainsExtensionsAndSkipsKnownUID(t *testing.T) {
+	s := openTestService(t)
+	ctx := t.Context()
+	data := vcardFixture("name", "Original")
+	if count, skipped, err := s.ImportLocal(ctx, strings.NewReader(data+data)); count != 1 || skipped != 1 || err != nil {
+		t.Fatalf("imported = %d, skipped = %d, err = %v", count, skipped, err)
+	}
+	got, err := s.List(ctx, LocalBookID, "", 10)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("imported contacts = %+v, err = %v", got, err)
+	}
+	contact := got[0]
+	contact.Name = "Edited"
+	if contact, err = s.Save(ctx, contact); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := s.ExportContact(ctx, contact.ID)
+	if err != nil || !strings.Contains(raw, "X-PROVIDER:keep-me") || !strings.Contains(raw, "FN:Edited") {
+		t.Fatalf("edited vCard = %q, err = %v", raw, err)
+	}
+}

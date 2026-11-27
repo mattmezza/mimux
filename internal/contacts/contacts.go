@@ -58,14 +58,16 @@ type Contact struct {
 }
 
 type Service struct {
-	db *sql.DB
+	db      *sql.DB
+	start   sync.Once
+	refresh chan struct{}
 
 	// Changes to a book and provider refreshes share a lock so a slow
 	// snapshot cannot overwrite a more recent successful write.
 	mutations sync.Mutex
 }
 
-func New(st *store.Store) *Service { return &Service{db: st.DB} }
+func New(st *store.Store) *Service { return &Service{db: st.DB, refresh: make(chan struct{}, 1)} }
 
 type bookRecord struct {
 	Book
@@ -157,7 +159,11 @@ func (s *Service) List(ctx context.Context, bookID int64, query string, limit in
 }
 
 func (s *Service) ListAutomation(ctx context.Context, bookID int64, query string, limit int) ([]Contact, error) {
-	return s.list(ctx, bookID, query, limit, 0, true)
+	return s.ListAutomationPage(ctx, bookID, query, limit, 0)
+}
+
+func (s *Service) ListAutomationPage(ctx context.Context, bookID int64, query string, limit, offset int) ([]Contact, error) {
+	return s.list(ctx, bookID, query, limit, offset, true)
 }
 
 func (s *Service) ListPage(ctx context.Context, bookID int64, query string, limit, offset int) ([]Contact, error) {
@@ -237,8 +243,13 @@ func (s *Service) Save(ctx context.Context, c Contact) (Contact, error) {
 	}
 	r := old
 	r.Contact = c
-	if b.Kind != "local" {
-		return Contact{}, ErrReadOnly
+	raw, err := encodeEditedCard(c, r.raw, b.version)
+	if err != nil {
+		return Contact{}, err
+	}
+	r.raw = raw
+	if b.Kind == "carddav" {
+		return s.saveRemote(ctx, b, r)
 	}
 	return s.saveRecord(ctx, r, "mimux")
 }
@@ -303,8 +314,13 @@ func (s *Service) DeleteRevision(ctx context.Context, id, revision int64) error 
 	if err != nil {
 		return err
 	}
-	if !b.Writable || b.Kind != "local" {
+	if !b.Writable {
 		return ErrReadOnly
+	}
+	if b.Kind == "carddav" {
+		if err := s.deleteRemote(ctx, b, r); err != nil {
+			return err
+		}
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
