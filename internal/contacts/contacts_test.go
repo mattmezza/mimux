@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package contacts
+
+import (
+	"errors"
+	"path/filepath"
+	"testing"
+
+	"github.com/mattmezza/mimux/internal/store"
+)
+
+func openTestService(t *testing.T) *Service {
+	t.Helper()
+	st, err := store.Open(filepath.Join(t.TempDir(), "contacts.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	return New(st)
+}
+
+func TestLocalContactSearchAndRevision(t *testing.T) {
+	ctx := t.Context()
+	s := openTestService(t)
+	created, err := s.Save(ctx, Contact{
+		GivenName: "Zoë", FamilyName: "Müller",
+		Emails: []string{"Zoë Müller <Zoe@example.net>", "zoe@example.net"},
+	})
+	if err != nil || created.ID <= 0 || created.Name != "Zoë Müller" || len(created.Emails) != 1 || created.Revision != 1 {
+		t.Fatalf("created=%+v, err=%v", created, err)
+	}
+	got, err := s.List(ctx, 0, "MÜLLER", 25)
+	if err != nil || len(got) != 1 || got[0].ID != created.ID {
+		t.Fatalf("searched contacts=%+v, err=%v", got, err)
+	}
+	automation, err := s.ListAutomation(ctx, 0, "", 25)
+	if err != nil || len(automation) != 0 {
+		t.Fatalf("opt-out contacts=%+v, err=%v", automation, err)
+	}
+	if err := s.SetAutomation(ctx, LocalBookID, true); err != nil {
+		t.Fatal(err)
+	}
+	automation, err = s.ListAutomation(ctx, 0, "", 25)
+	if err != nil || len(automation) != 1 {
+		t.Fatalf("opt-in contacts=%+v, err=%v", automation, err)
+	}
+	update := created
+	update.Organization = "Acme"
+	saved, err := s.Save(ctx, update)
+	if err != nil || saved.Organization != "Acme" || saved.Revision != 2 {
+		t.Fatalf("saved=%+v, err=%v", saved, err)
+	}
+	if _, err := s.Save(ctx, created); !errors.Is(err, ErrConflict) {
+		t.Fatalf("stale save: %v", err)
+	}
+	if err := s.DeleteRevision(ctx, created.ID, created.Revision); !errors.Is(err, ErrConflict) {
+		t.Fatalf("stale delete: %v", err)
+	}
+	if err := s.DeleteRevision(ctx, saved.ID, saved.Revision); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Get(ctx, saved.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("get after delete: %v", err)
+	}
+}
