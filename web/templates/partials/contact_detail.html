@@ -1,103 +1,129 @@
 {{define "contact_detail"}}
-<article class="min-w-0 space-y-4 rounded-lg border border-zinc-800 bg-zinc-900 p-4">
-  <div class="flex flex-wrap items-start justify-between gap-3">
-    <div class="min-w-0">
-      <h2 class="break-words text-lg font-semibold text-zinc-100">{{.Contact.Name}}</h2>
-      <p class="mt-1 text-xs text-zinc-400">{{.ContactBook.Name}}{{if not .ContactBook.Writable}} · Read-only{{end}}</p>
-    </div>
-    <div class="flex flex-wrap items-center gap-2">
-      <a href="{{.ExportURL}}" class="inline-flex min-h-11 items-center rounded-md px-2 text-indigo-300 hover:bg-zinc-800">Export vCard</a>
-      {{if .ContactBook.Writable}}
-      <a href="{{.EditURL}}" class="inline-flex min-h-11 items-center rounded-md border border-zinc-700 px-3 hover:bg-zinc-800">Edit</a>
-      <a href="{{.DeleteURL}}" class="inline-flex min-h-11 items-center rounded-md px-3 text-red-400 hover:bg-zinc-800">Delete</a>
-      {{end}}
-    </div>
+<div class="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-zinc-800 px-2 py-1 md:px-4">
+  <a href="{{.ListURL}}" aria-label="Back to contacts" class="inline-flex min-h-11 items-center gap-1 rounded-md pl-1 pr-2 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 md:hidden">
+    {{template "contacts_back_icon" .}}Contacts
+  </a>
+  <div class="ml-auto flex flex-wrap items-center gap-1">
+    <a href="{{.ExportURL}}" download hx-boost="false" hx-push-url="false" class="inline-flex min-h-11 items-center rounded-md px-2 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 md:min-h-9">Export vCard</a>
+    {{if .ContactBook.Writable}}
+    <a href="{{.EditURL}}" data-contacts-pending="Opening editor…" class="inline-flex min-h-11 items-center rounded-md px-2 font-medium text-indigo-300 hover:bg-zinc-800 md:min-h-9">Edit</a>
+    <a href="{{.DeleteURL}}" class="inline-flex min-h-11 items-center rounded-md px-2 text-zinc-400 hover:bg-zinc-800 hover:text-red-400 md:min-h-9">Delete</a>
+    {{end}}
   </div>
+</div>
+<article class="w-full max-w-3xl px-4 pt-5 pb-8 md:px-6 md:pt-6">
+  <header class="flex items-start gap-4 pb-5 border-b border-zinc-800">
+    <span aria-hidden="true" class="flex size-12 shrink-0 select-none items-center justify-center rounded-full text-base font-semibold text-white"
+      style="background-color:{{avatarColor .Contact.UID}}">{{avatarInitials .Contact.Name ""}}</span>
+    <div class="min-w-0 space-y-1">
+      <h2 tabindex="-1" data-contacts-focus class="break-words text-xl font-semibold text-zinc-100">{{.Contact.Name}}</h2>
+      {{if or .Contact.Title .Contact.Organization}}
+      <p class="break-words text-sm text-zinc-400">{{.Contact.Title}}{{if and .Contact.Title .Contact.Organization}} · {{end}}{{.Contact.Organization}}</p>
+      {{end}}
+      <p class="break-words text-xs text-zinc-500">{{.ContactBook.Name}}{{if not .ContactBook.Writable}} · Read-only{{end}}</p>
+    </div>
+  </header>
   {{$allowCompose := .AllowCompose}}
   {{with .Contact}}
-  <dl class="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
+  <dl class="divide-y divide-zinc-800/65">
     {{with .Emails}}
-    <div class="min-w-0 sm:col-span-2">
-      <dt class="text-xs font-medium text-zinc-400">Email</dt>
-      {{range .}}
-      <dd>
-        <a class="inline-flex min-h-11 items-center break-all text-indigo-300 hover:text-indigo-200" href="mailto:{{.}}" {{if $allowCompose}}hx-get="/compose?mailto={{urlquery (print "mailto:" .)}}" hx-target="#compose-root" hx-swap="innerHTML"{{end}}>{{.}}</a>
-      </dd>
-      {{end}}
+    <div class="contacts-property">
+      <dt>Email</dt>
+      <dd><ul>
+        {{range .}}
+        <li><a class="inline-flex min-h-11 items-center break-all text-indigo-300 hover:text-indigo-200" href="mailto:{{.}}" hx-boost="false" hx-push-url="false"
+          {{if $allowCompose}}hx-get="/compose?mailto={{urlquery (print "mailto:" .)}}" hx-target="#compose-root" hx-swap="innerHTML" hx-sync="this:drop"{{end}}>{{.}}</a></li>
+        {{end}}
+      </ul></dd>
     </div>
     {{end}}
     {{with .Phones}}
-    <div class="min-w-0 sm:col-span-2">
-      <dt class="text-xs font-medium text-zinc-400">Phone</dt>
-      {{range .}}<dd class="mt-1 break-words text-zinc-100">{{.}}</dd>{{end}}
+    <div class="contacts-property">
+      <dt>Phone</dt>
+      <dd><ul>{{range .}}<li><a href="tel:{{.}}" hx-boost="false" hx-push-url="false" class="inline-flex min-h-11 items-center break-all text-indigo-300 hover:text-indigo-200">{{.}}</a></li>{{end}}</ul></dd>
     </div>
     {{end}}
-    {{with .GivenName}}<div class="min-w-0"><dt class="text-xs font-medium text-zinc-400">First name</dt><dd class="mt-1 break-words text-zinc-100">{{.}}</dd></div>{{end}}
-    {{with .FamilyName}}<div class="min-w-0"><dt class="text-xs font-medium text-zinc-400">Last name</dt><dd class="mt-1 break-words text-zinc-100">{{.}}</dd></div>{{end}}
-    {{with .Nickname}}<div class="min-w-0"><dt class="text-xs font-medium text-zinc-400">Nickname</dt><dd class="mt-1 break-words text-zinc-100">{{.}}</dd></div>{{end}}
-    {{with .Organization}}<div class="min-w-0"><dt class="text-xs font-medium text-zinc-400">Organization</dt><dd class="mt-1 break-words text-zinc-100">{{.}}</dd></div>{{end}}
-    {{with .Title}}<div class="min-w-0"><dt class="text-xs font-medium text-zinc-400">Job title</dt><dd class="mt-1 break-words text-zinc-100">{{.}}</dd></div>{{end}}
-    {{with .Website}}<div class="min-w-0"><dt class="text-xs font-medium text-zinc-400">Website</dt><dd><a href="{{.}}" class="inline-flex min-h-11 items-center break-all text-indigo-300 hover:text-indigo-200">{{.}}</a></dd></div>{{end}}
-    {{with .Birthday}}<div class="min-w-0"><dt class="text-xs font-medium text-zinc-400">Birthday</dt><dd class="mt-1 break-words text-zinc-100">{{.}}</dd></div>{{end}}
-    {{with .Address}}<div class="min-w-0 sm:col-span-2"><dt class="text-xs font-medium text-zinc-400">Address</dt><dd class="mt-1 whitespace-pre-wrap break-words text-zinc-100">{{.}}</dd></div>{{end}}
-    {{with .Note}}<div class="min-w-0 sm:col-span-2"><dt class="text-xs font-medium text-zinc-400">Notes</dt><dd class="mt-1 whitespace-pre-wrap break-words text-zinc-100">{{.}}</dd></div>{{end}}
+    {{with .GivenName}}{{template "contacts_detail_field" (dict "Label" "First name" "Value" .)}}{{end}}
+    {{with .FamilyName}}{{template "contacts_detail_field" (dict "Label" "Last name" "Value" .)}}{{end}}
+    {{with .Nickname}}{{template "contacts_detail_field" (dict "Label" "Nickname" "Value" .)}}{{end}}
+    {{with .Website}}<div class="contacts-property"><dt>Website</dt><dd><a href="{{.}}" hx-boost="false" hx-push-url="false" class="inline-flex min-h-11 items-center break-all text-indigo-300 hover:text-indigo-200">{{.}}</a></dd></div>{{end}}
+    {{with .Birthday}}{{template "contacts_detail_field" (dict "Label" "Birthday" "Value" .)}}{{end}}
+    {{with .Address}}{{template "contacts_detail_field" (dict "Label" "Address" "Value" .)}}{{end}}
+    {{with .Note}}{{template "contacts_detail_field" (dict "Label" "Notes" "Value" .)}}{{end}}
   </dl>
   {{end}}
 </article>
 {{end}}
 
-{{define "contact_editor"}}
-<div class="space-y-4 rounded-lg border border-zinc-800 bg-zinc-900 p-4">
-  <h2 class="text-base font-semibold text-zinc-100">{{if eq .Mode "edit"}}Edit contact{{else}}New contact{{end}}</h2>
-  {{if or (eq .Mode "new") .ContactBook.Writable}}
-  <form method="post" action="{{.SaveURL}}" class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-    <input type="hidden" name="revision" value="{{.Contact.Revision}}">
-    {{if eq .Mode "new"}}
-    <label class="block min-w-0 space-y-1 sm:col-span-2">
-      <span class="block text-xs font-medium text-zinc-300">Address book</span>
-      <select name="book_id" class="min-h-11 w-full rounded-md border border-zinc-700 bg-zinc-800 px-3 text-base text-zinc-100 focus:border-indigo-500 focus:outline-none">
-        {{range .WritableBooks}}<option value="{{.ID}}" {{if eq .ID $.Contact.BookID}}selected{{end}}>{{.Name}}</option>{{end}}
-      </select>
-    </label>
-    {{else}}
-    <p class="text-xs text-zinc-400 sm:col-span-2">{{.ContactBook.Name}}</p>
-    <input type="hidden" name="book_id" value="{{.Contact.BookID}}">
-    {{end}}
-    <label class="block min-w-0 space-y-1 sm:col-span-2">
-      <span class="block text-xs font-medium text-zinc-300">Display name</span>
-      <input name="name" value="{{.Contact.Name}}" maxlength="240"
-        class="min-h-11 w-full rounded-md border border-zinc-700 bg-zinc-800 px-3 text-base text-zinc-100 focus:border-indigo-500 focus:outline-none">
-    </label>
-    <label class="block min-w-0 space-y-1"><span class="block text-xs font-medium text-zinc-300">First name</span><input name="given_name" value="{{.Contact.GivenName}}" maxlength="240" class="min-h-11 w-full rounded-md border border-zinc-700 bg-zinc-800 px-3 text-base text-zinc-100 focus:border-indigo-500 focus:outline-none"></label>
-    <label class="block min-w-0 space-y-1"><span class="block text-xs font-medium text-zinc-300">Last name</span><input name="family_name" value="{{.Contact.FamilyName}}" maxlength="240" class="min-h-11 w-full rounded-md border border-zinc-700 bg-zinc-800 px-3 text-base text-zinc-100 focus:border-indigo-500 focus:outline-none"></label>
-    <label class="block min-w-0 space-y-1">
-      <span class="block text-xs font-medium text-zinc-300">Email addresses</span>
-      <textarea rows="2" name="emails" inputmode="email" autocapitalize="none" maxlength="13000" placeholder="One address per line"
-        class="min-h-11 w-full resize-y rounded-md border border-zinc-700 bg-zinc-800 px-3 py-2 text-base text-zinc-100 focus:border-indigo-500 focus:outline-none">{{range $i,$v := .Contact.Emails}}{{if $i}}{{"\n"}}{{end}}{{$v}}{{end}}</textarea>
-    </label>
-    <label class="block min-w-0 space-y-1">
-      <span class="block text-xs font-medium text-zinc-300">Phone numbers</span>
-      <textarea rows="2" name="phones" inputmode="tel" maxlength="13000" placeholder="One number per line"
-        class="min-h-11 w-full resize-y rounded-md border border-zinc-700 bg-zinc-800 px-3 py-2 text-base text-zinc-100 focus:border-indigo-500 focus:outline-none">{{range $i,$v := .Contact.Phones}}{{if $i}}{{"\n"}}{{end}}{{$v}}{{end}}</textarea>
-    </label>
-    <label class="block min-w-0 space-y-1"><span class="block text-xs font-medium text-zinc-300">Organization</span><input name="organization" value="{{.Contact.Organization}}" maxlength="240" class="min-h-11 w-full rounded-md border border-zinc-700 bg-zinc-800 px-3 text-base text-zinc-100 focus:border-indigo-500 focus:outline-none"></label>
-    <label class="block min-w-0 space-y-1"><span class="block text-xs font-medium text-zinc-300">Job title</span><input name="title" value="{{.Contact.Title}}" maxlength="240" class="min-h-11 w-full rounded-md border border-zinc-700 bg-zinc-800 px-3 text-base text-zinc-100 focus:border-indigo-500 focus:outline-none"></label>
-    <details class="rounded-md border border-zinc-800 px-3 sm:col-span-2" {{if or .Contact.Nickname .Contact.Website .Contact.Birthday .Contact.Address .Contact.Note}}open{{end}}>
-      <summary class="min-h-11 content-center select-none text-sm font-medium text-zinc-300">More fields</summary>
-      <div class="grid gap-3 pb-3 sm:grid-cols-2">
-        <label class="block min-w-0 space-y-1"><span class="block text-xs font-medium text-zinc-300">Nickname</span><input name="nickname" value="{{.Contact.Nickname}}" maxlength="240" class="min-h-11 w-full rounded-md border border-zinc-700 bg-zinc-800 px-3 text-base text-zinc-100 focus:border-indigo-500 focus:outline-none"></label>
-        <label class="block min-w-0 space-y-1"><span class="block text-xs font-medium text-zinc-300">Birthday</span><input name="birthday" value="{{.Contact.Birthday}}" maxlength="40" placeholder="YYYY-MM-DD" class="min-h-11 w-full rounded-md border border-zinc-700 bg-zinc-800 px-3 text-base text-zinc-100 focus:border-indigo-500 focus:outline-none"></label>
-        <label class="block min-w-0 space-y-1 sm:col-span-2"><span class="block text-xs font-medium text-zinc-300">Website</span><input name="website" type="url" value="{{.Contact.Website}}" maxlength="2000" class="min-h-11 w-full rounded-md border border-zinc-700 bg-zinc-800 px-3 text-base text-zinc-100 focus:border-indigo-500 focus:outline-none"></label>
-        <label class="block min-w-0 space-y-1 sm:col-span-2"><span class="block text-xs font-medium text-zinc-300">Address</span><textarea name="address" rows="2" maxlength="16000" class="min-h-11 w-full resize-y rounded-md border border-zinc-700 bg-zinc-800 px-3 py-2 text-base text-zinc-100 focus:border-indigo-500 focus:outline-none">{{.Contact.Address}}</textarea></label>
-        <label class="block min-w-0 space-y-1 sm:col-span-2"><span class="block text-xs font-medium text-zinc-300">Notes</span><textarea name="note" rows="3" maxlength="16000" class="min-h-11 w-full resize-y rounded-md border border-zinc-700 bg-zinc-800 px-3 py-2 text-base text-zinc-100 focus:border-indigo-500 focus:outline-none">{{.Contact.Note}}</textarea></label>
-      </div>
-    </details>
-    <div class="flex flex-wrap items-center justify-end gap-2 sm:col-span-2">
-      <a href="{{.ListURL}}" class="inline-flex min-h-11 items-center rounded-md border border-zinc-700 px-3 hover:bg-zinc-800">Cancel</a>
-      <button type="submit" class="min-h-11 rounded-md bg-indigo-500 px-3 font-medium text-white hover:bg-indigo-400">Save contact</button>
-    </div>
-  </form>
-  {{else}}<p class="text-zinc-400">This address book is read-only.</p>{{end}}
+{{define "contacts_detail_field"}}
+<div class="contacts-property">
+  <dt>{{.Label}}</dt>
+  <dd class="whitespace-pre-wrap break-words text-zinc-100">{{.Value}}</dd>
 </div>
+{{end}}
+
+{{define "contact_editor"}}
+{{if or (eq .Mode "new") .ContactBook.Writable}}
+<form id="contacts-editor" method="post" action="{{.SaveURL}}" hx-post="{{.SaveURL}}" class="contacts-form"
+  hx-push-url="false" hx-disabled-elt="find button[type=submit]" data-contacts-pending="Saving contact…">
+  <div class="contacts-form-body">
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+      <input type="hidden" name="revision" value="{{.Contact.Revision}}">
+      {{if eq .Mode "new"}}
+      <label class="contacts-field-label sm:col-span-2">
+        <span>Address book</span>
+        <select name="book_id" class="contacts-field">
+          {{range .WritableBooks}}<option value="{{.ID}}" {{if eq .ID $.Contact.BookID}}selected{{end}}>{{.Name}}</option>{{end}}
+        </select>
+      </label>
+      {{else}}
+      <p class="text-sm text-zinc-400 sm:col-span-2">{{.ContactBook.Name}}</p>
+      <input type="hidden" name="book_id" value="{{.Contact.BookID}}">
+      {{end}}
+      <label class="contacts-field-label sm:col-span-2">
+        <span>Display name</span>
+        <input name="name" value="{{.Contact.Name}}" maxlength="240" data-contacts-editor-focus autocomplete="off" class="contacts-field">
+      </label>
+      {{template "contacts_text_field" (dict "Label" "First name" "Name" "given_name" "Value" .Contact.GivenName)}}
+      {{template "contacts_text_field" (dict "Label" "Last name" "Name" "family_name" "Value" .Contact.FamilyName)}}
+      <label class="contacts-field-label">
+        <span>Email addresses</span>
+        <textarea rows="2" name="emails" inputmode="email" autocapitalize="none" maxlength="13000" placeholder="One address per line"
+          class="contacts-field">{{range $i,$v := .Contact.Emails}}{{if $i}}{{"\n"}}{{end}}{{$v}}{{end}}</textarea>
+      </label>
+      <label class="contacts-field-label">
+        <span>Phone numbers</span>
+        <textarea rows="2" name="phones" inputmode="tel" maxlength="13000" placeholder="One number per line"
+          class="contacts-field">{{range $i,$v := .Contact.Phones}}{{if $i}}{{"\n"}}{{end}}{{$v}}{{end}}</textarea>
+      </label>
+      {{template "contacts_text_field" (dict "Label" "Organization" "Name" "organization" "Value" .Contact.Organization)}}
+      {{template "contacts_text_field" (dict "Label" "Job title" "Name" "title" "Value" .Contact.Title)}}
+      <details class="rounded-md border border-zinc-800 px-3 sm:col-span-2" {{if or .Contact.Nickname .Contact.Website .Contact.Birthday .Contact.Address .Contact.Note}}open{{end}}>
+        <summary class="min-h-11 content-center select-none text-sm font-medium text-zinc-300">More fields</summary>
+        <div class="grid gap-3 pb-3 sm:grid-cols-2">
+          {{template "contacts_text_field" (dict "Label" "Nickname" "Name" "nickname" "Value" .Contact.Nickname)}}
+          <label class="contacts-field-label"><span>Birthday</span><input name="birthday" value="{{.Contact.Birthday}}" maxlength="40" placeholder="YYYY-MM-DD" class="contacts-field"></label>
+          <label class="contacts-field-label sm:col-span-2"><span>Website</span><input name="website" type="url" value="{{.Contact.Website}}" maxlength="2000" class="contacts-field"></label>
+          <label class="contacts-field-label sm:col-span-2"><span>Address</span><textarea name="address" rows="2" maxlength="16000" class="contacts-field">{{.Contact.Address}}</textarea></label>
+          <label class="contacts-field-label sm:col-span-2"><span>Notes</span><textarea name="note" rows="3" maxlength="16000" class="contacts-field">{{.Contact.Note}}</textarea></label>
+        </div>
+      </details>
+    </div>
+  </div>
+  <footer class="contacts-form-footer">
+    {{template "contacts_cancel" .}}
+    <button type="submit" class="contacts-save">Save contact</button>
+  </footer>
+</form>
+{{else}}
+<p class="p-4 text-zinc-400">This address book is read-only.</p>
+{{end}}
+{{end}}
+
+{{define "contacts_text_field"}}
+<label class="contacts-field-label">
+  <span>{{.Label}}</span>
+  <input name="{{.Name}}" value="{{.Value}}" maxlength="240" autocomplete="off" class="contacts-field">
+</label>
 {{end}}

@@ -37,11 +37,11 @@ func limitContactImport(next http.Handler) http.Handler {
 func (s *Server) mountContactRoutes(r chi.Router) {
 	r.Get("/contacts", s.handleContactsPage)
 	r.Get("/contacts/new", func(w http.ResponseWriter, r *http.Request) {
-		s.renderContactsPage(w, r, "new", nil, "", http.StatusOK)
+		s.renderContactsPage(w, r, contactsScreen{mode: "new"})
 	})
 	r.Post("/contacts", s.handleContactSave)
 	r.Get("/contacts/import", func(w http.ResponseWriter, r *http.Request) {
-		s.renderContactsPage(w, r, "import", nil, "", http.StatusOK)
+		s.renderContactsPage(w, r, contactsScreen{mode: "import"})
 	})
 	r.Post("/contacts/import", s.handleContactsImport)
 	r.Get("/contacts/{contactID}/export", s.handleContactExport)
@@ -166,8 +166,9 @@ type contactsPageView struct {
 	CSRF, Mode, Query, Error, Notice    string
 	ListURL, NewURL, EditURL, DeleteURL string
 	SaveURL, PrevURL, NextURL           string
-	ImportURL, ExportURL                string
+	ImportURL, ExportURL, ClearURL      string
 	BookID                              int64
+	SelectedBook                        contacts.Book
 	Books, WritableBooks                []contacts.Book
 	BookNames                           map[int64]string
 	Rows                                []contactRow
@@ -182,6 +183,12 @@ type contactRow struct {
 	URL string
 }
 
+type contactsScreen struct {
+	mode, message, notice string
+	selected              *contacts.Contact
+	status                int
+}
+
 type contactLocation struct {
 	book  int64
 	query string
@@ -192,7 +199,10 @@ func contactsLocation(r *http.Request) contactLocation {
 	q := r.URL.Query()
 	book, _ := strconv.ParseInt(q.Get("book"), 10, 64)
 	page, _ := strconv.Atoi(q.Get("page"))
-	return contactLocation{book: max(0, book), query: strings.TrimSpace(q.Get("q")), page: min(max(1, page), 100000)}
+	query := []rune(strings.TrimSpace(q.Get("q")))
+	return contactLocation{
+		book: max(0, book), query: string(query[:min(200, len(query))]), page: min(max(1, page), 100000),
+	}
 }
 
 func (l contactLocation) link(path string) string {
@@ -218,23 +228,31 @@ func contactPathID(r *http.Request, name string) int64 {
 }
 
 func (s *Server) handleContactsPage(w http.ResponseWriter, r *http.Request) {
-	s.renderContactsPage(w, r, "", nil, "", http.StatusOK)
+	s.renderContactsPage(w, r, contactsScreen{})
 }
 
 func (s *Server) contactPage(mode string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		c, err := s.contacts.Get(r.Context(), contactPathID(r, "contactID"))
+		if errors.Is(err, contacts.ErrNotFound) {
+			s.renderContactsPage(w, r, contactsScreen{message: "This contact is no longer available.", status: http.StatusNotFound})
+			return
+		}
 		if err != nil {
 			s.handleContactsError(w, r, err)
 			return
 		}
-		s.renderContactsPage(w, r, mode, &c, "", http.StatusOK)
+		s.renderContactsPage(w, r, contactsScreen{mode: mode, selected: &c})
 	}
 }
 
-func (s *Server) renderContactsPage(w http.ResponseWriter, r *http.Request, mode string, selected *contacts.Contact, msg string, status int) {
+func (s *Server) renderContactsPage(w http.ResponseWriter, r *http.Request, screen contactsScreen) {
+	s.renderContactsView(w, r, contactsLocation(r), screen)
+}
+
+func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc contactLocation, screen contactsScreen) {
 	ctx := r.Context()
-	loc := contactsLocation(r)
+	mode, selected := screen.mode, screen.selected
 	books, err := s.contacts.Books(ctx)
 	if err != nil {
 		s.handleContactsError(w, r, err)
@@ -246,14 +264,18 @@ func (s *Server) renderContactsPage(w http.ResponseWriter, r *http.Request, mode
 		return
 	}
 	v := contactsPageView{
-		CSRF: auth.EnsureCSRF(w, r, s.secure), Mode: mode, Query: loc.query, Error: msg,
+		CSRF: auth.EnsureCSRF(w, r, s.secure), Mode: mode, Query: loc.query, Error: screen.message, Notice: screen.notice,
 		BookID: loc.book, Books: books, BookNames: make(map[int64]string, len(books)), Page: loc.page,
 		ListURL: loc.link("/contacts"), NewURL: loc.link("/contacts/new"), SaveURL: loc.link("/contacts"),
 		ImportURL:    loc.link("/contacts/import"),
+		ClearURL:     (contactLocation{book: loc.book, page: 1}).link("/contacts"),
 		AllowCompose: len(s.accounts()) > 0,
 	}
 	for _, b := range books {
 		v.BookNames[b.ID] = b.Name
+		if b.ID == loc.book {
+			v.SelectedBook = b
+		}
 		if b.Writable {
 			v.WritableBooks = append(v.WritableBooks, b)
 			if mode == "new" && b.ID == loc.book {
@@ -275,17 +297,16 @@ func (s *Server) renderContactsPage(w http.ResponseWriter, r *http.Request, mode
 			v.ExportURL = path + "/export"
 		}
 	}
-	switch r.URL.Query().Get("result") {
-	case "saved":
-		v.Notice = "Contact saved."
-	case "deleted":
-		v.Notice = "Contact deleted."
-	case "imported":
-		count, _ := strconv.Atoi(r.URL.Query().Get("count"))
-		skipped, _ := strconv.Atoi(r.URL.Query().Get("skipped"))
-		v.Notice = fmt.Sprintf("Imported %d into Personal.", max(0, count))
-		if skipped > 0 {
-			v.Notice += fmt.Sprintf(" Skipped %d already in Personal.", skipped)
+	if v.Notice == "" {
+		switch r.URL.Query().Get("result") {
+		case "saved":
+			v.Notice = "Contact saved."
+		case "deleted":
+			v.Notice = "Contact deleted."
+		case "imported":
+			count, _ := strconv.Atoi(r.URL.Query().Get("count"))
+			skipped, _ := strconv.Atoi(r.URL.Query().Get("skipped"))
+			v.Notice = contactsImportNotice(max(0, count), skipped)
 		}
 	}
 	if len(list) > contactsPageSize {
@@ -302,24 +323,55 @@ func (s *Server) renderContactsPage(w http.ResponseWriter, r *http.Request, mode
 	for _, c := range list {
 		v.Rows = append(v.Rows, contactRow{Contact: c, URL: loc.link("/contacts/" + strconv.FormatInt(c.ID, 10))})
 	}
-	if status != http.StatusOK {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(status)
+	w.Header().Add("Vary", "HX-Request, HX-Target, HX-History-Restore-Request")
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	fragment := isContactsFragment(r)
+	if fragment {
+		w.Header().Set("X-Mimux-Contacts-Fragment", "true")
+	}
+	if screen.status != 0 && screen.status != http.StatusOK {
+		w.WriteHeader(screen.status)
+	}
+	if fragment {
+		s.renderPartial(w, "contacts_workspace", v)
+		return
 	}
 	s.renderRequest(w, r, "contacts", map[string]any{"CSRF": v.CSRF, "Workspace": "contacts", "Contacts": v})
+}
+
+func isContactsFragment(r *http.Request) bool {
+	return r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Target") == "contacts-workspace" &&
+		r.Header.Get("HX-History-Restore-Request") != "true"
+}
+
+func contactsImportNotice(count, skipped int) string {
+	notice := fmt.Sprintf("Imported %d into Personal.", count)
+	if skipped > 0 {
+		notice += fmt.Sprintf(" Skipped %d already in Personal.", skipped)
+	}
+	return notice
 }
 
 func (s *Server) handleContactsImport(w http.ResponseWriter, r *http.Request) {
 	file, _, err := r.FormFile("vcard")
 	if err != nil {
-		s.renderContactsPage(w, r, "import", nil, "Choose a vCard file to import.", http.StatusBadRequest)
+		s.renderContactsPage(w, r, contactsScreen{
+			mode: "import", message: "Choose a vCard file to import.", status: http.StatusBadRequest,
+		})
 		return
 	}
 	defer func() { _ = file.Close() }()
 	count, skipped, err := s.contacts.ImportLocal(r.Context(), file)
 	if err != nil {
 		message, status := contactMutationError(err)
-		s.renderContactsPage(w, r, "import", nil, message, status)
+		s.renderContactsPage(w, r, contactsScreen{mode: "import", message: message, status: status})
+		return
+	}
+	if isContactsFragment(r) {
+		loc := contactLocation{book: contacts.LocalBookID, page: 1}
+		w.Header().Set("HX-Replace-Url", loc.link("/contacts"))
+		s.renderContactsView(w, r, loc, contactsScreen{notice: contactsImportNotice(count, skipped)})
 		return
 	}
 	params := url.Values{
@@ -384,27 +436,45 @@ func (s *Server) handleContactSave(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		message, status := contactMutationError(err)
-		s.renderContactsPage(w, r, mode, &form, message, status)
+		s.renderContactsPage(w, r, contactsScreen{mode: mode, selected: &form, message: message, status: status})
 		return
 	}
 	target := contactsLocation(r).link("/contacts/" + strconv.FormatInt(saved.ID, 10))
+	if isContactsFragment(r) {
+		w.Header().Set("HX-Replace-Url", target)
+		s.renderContactsPage(w, r, contactsScreen{mode: "detail", selected: &saved, notice: "Contact saved."})
+		return
+	}
 	contactRedirect(w, r, target, "saved")
 }
 
 func (s *Server) handleContactDelete(w http.ResponseWriter, r *http.Request) {
 	id := contactPathID(r, "contactID")
 	c, err := s.contacts.Get(r.Context(), id)
+	if errors.Is(err, contacts.ErrNotFound) {
+		s.renderContactsPage(w, r, contactsScreen{message: "This contact is no longer available.", status: http.StatusNotFound})
+		return
+	}
 	if err != nil {
 		s.handleContactsError(w, r, err)
 		return
 	}
 	revision, _ := strconv.ParseInt(r.PostFormValue("revision"), 10, 64)
 	if err := s.contacts.DeleteRevision(r.Context(), id, revision); err != nil {
+		if errors.Is(err, contacts.ErrConflict) {
+			c.Revision = revision
+		}
 		message, status := contactMutationError(err)
-		s.renderContactsPage(w, r, "delete", &c, message, status)
+		s.renderContactsPage(w, r, contactsScreen{mode: "delete", selected: &c, message: message, status: status})
 		return
 	}
-	contactRedirect(w, r, contactsLocation(r).link("/contacts"), "deleted")
+	target := contactsLocation(r).link("/contacts")
+	if isContactsFragment(r) {
+		w.Header().Set("HX-Replace-Url", target)
+		s.renderContactsPage(w, r, contactsScreen{notice: "Contact deleted."})
+		return
+	}
+	contactRedirect(w, r, target, "deleted")
 }
 
 func contactMutationError(err error) (string, int) {

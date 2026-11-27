@@ -92,3 +92,61 @@ func TestContactsEditorPreservesSearchAndProvidesAddressSuggestions(t *testing.T
 		t.Fatalf("address suggestion missing contact: %s", suggest.Body.String())
 	}
 }
+
+func TestContactsHTMXReturnsRoutableScreensAndKeepsRejectedInput(t *testing.T) {
+	s := serverWith(t, nil, nil)
+	routes := chi.NewRouter()
+	routes.Use(limitContactImport, auth.CSRF)
+	s.mountContactRoutes(routes)
+
+	request := func(method, path string, form url.Values, cookie *http.Cookie, fragment bool) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
+		if form != nil {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		if fragment {
+			req.Header.Set("HX-Request", "true")
+			req.Header.Set("HX-Target", "contacts-workspace")
+		}
+		rec := httptest.NewRecorder()
+		routes.ServeHTTP(rec, req)
+		return rec
+	}
+	editor := request(http.MethodGet, "/contacts/new?q=mira", nil, nil, true)
+	if editor.Code != http.StatusOK || editor.Header().Get("X-Mimux-Contacts-Fragment") != "true" ||
+		strings.Contains(editor.Body.String(), "<!DOCTYPE") || !strings.Contains(editor.Body.String(), `id="contacts-dialog"`) {
+		t.Fatalf("HTMX editor response = %d, %s", editor.Code, editor.Body.String())
+	}
+	cookies := editor.Result().Cookies()
+	if len(cookies) == 0 || cookies[0].Name != auth.CSRFCookie {
+		t.Fatal("editor did not obtain CSRF token")
+	}
+	form := url.Values{"csrf_token": {cookies[0].Value}, "book_id": {"1"}, "name": {"Mira Example"}, "emails": {"bad-email"}}
+	rejected := request(http.MethodPost, "/contacts?q=mira", form, cookies[0], true)
+	if rejected.Code != http.StatusBadRequest || rejected.Header().Get("X-Mimux-Contacts-Fragment") != "true" ||
+		rejected.Header().Get("HX-Replace-Url") != "" ||
+		!strings.Contains(rejected.Body.String(), "bad-email") || !strings.Contains(rejected.Body.String(), "Mira Example") {
+		t.Fatalf("rejected HTMX save = %d, %s", rejected.Code, rejected.Body.String())
+	}
+	form.Set("emails", "mira@example.net")
+	saved := request(http.MethodPost, "/contacts?q=mira", form, cookies[0], true)
+	path := saved.Header().Get("HX-Replace-Url")
+	if saved.Code != http.StatusOK || !strings.HasPrefix(path, "/contacts/") || !strings.HasSuffix(path, "?q=mira") ||
+		!strings.Contains(saved.Body.String(), "Contact saved.") || !strings.Contains(saved.Body.String(), "mira@example.net") {
+		t.Fatalf("HTMX save did not return a routable contact: %d %q, %s", saved.Code, path, saved.Body.String())
+	}
+	restore := httptest.NewRequest(http.MethodGet, path, nil)
+	restore.Header.Set("HX-Request", "true")
+	restore.Header.Set("HX-Target", "contacts-workspace")
+	restore.Header.Set("HX-History-Restore-Request", "true")
+	restored := httptest.NewRecorder()
+	routes.ServeHTTP(restored, restore)
+	if restored.Code != http.StatusOK || restored.Header().Get("X-Mimux-Contacts-Fragment") != "" ||
+		!strings.Contains(restored.Body.String(), "<!DOCTYPE html>") || !strings.Contains(restored.Body.String(), "mira@example.net") {
+		t.Fatalf("history miss did not return the requested full page: %d, %s", restored.Code, restored.Body.String())
+	}
+}
