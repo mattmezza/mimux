@@ -14,7 +14,9 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/mattmezza/mimux/internal/calendar"
 	"github.com/mattmezza/mimux/internal/config"
+	"github.com/mattmezza/mimux/internal/contacts"
 	"github.com/mattmezza/mimux/internal/ext"
 	"github.com/mattmezza/mimux/internal/mail"
 	"github.com/mattmezza/mimux/internal/store"
@@ -27,7 +29,7 @@ func mcpSession(t *testing.T, scopes string) (*mcp.ClientSession, *api, *store.S
 	st := openStore(t)
 	cfg := &config.Config{Accounts: []config.Account{{Name: "a1", Email: "me@example.test"}}}
 	m := mail.NewManager(cfg, st)
-	deps := ext.Deps{Mail: m, Store: st, Cfg: cfg}
+	deps := ext.Deps{Mail: m, Store: st, Cfg: cfg, Calendar: calendar.New(st, m), Contacts: contacts.New(st)}
 	a := newAPI(deps, newWebhooks(deps, newLicenceGate(deps)))
 	tok := &store.APIToken{Label: "t", Scopes: scopes, Hash: "x"}
 	if err := st.CreateAPIToken(tok); err != nil {

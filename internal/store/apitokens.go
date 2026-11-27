@@ -18,6 +18,12 @@ var APIScopes = []struct{ ID, Label string }{
 	{"mail:send", "Send mail"},
 	{"mail:modify", "Change mail (read, star, move, label)"},
 	{"accounts:read", "Read the account list"},
+	{"calendar:read", "Read opted-in calendars and events"},
+	{"calendar:write", "Create, change, or remove events on opted-in calendars"},
+	{"calendar:rsvp", "Respond to invitations on opted-in calendars"},
+	{"calendar:invite", "Send invitations, updates, and cancellations"},
+	{"contacts:read", "Read contacts in opted-in address books"},
+	{"contacts:write", "Create, change, or remove contacts in opted-in address books"},
 	{"webhooks:manage", "Manage webhooks"},
 }
 
@@ -31,7 +37,7 @@ type APIToken struct {
 	ID         int64
 	Label      string
 	Hash       string
-	Scopes     string    // space-separated, subset of APIScopes
+	Scopes     string // space-separated, subset of APIScopes
 	CreatedAt  time.Time
 	LastUsedAt time.Time // zero = never used
 	ExpiresAt  time.Time // zero = never expires

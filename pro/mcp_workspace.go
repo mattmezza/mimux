@@ -1,0 +1,118 @@
+//go:build pro
+
+// SPDX-License-Identifier: LicenseRef-Elastic-2.0
+
+package pro
+
+import (
+	"context"
+	"errors"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/mattmezza/mimux/internal/calendar"
+	"github.com/mattmezza/mimux/internal/contacts"
+	"github.com/mattmezza/mimux/internal/store"
+)
+
+type workspaceID struct {
+	ID int64 `json:"id"`
+}
+
+type workspaceEditEvent struct {
+	ID    int64               `json:"id"`
+	Event workspaceEventInput `json:"event" jsonschema:"replacement event fields"`
+}
+
+type workspaceEditContact struct {
+	ID      int64                 `json:"id"`
+	Contact workspaceContactInput `json:"contact" jsonschema:"replacement contact fields"`
+}
+
+type workspaceRSVPArgs struct {
+	ID       int64  `json:"id" jsonschema:"calendar event or message ID, as named by the tool"`
+	Response string `json:"response" jsonschema:"accepted, tentative, or declined"`
+}
+
+type workspaceCopyArgs struct {
+	MessageID  int64 `json:"message_id"`
+	CalendarID int64 `json:"calendar_id,omitempty" jsonschema:"destination ID; omit for the mailbox default"`
+}
+
+func workspaceTool[I, O any](s *mcp.Server, name, description string, run func(context.Context, I) (O, error)) {
+	mcp.AddTool(s, &mcp.Tool{Name: name, Description: description}, func(ctx context.Context, _ *mcp.CallToolRequest, in I) (*mcp.CallToolResult, any, error) {
+		out, err := run(ctx, in)
+		if err != nil {
+			_, _, message := workspaceFailure(err)
+			return nil, nil, errors.New(message)
+		}
+		return structured(out)
+	})
+}
+
+func (a *api) addWorkspaceTools(s *mcp.Server, token *store.APIToken) {
+	if token.HasScope(calendarRead) {
+		workspaceTool(s, "list_calendars", "List calendars opted into automation and whether they can be written.", func(ctx context.Context, _ emptyArgs) (workspaceList[calendar.Calendar], error) {
+			return a.workspaceCalendars(ctx)
+		})
+		workspaceTool(s, "list_calendar_events", "List events on opted-in calendars in an RFC3339 date range. Repeating events can have multiple dated occurrences with the same series ID.", a.workspaceEvents)
+		workspaceTool(s, "get_calendar_event", "Get an event by ID from a calendar opted into automation. Recurring series return the master event.", func(ctx context.Context, in workspaceID) (calendar.Event, error) {
+			return a.workspaceEvent(ctx, in.ID)
+		})
+	}
+	if token.HasScope(calendarWrite) {
+		workspaceTool(s, "create_calendar_event", "Create an event on an opted-in writable calendar. Set notify=true to send invitations if the token also has calendar:invite.", func(ctx context.Context, in workspaceEventInput) (calendar.Event, error) {
+			return a.workspaceSaveEvent(ctx, token, 0, in)
+		})
+		workspaceTool(s, "update_calendar_event", "Replace the title, time and other editable event fields. For series IDs this edits the series. Use revision from get_calendar_event to detect concurrent edits. Send guest updates with notify=true and calendar:invite.", func(ctx context.Context, in workspaceEditEvent) (calendar.Event, error) {
+			if in.ID <= 0 {
+				return calendar.Event{}, calendar.ErrNotFound
+			}
+			return a.workspaceSaveEvent(ctx, token, in.ID, in.Event)
+		})
+		workspaceTool(s, "delete_calendar_event", "Delete an event or series from an opted-in calendar. Send guest cancellation with notify=true and calendar:invite.", func(ctx context.Context, in workspaceEventDelete) (workspaceDeleted, error) {
+			return a.workspaceDeleteEvent(ctx, token, in)
+		})
+		if token.HasScope("mail:read") {
+			workspaceTool(s, "copy_message_event", "Add a personal copy of an email invitation to an opted-in writable calendar without messaging the organizer.", func(ctx context.Context, in workspaceCopyArgs) (calendar.Event, error) {
+				return a.workspaceCopyMessage(ctx, in.MessageID, workspaceCopy{CalendarID: in.CalendarID})
+			})
+		}
+		if token.HasScope(calendarInvite) {
+			workspaceTool(s, "send_calendar_invitations", "Send invitations or an update to the guests on a saved event.", func(ctx context.Context, in workspaceID) (calendar.Event, error) {
+				return a.workspaceInvite(ctx, in.ID)
+			})
+		}
+	}
+	if token.HasScope(calendarRSVP) {
+		workspaceTool(s, "respond_to_calendar_event", "Accept, tentatively accept, or decline an event on an opted-in calendar and send the RSVP to its organizer.", func(ctx context.Context, in workspaceRSVPArgs) (calendar.Event, error) {
+			return a.workspaceRespond(ctx, in.ID, workspaceRSVP{Response: in.Response})
+		})
+		if token.HasScope("mail:read") {
+			workspaceTool(s, "respond_to_calendar_message", "Accept, tentatively accept, or decline an email invitation. Uses the matching opted-in calendar or the opted-in mailbox default.", func(ctx context.Context, in workspaceRSVPArgs) (calendar.Event, error) {
+				return a.workspaceRespondToMessage(ctx, in.ID, workspaceRSVP{Response: in.Response})
+			})
+		}
+	}
+	if token.HasScope(contactsRead) {
+		workspaceTool(s, "list_address_books", "List address books opted into automation and whether they are writable.", func(ctx context.Context, _ emptyArgs) (workspaceList[contacts.Book], error) {
+			return a.workspaceBooks(ctx)
+		})
+		workspaceTool(s, "search_contacts", "List or search contacts in opted-in address books. Pass next_cursor back as cursor to keep paging.", a.workspaceContacts)
+		workspaceTool(s, "get_contact", "Read a contact by ID from an address book opted into automation.", func(ctx context.Context, in workspaceID) (contacts.Contact, error) {
+			return a.workspaceContact(ctx, in.ID)
+		})
+	}
+	if token.HasScope(contactsWrite) {
+		workspaceTool(s, "create_contact", "Create a contact in an opted-in writable address book.", func(ctx context.Context, in workspaceContactInput) (contacts.Contact, error) {
+			return a.workspaceSaveContact(ctx, 0, in)
+		})
+		workspaceTool(s, "update_contact", "Replace the editable fields of a contact in an opted-in writable address book. Include revision to detect concurrent edits.", func(ctx context.Context, in workspaceEditContact) (contacts.Contact, error) {
+			if in.ID <= 0 {
+				return contacts.Contact{}, contacts.ErrNotFound
+			}
+			return a.workspaceSaveContact(ctx, in.ID, in.Contact)
+		})
+		workspaceTool(s, "delete_contact", "Delete a contact in an opted-in writable address book. Include revision to detect concurrent edits.", a.workspaceDeleteContact)
+	}
+}

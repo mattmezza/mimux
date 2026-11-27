@@ -43,6 +43,7 @@ func newAPI(deps ext.Deps, hooks *webhooks) *api {
 // Webhooks are the exception: webhooks:manage covers reading them too, because
 // an endpoint list is a list of places this mailbox already talks to.
 func (a *api) mount(r chi.Router) {
+	a.mountWorkspace(r)
 	r.With(requireScope("accounts:read")).Get("/accounts", a.handleAccounts)
 
 	r.Group(func(r chi.Router) {

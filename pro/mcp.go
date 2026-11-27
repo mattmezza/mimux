@@ -49,6 +49,7 @@ func newMCPHandler(a *api) http.Handler {
 // nine closures over an already-constructed api.
 func buildMCP(a *api, tok *store.APIToken) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "mimux", Title: "mimux mail"}, nil)
+	a.addWorkspaceTools(s, tok)
 
 	if tok.HasScope("accounts:read") {
 		mcp.AddTool(s, &mcp.Tool{
@@ -118,7 +119,7 @@ func buildMCP(a *api, tok *store.APIToken) *mcp.Server {
 		mcp.AddTool(s, &mcp.Tool{
 			Name: "send_draft",
 			Description: "Send a previously created draft by id, exactly as previewed, then delete the draft. " +
-				"This is the only tool that sends mail. Only call it after the human has seen the draft_reply " +
+				"Only call it after the human has seen the draft_reply " +
 				"preview and approved it.",
 		}, a.mcpSendDraft)
 		mcp.AddTool(s, &mcp.Tool{Name: "draft_forward_as_eml", Description: "Create a reviewable draft with a message attached verbatim as .eml. NOTHING IS SENT; show the preview and use send_draft only after approval."}, a.mcpDraftForwardEML)

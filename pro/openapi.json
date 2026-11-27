@@ -4,7 +4,7 @@
     "title": "mimux API",
     "version": "v1",
     "summary": "The REST API of the mimux pro layer — mail read, written and moved by a machine.",
-    "description": "mimux is a self-hosted, single-user mail client.\n\n**The product line, in one sentence: a human driving mimux is free, a machine driving mimux is the paid pro layer.**\n\nThe mail client itself — multi-account unified inbox, IMAP IDLE sync, threading, search, compose, drafts, undo-send, scheduled send, filters, calendar invites, notifications, backup/restore, AI compose and translate with your own key — is AGPL-3.0 and always will be. Nothing is ever moved from the free side to the paid side.\n\nThis API is the other half: `pro/`, licensed under the [Elastic Licence 2.0](https://github.com/mattmezza/mimux/blob/main/pro/LICENSE). It is only compiled into the binary built with the `pro` build tag. The free binary does not contain it, and `make verify-free` proves that on every commit. See [LICENSING.md](https://github.com/mattmezza/mimux/blob/main/LICENSING.md).\n\n## There is no central API host\n\nmimux is software you run. Every install is its own API. The `servers` entry below is a template: substitute the origin of *your* mimux, e.g. `https://mail.example.com/api`. There is no shared hosted endpoint to point a client at, and there never will be — your mail stays on your machine.\n\n## Conventions\n\n- All field names are `snake_case`.\n- All timestamps are RFC 3339 in UTC (`2026-08-17T09:30:00Z`).\n- Request bodies are JSON and reject unknown fields with `400 invalid_request`, so a typo fails loudly instead of being silently dropped. Bodies are capped at 32 MiB.\n- Every non-2xx response is the same `Error` envelope: `{\"error\": {\"code\": \"...\", \"message\": \"...\"}}`.\n- Collections use `{\"data\": [...], \"next_cursor\": \"...\"}`. `next_cursor` is `\"\"` when there is nothing left; endpoints that are not paginated still return the field, always as `\"\"`.\n\n## Authentication\n\nA personal access token, minted in **Settings → API**, sent as `Authorization: Bearer mimux_pat_…`. Tokens carry scopes; every operation documents the scope it needs both in prose and in the `x-required-scope` extension. Revoking a token in Settings takes effect on the next request — the middleware re-reads the row every time.\n\n## Rate limiting\n\nPer token, token-bucket, refilling continuously to `MIMUX_API_RATE_LIMIT` requests per minute (default 120; set it to 0 to disable). Over budget is `429 rate_limited` with a `Retry-After` header in whole seconds. The limiter is in-process, so it resets when mimux restarts.\n\n## Idempotency\n\n`POST /v1/messages/send`, `POST /v1/drafts` and `POST /v1/filters` accept an `Idempotency-Key` header. A repeat of the same key by the same token on the same path replays the stored response byte-for-byte with `Idempotency-Replayed: true`, so a retried send cannot go out twice.\n\nHonest caveat: **the key store is in memory, per process.** Keys do not survive a restart, they expire after 24 hours, and when 1024 keys accumulate the whole store is dropped at once rather than evicted LRU. Treat it as at-most-once *per process lifetime*, not as a durable guarantee. Only 2xx responses are stored — a failed call is safe to re-execute.\n\n## Webhooks\n\nmimux can also POST to you. See the **Webhooks** tag for the outbound events, the signature scheme and a verification snippet, and `/v1/webhooks` for managing endpoints.\n\n## MCP server\n\nmimux pro is also an MCP (Model Context Protocol) server, so agents that speak MCP get the same capabilities as this REST API without any glue code.\n\n- **Endpoint:** `POST {your-mimux-host}/api/mcp` \u2014 stateless streamable HTTP. Every request is self-contained; there is no session to establish or expire.\n- **Auth:** the same `Authorization: Bearer mimux_pat_...` tokens as the REST API, honouring the same scopes. `tools/list` reflects the token's scopes \u2014 a tool whose scope the token lacks simply is not offered.\n\n| Tool | Scope | Notes |\n|---|---|---|\n| `list_accounts` | `accounts:read` | sync state + unread counts |\n| `list_folders` | `mail:read` | folder tree with ids |\n| `search_mail` | `mail:read` | local index by default; `deep=true` asks the IMAP servers (~15s) |\n| `read_message` | `mail:read` | chunked bodies with explicit `offset` continuation |\n| `mark_read` | `mail:modify` |  |\n| `star_message` | `mail:modify` |  |\n| `move_message` | `mail:modify` | folder id or archive/spam/trash; trash requires `confirm=true` |\n| `draft_reply` | `mail:send` | creates a real draft + preview; **does not send** |\n| `send_draft` | `mail:send` | the only tool that sends; two-step by design |\n\nThere is also a `mimux://inbox/summary` resource (unified inbox summary as JSON, requires `mail:read`).\n\n**stdio bridge:** MCP clients that only speak stdio run `mimux mcp` (pro builds only). It reuses whatever `mimux mail login` stored, or `MIMUX_URL` (default `http://localhost:8083`) and `MIMUX_TOKEN` from the environment. The bridge proxies to a running mimux's `/api/mcp` \u2014 it never opens the database itself.\n\nA complete worked example \u2014 an agent that triages an inbox over this endpoint \u2014 lives in `examples/triage/` in the repository.\n\n## Licence\n\nThe pro layer verifies a signed licence key offline — there is no phone-home, no activation call and no machine fingerprint. Set it with `MIMUX_LICENCE_KEY` (which wins) or paste it into **Settings \u2192 Licence**; `mimux licence status` prints what the running build makes of it and exits non-zero when the API is paused.\n\nWithout a covering licence, **every operation below answers `402` with the `licence_required` or `licence_version` code** (see the `LicenceRequired` response). Two endpoints never do: `GET /health` and `GET /v1/openapi.json` are open unconditionally. Nothing in the mail client is affected either \u2014 sync, send, search and the web UI are AGPL code that has no licence check in it at all.\n\n- **Trial.** A pro build with no key runs for 14 days from its first boot. Responses carry `X-Mimux-Trial: <n> days left`.\n- **Grace.** An expired annual licence keeps serving for 45 more days, and every response carries `X-Mimux-Licence-Warning: licence expired <date>; API stops <date>`.\n- **Perpetual.** A perpetual licence covers builds up to its watermark version, forever. Running a *newer* build is `402 licence_version`, naming both versions \u2014 never a silent degrade.",
+    "description": "mimux is a self-hosted, single-user mail client.\n\n**The product line, in one sentence: a human driving mimux is free, a machine driving mimux is the paid pro layer.**\n\nThe mail client itself — multi-account unified inbox, IMAP IDLE sync, threading, search, compose, drafts, undo-send, scheduled send, filters, calendar invites, notifications, backup/restore, AI compose and translate with your own key — is AGPL-3.0 and always will be. Nothing is ever moved from the free side to the paid side.\n\nThis API is the other half: `pro/`, licensed under the [Elastic Licence 2.0](https://github.com/mattmezza/mimux/blob/main/pro/LICENSE). It is only compiled into the binary built with the `pro` build tag. The free binary does not contain it, and `make verify-free` proves that on every commit. See [LICENSING.md](https://github.com/mattmezza/mimux/blob/main/LICENSING.md).\n\n## There is no central API host\n\nmimux is software you run. Every install is its own API. The `servers` entry below is a template: substitute the origin of *your* mimux, e.g. `https://mail.example.com/api`. There is no shared hosted endpoint to point a client at, and there never will be — your mail stays on your machine.\n\n## Conventions\n\n- All field names are `snake_case`.\n- All timestamps are RFC 3339 in UTC (`2026-08-17T09:30:00Z`).\n- Request bodies are JSON and reject unknown fields with `400 invalid_request`, so a typo fails loudly instead of being silently dropped. Bodies are capped at 32 MiB.\n- Every non-2xx response is the same `Error` envelope: `{\"error\": {\"code\": \"...\", \"message\": \"...\"}}`.\n- Collections use `{\"data\": [...], \"next_cursor\": \"...\"}`. `next_cursor` is `\"\"` when there is nothing left; endpoints that are not paginated still return the field, always as `\"\"`.\n\n## Authentication\n\nA personal access token, minted in **Settings → API**, sent as `Authorization: Bearer mimux_pat_…`. Tokens carry scopes; every operation documents the scope it needs both in prose and in the `x-required-scope` extension. Revoking a token in Settings takes effect on the next request — the middleware re-reads the row every time.\n\n## Rate limiting\n\nPer token, token-bucket, refilling continuously to `MIMUX_API_RATE_LIMIT` requests per minute (default 120; set it to 0 to disable). Over budget is `429 rate_limited` with a `Retry-After` header in whole seconds. The limiter is in-process, so it resets when mimux restarts.\n\n## Idempotency\n\n`POST /v1/messages/send`, `POST /v1/drafts` and `POST /v1/filters` accept an `Idempotency-Key` header. A repeat of the same key by the same token on the same path replays the stored response byte-for-byte with `Idempotency-Replayed: true`, so a retried send cannot go out twice.\n\nHonest caveat: **the key store is in memory, per process.** Keys do not survive a restart, they expire after 24 hours, and when 1024 keys accumulate the whole store is dropped at once rather than evicted LRU. Treat it as at-most-once *per process lifetime*, not as a durable guarantee. Only 2xx responses are stored — a failed call is safe to re-execute.\n\n## Webhooks\n\nmimux can also POST to you. See the **Webhooks** tag for the outbound events, the signature scheme and a verification snippet, and `/v1/webhooks` for managing endpoints.\n\n## MCP server\n\nmimux pro is also an MCP (Model Context Protocol) server, so agents that speak MCP get the same capabilities as this REST API without any glue code.\n\n- **Endpoint:** `POST {your-mimux-host}/api/mcp` \u2014 stateless streamable HTTP. Every request is self-contained; there is no session to establish or expire.\n- **Auth:** the same `Authorization: Bearer mimux_pat_...` tokens as the REST API, honouring the same scopes. `tools/list` reflects the token's scopes \u2014 a tool whose scope the token lacks simply is not offered.\n\n| Tool | Scope | Notes |\n|---|---|---|\n| `list_accounts` | `accounts:read` | sync state + unread counts |\n| `list_folders` | `mail:read` | folder tree with ids |\n| `search_mail` | `mail:read` | local index by default; `deep=true` asks the IMAP servers (~15s) |\n| `read_message` | `mail:read` | chunked bodies with explicit `offset` continuation |\n| `mark_read` | `mail:modify` |  |\n| `star_message` | `mail:modify` |  |\n| `move_message` | `mail:modify` | folder id or archive/spam/trash; trash requires `confirm=true` |\n| `draft_reply` | `mail:send` | creates a real draft + preview; **does not send** |\n| `send_draft` | `mail:send` | sends a previously created mail draft |\n\nCalendar and contact tools use their corresponding REST scopes and collection opt-ins. Discover them with `tools/list`.\n\nThere is also a `mimux://inbox/summary` resource (unified inbox summary as JSON, requires `mail:read`).\n\n**stdio bridge:** MCP clients that only speak stdio run `mimux mcp` (pro builds only). It reuses whatever `mimux mail login` stored, or `MIMUX_URL` (default `http://localhost:8083`) and `MIMUX_TOKEN` from the environment. The bridge proxies to a running mimux's `/api/mcp` \u2014 it never opens the database itself.\n\nA complete worked example \u2014 an agent that triages an inbox over this endpoint \u2014 lives in `examples/triage/` in the repository.\n\n## Licence\n\nThe pro layer verifies a signed licence key offline — there is no phone-home, no activation call and no machine fingerprint. Set it with `MIMUX_LICENCE_KEY` (which wins) or paste it into **Settings \u2192 Licence**; `mimux licence status` prints what the running build makes of it and exits non-zero when the API is paused.\n\nWithout a covering licence, **every operation below answers `402` with the `licence_required` or `licence_version` code** (see the `LicenceRequired` response). Two endpoints never do: `GET /health` and `GET /v1/openapi.json` are open unconditionally. Nothing in the mail client is affected either \u2014 sync, send, search and the web UI are AGPL code that has no licence check in it at all.\n\n- **Trial.** A pro build with no key runs for 14 days from its first boot. Responses carry `X-Mimux-Trial: <n> days left`.\n- **Grace.** An expired annual licence keeps serving for 45 more days, and every response carries `X-Mimux-Licence-Warning: licence expired <date>; API stops <date>`.\n- **Perpetual.** A perpetual licence covers builds up to its watermark version, forever. Running a *newer* build is `402 licence_version`, naming both versions \u2014 never a silent degrade.",
     "termsOfService": "https://mimux.dev",
     "contact": {
       "name": "mimux",
@@ -66,12 +66,182 @@
       "name": "Filters",
       "description": "Auto-filter rules applied to incoming mail by the sync loop."
     },
+    {"name": "Calendar","description": "Calendars opted into automation, their events, and invitation actions. CalDAV permissions still apply."},
+    {"name": "Contacts","description": "Address books opted into automation and their searchable contacts. CardDAV permissions still apply."},
     {
       "name": "Webhooks",
       "description": "Two things live under this tag: the endpoints you manage over `/v1/webhooks`, and the outbound events those endpoints receive (listed at the end of this document, under **Webhooks**).\n\nmimux POSTs a small JSON body to your URL when something happens, so an agent does not have to poll. Each endpoint has its own signing secret, shown once, when it is created.\n\n## The request\n\n```http\nPOST /your/url HTTP/1.1\nContent-Type: application/json\nUser-Agent: mimux-webhooks/1\nX-Mimux-Event: message.received\nX-Mimux-Delivery-Id: 4f8c1d0e5b7a2c9f3e1d6a8b0c4f7e21\nX-Mimux-Signature: t=1700000000,v1=79883357e4c4c4abee43cf4b32367d67a1344520479e3e8c85e98406a6d6a2a5\n```\n\nThe body is always the same envelope — `id`, `event`, `created_at`, `data` — where `id` is the same value as the `X-Mimux-Delivery-Id` header. **Payloads are summaries: a message body is never sent.**\n\n## Verifying the signature\n\n`v1` is `HMAC-SHA256(secret, \"<t>.<raw body>\")`, hex-encoded. Verify it against the exact bytes you received, before parsing any JSON, and reject a stale timestamp: `t` is inside the signed string, so a captured delivery cannot be re-stamped and replayed at you later.\n\n```python\nimport hashlib, hmac, time\n\ndef verify(secret: str, header: str, raw_body: bytes) -> bool:\n    parts = dict(p.split('=', 1) for p in header.split(','))\n    t, v1 = parts['t'], parts['v1']\n    if abs(time.time() - int(t)) > 300:            # reject replays\n        return False\n    signed = f'{t}.'.encode() + raw_body            # timestamp, dot, raw body\n    expected = hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()\n    return hmac.compare_digest(expected, v1)       # constant time\n```\n\nAnswer `2xx` once you have accepted the delivery. Answer `410 Gone` if you never want it again.\n\n## Delivery semantics\n\n- **At least once.** A delivery that times out is retried even if you did process it, so deduplicate on `X-Mimux-Delivery-Id` — it is stable across every retry and every replay.\n- Retry ladder: immediately, then after 1m, 5m, 30m, 2h, 8h and 14h. Seven attempts over roughly a day. Timeouts, `5xx`, `429` and the other `4xx` are all retried (a misconfigured receiver is usually misconfigured temporarily); `410 Gone` is not — that delivery dies at once.\n- When one delivery exhausts the whole ladder the **endpoint is auto-disabled**: `active` goes `false` and `auto_disabled_at` is stamped. `PATCH` it back to `active: true` when the receiver is fixed; that clears the stamp.\n- 10 second timeout per attempt, at most 2 redirects followed, `http`/`https` URLs only.\n- Deliveries queued while an endpoint is paused stay queued; they go out when it is switched back on.\n- The last 100 deliveries per endpoint are kept and readable, and any of them can be replayed.\n\n## Honest caveats\n\n- **Only the pro binary delivers.** The free build shows the same Settings UI and stores what you configure there — and never posts anything. The endpoints are inert until you run pro.\n- `message.received` and `message.sent` ride on IMAP sync, which is what bounds them: an account announces nothing until it has completed one successful sync in this process (that is what keeps a first sync from replaying months of mail at you), and nothing whose IMAP `INTERNALDATE` is over a day old.\n- `message.sent` is the Sent-folder copy of an outgoing message, so it fires when that copy syncs back — moments after SMTP accepted it, not at the instant it did. Sent is re-read on every sync cycle by default, so that holds for mail sent from another client too, Gmail included.\n- Events are not ordered relative to each other, and nothing that happened while mimux was stopped is replayed when it starts."
     }
   ],
   "paths": {
+    "/v1/calendars": {
+      "get": {
+        "tags": ["Calendar"],
+        "operationId": "listCalendars",
+        "summary": "List calendars",
+        "description": "Only calendars opted into automation are visible.\n\n**Scope: `calendar:read`**.",
+        "x-required-scope": "calendar:read",
+        "responses": {"200": {"description": "List calendars.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CalendarSourceList"}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "402": {"$ref": "#/components/responses/LicenceRequired"}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"$ref": "#/components/responses/NotFound"}, "429": {"$ref": "#/components/responses/RateLimited"}}
+      }
+    },
+    "/v1/calendar/events": {
+      "get": {
+        "tags": ["Calendar"],
+        "operationId": "listCalendarEvents",
+        "summary": "List calendar events",
+        "description": "List events intersecting the range, including recurring occurrences. Multiple occurrences can share the series ID.\n\n**Scope: `calendar:read`**.",
+        "x-required-scope": "calendar:read",
+        "parameters": [{"name": "from", "in": "query", "description": "Range start. Defaults to now.", "schema": {"type": "string", "format": "date-time"}}, {"name": "to", "in": "query", "description": "Range end. Defaults to 30 days after start. Maximum range is 366 days.", "schema": {"type": "string", "format": "date-time"}}, {"name": "calendar_id", "in": "query", "description": "Restrict to one opted-in calendar.", "schema": {"type": "integer", "format": "int64", "minimum": 1}}],
+        "responses": {"200": {"description": "List calendar events.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CalendarEventList"}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "402": {"$ref": "#/components/responses/LicenceRequired"}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"$ref": "#/components/responses/NotFound"}, "429": {"$ref": "#/components/responses/RateLimited"}}
+      },
+      "post": {
+        "tags": ["Calendar"],
+        "operationId": "createCalendarEvent",
+        "summary": "Create a calendar event",
+        "description": "Use RFC 3339 timestamps. For an all-day event, start and exclusive end are midnight UTC. Set notify=true to send to guests with the calendar:invite scope. The local calendar is the default destination.\n\n**Scope: `calendar:write`**.",
+        "x-required-scope": "calendar:write",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CalendarEventInput"}}}},
+        "responses": {"201": {"description": "Create a calendar event.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CalendarEvent"}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "402": {"$ref": "#/components/responses/LicenceRequired"}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"$ref": "#/components/responses/NotFound"}, "429": {"$ref": "#/components/responses/RateLimited"}}
+      }
+    },
+    "/v1/calendar/events/{id}": {
+      "parameters": [{"name": "id", "in": "path", "required": true, "description": "Calendar event or series ID.", "schema": {"type": "integer", "format": "int64", "minimum": 1}}],
+      "get": {
+        "tags": ["Calendar"],
+        "operationId": "getCalendarEvent",
+        "summary": "Get a calendar event",
+        "description": "For a recurring series, returns the series master. Explicit exceptions have their own IDs.\n\n**Scope: `calendar:read`**.",
+        "x-required-scope": "calendar:read",
+        "responses": {"200": {"description": "Get a calendar event.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CalendarEvent"}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "402": {"$ref": "#/components/responses/LicenceRequired"}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"$ref": "#/components/responses/NotFound"}, "429": {"$ref": "#/components/responses/RateLimited"}}
+      },
+      "put": {
+        "tags": ["Calendar"],
+        "operationId": "replaceCalendarEvent",
+        "summary": "Replace editable event fields",
+        "description": "Use RFC 3339 timestamps. For an all-day event, start and exclusive end are midnight UTC. Set notify=true to send to guests with the calendar:invite scope. Include revision to detect concurrent changes. The calendar cannot be changed.\n\n**Scope: `calendar:write`**.",
+        "x-required-scope": "calendar:write",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CalendarEventInput"}}}},
+        "responses": {"200": {"description": "Replace editable event fields.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CalendarEvent"}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "402": {"$ref": "#/components/responses/LicenceRequired"}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"$ref": "#/components/responses/NotFound"}, "429": {"$ref": "#/components/responses/RateLimited"}, "409": {"description": "The revision changed or the provider rejected the stale operation.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}
+      },
+      "delete": {
+        "tags": ["Calendar"],
+        "operationId": "deleteCalendarEvent",
+        "summary": "Remove a calendar event",
+        "description": "Set notify=true to send guest cancellations with the calendar:invite scope. A recurring series ID removes the series.\n\n**Scope: `calendar:write`**.",
+        "x-required-scope": "calendar:write",
+        "parameters": [{"name": "revision", "in": "query", "description": "Expected resource revision from the most recent read.", "schema": {"type": "integer", "format": "int64", "minimum": 0}}, {"name": "notify", "in": "query", "description": "Send a cancellation to guests.", "schema": {"type": "boolean", "default": false, "description": "Notify the guests. Requires calendar:invite."}}],
+        "responses": {"200": {"description": "Remove a calendar event.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkspaceDeleted"}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "402": {"$ref": "#/components/responses/LicenceRequired"}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"$ref": "#/components/responses/NotFound"}, "429": {"$ref": "#/components/responses/RateLimited"}, "409": {"description": "The revision changed or the provider rejected the stale operation.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}
+      }
+    },
+    "/v1/calendar/events/{id}/rsvp": {
+      "parameters": [{"name": "id", "in": "path", "required": true, "description": "Calendar event or series ID.", "schema": {"type": "integer", "format": "int64", "minimum": 1}}],
+      "post": {
+        "tags": ["Calendar"],
+        "operationId": "respondToCalendarEvent",
+        "summary": "Respond to an event invitation",
+        "description": "Set accepted, tentative, or declined. CalendarEvent includes the scheduling status when a response is queued.\n\n**Scope: `calendar:rsvp`**.",
+        "x-required-scope": "calendar:rsvp",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CalendarRSVPInput"}}}},
+        "responses": {"200": {"description": "Respond to an event invitation.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CalendarEvent"}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "402": {"$ref": "#/components/responses/LicenceRequired"}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"$ref": "#/components/responses/NotFound"}, "429": {"$ref": "#/components/responses/RateLimited"}, "409": {"description": "The revision changed or the provider rejected the stale operation.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}
+      }
+    },
+    "/v1/calendar/events/{id}/invitations": {
+      "parameters": [{"name": "id", "in": "path", "required": true, "description": "Calendar event or series ID.", "schema": {"type": "integer", "format": "int64", "minimum": 1}}],
+      "post": {
+        "tags": ["Calendar"],
+        "operationId": "sendCalendarInvitations",
+        "summary": "Send invitations for an existing event",
+        "description": "Send invitations or an update to the current guests. The event must have a sending account and at least one guest.\n\n**Scope: `calendar:write`** and `calendar:invite`.",
+        "x-required-scope": "calendar:write",
+        "x-additional-required-scopes": ["calendar:invite"],
+        "responses": {"200": {"description": "Send invitations for an existing event.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CalendarEvent"}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "402": {"$ref": "#/components/responses/LicenceRequired"}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"$ref": "#/components/responses/NotFound"}, "429": {"$ref": "#/components/responses/RateLimited"}, "409": {"description": "The revision changed or the provider rejected the stale operation.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}
+      }
+    },
+    "/v1/messages/{id}/calendar-rsvp": {
+      "parameters": [{"name": "id", "in": "path", "required": true, "description": "Mail message ID.", "schema": {"type": "integer", "format": "int64", "minimum": 1}}],
+      "post": {
+        "tags": ["Calendar"],
+        "operationId": "respondToMessageInvitation",
+        "summary": "Respond to an invitation email",
+        "description": "Use the connected matching event or the opted-in writable default calendar for the receiving mail account.\n\n**Scope: `calendar:rsvp`** and `mail:read`.",
+        "x-required-scope": "calendar:rsvp",
+        "x-additional-required-scopes": ["mail:read"],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CalendarRSVPInput"}}}},
+        "responses": {"200": {"description": "Respond to an invitation email.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CalendarEvent"}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "402": {"$ref": "#/components/responses/LicenceRequired"}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"$ref": "#/components/responses/NotFound"}, "429": {"$ref": "#/components/responses/RateLimited"}, "409": {"description": "The revision changed or the provider rejected the stale operation.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}
+      }
+    },
+    "/v1/messages/{id}/calendar-copy": {
+      "parameters": [{"name": "id", "in": "path", "required": true, "description": "Mail message ID.", "schema": {"type": "integer", "format": "int64", "minimum": 1}}],
+      "post": {
+        "tags": ["Calendar"],
+        "operationId": "copyMessageEvent",
+        "summary": "Copy the email event to a calendar",
+        "description": "Make a personal copy without sending an RSVP. The mailbox default calendar is used when calendar_id is omitted.\n\n**Scope: `calendar:write`** and `mail:read`.",
+        "x-required-scope": "calendar:write",
+        "x-additional-required-scopes": ["mail:read"],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CalendarCopyInput"}}}},
+        "responses": {"201": {"description": "Copy the email event to a calendar.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CalendarEvent"}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "402": {"$ref": "#/components/responses/LicenceRequired"}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"$ref": "#/components/responses/NotFound"}, "429": {"$ref": "#/components/responses/RateLimited"}}
+      }
+    },
+    "/v1/address-books": {
+      "get": {
+        "tags": ["Contacts"],
+        "operationId": "listAddressBooks",
+        "summary": "List address books",
+        "description": "Only address books opted into automation are visible.\n\n**Scope: `contacts:read`**.",
+        "x-required-scope": "contacts:read",
+        "responses": {"200": {"description": "List address books.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AddressBookList"}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "402": {"$ref": "#/components/responses/LicenceRequired"}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"$ref": "#/components/responses/NotFound"}, "429": {"$ref": "#/components/responses/RateLimited"}}
+      }
+    },
+    "/v1/contacts": {
+      "get": {
+        "tags": ["Contacts"],
+        "operationId": "listContacts",
+        "summary": "List or search contacts",
+        "description": "Search across opted-in address books, ordered by name and contact ID.\n\n**Scope: `contacts:read`**.",
+        "x-required-scope": "contacts:read",
+        "parameters": [{"name": "q", "in": "query", "description": "Text to search in contact fields.", "schema": {"type": "string"}}, {"name": "book_id", "in": "query", "description": "Restrict to one opted-in address book.", "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"name": "limit", "in": "query", "description": "Page size.", "schema": {"type": "integer", "minimum": 1, "maximum": 200, "default": 100}}, {"name": "cursor", "in": "query", "description": "Use next_cursor from the previous page.", "schema": {"type": "string"}}],
+        "responses": {"200": {"description": "List or search contacts.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ContactList"}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "402": {"$ref": "#/components/responses/LicenceRequired"}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"$ref": "#/components/responses/NotFound"}, "429": {"$ref": "#/components/responses/RateLimited"}}
+      },
+      "post": {
+        "tags": ["Contacts"],
+        "operationId": "createContact",
+        "summary": "Create a contact",
+        "description": "Create in a writable opted-in address book. Omit book_id for the local address book.\n\n**Scope: `contacts:write`**.",
+        "x-required-scope": "contacts:write",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ContactInput"}}}},
+        "responses": {"201": {"description": "Create a contact.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Contact"}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "402": {"$ref": "#/components/responses/LicenceRequired"}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"$ref": "#/components/responses/NotFound"}, "429": {"$ref": "#/components/responses/RateLimited"}}
+      }
+    },
+    "/v1/contacts/{id}": {
+      "parameters": [{"name": "id", "in": "path", "required": true, "description": "Contact ID.", "schema": {"type": "integer", "format": "int64", "minimum": 1}}],
+      "get": {
+        "tags": ["Contacts"],
+        "operationId": "getContact",
+        "summary": "Get a contact",
+        "description": "Read a contact in an opted-in address book.\n\n**Scope: `contacts:read`**.",
+        "x-required-scope": "contacts:read",
+        "responses": {"200": {"description": "Get a contact.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Contact"}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "402": {"$ref": "#/components/responses/LicenceRequired"}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"$ref": "#/components/responses/NotFound"}, "429": {"$ref": "#/components/responses/RateLimited"}}
+      },
+      "put": {
+        "tags": ["Contacts"],
+        "operationId": "replaceContact",
+        "summary": "Replace editable contact fields",
+        "description": "Include revision to detect concurrent changes. The address book cannot be changed.\n\n**Scope: `contacts:write`**.",
+        "x-required-scope": "contacts:write",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ContactInput"}}}},
+        "responses": {"200": {"description": "Replace editable contact fields.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Contact"}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "402": {"$ref": "#/components/responses/LicenceRequired"}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"$ref": "#/components/responses/NotFound"}, "429": {"$ref": "#/components/responses/RateLimited"}, "409": {"description": "The revision changed or the provider rejected the stale operation.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}
+      },
+      "delete": {
+        "tags": ["Contacts"],
+        "operationId": "deleteContact",
+        "summary": "Remove a contact",
+        "description": "Include revision to detect concurrent changes.\n\n**Scope: `contacts:write`**.",
+        "x-required-scope": "contacts:write",
+        "parameters": [{"name": "revision", "in": "query", "description": "Expected resource revision from the most recent read.", "schema": {"type": "integer", "format": "int64", "minimum": 0}}],
+        "responses": {"200": {"description": "Remove a contact.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkspaceDeleted"}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "402": {"$ref": "#/components/responses/LicenceRequired"}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"$ref": "#/components/responses/NotFound"}, "429": {"$ref": "#/components/responses/RateLimited"}, "409": {"description": "The revision changed or the provider rejected the stale operation.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}
+      }
+    },
     "/health": {
       "get": {
         "tags": ["Meta"],
@@ -1722,6 +1892,69 @@
       }
     },
     "schemas": {
+      "CalendarSource": {
+        "type": "object",
+        "properties": {"id": {"type": "integer", "format": "int64", "minimum": 1}, "name": {"type": "string"}, "kind": {"type": "string", "enum": ["local", "caldav", "ics"]}, "writable": {"type": "boolean"}, "automation": {"type": "boolean"}, "last_synced": {"type": "string", "format": "date-time"}, "sync_error": {"type": "string"}},
+        "required": ["id", "name", "kind", "writable", "automation"]
+      },
+      "CalendarEvent": {
+        "type": "object",
+        "properties": {"title": {"type": "string"}, "description": {"type": "string"}, "location": {"type": "string"}, "start": {"type": "string", "format": "date-time"}, "end": {"type": "string", "format": "date-time"}, "time_zone": {"type": "string"}, "all_day": {"type": "boolean"}, "mail_account": {"type": "string"}, "organizer": {"type": "string"}, "attendees": {"type": "array", "items": {"type": "string"}}, "id": {"type": "integer", "format": "int64", "minimum": 1}, "calendar_id": {"type": "integer", "format": "int64", "minimum": 1}, "revision": {"type": "integer", "format": "int64", "minimum": 0}, "uid": {"type": "string"}, "recurrence_id": {"type": "string"}, "message_id": {"type": "integer", "format": "int64", "minimum": 1}, "recurrence_rule": {"type": "string"}, "response": {"type": "string"}, "schedule_status": {"type": "string", "enum": ["pending", "sent", "failed"]}, "cancelled": {"type": "boolean"}, "can_edit": {"type": "boolean"}, "can_delete": {"type": "boolean"}, "can_respond": {"type": "boolean"}, "recurring": {"type": "boolean"}, "provider_schedules": {"type": "boolean"}},
+        "required": ["id", "calendar_id", "revision", "uid", "title", "start", "end", "all_day", "cancelled", "can_edit", "can_delete", "can_respond", "recurring", "provider_schedules"]
+      },
+      "CalendarEventInput": {
+        "type": "object",
+        "properties": {"title": {"type": "string"}, "description": {"type": "string"}, "location": {"type": "string"}, "start": {"type": "string", "format": "date-time"}, "end": {"type": "string", "format": "date-time"}, "time_zone": {"type": "string"}, "all_day": {"type": "boolean"}, "mail_account": {"type": "string"}, "organizer": {"type": "string"}, "attendees": {"type": "array", "items": {"type": "string"}}, "calendar_id": {"type": "integer", "format": "int64", "minimum": 1}, "revision": {"type": "integer", "format": "int64", "minimum": 0}, "notify": {"type": "boolean", "default": false, "description": "Notify the guests. Requires calendar:invite."}},
+        "required": ["title", "start", "end"]
+      },
+      "CalendarRSVPInput": {
+        "type": "object",
+        "properties": {"response": {"type": "string", "enum": ["accepted", "tentative", "declined"]}},
+        "required": ["response"]
+      },
+      "CalendarCopyInput": {
+        "type": "object",
+        "properties": {"calendar_id": {"type": "integer", "format": "int64", "minimum": 1}}
+      },
+      "AddressBook": {
+        "type": "object",
+        "properties": {"id": {"type": "integer", "format": "int64", "minimum": 1}, "name": {"type": "string"}, "kind": {"type": "string", "enum": ["local", "carddav"]}, "writable": {"type": "boolean"}, "automation": {"type": "boolean"}, "last_synced": {"type": "string", "format": "date-time"}, "sync_error": {"type": "string"}},
+        "required": ["id", "name", "kind", "writable", "automation"]
+      },
+      "Contact": {
+        "type": "object",
+        "properties": {"name": {"type": "string"}, "given_name": {"type": "string"}, "family_name": {"type": "string"}, "organization": {"type": "string"}, "title": {"type": "string"}, "nickname": {"type": "string"}, "website": {"type": "string"}, "birthday": {"type": "string"}, "address": {"type": "string"}, "note": {"type": "string"}, "emails": {"type": "array", "items": {"type": "string"}}, "phones": {"type": "array", "items": {"type": "string"}}, "id": {"type": "integer", "format": "int64", "minimum": 1}, "book_id": {"type": "integer", "format": "int64", "minimum": 1}, "revision": {"type": "integer", "format": "int64", "minimum": 0}, "uid": {"type": "string"}},
+        "required": ["id", "book_id", "revision", "uid", "name", "emails", "phones"]
+      },
+      "ContactInput": {
+        "type": "object",
+        "properties": {"name": {"type": "string"}, "given_name": {"type": "string"}, "family_name": {"type": "string"}, "organization": {"type": "string"}, "title": {"type": "string"}, "nickname": {"type": "string"}, "website": {"type": "string"}, "birthday": {"type": "string"}, "address": {"type": "string"}, "note": {"type": "string"}, "emails": {"type": "array", "items": {"type": "string"}}, "phones": {"type": "array", "items": {"type": "string"}}, "book_id": {"type": "integer", "format": "int64", "minimum": 1}, "revision": {"type": "integer", "format": "int64", "minimum": 0}}
+      },
+      "WorkspaceDeleted": {
+        "type": "object",
+        "properties": {"id": {"type": "integer", "format": "int64", "minimum": 1}, "deleted": {"type": "boolean"}},
+        "required": ["id", "deleted"]
+      },
+      "CalendarSourceList": {
+        "type": "object",
+        "properties": {"data": {"type": "array", "items": {"$ref": "#/components/schemas/CalendarSource"}}, "next_cursor": {"type": "string"}},
+        "required": ["data", "next_cursor"]
+      },
+      "CalendarEventList": {
+        "type": "object",
+        "properties": {"data": {"type": "array", "items": {"$ref": "#/components/schemas/CalendarEvent"}}, "next_cursor": {"type": "string"}},
+        "required": ["data", "next_cursor"]
+      },
+      "AddressBookList": {
+        "type": "object",
+        "properties": {"data": {"type": "array", "items": {"$ref": "#/components/schemas/AddressBook"}}, "next_cursor": {"type": "string"}},
+        "required": ["data", "next_cursor"]
+      },
+      "ContactList": {
+        "type": "object",
+        "properties": {"data": {"type": "array", "items": {"$ref": "#/components/schemas/Contact"}}, "next_cursor": {"type": "string"}},
+        "required": ["data", "next_cursor"]
+      },
       "Error": {
         "type": "object",
         "description": "The envelope of every non-2xx response, so a client can parse failures without special-casing per endpoint.",
