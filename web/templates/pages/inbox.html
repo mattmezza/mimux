@@ -11,6 +11,9 @@
           .msg-snippet in whatever gets swapped in under it). */}}
      style="--preview-lines-desktop:{{.Prefs.PreviewDesktopLines}};--preview-lines-mobile:{{.Prefs.PreviewMobileLines}}"
      data-dbl-action="{{.Prefs.RowDoubleAction}}" data-swipe-left="{{.Prefs.SwipeLeftAction}}" data-swipe-right="{{.Prefs.SwipeRightAction}}">
+  <div class="shrink-0 border-b border-zinc-800 bg-zinc-900 px-2 sm:px-4">
+    {{template "workspace_links" (dict "Workspace" "mail")}}
+  </div>
   {{template "topbar" .}}
   <div class="flex-1 flex min-h-0 relative">
     {{template "sidebar" .}}

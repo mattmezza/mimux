@@ -83,6 +83,10 @@ func New(st *store.Store, mail mailer) *Service {
 	return &Service{store: st, mail: mail, notify: make(chan struct{}, 1)}
 }
 
+func (s *Service) Start(ctx context.Context) {
+	s.startScheduler(ctx)
+}
+
 type source struct {
 	Calendar
 	endpoint, collection, username, password string

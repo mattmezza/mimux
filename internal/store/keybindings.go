@@ -42,6 +42,8 @@ var AllKeybindings = []Keybinding{
 	{"goto_sent", "Go to sent", "Open the first account's Sent folder", "Go to", "g t"},
 	{"goto_starred", "Go to starred", "Search starred messages", "Go to", "g s"},
 	{"goto_drafts", "Go to drafts", "Open drafts", "Go to", "g d"},
+	{"goto_calendar", "Go to calendar", "Open the calendar", "Go to", "g c"},
+	{"goto_contacts", "Go to contacts", "Open the address book", "Go to", "g a"},
 	{"goto_unified", "Go to unified inbox", "Open all inboxes", "Go to", "0"},
 	{"goto_account_1", "Go to account 1", "Open the first account inbox", "Accounts", "1"},
 	{"goto_account_2", "Go to account 2", "Open the second account inbox", "Accounts", "2"},

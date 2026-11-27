@@ -3429,6 +3429,8 @@ const actionKeymap = {
   goto_sent: () => { jumpSent(); return true; },
   goto_starred: () => { starredSearch(); return true; },
   goto_drafts: () => { window.location.href = "/drafts"; return true; },
+  goto_calendar: () => { window.location.href = "/calendar"; return true; },
+  goto_contacts: () => { window.location.href = "/contacts"; return true; },
   goto_unified: () => jumpUnified(),
 };
 for (let n = 1; n <= 9; n++) {

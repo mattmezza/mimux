@@ -1,0 +1,19 @@
+{{define "workspace_links"}}
+<nav aria-label="Workspaces" class="flex min-w-0 items-center gap-0.5 sm:gap-1">
+  {{template "workspace_link" (dict "ID" "mail" "Label" "Mail" "URL" "/" "Current" .Workspace)}}
+  {{template "workspace_link" (dict "ID" "calendar" "Label" "Calendar" "URL" "/calendar" "Current" .Workspace)}}
+  {{template "workspace_link" (dict "ID" "contacts" "Label" "Contacts" "URL" "/contacts" "Current" .Workspace)}}
+</nav>
+{{end}}
+
+{{define "workspace_link"}}
+<a href="{{.URL}}" {{if eq .Current .ID}}aria-current="page"{{end}}
+  class="inline-flex min-h-11 shrink-0 items-center whitespace-nowrap border-b-2 px-2.5 text-sm font-medium sm:min-h-10 sm:px-3 {{if eq .Current .ID}}border-indigo-400 text-indigo-300{{else}}border-transparent text-zinc-400 hover:text-zinc-100{{end}}">{{.Label}}</a>
+{{end}}
+
+{{define "workspace_nav"}}
+<header class="flex shrink-0 items-center justify-between gap-1 border-b border-zinc-800 bg-zinc-900 px-2 sm:px-4">
+  {{template "workspace_links" .}}
+  <a href="/settings/{{.Workspace}}" class="inline-flex min-h-11 shrink-0 items-center px-2 text-sm text-zinc-400 hover:text-zinc-100 sm:min-h-10">Settings</a>
+</header>
+{{end}}

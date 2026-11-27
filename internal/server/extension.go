@@ -18,7 +18,7 @@ import (
 // the mount patterns while it is still assembling the middleware chain (chi
 // wants every Use before the first route) — see csrfExcept.
 func (s *Server) extensions() []ext.Extension {
-	deps := ext.Deps{Mail: s.mail, Store: s.store, Cfg: s.cfg}
+	deps := ext.Deps{Mail: s.mail, Store: s.store, Cfg: s.cfg, Calendar: s.calendar, Contacts: s.contacts}
 	out := make([]ext.Extension, 0, len(ext.All()))
 	for _, f := range ext.All() {
 		out = append(out, f(deps))

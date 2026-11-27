@@ -85,6 +85,7 @@ func main() {
 		slog.Error("startup", "err", err)
 		os.Exit(1)
 	}
+	srv.StartWorkspace(ctx)
 	addr := fmt.Sprintf("%s:%d", cfg.Server.Host, cfg.Server.Port)
 	slog.Info("mimux listening", "addr", addr, "version", version)
 	// No global write timeout: /events is a long-lived SSE stream.

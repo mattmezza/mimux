@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"html/template"
@@ -21,7 +22,9 @@ import (
 
 	"github.com/mattmezza/mimux/internal/ai"
 	"github.com/mattmezza/mimux/internal/auth"
+	"github.com/mattmezza/mimux/internal/calendar"
 	"github.com/mattmezza/mimux/internal/config"
+	"github.com/mattmezza/mimux/internal/contacts"
 	"github.com/mattmezza/mimux/internal/ext"
 	"github.com/mattmezza/mimux/internal/filter"
 	"github.com/mattmezza/mimux/internal/mail"
@@ -30,12 +33,14 @@ import (
 )
 
 type Server struct {
-	cfg     *config.Config
-	store   *store.Store
-	mail    *mail.Manager
-	tmpl    map[string]*template.Template
-	secure  bool
-	version string
+	cfg      *config.Config
+	store    *store.Store
+	mail     *mail.Manager
+	calendar *calendar.Service
+	contacts *contacts.Service
+	tmpl     map[string]*template.Template
+	secure   bool
+	version  string
 	// pro: the pro layer is linked into this binary — nothing registers an
 	// extension in the free build. Captured once so a test can drive both
 	// sides of the gate without a build tag. Nothing flips it at runtime.
@@ -54,6 +59,8 @@ func New(cfg *config.Config, st *store.Store, mgr *mail.Manager, version string)
 		cfg:        cfg,
 		store:      st,
 		mail:       mgr,
+		calendar:   calendar.New(st, mgr),
+		contacts:   contacts.New(st),
 		secure:     strings.HasPrefix(cfg.Server.BaseURL, "https://"),
 		version:    version,
 		pro:        len(ext.All()) > 0,
@@ -65,6 +72,10 @@ func New(cfg *config.Config, st *store.Store, mgr *mail.Manager, version string)
 		return nil, err
 	}
 	return s, nil
+}
+
+func (s *Server) StartWorkspace(ctx context.Context) {
+	s.calendar.Start(ctx)
 }
 
 // accounts returns the current DB-backed accounts (a snapshot refreshed by
@@ -270,6 +281,7 @@ func (s *Server) Handler() http.Handler {
 
 	r.Group(func(r chi.Router) {
 		r.Use(s.requireAuth)
+		s.mountContactRoutes(r)
 		r.Get("/", s.handleInbox)
 		r.Get("/events", s.handleEvents)
 		r.Get("/search", s.handleSearch)

@@ -43,6 +43,7 @@ var settingsSections = []settingsPage{
 	{ID: "syncing", Label: "Syncing", Form: true},
 	{ID: "search", Label: "Search", Form: true},
 	{ID: "accounts", Label: "Accounts", Form: true},
+	{ID: "contacts", Label: "Contacts"},
 	{ID: "signatures", Label: "Signatures"},
 	{ID: "templates", Label: "Templates"},
 	{ID: "api", Label: "API", Pro: true},
@@ -82,6 +83,9 @@ func (s *Server) handleSettingsSection(w http.ResponseWriter, r *http.Request) {
 	data := s.settingsData(w, r)
 	data["Section"] = sec.ID
 	data["Page"] = *sec
+	if id == "contacts" {
+		data["ContactSettings"] = s.contactsSettings(r)
+	}
 	s.renderRequest(w, r, "settings", data)
 }
 

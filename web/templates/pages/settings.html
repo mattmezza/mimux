@@ -835,6 +835,8 @@
           </section>
           {{end}}
 
+          {{if eq .Section "contacts"}}{{template "contacts_settings" .}}{{end}}
+
           {{if eq .Section "signatures"}}
           <section class="space-y-4">
             <h2 class="text-sm font-semibold text-zinc-100">Signatures</h2>
