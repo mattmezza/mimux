@@ -76,6 +76,7 @@ func New(cfg *config.Config, st *store.Store, mgr *mail.Manager, version string)
 
 func (s *Server) StartWorkspace(ctx context.Context) {
 	s.calendar.Start(ctx)
+	s.contacts.Start(ctx)
 }
 
 // accounts returns the current DB-backed accounts (a snapshot refreshed by
@@ -248,6 +249,7 @@ func (s *Server) Handler() http.Handler {
 
 	r := chi.NewRouter()
 	r.Use(middleware.Logger, middleware.Recoverer)
+	r.Use(limitContactImport)
 	r.Use(csrfExcept(patterns))
 
 	staticFS, _ := fs.Sub(web.FS, "static")

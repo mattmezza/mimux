@@ -20,6 +20,7 @@
        elt.form — limits each request to its own hx-include. Must sit outside
        the settings form: nested forms are illegal and the parser drops them. */}}
   <form id="settings-subform" hidden></form>
+  {{if eq .Section "contacts"}}{{template "contacts_settings_forms" .}}{{end}}
 
   <form method="post" action="/settings" hx-post="/settings" hx-swap="none"
         hx-on::after-request="if (event.detail.successful) { toast('Settings saved'); } else { toast((event.detail.xhr.responseText || &quot;Couldn't save settings — please try again.&quot;).trim()); }"
