@@ -761,7 +761,7 @@ func composeFragment(v string) string {
 func (s *Server) handleAddressSuggest(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	var raw string
-	for _, f := range []string{"to", "cc", "bcc"} {
+	for _, f := range []string{"to", "cc", "bcc", "attendees"} {
 		if q.Has(f) {
 			raw = q.Get(f)
 			break
@@ -776,6 +776,7 @@ func (s *Server) handleAddressSuggest(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Error("address suggest", "err", err)
 	}
+	sug = s.contactSuggestions(r.Context(), frag, own, sug)
 	s.renderPartial(w, "address_suggest", map[string]any{"Suggestions": sug})
 }
 

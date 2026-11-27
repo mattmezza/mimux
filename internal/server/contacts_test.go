@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package server
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/mattmezza/mimux/internal/auth"
+)
+
+func TestContactsEditorPreservesSearchAndProvidesAddressSuggestions(t *testing.T) {
+	s := serverWith(t, nil, nil)
+	routes := chi.NewRouter()
+	routes.Use(auth.CSRF)
+	s.mountContactRoutes(routes)
+	routes.Get("/compose/addresses", s.handleAddressSuggest)
+
+	formPage := httptest.NewRecorder()
+	routes.ServeHTTP(formPage, httptest.NewRequest(http.MethodGet, "/contacts/new?q=zoe", nil))
+	if formPage.Code != http.StatusOK || !strings.Contains(formPage.Body.String(), "Save contact") {
+		t.Fatalf("editor response = %d, %s", formPage.Code, formPage.Body.String())
+	}
+	var cookie *http.Cookie
+	for _, c := range formPage.Result().Cookies() {
+		if c.Name == auth.CSRFCookie {
+			cookie = c
+		}
+	}
+	if cookie == nil {
+		t.Fatal("missing contact form CSRF cookie")
+	}
+	form := url.Values{
+		"csrf_token": {cookie.Value}, "book_id": {"1"},
+		"name": {"Zoe Person"}, "emails": {"zoe@example.net\nsecond@example.net"},
+	}
+	req := httptest.NewRequest(http.MethodPost, "/contacts?q=zoe", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(cookie)
+	saved := httptest.NewRecorder()
+	routes.ServeHTTP(saved, req)
+	location := saved.Header().Get("Location")
+	if saved.Code != http.StatusSeeOther || !strings.Contains(location, "q=zoe") {
+		t.Fatalf("save response = %d, location %q, %s", saved.Code, location, saved.Body.String())
+	}
+	detail := httptest.NewRecorder()
+	routes.ServeHTTP(detail, httptest.NewRequest(http.MethodGet, location, nil))
+	if !strings.Contains(detail.Body.String(), "second@example.net") || !strings.Contains(detail.Body.String(), "Back to contacts") {
+		t.Fatalf("contact detail missing saved fields or back link: %s", detail.Body.String())
+	}
+
+	suggest := httptest.NewRecorder()
+	routes.ServeHTTP(suggest, httptest.NewRequest(http.MethodGet, "/compose/addresses?attendees=zoe", nil))
+	if !strings.Contains(suggest.Body.String(), "zoe@example.net") {
+		t.Fatalf("address suggestion missing contact: %s", suggest.Body.String())
+	}
+}

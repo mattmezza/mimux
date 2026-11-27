@@ -1,0 +1,90 @@
+{{define "title"}}Contacts — mimux{{end}}
+{{define "content"}}
+<div class="h-dvh min-h-0 flex flex-col" x-data="mimuxUI" :data-filter="filter">
+  {{template "workspace_nav" .}}
+  {{with .Contacts}}
+  <main class="flex-1 min-h-0 overflow-y-auto" id="main-content">
+    <div class="mx-auto max-w-6xl px-3 py-4 sm:px-6 sm:py-6">
+      <div class="flex items-center justify-between gap-3">
+        <h1 class="text-lg font-semibold text-zinc-100">Contacts</h1>
+        <a href="{{.NewURL}}" class="inline-flex min-h-11 items-center rounded-md bg-indigo-500 px-3 font-medium text-white hover:bg-indigo-400">New contact</a>
+      </div>
+      {{with .Notice}}<p class="mt-3 rounded-md border border-emerald-500/40 px-3 py-2 text-emerald-400" role="status">{{.}}</p>{{end}}
+      {{with .Error}}<p class="mt-3 rounded-md border border-red-500/40 px-3 py-2 text-red-400" role="alert">{{.}}</p>{{end}}
+
+      <div class="mt-4 grid min-w-0 gap-5 md:grid-cols-[minmax(16rem,1fr)_minmax(0,1.35fr)]">
+        <section aria-label="Contact list" class="min-w-0 {{if .Mode}}hidden md:block{{end}}">
+          <form action="/contacts" method="get" role="search" class="flex flex-wrap items-end gap-2">
+            <label class="min-w-0 flex-1 basis-40 space-y-1">
+              <span class="block text-xs font-medium text-zinc-400">Search contacts</span>
+              <input type="search" name="q" value="{{.Query}}" maxlength="200" placeholder="Name, email, or phone"
+                class="min-h-11 w-full rounded-md border border-zinc-700 bg-zinc-800 px-3 text-base text-zinc-100 focus:border-indigo-500 focus:outline-none">
+            </label>
+            <label class="min-w-0 flex-1 basis-36 space-y-1">
+              <span class="block text-xs font-medium text-zinc-400">Address book</span>
+              <select name="book" class="min-h-11 w-full rounded-md border border-zinc-700 bg-zinc-800 px-2 text-base text-zinc-100 focus:border-indigo-500 focus:outline-none">
+                <option value="0">All address books</option>
+                {{range .Books}}<option value="{{.ID}}" {{if eq .ID $.Contacts.BookID}}selected{{end}}>{{.Name}}</option>{{end}}
+              </select>
+            </label>
+            <button type="submit" class="min-h-11 rounded-md border border-zinc-700 px-3 hover:bg-zinc-800">Search</button>
+          </form>
+
+          {{if .Rows}}
+          <ul class="mt-4 divide-y divide-zinc-800 overflow-hidden rounded-lg border border-zinc-800">
+            {{range .Rows}}
+            <li>
+              <a href="{{.URL}}" {{if eq .ID $.Contacts.Contact.ID}}aria-current="page"{{end}}
+                class="block min-h-12 px-3 py-2 hover:bg-zinc-800 {{if eq .ID $.Contacts.Contact.ID}}bg-indigo-500/10{{end}}">
+                <span class="block break-words font-medium text-zinc-100">{{.Name}}</span>
+                <span class="flex min-w-0 flex-wrap gap-x-2 break-all text-xs text-zinc-400">
+                  {{with .Emails}}<span>{{index . 0}}</span>{{else}}{{with .Phones}}<span>{{index . 0}}</span>{{end}}{{end}}
+                  <span class="text-zinc-500">{{index $.Contacts.BookNames .BookID}}</span>
+                </span>
+              </a>
+            </li>
+            {{end}}
+          </ul>
+          {{else}}
+          <p class="mt-4 rounded-lg border border-dashed border-zinc-700 p-4 text-zinc-400">{{if .Query}}No contacts match this search.{{else}}No contacts in this view.{{end}}</p>
+          {{end}}
+          {{if or .PrevURL .NextURL}}
+          <nav class="mt-3 flex items-center gap-3 text-sm" aria-label="Contact pages">
+            {{with .PrevURL}}<a class="inline-flex min-h-11 items-center text-indigo-300" href="{{.}}">Previous</a>{{end}}
+            <span class="text-zinc-400">Page {{.Page}}</span>
+            {{with .NextURL}}<a class="inline-flex min-h-11 items-center text-indigo-300" href="{{.}}">Next</a>{{end}}
+          </nav>
+          {{end}}
+        </section>
+
+        {{if .Mode}}
+        <section aria-label="Contact details" class="min-w-0">
+          <a href="{{.ListURL}}" class="inline-flex min-h-11 items-center gap-2 text-indigo-300 hover:text-indigo-200">
+            <span aria-hidden="true">‹</span> {{if or (eq .Mode "edit") (eq .Mode "delete")}}Back to contact{{else}}Back to contacts{{end}}
+          </a>
+          {{if or (eq .Mode "new") (eq .Mode "edit")}}
+            {{template "contact_editor" .}}
+          {{else if eq .Mode "delete"}}
+          <div class="space-y-3 rounded-lg border border-zinc-800 bg-zinc-900 p-4">
+            <h2 class="text-base font-semibold text-zinc-100">Delete {{.Contact.Name}}?</h2>
+            <p class="text-zinc-400">Remove this contact from {{.ContactBook.Name}}.</p>
+            {{if .ContactBook.Writable}}
+            <form method="post" action="{{.DeleteURL}}" class="flex flex-wrap gap-2">
+              <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+              <input type="hidden" name="revision" value="{{.Contact.Revision}}">
+              <a href="{{.ListURL}}" class="inline-flex min-h-11 items-center rounded-md border border-zinc-700 px-3">Cancel</a>
+              <button type="submit" class="min-h-11 rounded-md bg-red-700 px-3 font-medium text-white hover:bg-red-600">Delete contact</button>
+            </form>
+            {{else}}<p class="text-zinc-400">This address book is read-only.</p>{{end}}
+          </div>
+          {{else}}
+            {{template "contact_detail" .}}
+          {{end}}
+        </section>
+        {{end}}
+      </div>
+    </div>
+  </main>
+  {{end}}
+</div>
+{{end}}

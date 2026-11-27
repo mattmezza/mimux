@@ -1,0 +1,26 @@
+{{define "contacts_settings"}}
+{{with .ContactSettings}}
+<section class="space-y-4" aria-labelledby="contacts-settings-heading">
+  <h2 class="text-sm font-semibold text-zinc-100" id="contacts-settings-heading">Address books</h2>
+  {{with .Notice}}<p class="text-sm text-emerald-400" role="status">{{.}}</p>{{end}}
+  {{with .Error}}<p class="text-sm text-red-400" role="alert">{{.}}</p>{{end}}
+  <input type="hidden" name="csrf_token" value="{{$.CSRF}}" form="settings-subform">
+  <ul class="space-y-2">
+    {{range .Books}}
+    <li class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-zinc-800 px-3 py-2">
+      <div class="min-w-0">
+        <p class="break-words font-medium text-zinc-100">{{.Name}}</p>
+        <p class="text-xs text-zinc-400">{{if eq .Kind "local"}}Local{{else}}CardDAV{{end}}{{if not .Writable}} · Read-only{{end}} · Pro access {{if .Automation}}enabled{{else}}off{{end}}</p>
+      </div>
+      <button type="submit" form="settings-subform" formaction="/settings/contacts/books/{{.ID}}/automation" formmethod="post" formnovalidate
+        name="automation" value="{{if .Automation}}0{{else}}1{{end}}"
+        class="min-h-11 rounded-md border border-zinc-700 px-3 text-xs text-zinc-300 hover:bg-zinc-800">
+        {{if .Automation}}Turn off Pro access{{else}}Allow Pro access{{end}}
+      </button>
+    </li>
+    {{end}}
+  </ul>
+  <a class="inline-flex min-h-11 items-center font-medium text-indigo-300 hover:text-indigo-200" href="/contacts">Open Contacts <span class="ml-1" aria-hidden="true">↗</span></a>
+</section>
+{{end}}
+{{end}}
