@@ -36,11 +36,13 @@ type calendarLayout struct {
 	Timed           bool
 }
 
+var calendarWeekLayout = calendarLayout{ID: "week", Label: "Week", Span: "week", Days: 7, Timed: true}
+
 var calendarLayouts = []calendarLayout{
 	{ID: "day", Label: "Day", Span: "day", Days: 1, Timed: true},
 	{ID: "3-day", Label: "3 days", Span: "3 days", Days: 3, Timed: true},
 	{ID: "workweek", Label: "Workweek", Span: "workweek", Days: 5, Timed: true},
-	{ID: "week", Label: "Week", Span: "week", Days: 7, Timed: true},
+	calendarWeekLayout,
 	{ID: "weekend", Label: "Weekend", Span: "weekend", Days: 2, Timed: true},
 	{ID: "month", Label: "Month", Span: "month", Months: 1},
 	{ID: "year", Label: "Year", Span: "year", Months: 12},
@@ -53,7 +55,7 @@ func calendarLayoutFor(value string) calendarLayout {
 			return layout
 		}
 	}
-	return calendarLayouts[3]
+	return calendarWeekLayout
 }
 
 func calendarQueryFor(r *http.Request) calendarQuery {
@@ -426,6 +428,10 @@ func calendarEventMinutes(day, start, end time.Time) (startMinute, endMinute int
 	}
 	if calendarCivil(end).After(day) {
 		endMinute = 24 * 60
+	}
+	if endMinute <= startMinute && end.After(start) && calendarCivil(start).Equal(day) && calendarCivil(end).Equal(day) {
+		// A repeated wall-clock hour needs the elapsed duration to draw its event.
+		endMinute = startMinute + int(end.Sub(start)/time.Minute)
 	}
 	return startMinute, min(max(startMinute+1, endMinute), 24*60)
 }

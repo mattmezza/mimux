@@ -139,6 +139,7 @@ type calendarPageView struct {
 	WeekHeight, SlotMinutes, HourPixels, FirstHour, ColumnCount int
 	HasEvents, HasAllDay, CanCreate, MoreInvitations            bool
 	TimedGrid, MonthGrid, YearGrid, AgendaView                  bool
+	OverlayError                                                bool
 }
 
 func calendarStatus(event calendar.Event) string {
@@ -321,6 +322,7 @@ func (s *Server) renderCalendarPage(w http.ResponseWriter, r *http.Request, q ca
 			}
 		}
 	}
+	view.OverlayError = overlay && status >= http.StatusBadRequest && view.Event == nil && view.Editor == nil
 	s.renderCalendarResponse(w, r, status, view, auth.EnsureCSRF(w, r, s.secure))
 }
 
@@ -527,7 +529,7 @@ func (s *Server) calendarEditorEvent(q calendarQuery, editor calendarEditor, ev 
 	if editor.AllDay {
 		zone = time.UTC
 	}
-	start, end, err := calendarEditorTimes(editor, zone)
+	start, end, err := calendarEditorTimes(editor, zone, ev)
 	if err != nil {
 		return ev, err
 	}
@@ -551,7 +553,7 @@ func (s *Server) calendarEditorEvent(q calendarQuery, editor calendarEditor, ev 
 	return ev, nil
 }
 
-func calendarEditorTimes(editor calendarEditor, zone *time.Location) (time.Time, time.Time, error) {
+func calendarEditorTimes(editor calendarEditor, zone *time.Location, existing calendar.Event) (time.Time, time.Time, error) {
 	layout := calendarDateLayout
 	startText, endText := editor.StartDate, editor.EndDate
 	if !editor.AllDay {
@@ -567,6 +569,14 @@ func calendarEditorTimes(editor calendarEditor, zone *time.Location) (time.Time,
 	}
 	if editor.AllDay {
 		end = end.AddDate(0, 0, 1)
+	} else if existing.ID > 0 && !existing.AllDay {
+		// Keep each unchanged instant, including its offset when an hour repeats.
+		if old := existing.Start.In(zone); old.Format(layout) == startText {
+			start = old
+		}
+		if old := existing.End.In(zone); old.Format(layout) == endText {
+			end = old
+		}
 	}
 	if !end.After(start) {
 		return time.Time{}, time.Time{}, errors.New("the end must be after the start")

@@ -26,6 +26,7 @@ type calendarZoneChoice struct {
 }
 
 func calendarLocation(id string) (*time.Location, bool) {
+	id = strings.TrimSpace(id)
 	if id == "Local" {
 		return time.Local, true
 	}
