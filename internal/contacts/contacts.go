@@ -153,19 +153,23 @@ func (s *Service) Get(ctx context.Context, id int64) (Contact, error) {
 }
 
 func (s *Service) List(ctx context.Context, bookID int64, query string, limit int) ([]Contact, error) {
-	return s.list(ctx, bookID, query, limit, false)
+	return s.list(ctx, bookID, query, limit, 0, false)
 }
 
 func (s *Service) ListAutomation(ctx context.Context, bookID int64, query string, limit int) ([]Contact, error) {
-	return s.list(ctx, bookID, query, limit, true)
+	return s.list(ctx, bookID, query, limit, 0, true)
 }
 
-func (s *Service) list(ctx context.Context, bookID int64, query string, limit int, automation bool) ([]Contact, error) {
+func (s *Service) ListPage(ctx context.Context, bookID int64, query string, limit, offset int) ([]Contact, error) {
+	return s.list(ctx, bookID, query, limit, offset, false)
+}
+
+func (s *Service) list(ctx context.Context, bookID int64, query string, limit, offset int, automation bool) ([]Contact, error) {
 	limit = min(max(limit, 1), 1000)
 	rows, err := s.db.QueryContext(ctx, `SELECT `+contactColumns+` FROM contacts
 		WHERE (? = 0 OR book_id = ?) AND instr(search_key, ?) > 0
 			AND (? = 0 OR book_id IN (SELECT id FROM contact_books WHERE automation = 1))
-		ORDER BY name COLLATE NOCASE, id LIMIT ?`, bookID, bookID, searchKey(query), automation, limit)
+		ORDER BY name COLLATE NOCASE, id LIMIT ? OFFSET ?`, bookID, bookID, searchKey(query), automation, limit, max(offset, 0))
 	if err != nil {
 		return nil, err
 	}
@@ -211,7 +215,7 @@ func (s *Service) Save(ctx context.Context, c Contact) (Contact, error) {
 		if c.BookID != 0 && c.BookID != old.BookID {
 			return Contact{}, fmt.Errorf("%w: the address book cannot be changed for an existing contact", ErrInvalid)
 		}
-		c.BookID, c.UID = old.BookID, old.UID
+		c.BookID, c.UID, c.Revision = old.BookID, old.UID, old.Revision
 	} else {
 		if c.ID < 0 {
 			return Contact{}, ErrInvalid
@@ -236,32 +240,49 @@ func (s *Service) Save(ctx context.Context, c Contact) (Contact, error) {
 	if b.Kind != "local" {
 		return Contact{}, ErrReadOnly
 	}
-	return s.saveRecord(ctx, r)
+	return s.saveRecord(ctx, r, "mimux")
 }
 
-func (s *Service) saveRecord(ctx context.Context, r contactRecord) (Contact, error) {
+func (s *Service) saveRecord(ctx context.Context, r contactRecord, origin string) (Contact, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Contact{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	contact, err := saveRecordTx(ctx, tx, r, origin)
+	if err != nil {
+		return Contact{}, err
+	}
+	return contact, tx.Commit()
+}
+
+func saveRecordTx(ctx context.Context, tx *sql.Tx, r contactRecord, origin string) (Contact, error) {
 	data, search, err := r.fields()
 	if err != nil {
 		return Contact{}, err
 	}
 	if r.ID == 0 {
-		result, err := s.db.ExecContext(ctx, `INSERT INTO contacts
+		result, err := tx.ExecContext(ctx, `INSERT INTO contacts
 			(book_id,uid,name,search_key,fields,raw,remote_path,etag) VALUES (?,?,?,?,?,?,?,?)`,
 			r.BookID, r.UID, r.Name, search, data, r.raw, r.remotePath, r.etag)
 		if err != nil {
 			return Contact{}, err
 		}
 		r.ID, err = result.LastInsertId()
+		if err != nil {
+			return Contact{}, err
+		}
 		r.Revision = 1
-		return r.Contact, err
+		return r.Contact, recordChange(ctx, tx, "contacts.contact.created", r.BookID, r.ID, origin)
 	}
-	result, err := s.db.ExecContext(ctx, `UPDATE contacts
+	result, err := tx.ExecContext(ctx, `UPDATE contacts
 		SET name=?, search_key=?, fields=?, raw=?, remote_path=?, etag=?, revision=revision+1 WHERE id=?`,
 		r.Name, search, data, r.raw, r.remotePath, r.etag, r.ID)
 	if err := affected(result, err); err != nil {
 		return Contact{}, err
 	}
-	return s.Get(ctx, r.ID)
+	r.Revision++
+	return r.Contact, recordChange(ctx, tx, "contacts.contact.updated", r.BookID, r.ID, origin)
 }
 
 func (s *Service) Delete(ctx context.Context, id int64) error {
@@ -285,8 +306,37 @@ func (s *Service) DeleteRevision(ctx context.Context, id, revision int64) error 
 	if !b.Writable || b.Kind != "local" {
 		return ErrReadOnly
 	}
-	result, err := s.db.ExecContext(ctx, `DELETE FROM contacts WHERE id = ?`, id)
-	return affected(result, err)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := deleteRecordTx(ctx, tx, r, "mimux"); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func deleteRecordTx(ctx context.Context, tx *sql.Tx, r contactRecord, origin string) error {
+	result, err := tx.ExecContext(ctx, `DELETE FROM contacts WHERE id = ?`, r.ID)
+	if err := affected(result, err); err != nil {
+		return err
+	}
+	return recordChange(ctx, tx, "contacts.contact.deleted", r.BookID, r.ID, origin)
+}
+
+func recordChange(ctx context.Context, tx *sql.Tx, event string, bookID, contactID int64, origin string) error {
+	if origin == "" {
+		return nil
+	}
+	var enabled bool
+	if err := tx.QueryRowContext(ctx, `SELECT automation FROM contact_books WHERE id = ?`, bookID).Scan(&enabled); err != nil {
+		return err
+	}
+	if enabled {
+		return store.RecordWorkspaceChange(ctx, tx, event, bookID, contactID, origin)
+	}
+	return nil
 }
 
 func affected(result sql.Result, err error) error {
