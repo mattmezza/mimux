@@ -1,0 +1,199 @@
+{{define "calendar_body"}}
+{{$p := .Calendar}}
+<div id="calendar-body" class="calendar-body" data-calendar-date="{{$p.Query.Date.Format "2006-01-02"}}" data-calendar-view="{{$p.Query.Layout}}"
+  hx-boost="true" hx-push-url="true" hx-target="#calendar-body" hx-swap="outerHTML show:none">
+  <aside class="calendar-sources" id="calendar-sources" aria-label="Calendars">
+    <div class="calendar-source-heading">
+      <h2 class="font-semibold text-zinc-100">Calendars</h2>
+      <button type="button" class="calendar-control calendar-icon calendar-mobile-only" data-calendar-sidebar-toggle aria-label="Close calendar list">
+        {{template "calendar_close_icon" .}}
+      </button>
+    </div>
+    <form action="/calendar" method="get" hx-sync="#calendar-body:replace" data-calendar-source-form>
+      {{template "calendar_query_fields" (dict "Query" $p.Query "Skip" "source")}}
+      <input type="hidden" name="filter" value="1">
+      {{range $p.Sources}}
+      <label class="calendar-source">
+        <input type="checkbox" name="source" value="{{.ID}}" {{if .Checked}}checked{{end}}>
+        <span class="calendar-source-dot" data-calendar-color="{{.Color}}" aria-hidden="true"></span>
+        <span class="min-w-0 [overflow-wrap:anywhere]">
+          {{.Name}}
+          {{if not .Writable}}<span class="block text-xs text-zinc-500">Read-only</span>{{end}}
+          {{if .SyncError}}<span class="block text-xs text-amber-300" {{if not .LastSynced.IsZero}}title="Last synced {{absTime .LastSynced}}"{{end}}>Sync unavailable</span>{{end}}
+        </span>
+      </label>
+      {{end}}
+      {{if $p.Sources}}<button type="submit" class="calendar-control calendar-source-apply">Apply</button>{{end}}
+    </form>
+    <a href="/settings/calendar" hx-boost="false" class="calendar-source-link">Manage calendars</a>
+  </aside>
+  <button type="button" class="calendar-sidebar-backdrop" data-calendar-sidebar-toggle aria-label="Close calendar list" tabindex="-1"></button>
+
+  <main id="main-content" class="calendar-main">
+    <h1 class="sr-only">Calendar</h1>
+    {{template "calendar_toolbar" .}}
+    {{if and $p.Error (not (or $p.Editor $p.Event $p.OverlayError))}}<p role="alert" class="calendar-feedback calendar-error">{{$p.Error}}</p>{{end}}
+    {{if $p.Notice}}<p role="status" class="calendar-feedback">{{$p.Notice}}</p>{{end}}
+    {{template "calendar_invitations" .}}
+    <section aria-label="Schedule" class="calendar-schedule">
+      {{if $p.TimedGrid}}
+        {{template "calendar_timeline" .}}
+      {{else if or $p.MonthGrid $p.YearGrid}}
+        {{template "calendar_months" .}}
+      {{else}}
+        {{template "calendar_agenda" .}}
+      {{end}}
+    </section>
+  </main>
+  {{template "calendar_overlay" .}}
+</div>
+{{end}}
+
+{{define "calendar_query_fields"}}
+{{$q := .Query}}
+{{if ne .Skip "date"}}<input type="hidden" name="date" value="{{$q.Date.Format "2006-01-02"}}">{{end}}
+<input type="hidden" name="view" value="{{$q.Layout}}">
+{{if and (ne .Skip "source") $q.Filtered}}
+<input type="hidden" name="filter" value="1">
+{{range $q.Sources}}<input type="hidden" name="source" value="{{.}}">{{end}}
+{{end}}
+{{if ne .Skip "display"}}
+{{if $q.TimeZone}}<input type="hidden" name="timezone" value="{{$q.TimeZone}}">{{end}}
+{{range $q.SecondaryZones}}<input type="hidden" name="secondary_timezone" value="{{.}}">{{end}}
+<input type="hidden" name="density" value="{{$q.Density}}">
+{{end}}
+{{end}}
+
+{{define "calendar_toolbar"}}
+{{$p := .Calendar}}
+<div class="calendar-toolbar">
+  <div class="calendar-period">
+    <div class="calendar-actions" role="group" aria-label="Calendar navigation">
+      <a class="calendar-control calendar-icon" href="{{$p.PreviousURL}}" hx-sync="#calendar-body:replace" aria-label="{{$p.PreviousLabel}}" title="{{$p.PreviousLabel}}">
+        <svg class="size-4" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </a>
+      <a class="calendar-control" href="{{$p.TodayURL}}" hx-sync="#calendar-body:replace">Today</a>
+      <a class="calendar-control calendar-icon" href="{{$p.NextURL}}" hx-sync="#calendar-body:replace" aria-label="{{$p.NextLabel}}" title="{{$p.NextLabel}}">
+        <svg class="size-4" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </a>
+    </div>
+    <details class="calendar-popover calendar-date-popover" data-calendar-menu>
+      <summary class="calendar-period-title" aria-label="Jump to date, {{$p.Title}}">{{$p.Title}}{{template "calendar_chevron_icon" .}}</summary>
+      <form action="/calendar" method="get" class="calendar-popover-menu" hx-sync="#calendar-body:replace">
+        {{template "calendar_query_fields" (dict "Query" $p.Query "Skip" "date")}}
+        <label class="calendar-field">Jump to date<input type="date" name="date" required value="{{$p.Query.Date.Format "2006-01-02"}}"></label>
+        <button type="submit" class="calendar-control mt-2">Go to date</button>
+      </form>
+    </details>
+  </div>
+  <div class="calendar-tools">
+    <details class="calendar-popover" data-calendar-menu>
+      <summary class="calendar-control" aria-label="Calendar view">
+        {{range $p.ViewOptions}}{{if .Selected}}{{.Label}}{{end}}{{end}}
+        {{template "calendar_chevron_icon" .}}
+      </summary>
+      <nav class="calendar-popover-menu calendar-view-menu" aria-label="Calendar views">
+        {{range $p.ViewOptions}}
+          <a href="{{.URL}}" hx-sync="#calendar-body:replace" {{if .Selected}}aria-current="page"{{end}}>{{.Label}}</a>
+        {{end}}
+      </nav>
+    </details>
+    <details class="calendar-popover" data-calendar-menu>
+      <summary class="calendar-control" aria-label="Calendar display" title="Calendar display">
+        <svg class="size-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 5h18M3 12h18M3 19h18M7 3v4m10 3v4m-7 3v4"/></svg>
+        <span class="calendar-display-word">Display</span>
+      </summary>
+      {{template "calendar_display" .}}
+    </details>
+    {{if $p.CanCreate}}
+      <a class="calendar-control calendar-primary" href="{{$p.NewURL}}" hx-get="{{$p.NewURL}}" hx-target="#calendar-overlay" data-calendar-open>
+        <svg class="size-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>
+        New event
+      </a>
+    {{end}}
+  </div>
+</div>
+{{end}}
+
+{{define "calendar_display"}}
+{{$q := .Calendar.Query}}
+<form action="/calendar" method="get" class="calendar-popover-menu calendar-display-menu" hx-sync="#calendar-body:replace" data-calendar-display>
+  {{template "calendar_query_fields" (dict "Query" $q "Skip" "display")}}
+  <label class="calendar-field">Time grid density
+    <select name="density">
+      <option value="5" {{if eq $q.Density 5}}selected{{end}}>5 minutes</option>
+      <option value="10" {{if eq $q.Density 10}}selected{{end}}>10 minutes</option>
+      <option value="15" {{if eq $q.Density 15}}selected{{end}}>15 minutes</option>
+      <option value="30" {{if eq $q.Density 30}}selected{{end}}>30 minutes</option>
+      <option value="60" {{if eq $q.Density 60}}selected{{end}}>1 hour</option>
+      <option value="120" {{if eq $q.Density 120}}selected{{end}}>2 hours</option>
+    </select>
+  </label>
+  {{template "calendar_timezone_field" (dict "Name" "timezone" "Value" $q.TimeZone "Label" "Primary time zone" "Placeholder" "Server time zone")}}
+  <fieldset class="calendar-zone-fields">
+    <legend>Additional time zones</legend>
+    <div data-calendar-secondary>
+      {{range $q.SecondaryZones}}
+        {{template "calendar_secondary_zone" .}}
+      {{end}}
+    </div>
+    <template data-calendar-zone-template>{{template "calendar_secondary_zone" ""}}</template>
+    <button type="button" class="calendar-control" data-calendar-add-zone>Add time zone</button>
+    <noscript>{{template "calendar_secondary_zone" ""}}</noscript>
+  </fieldset>
+  <button class="calendar-control calendar-primary justify-self-start" type="submit">Apply display</button>
+</form>
+{{end}}
+
+{{define "calendar_timezone_field"}}
+<label class="calendar-field calendar-zone-field" data-calendar-zone>
+  <span>{{.Label}}</span>
+  <input name="{{.Name}}" value="{{.Value}}" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false"
+    placeholder="{{.Placeholder}}" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <span class="calendar-zone-options" role="listbox" hidden></span>
+</label>
+{{end}}
+
+{{define "calendar_secondary_zone"}}
+<div class="calendar-secondary-field" data-calendar-secondary-field>
+  {{template "calendar_timezone_field" (dict "Name" "secondary_timezone" "Value" . "Label" "Additional time zone" "Placeholder" "e.g. New York")}}
+  <button type="button" class="calendar-control calendar-icon" data-calendar-remove-zone aria-label="Remove time zone" title="Remove time zone">{{template "calendar_close_icon" .}}</button>
+</div>
+{{end}}
+
+{{define "calendar_invitations"}}
+{{$p := .Calendar}}
+{{if $p.Invitations}}
+<details class="calendar-invitations">
+  <summary>Invitations <span class="calendar-count">{{len $p.Invitations}}{{if $p.MoreInvitations}}+{{end}}</span></summary>
+  <ul class="divide-y divide-zinc-800">
+    {{range $p.Invitations}}
+    <li class="calendar-invitation">
+      <div class="min-w-0">
+        <h2 class="font-medium text-zinc-100 [overflow-wrap:anywhere]">{{.Title}}</h2>
+        <p>{{.When}}</p>
+        <p class="text-xs text-zinc-400 [overflow-wrap:anywhere]">{{.Organizer}}</p>
+      </div>
+      <div class="calendar-actions">
+        <form action="{{.RespondURL}}" method="post" hx-post="{{.RespondURL}}" hx-target="#calendar-body" class="calendar-actions" data-calendar-mutation="Saving response">
+          <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+          <button class="calendar-control" type="submit" name="response" value="accepted">Accept</button>
+          <button class="calendar-control" type="submit" name="response" value="tentative">Maybe</button>
+          <button class="calendar-control" type="submit" name="response" value="declined">Decline</button>
+        </form>
+        <a class="calendar-control" href="{{.MailURL}}" hx-boost="false">View email</a>
+      </div>
+    </li>
+    {{end}}
+  </ul>
+</details>
+{{end}}
+{{end}}
+
+{{define "calendar_chevron_icon"}}
+<svg class="size-3 shrink-0 text-zinc-400" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6"/></svg>
+{{end}}
+
+{{define "calendar_close_icon"}}
+<svg class="size-4" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24"><path stroke-linecap="round" d="m6 6 12 12M18 6 6 18"/></svg>
+{{end}}

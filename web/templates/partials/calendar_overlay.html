@@ -1,0 +1,34 @@
+{{define "calendar_overlay"}}
+{{$p := .Calendar}}
+<div id="calendar-overlay" class="calendar-overlay" hx-target="#calendar-overlay" hx-swap="outerHTML show:none">
+  {{if or $p.Editor $p.Event $p.OverlayError}}
+  <dialog class="calendar-dialog" open aria-labelledby="calendar-pane-title" data-calendar-dialog>
+    <div class="calendar-dialog-frame">
+      <header class="calendar-dialog-header">
+        <a class="calendar-control calendar-icon" href="{{$p.BackURL}}" hx-get="{{$p.BackURL}}" hx-target="#calendar-body" data-calendar-back
+          aria-label="Back to calendar" title="Back to calendar">
+          <svg class="size-4 calendar-mobile-only" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m15 18-6-6 6-6"/></svg>
+          <span class="calendar-desktop-only">{{template "calendar_close_icon" .}}</span>
+        </a>
+        {{if $p.Editor}}
+          <h2 id="calendar-pane-title">{{if $p.Editor.Recurring}}Edit series{{else if $p.Editor.Editing}}Edit event{{else}}New event{{end}}</h2>
+        {{else if $p.Event}}
+          <h2 id="calendar-pane-title">{{if $p.Event.ConfirmRemove}}{{if $p.Event.Recurring}}Remove series{{else}}Remove event{{end}}{{else}}Event details{{end}}</h2>
+        {{else}}
+          <h2 id="calendar-pane-title">Calendar unavailable</h2>
+        {{end}}
+      </header>
+      {{if $p.Error}}<p role="alert" class="calendar-feedback calendar-error" tabindex="-1">{{$p.Error}}</p>{{end}}
+      <div class="calendar-dialog-activity" data-calendar-modal-network hidden role="status" aria-live="polite">
+        <span class="calendar-spinner" aria-hidden="true"></span><span data-calendar-network-message></span>
+      </div>
+      {{if $p.Editor}}
+        {{template "calendar_editor" (dict "Page" $p "CSRF" .CSRF)}}
+      {{else if $p.Event}}
+        <div class="calendar-dialog-content">{{template "calendar_event_detail" (dict "Page" $p "CSRF" .CSRF)}}</div>
+      {{end}}
+    </div>
+  </dialog>
+  {{end}}
+</div>
+{{end}}

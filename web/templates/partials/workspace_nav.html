@@ -8,7 +8,7 @@
 
 {{define "workspace_link"}}
 <a href="{{.URL}}" {{if eq .Current .ID}}aria-current="page"{{end}}
-  class="inline-flex min-h-11 shrink-0 items-center whitespace-nowrap border-b-2 px-2.5 text-sm font-medium sm:min-h-10 sm:px-3 {{if eq .Current .ID}}border-indigo-400 text-indigo-300{{else}}border-transparent text-zinc-400 hover:text-zinc-100{{end}}">{{.Label}}</a>
+  class="inline-flex min-h-11 shrink-0 items-center whitespace-nowrap border-b-2 px-1.5 text-sm font-medium sm:min-h-10 sm:px-3 {{if eq .Current .ID}}border-indigo-400 text-indigo-300{{else}}border-transparent text-zinc-400 hover:text-zinc-100{{end}}">{{.Label}}</a>
 {{end}}
 
 {{define "workspace_nav"}}

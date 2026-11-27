@@ -1,0 +1,146 @@
+{{define "calendar_timeline"}}
+{{$p := .Calendar}}
+<div class="calendar-scroll" data-calendar-scroll data-calendar-columns="{{$p.ColumnCount}}">
+  <div class="calendar-timeline" style="--calendar-columns:{{$p.ColumnCount}};--calendar-zone-columns:{{len $p.SecondaryZones}};--calendar-grid-height:{{$p.WeekHeight}}px;--calendar-hour-height:{{$p.HourPixels}}px"
+    data-calendar-timeline data-calendar-density="{{$p.SlotMinutes}}" data-calendar-first-hour="{{$p.FirstHour}}">
+    <div class="calendar-timeline-header">
+      <div class="calendar-timeline-row calendar-week-head">
+        <div class="calendar-corner calendar-time-zone-columns">
+          <span title="{{$p.TimeZone}}">{{$p.TimeZone}}</span>
+          {{range $p.SecondaryZones}}<span title="{{.ID}}" aria-label="{{.ID}}">{{.Label}}</span>{{end}}
+        </div>
+        {{range $p.Days}}
+        <a class="calendar-day-heading" href="{{.DayURL}}" hx-sync="#calendar-body:replace" data-calendar-day-heading="{{.DateKey}}" title="{{.Label}}" {{if .Today}}aria-current="date"{{end}}>
+          <span>{{.Date.Format "Mon"}}</span><strong>{{.Date.Day}}</strong>
+        </a>
+        {{end}}
+      </div>
+      <div class="calendar-timeline-row calendar-all-day">
+        <span class="calendar-corner">All day</span>
+        {{range $p.Days}}
+        <div class="calendar-all-day-cell" data-calendar-slot="day" data-calendar-slot-date="{{.DateKey}}" {{if $p.CanCreate}}data-calendar-new="{{.NewURL}}"{{end}}>
+          {{range .AllDay}}{{template "calendar_card" (dict "Card" . "Kind" "all-day")}}{{end}}
+          {{if $p.CanCreate}}<a class="calendar-empty-day" href="{{.NewURL}}" hx-get="{{.NewURL}}" hx-target="#calendar-overlay" data-calendar-open aria-label="New all-day event on {{.Label}}" title="New all-day event on {{.Label}}">+</a>{{end}}
+        </div>
+        {{end}}
+      </div>
+    </div>
+    <div class="calendar-timeline-row calendar-time-grid">
+      <div class="calendar-hours calendar-corner" aria-label="Time scales">
+        {{range $p.HourRows}}
+        <div class="calendar-hour calendar-time-zone-columns">
+          <span>{{.Label}}</span>
+          {{range .Secondary}}<span>{{.}}</span>{{end}}
+        </div>
+        {{end}}
+      </div>
+      {{range $p.Days}}
+      <div class="calendar-time-column" aria-label="{{.Label}}" data-calendar-slot="time" data-calendar-slot-date="{{.DateKey}}"
+        {{if $p.CanCreate}}data-calendar-new="{{.NewURL}}"{{end}} style="--calendar-slot-minutes:{{$p.SlotMinutes}}">
+        {{range .Timed}}{{template "calendar_card" (dict "Card" . "Kind" "time")}}{{end}}
+      </div>
+      {{end}}
+    </div>
+  </div>
+</div>
+{{end}}
+
+{{define "calendar_card"}}
+{{$c := .Card}}{{$kind := .Kind}}
+<a class="{{if eq $kind "time"}}calendar-time-event{{else if eq $kind "all-day"}}calendar-all-day-event{{else}}calendar-month-event{{end}}"
+  {{if eq $kind "time"}}style="{{$c.Style}}"{{end}} data-calendar-event data-calendar-color="{{$c.Color}}" data-calendar-open
+  href="{{$c.URL}}" hx-get="{{$c.URL}}" hx-target="#calendar-overlay"
+  {{if $c.Selected}}aria-current="true"{{end}}
+  aria-label="{{if $c.CanEdit}}Edit {{end}}{{$c.Title}}, {{$c.Time}}, {{$c.CalendarName}}" title="{{$c.Title}} · {{$c.Time}} · {{$c.CalendarName}}">
+  <strong>{{$c.Title}}</strong>{{if eq $kind "time"}}<span>{{$c.Time}}</span>{{end}}
+</a>
+{{end}}
+
+{{define "calendar_months"}}
+{{$p := .Calendar}}
+<div class="calendar-scroll calendar-month-scroll" data-calendar-scroll>
+  <div class="{{if $p.YearGrid}}calendar-year{{else}}calendar-months{{end}}" data-calendar-event-list>
+    {{range $p.Months}}
+    <section class="calendar-month" aria-label="{{.Title}}">
+      {{if $p.YearGrid}}<h2><a href="{{.URL}}" hx-sync="#calendar-body:replace">{{.Title}}</a></h2>{{end}}
+      <div class="calendar-month-week calendar-month-days" aria-hidden="true">
+        <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+      </div>
+      {{range .Weeks}}
+      <div class="calendar-month-week">
+        {{range .}}
+        <div class="calendar-month-day{{if .OutsideMonth}} calendar-outside-month{{end}}"
+          {{if not $p.YearGrid}}data-calendar-slot="day" data-calendar-slot-date="{{.DateKey}}" {{if $p.CanCreate}}data-calendar-new="{{.NewURL}}"{{end}}{{end}}>
+          <div class="calendar-month-day-nav">
+            <a class="calendar-month-date" href="{{.DayURL}}" hx-sync="#calendar-body:replace" aria-label="{{.Label}}{{if .EventCount}}, {{.EventCount}} events{{end}}" title="{{.Label}}" {{if .Today}}aria-current="date"{{end}}>{{.Date.Day}}</a>
+            {{if and $p.CanCreate (not $p.YearGrid)}}
+              <a class="calendar-empty-day" href="{{.NewURL}}" hx-get="{{.NewURL}}" hx-target="#calendar-overlay" data-calendar-open aria-label="New all-day event on {{.Label}}" title="New all-day event on {{.Label}}">+</a>
+            {{end}}
+          </div>
+          {{if $p.YearGrid}}
+            {{if and .EventCount (not .OutsideMonth)}}<span class="calendar-year-dot" aria-hidden="true"></span>{{end}}
+          {{else}}
+            {{range .Preview}}{{template "calendar_card" (dict "Card" . "Kind" "month")}}{{end}}
+            {{if .More}}<a class="calendar-day-more" href="{{.DayURL}}" hx-sync="#calendar-body:replace">+{{.More}} more</a>{{end}}
+          {{end}}
+        </div>
+        {{end}}
+      </div>
+      {{end}}
+    </section>
+    {{end}}
+  </div>
+</div>
+{{end}}
+
+{{define "calendar_agenda"}}
+{{$p := .Calendar}}
+<div class="calendar-scroll calendar-agenda" data-calendar-scroll data-calendar-event-list>
+  {{if not $p.HasEvents}}
+  <div class="calendar-empty">
+    <div class="calendar-empty-icon" aria-hidden="true">
+      <svg class="size-6" fill="none" stroke="currentColor" stroke-width="1.55" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 3v4m10-4v4M4 9h16m-14-4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm3 9h6"/></svg>
+    </div>
+    <h2>{{$p.EmptyMessage}}</h2>
+    {{if $p.CanCreate}}<a class="calendar-control" href="{{$p.NewURL}}" hx-get="{{$p.NewURL}}" hx-target="#calendar-overlay" data-calendar-open>New event</a>{{end}}
+  </div>
+  {{else}}
+  {{range $p.Days}}
+    {{if .Agenda}}
+    <section class="calendar-agenda-group">
+      <h2 class="calendar-agenda-day">{{if .Today}}Today · {{end}}{{.Label}}</h2>
+      <ul>
+        {{range .Agenda}}
+        <li class="calendar-agenda-item" data-calendar-color="{{.Color}}">
+          <details class="calendar-agenda-event">
+            <summary>
+              <span class="calendar-event-time">{{.Time}}</span>
+              <span class="min-w-0">
+                <strong class="block font-medium text-zinc-100 [overflow-wrap:anywhere]">{{.Title}}</strong>
+                <small class="text-zinc-400">{{.CalendarName}}{{if .Status}} · {{.Status}}{{end}}</small>
+              </span>
+              {{template "calendar_chevron_icon" .}}
+            </summary>
+            <div class="calendar-agenda-details">
+              {{if .Location}}<p class="[overflow-wrap:anywhere]">{{.Location}}</p>{{end}}
+              {{if .Description}}<p class="line-clamp-3 whitespace-pre-wrap [overflow-wrap:anywhere]">{{.Description}}</p>{{end}}
+              <a class="calendar-control" href="{{.DetailURL}}" hx-get="{{.DetailURL}}" hx-target="#calendar-overlay" data-calendar-open>Event details</a>
+            </div>
+          </details>
+          <a class="calendar-agenda-edit" href="{{.URL}}" hx-get="{{.URL}}" hx-target="#calendar-overlay" data-calendar-event data-calendar-open
+            aria-label="{{if .CanEdit}}Edit{{else}}Open{{end}} {{.Title}}" title="{{if .CanEdit}}Edit event{{else}}Open event{{end}}">
+            {{if .CanEdit}}
+            <svg class="size-4" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m15 5 4 4M5 19l4-.5L20 7a2.8 2.8 0 0 0-4-4L5 14z"/></svg>
+            {{else}}
+            <svg class="size-4" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m9 18 6-6-6-6"/></svg>
+            {{end}}
+          </a>
+        </li>
+        {{end}}
+      </ul>
+    </section>
+    {{end}}
+  {{end}}
+  {{end}}
+</div>
+{{end}}
