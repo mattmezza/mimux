@@ -50,6 +50,7 @@ type inviteView struct {
 	MyStatus    string // "accepted" | "tentative" | "declined" | "" (for button highlight)
 	ShowButtons bool
 	OpenURL     string
+	CopyURL     string
 	ReplyAs     string
 	Calendar    string
 	Overlap     string
@@ -162,11 +163,12 @@ func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf strin
 	v.ShowButtons = inv.Method == "REQUEST" && ev.UID != "" && matched && ev.Organizer.Email != "" && !v.Cancelled
 	matching, _ := s.calendar.InviteEvent(ctx, msg)
 	if matching.ID != 0 {
-		date, _ := eventDisplayTimes(matching, time.Local)
-		q := calendarQuery{Date: date, Layout: "week"}
-		v.OpenURL = calendarEventLink(q, matching)
+		v.OpenURL = invitationCalendarURL(matching)
 		v.MyStatus = calendarResponse(matching.Response)
 		v.Delivery = matching.ScheduleStatus
+	}
+	if copy, err := s.calendar.MessageCopy(ctx, msg.ID); err == nil {
+		v.CopyURL = invitationCalendarURL(copy)
 	}
 	calendars, _ := s.calendar.Calendars(ctx)
 	if v.ShowButtons {
@@ -186,7 +188,7 @@ func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf strin
 		}
 		v.Overlap = s.invitationOverlap(r, ev, matching.ID)
 	}
-	if v.OpenURL == "" && !v.Cancelled && (inv.Method == "REQUEST" || inv.Method == "PUBLISH" || inv.Method == "") {
+	if v.CopyURL == "" && !v.Cancelled && (inv.Method == "REQUEST" || inv.Method == "PUBLISH" || inv.Method == "") {
 		for _, source := range calendars {
 			if source.Writable {
 				v.Copies = append(v.Copies, source)
@@ -199,6 +201,11 @@ func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf strin
 		}
 	}
 	return v
+}
+
+func invitationCalendarURL(event calendar.Event) string {
+	date, _ := eventDisplayTimes(event, time.Local)
+	return calendarEventLink(calendarQuery{Date: date, Layout: "week"}, event)
 }
 
 func (s *Server) invitationOverlap(r *http.Request, invite mail.CalEvent, existingID int64) string {
@@ -239,7 +246,7 @@ func (s *Server) handleInvite(w http.ResponseWriter, r *http.Request) {
 	s.renderInvite(w, r, msg, inv, "", "")
 }
 
-func (s *Server) renderInvite(w http.ResponseWriter, r *http.Request, msg *store.Message, inv *mail.Invite, notice, problem string, copied ...calendar.Event) {
+func (s *Server) renderInvite(w http.ResponseWriter, r *http.Request, msg *store.Message, inv *mail.Invite, notice, problem string) {
 	if r.Method == http.MethodPost && r.Header.Get("HX-Request") != "true" {
 		if notice != "" {
 			s.mail.Toast(notice)
@@ -251,11 +258,6 @@ func (s *Server) renderInvite(w http.ResponseWriter, r *http.Request, msg *store
 		return
 	}
 	view := s.buildInviteView(r, msg, auth.EnsureCSRF(w, r, s.secure), inv)
-	if len(copied) > 0 {
-		date, _ := eventDisplayTimes(copied[0], time.Local)
-		view.OpenURL = calendarEventLink(calendarQuery{Date: date, Layout: "week"}, copied[0])
-		view.Copies = nil
-	}
 	view.Notice = notice
 	view.Error = problem
 	s.renderPartial(w, "calendar_invite", view)
@@ -311,10 +313,8 @@ func (s *Server) handleCalendarCopy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Header.Get("HX-Request") != "true" {
-		date, _ := eventDisplayTimes(event, time.Local)
-		q := calendarQuery{Date: date, Layout: "week"}
-		http.Redirect(w, r, calendarEventLink(q, event), http.StatusSeeOther)
+		http.Redirect(w, r, invitationCalendarURL(event), http.StatusSeeOther)
 		return
 	}
-	s.renderInvite(w, r, msg, inv, "Personal copy added.", "", event)
+	s.renderInvite(w, r, msg, inv, "Personal copy added.", "")
 }

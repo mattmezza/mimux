@@ -3,10 +3,7 @@
 <link rel="stylesheet" href="/static/css/calendar.css">
 <script defer src="/static/js/calendar.js"></script>
 <div class="calendar-shell h-full min-h-0 flex flex-col" data-calendar-workspace>
-  <header class="shrink-0 border-b border-zinc-800 px-3 sm:px-5 flex items-center justify-between gap-2">
-    {{template "workspace_nav" .}}
-    <a href="/settings/calendar" class="calendar-control text-xs">Calendar settings</a>
-  </header>
+  {{template "workspace_nav" .}}
 
   {{$p := .Calendar}}
   <main id="main-content" class="calendar-main flex-1 min-h-0 overflow-y-auto">
