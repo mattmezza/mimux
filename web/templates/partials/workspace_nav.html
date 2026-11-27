@@ -12,8 +12,18 @@
 {{end}}
 
 {{define "workspace_nav"}}
-<header class="flex shrink-0 items-center justify-between gap-1 border-b border-zinc-800 bg-zinc-900 px-2 sm:px-4">
+<header class="flex h-12 shrink-0 items-center gap-2 border-b border-zinc-800 bg-zinc-900 px-2 sm:gap-3 sm:px-4">
+  {{if eq .Workspace "calendar"}}
+  <button type="button" data-calendar-sidebar-toggle aria-controls="calendar-sources" aria-expanded="false"
+    title="Show calendars" aria-label="Show calendars"
+    class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 sm:-ml-1.5 sm:w-8">
+    <svg class="size-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 5.25h16.5v13.5H3.75zM9 5.25v13.5"/></svg>
+  </button>
+  {{end}}
   {{template "workspace_links" .}}
-  <a href="/settings/{{.Workspace}}" class="inline-flex min-h-11 shrink-0 items-center px-2 text-sm text-zinc-400 hover:text-zinc-100 sm:min-h-10">Settings</a>
+  <div class="grow"></div>
+  <a href="/settings/{{.Workspace}}" title="Settings" aria-label="Settings" class="inline-flex size-10 shrink-0 items-center justify-center rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100">
+    <svg class="size-[1.125rem]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M4 7h16M4 17h16M8 4v6m8 4v6"/></svg>
+  </a>
 </header>
 {{end}}
