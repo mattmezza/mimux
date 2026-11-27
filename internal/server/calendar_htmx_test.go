@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package server
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/mattmezza/mimux/internal/calendar"
+)
+
+func TestCalendarFragments(t *testing.T) {
+	s := serverWith(t, nil, nil)
+	router := chi.NewRouter()
+	s.mountCalendarRoutes(router)
+	const query = "?date=2026-11-27&density=15&secondary_timezone=Asia%2FTokyo&timezone=Europe%2FZurich&view=day"
+	request := func(method, path, target string, restore bool, form url.Values, status int, snippets ...string) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("HX-Request", "true")
+		r.Header.Set("HX-Target", target)
+		if restore {
+			r.Header.Set("HX-History-Restore-Request", "true")
+		}
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		if w.Code != status {
+			t.Fatalf("%s %s returned %d, want %d", method, path, w.Code, status)
+		}
+		body := w.Body.String()
+		for _, snippet := range snippets {
+			if !strings.Contains(body, snippet) {
+				t.Errorf("%s %s missing %q", method, path, snippet)
+			}
+		}
+		if !restore && strings.Contains(body, "<html") {
+			t.Errorf("%s %s rendered the full page for a fragment", method, path)
+		}
+		if target == "calendar-overlay" && status >= 400 && w.Header().Get("X-Workspace-Swap") != "true" {
+			t.Errorf("%s %s did not mark the error fragment for swapping", method, path)
+		}
+		return w
+	}
+	request(http.MethodGet, "/calendar"+query, "calendar-body", false, nil, http.StatusOK, `id="calendar-body"`, `data-calendar-view="day"`)
+	request(http.MethodGet, "/calendar"+query, "calendar-body", true, nil, http.StatusOK, "<html", `id="calendar-body"`)
+	overlay := request(http.MethodGet, "/calendar/events/new"+query+"&start_time=13%3A15&end_time=14%3A45", "calendar-overlay", false, nil, http.StatusOK,
+		`id="calendar-overlay"`, `name="start_date" value="2026-11-27"`, `name="start_time" value="13:15"`, `name="end_time" value="14:45"`)
+	if strings.Contains(overlay.Body.String(), `id="calendar-body"`) {
+		t.Error("the editor returned the calendar range instead of the overlay alone")
+	}
+	request(http.MethodGet, "/calendar/events/1234"+query, "calendar-overlay", false, nil, http.StatusNotFound,
+		`id="calendar-overlay"`, "This event is no longer available.")
+	form := url.Values{
+		"calendar": {strconv.FormatInt(calendar.LocalID, 10)}, "start_date": {"2026-11-27"}, "end_date": {"2026-11-27"},
+		"start_time": {"13:15"}, "end_time": {"14:45"},
+	}
+	request(http.MethodPost, "/calendar/events"+query, "calendar-overlay", false, form, http.StatusUnprocessableEntity,
+		`id="calendar-overlay"`, `name="start_time" value="13:15"`, "Enter a title.")
+	form.Set("title", "Release review")
+	saved := request(http.MethodPost, "/calendar/events"+query, "calendar-overlay", false, form, http.StatusOK,
+		`id="calendar-body"`, "Release review", "Event saved.")
+	if saved.Header().Get("HX-Retarget") != "#calendar-body" || saved.Header().Get("HX-Reswap") != "outerHTML" ||
+		saved.Header().Get("HX-Replace-Url") != "/calendar"+query {
+		t.Errorf("successful fragment response headers = %v", saved.Header())
+	}
+}

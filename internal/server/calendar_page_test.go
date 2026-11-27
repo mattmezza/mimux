@@ -37,7 +37,7 @@ func TestCalendarWebCreateEditRemove(t *testing.T) {
 	}
 	const date = "2026-11-27"
 	const query = "?date=" + date + "&view=agenda"
-	request(http.MethodGet, "/calendar"+query, nil, http.StatusOK, "No events this week.")
+	request(http.MethodGet, "/calendar"+query, nil, http.StatusOK, "No events in this range.")
 	request(http.MethodGet, "/calendar/events/new"+query, nil, http.StatusOK, `name="start_date" value="`+date+`"`)
 	form := url.Values{
 		"calendar":   {strconv.FormatInt(calendar.LocalID, 10)},
@@ -78,7 +78,7 @@ func TestCalendarWebCreateEditRemove(t *testing.T) {
 	form.Set("revision", strconv.FormatInt(event.Revision, 10))
 	request(http.MethodGet, detailURL.Path+"/remove"+query, nil, http.StatusOK, "Remove event")
 	removed := request(http.MethodPost, detailURL.Path+"/remove"+query, form, http.StatusSeeOther)
-	request(http.MethodGet, removed.Header().Get("Location"), nil, http.StatusOK, "Event removed.", "No events this week.")
+	request(http.MethodGet, removed.Header().Get("Location"), nil, http.StatusOK, "Event removed.", "No events in this range.")
 }
 
 func TestCalendarEditorAllDayDates(t *testing.T) {
