@@ -4,6 +4,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -19,24 +20,48 @@ import (
 
 const contactsPageSize = 50
 
+func limitContactImport(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/contacts/import" {
+			const limit = contacts.MaxVCardImportBytes + (64 << 10)
+			if r.ContentLength > limit {
+				http.Error(w, "Choose a vCard file up to 4 MB.", http.StatusRequestEntityTooLarge)
+				return
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func (s *Server) mountContactRoutes(r chi.Router) {
 	r.Get("/contacts", s.handleContactsPage)
 	r.Get("/contacts/new", func(w http.ResponseWriter, r *http.Request) {
 		s.renderContactsPage(w, r, "new", nil, "", http.StatusOK)
 	})
 	r.Post("/contacts", s.handleContactSave)
+	r.Get("/contacts/import", func(w http.ResponseWriter, r *http.Request) {
+		s.renderContactsPage(w, r, "import", nil, "", http.StatusOK)
+	})
+	r.Post("/contacts/import", s.handleContactsImport)
+	r.Get("/contacts/{contactID}/export", s.handleContactExport)
 	r.Get("/contacts/{contactID}", s.contactPage("detail"))
 	r.Get("/contacts/{contactID}/edit", s.contactPage("edit"))
 	r.Post("/contacts/{contactID}/edit", s.handleContactSave)
 	r.Get("/contacts/{contactID}/delete", s.contactPage("delete"))
 	r.Post("/contacts/{contactID}/delete", s.handleContactDelete)
 	r.Post("/settings/contacts/books/{bookID}/automation", s.handleContactsAutomation)
+	r.Post("/settings/contacts/connect", s.handleContactsConnect)
+	r.Post("/settings/contacts/connections/{connectionID}/sync", s.handleContactsSync)
+	r.Post("/settings/contacts/connections/{connectionID}/disconnect", s.handleContactsDisconnect)
 }
 
 type contactSettingsView struct {
-	Books  []contacts.Book
-	Notice string
-	Error  string
+	Books        []contacts.Book
+	Connections  []contacts.Connection
+	ConnectError bool
+	Notice       string
+	Error        string
 }
 
 func (s *Server) contactsSettings(r *http.Request) contactSettingsView {
@@ -48,7 +73,31 @@ func (s *Server) contactsSettings(r *http.Request) contactSettingsView {
 		v.Error = "Couldn't load address books."
 		return v
 	}
+	v.Connections, err = s.contacts.Connections(r.Context())
+	if err != nil {
+		slog.Error("contacts: list connections", "err", err)
+		v.Error = "Couldn't load CardDAV connections."
+		return v
+	}
 	switch r.URL.Query().Get("result") {
+	case "connected":
+		v.Notice = "Address book connected. Contacts will appear after the first sync."
+	case "synced":
+		v.Notice = "Address books refreshed."
+	case "disconnected":
+		v.Notice = "Address book disconnected."
+	case "invalid-url":
+		v.ConnectError = true
+		v.Error = "Enter a name and an HTTPS CardDAV URL without embedded credentials."
+	case "connection-failed":
+		v.ConnectError = true
+		v.Error = "Couldn't connect. Check the CardDAV URL and credentials."
+	case "sync-failed":
+		v.Error = "Couldn't refresh every address book. Previously synced contacts are still available."
+	case "missing-connection":
+		v.Error = "That CardDAV connection is no longer available."
+	case "disconnect-failed":
+		v.Error = "Couldn't disconnect the address book."
 	case "permissions":
 		v.Notice = "Address book access updated."
 	case "missing-book":
@@ -75,10 +124,49 @@ func (s *Server) handleContactsAutomation(w http.ResponseWriter, r *http.Request
 	http.Redirect(w, r, "/settings/contacts?result="+result, http.StatusSeeOther)
 }
 
+func (s *Server) handleContactsConnect(w http.ResponseWriter, r *http.Request) {
+	cfg := contacts.ConnectionConfig{
+		Name: r.PostFormValue("connection_name"), URL: r.PostFormValue("url"),
+		Username: r.PostFormValue("username"), Password: r.PostFormValue("password"),
+		ReadOnly: r.PostFormValue("read_only") == "1",
+	}
+	result := "connected"
+	if _, err := s.contacts.Connect(r.Context(), cfg); err != nil {
+		result = "connection-failed"
+		if errors.Is(err, contacts.ErrInvalid) {
+			result = "invalid-url"
+		}
+	}
+	contactRedirect(w, r, "/settings/contacts", result)
+}
+
+func (s *Server) handleContactsSync(w http.ResponseWriter, r *http.Request) {
+	result := "synced"
+	if err := s.contacts.Sync(r.Context(), contactPathID(r, "connectionID")); err != nil {
+		result = "sync-failed"
+		if errors.Is(err, contacts.ErrNotFound) {
+			result = "missing-connection"
+		}
+	}
+	contactRedirect(w, r, "/settings/contacts", result)
+}
+
+func (s *Server) handleContactsDisconnect(w http.ResponseWriter, r *http.Request) {
+	result := "disconnected"
+	if err := s.contacts.Disconnect(r.Context(), contactPathID(r, "connectionID")); err != nil {
+		result = "disconnect-failed"
+		if errors.Is(err, contacts.ErrNotFound) {
+			result = "missing-connection"
+		}
+	}
+	contactRedirect(w, r, "/settings/contacts", result)
+}
+
 type contactsPageView struct {
 	CSRF, Mode, Query, Error, Notice    string
 	ListURL, NewURL, EditURL, DeleteURL string
 	SaveURL, PrevURL, NextURL           string
+	ImportURL, ExportURL                string
 	BookID                              int64
 	Books, WritableBooks                []contacts.Book
 	BookNames                           map[int64]string
@@ -161,6 +249,7 @@ func (s *Server) renderContactsPage(w http.ResponseWriter, r *http.Request, mode
 		CSRF: auth.EnsureCSRF(w, r, s.secure), Mode: mode, Query: loc.query, Error: msg,
 		BookID: loc.book, Books: books, BookNames: make(map[int64]string, len(books)), Page: loc.page,
 		ListURL: loc.link("/contacts"), NewURL: loc.link("/contacts/new"), SaveURL: loc.link("/contacts"),
+		ImportURL:    loc.link("/contacts/import"),
 		AllowCompose: len(s.accounts()) > 0,
 	}
 	for _, b := range books {
@@ -183,6 +272,7 @@ func (s *Server) renderContactsPage(w http.ResponseWriter, r *http.Request, mode
 				v.ListURL = loc.link(path)
 			}
 			v.EditURL, v.DeleteURL, v.SaveURL = loc.link(path+"/edit"), loc.link(path+"/delete"), loc.link(path+"/edit")
+			v.ExportURL = path + "/export"
 		}
 	}
 	switch r.URL.Query().Get("result") {
@@ -190,6 +280,13 @@ func (s *Server) renderContactsPage(w http.ResponseWriter, r *http.Request, mode
 		v.Notice = "Contact saved."
 	case "deleted":
 		v.Notice = "Contact deleted."
+	case "imported":
+		count, _ := strconv.Atoi(r.URL.Query().Get("count"))
+		skipped, _ := strconv.Atoi(r.URL.Query().Get("skipped"))
+		v.Notice = fmt.Sprintf("Imported %d into Personal.", max(0, count))
+		if skipped > 0 {
+			v.Notice += fmt.Sprintf(" Skipped %d already in Personal.", skipped)
+		}
 	}
 	if len(list) > contactsPageSize {
 		next := loc
@@ -210,6 +307,38 @@ func (s *Server) renderContactsPage(w http.ResponseWriter, r *http.Request, mode
 		w.WriteHeader(status)
 	}
 	s.renderRequest(w, r, "contacts", map[string]any{"CSRF": v.CSRF, "Workspace": "contacts", "Contacts": v})
+}
+
+func (s *Server) handleContactsImport(w http.ResponseWriter, r *http.Request) {
+	file, _, err := r.FormFile("vcard")
+	if err != nil {
+		s.renderContactsPage(w, r, "import", nil, "Choose a vCard file to import.", http.StatusBadRequest)
+		return
+	}
+	defer func() { _ = file.Close() }()
+	count, skipped, err := s.contacts.ImportLocal(r.Context(), file)
+	if err != nil {
+		message, status := contactMutationError(err)
+		s.renderContactsPage(w, r, "import", nil, message, status)
+		return
+	}
+	params := url.Values{
+		"book": {strconv.FormatInt(contacts.LocalBookID, 10)}, "result": {"imported"},
+		"count": {strconv.Itoa(count)}, "skipped": {strconv.Itoa(skipped)},
+	}
+	http.Redirect(w, r, "/contacts?"+params.Encode(), http.StatusSeeOther)
+}
+
+func (s *Server) handleContactExport(w http.ResponseWriter, r *http.Request) {
+	raw, err := s.contacts.ExportContact(r.Context(), contactPathID(r, "contactID"))
+	if err != nil {
+		s.handleContactsError(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/vcard; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="contact.vcf"`)
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write([]byte(raw))
 }
 
 func (s *Server) handleContactsError(w http.ResponseWriter, r *http.Request, err error) {

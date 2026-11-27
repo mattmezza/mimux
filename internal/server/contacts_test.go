@@ -2,6 +2,8 @@
 package server
 
 import (
+	"bytes"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -16,9 +18,9 @@ import (
 func TestContactsEditorPreservesSearchAndProvidesAddressSuggestions(t *testing.T) {
 	s := serverWith(t, nil, nil)
 	routes := chi.NewRouter()
-	routes.Use(auth.CSRF)
+	routes.Use(limitContactImport, auth.CSRF)
 	s.mountContactRoutes(routes)
-	routes.Get("/compose/addresses", s.handleAddressSuggest)
+	routes.Get("/compose/suggest", s.handleAddressSuggest)
 
 	formPage := httptest.NewRecorder()
 	routes.ServeHTTP(formPage, httptest.NewRequest(http.MethodGet, "/contacts/new?q=zoe", nil))
@@ -53,8 +55,39 @@ func TestContactsEditorPreservesSearchAndProvidesAddressSuggestions(t *testing.T
 		t.Fatalf("contact detail missing saved fields or back link: %s", detail.Body.String())
 	}
 
+	export := httptest.NewRecorder()
+	routes.ServeHTTP(export, httptest.NewRequest(http.MethodGet, strings.SplitN(location, "?", 2)[0]+"/export", nil))
+	if export.Code != http.StatusOK || export.Header().Get("Content-Type") != "text/vcard; charset=utf-8" ||
+		!strings.Contains(export.Body.String(), "EMAIL:zoe@example.net") {
+		t.Fatalf("vCard export = %d, %s", export.Code, export.Body.String())
+	}
+
+	var upload bytes.Buffer
+	multipartForm := multipart.NewWriter(&upload)
+	if err := multipartForm.WriteField("csrf_token", cookie.Value); err != nil {
+		t.Fatal(err)
+	}
+	file, err := multipartForm.CreateFormFile("vcard", "contact.vcf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := file.Write([]byte(export.Body.String())); err != nil {
+		t.Fatal(err)
+	}
+	if err := multipartForm.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req = httptest.NewRequest(http.MethodPost, "/contacts/import", &upload)
+	req.Header.Set("Content-Type", multipartForm.FormDataContentType())
+	req.AddCookie(cookie)
+	imported := httptest.NewRecorder()
+	routes.ServeHTTP(imported, req)
+	if imported.Code != http.StatusSeeOther || !strings.Contains(imported.Header().Get("Location"), "skipped=1") {
+		t.Fatalf("vCard import = %d, %s", imported.Code, imported.Body.String())
+	}
+
 	suggest := httptest.NewRecorder()
-	routes.ServeHTTP(suggest, httptest.NewRequest(http.MethodGet, "/compose/addresses?attendees=zoe", nil))
+	routes.ServeHTTP(suggest, httptest.NewRequest(http.MethodGet, "/compose/suggest?attendees=zoe", nil))
 	if !strings.Contains(suggest.Body.String(), "zoe@example.net") {
 		t.Fatalf("address suggestion missing contact: %s", suggest.Body.String())
 	}

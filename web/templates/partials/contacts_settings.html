@@ -1,3 +1,9 @@
+{{define "contacts_settings_forms"}}
+<form id="contacts-connect-form" method="post" action="/settings/contacts/connect" hidden>
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+</form>
+{{end}}
+
 {{define "contacts_settings"}}
 {{with .ContactSettings}}
 <section class="space-y-4" aria-labelledby="contacts-settings-heading">
@@ -11,8 +17,14 @@
       <div class="min-w-0">
         <p class="break-words font-medium text-zinc-100">{{.Name}}</p>
         <p class="text-xs text-zinc-400">{{if eq .Kind "local"}}Local{{else}}CardDAV{{end}}{{if not .Writable}} · Read-only{{end}} · Pro access {{if .Automation}}enabled{{else}}off{{end}}</p>
+        {{if eq .Kind "carddav"}}
+          {{if .SyncError}}<p class="mt-1 text-xs text-amber-300">{{.SyncError}}</p>{{end}}
+          {{if .LastSynced.IsZero}}
+            {{if not .SyncError}}<p class="mt-1 text-xs text-zinc-400">Waiting for first sync</p>{{end}}
+          {{else}}<p class="mt-1 text-xs text-zinc-400">Synced {{.LastSynced.Format "2006-01-02 15:04 UTC"}}</p>{{end}}
+        {{end}}
       </div>
-      <button type="submit" form="settings-subform" formaction="/settings/contacts/books/{{.ID}}/automation" formmethod="post" formnovalidate
+      <button type="submit" form="settings-subform" formaction="/settings/contacts/books/{{.ID}}/automation" formmethod="post"
         name="automation" value="{{if .Automation}}0{{else}}1{{end}}"
         class="min-h-11 rounded-md border border-zinc-700 px-3 text-xs text-zinc-300 hover:bg-zinc-800">
         {{if .Automation}}Turn off Pro access{{else}}Allow Pro access{{end}}
@@ -21,6 +33,62 @@
     {{end}}
   </ul>
   <a class="inline-flex min-h-11 items-center font-medium text-indigo-300 hover:text-indigo-200" href="/contacts">Open Contacts <span class="ml-1" aria-hidden="true">↗</span></a>
+
+  <section class="space-y-3 border-t border-zinc-800 pt-4" aria-labelledby="carddav-heading">
+    <h3 class="text-sm font-semibold text-zinc-100" id="carddav-heading">CardDAV connections</h3>
+    {{if .Connections}}
+    <ul class="space-y-2">
+      {{range .Connections}}
+      <li class="space-y-2 rounded-md border border-zinc-800 px-3 py-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <p class="min-w-0 break-words text-sm font-medium text-zinc-100">{{.Name}}{{if .ReadOnly}} <span class="text-xs text-zinc-400">· Read-only</span>{{end}}</p>
+          <button type="submit" form="settings-subform" formaction="/settings/contacts/connections/{{.ID}}/sync" formmethod="post"
+            class="min-h-11 rounded-md border border-zinc-700 px-3 text-xs text-zinc-300 hover:bg-zinc-800">Refresh</button>
+        </div>
+        <details>
+          <summary class="min-h-11 content-center text-sm text-zinc-400">Disconnect</summary>
+          <p class="mt-1 text-xs text-zinc-400">Remove this connection and its synced contacts from mimux. You can reconnect it later.</p>
+          <button type="submit" form="settings-subform" formaction="/settings/contacts/connections/{{.ID}}/disconnect" formmethod="post"
+            class="mt-2 min-h-11 rounded-md border border-red-700 px-3 text-xs font-medium text-red-300 hover:bg-red-950">Disconnect {{.Name}}</button>
+        </details>
+      </li>
+      {{end}}
+    </ul>
+    {{end}}
+    <details class="rounded-md border border-zinc-800 px-3" {{if .ConnectError}}open{{end}}>
+      <summary class="min-h-11 content-center text-sm font-medium text-indigo-300">Connect an address book</summary>
+      <div class="grid gap-3 pb-3 sm:grid-cols-2">
+        <label class="block min-w-0 space-y-1">
+          <span class="block text-xs font-medium text-zinc-300">Connection name</span>
+          <input name="connection_name" form="contacts-connect-form" autocomplete="off" required maxlength="120"
+            class="min-h-11 w-full rounded-md border border-zinc-700 bg-zinc-800 px-3 text-base text-zinc-100 focus:border-indigo-500 focus:outline-none">
+        </label>
+        <label class="block min-w-0 space-y-1 sm:col-span-2">
+          <span class="block text-xs font-medium text-zinc-300">CardDAV URL</span>
+          <input name="url" form="contacts-connect-form" type="url" inputmode="url" autocomplete="off" autocapitalize="none" placeholder="https://"
+            required maxlength="4096" class="min-h-11 w-full rounded-md border border-zinc-700 bg-zinc-800 px-3 text-base text-zinc-100 focus:border-indigo-500 focus:outline-none">
+        </label>
+        <label class="block min-w-0 space-y-1">
+          <span class="block text-xs font-medium text-zinc-300">Username</span>
+          <input name="username" form="contacts-connect-form" autocomplete="username" autocapitalize="none" maxlength="512"
+            class="min-h-11 w-full rounded-md border border-zinc-700 bg-zinc-800 px-3 text-base text-zinc-100 focus:border-indigo-500 focus:outline-none">
+        </label>
+        <label class="block min-w-0 space-y-1">
+          <span class="block text-xs font-medium text-zinc-300">Password or app password</span>
+          <input name="password" form="contacts-connect-form" type="password" autocomplete="current-password" maxlength="1024"
+            class="min-h-11 w-full rounded-md border border-zinc-700 bg-zinc-800 px-3 text-base text-zinc-100 focus:border-indigo-500 focus:outline-none">
+        </label>
+        <label class="flex min-h-11 items-center gap-2 text-sm text-zinc-300 sm:col-span-2">
+          <input name="read_only" form="contacts-connect-form" type="checkbox" value="1" class="size-4 rounded border-zinc-700 accent-indigo-500">
+          Sync as read-only
+        </label>
+        <div class="flex sm:col-span-2">
+          <button type="submit" form="contacts-connect-form"
+            class="min-h-11 rounded-md bg-indigo-500 px-3 font-medium text-white hover:bg-indigo-400">Connect</button>
+        </div>
+      </div>
+    </details>
+  </section>
 </section>
 {{end}}
 {{end}}

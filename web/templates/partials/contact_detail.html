@@ -5,12 +5,13 @@
       <h2 class="break-words text-lg font-semibold text-zinc-100">{{.Contact.Name}}</h2>
       <p class="mt-1 text-xs text-zinc-400">{{.ContactBook.Name}}{{if not .ContactBook.Writable}} · Read-only{{end}}</p>
     </div>
-    {{if .ContactBook.Writable}}
     <div class="flex flex-wrap items-center gap-2">
+      <a href="{{.ExportURL}}" class="inline-flex min-h-11 items-center rounded-md px-2 text-indigo-300 hover:bg-zinc-800">Export vCard</a>
+      {{if .ContactBook.Writable}}
       <a href="{{.EditURL}}" class="inline-flex min-h-11 items-center rounded-md border border-zinc-700 px-3 hover:bg-zinc-800">Edit</a>
       <a href="{{.DeleteURL}}" class="inline-flex min-h-11 items-center rounded-md px-3 text-red-400 hover:bg-zinc-800">Delete</a>
+      {{end}}
     </div>
-    {{end}}
   </div>
   {{$allowCompose := .AllowCompose}}
   {{with .Contact}}
