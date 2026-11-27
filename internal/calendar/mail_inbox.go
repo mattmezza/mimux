@@ -170,8 +170,8 @@ func (s *Service) processCalendarMail(ctx context.Context, id int64) error {
 		return err
 	}
 	if inv.canReply() {
-		switch {
-		case match.id == 0:
+		switch match.id {
+		case 0:
 			state = "pending"
 		default:
 			_, c, err := match.calendarData()

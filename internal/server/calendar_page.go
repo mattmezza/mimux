@@ -610,17 +610,17 @@ func readCalendarEditor(r *http.Request, editor calendarEditor) calendarEditor {
 
 func (s *Server) calendarEditorEvent(q calendarQuery, editor calendarEditor, ev calendar.Event) (calendar.Event, error) {
 	if strings.TrimSpace(editor.Title) == "" {
-		return ev, errors.New("Enter a title.")
+		return ev, errors.New("enter a title")
 	}
 	if editor.CalendarID <= 0 {
-		return ev, errors.New("Choose a calendar.")
+		return ev, errors.New("choose a calendar")
 	}
 	zone := q.Date.Location()
 	if editor.TimeZone != "" {
 		var err error
 		zone, err = time.LoadLocation(editor.TimeZone)
 		if err != nil {
-			return ev, errors.New("Enter a time zone such as Europe/Zurich.")
+			return ev, errors.New("enter a time zone such as Europe/Zurich")
 		}
 	}
 	if editor.AllDay {
@@ -637,7 +637,7 @@ func (s *Server) calendarEditorEvent(q calendarQuery, editor calendarEditor, ev 
 	if ev.Organizer == "" && editor.Identity != "" {
 		account, ok := s.accountForAddress(editor.Identity)
 		if !ok {
-			return ev, errors.New("Choose one of your mail addresses to send as.")
+			return ev, errors.New("choose one of your mail addresses to send as")
 		}
 		ev.MailAccount = account.Name
 		ev.Organizer = editor.Identity
@@ -662,13 +662,13 @@ func calendarEditorTimes(editor calendarEditor, zone *time.Location) (time.Time,
 	end, endErr := time.ParseInLocation(layout, endText, zone)
 	if startErr != nil || endErr != nil || start.Format(layout) != startText || end.Format(layout) != endText ||
 		start.Year() < 2 || end.Year() > 9998 {
-		return time.Time{}, time.Time{}, errors.New("Enter valid start and end dates and times.")
+		return time.Time{}, time.Time{}, errors.New("enter valid start and end dates and times")
 	}
 	if editor.AllDay {
 		end = end.AddDate(0, 0, 1)
 	}
 	if !end.After(start) {
-		return time.Time{}, time.Time{}, errors.New("The end must be after the start.")
+		return time.Time{}, time.Time{}, errors.New("the end must be after the start")
 	}
 	return start, end, nil
 }
@@ -680,7 +680,7 @@ func calendarGuestAddresses(raw string) ([]string, error) {
 	}
 	addresses, err := mail.ParseAddressList(raw)
 	if err != nil {
-		return nil, errors.New("Enter guest email addresses separated by commas.")
+		return nil, errors.New("enter guest email addresses separated by commas")
 	}
 	seen := make(map[string]bool, len(addresses))
 	result := make([]string, 0, len(addresses))
@@ -717,7 +717,8 @@ func (s *Server) handleCalendarSave(w http.ResponseWriter, r *http.Request) {
 	}
 	ev, err := s.calendarEditorEvent(q, editor, existing)
 	if err != nil {
-		s.renderCalendarPage(w, r, q, nil, &editor, false, http.StatusUnprocessableEntity, err.Error())
+		reason := err.Error()
+		s.renderCalendarPage(w, r, q, nil, &editor, false, http.StatusUnprocessableEntity, strings.ToUpper(reason[:1])+reason[1:]+".")
 		return
 	}
 	notify := r.PostFormValue("notify") == "1"

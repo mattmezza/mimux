@@ -71,7 +71,7 @@ func TestContactsEditorPreservesSearchAndProvidesAddressSuggestions(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := file.Write([]byte(export.Body.String())); err != nil {
+	if _, err := file.Write(export.Body.Bytes()); err != nil {
 		t.Fatal(err)
 	}
 	if err := multipartForm.Close(); err != nil {

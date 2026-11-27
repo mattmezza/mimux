@@ -265,7 +265,7 @@ func cliWorkspaceObject(c *cliClient, method, path string, body any) error {
 	}
 	c.emit(raw, func() {
 		var pretty strings.Builder
-		var payload json.RawMessage = raw
+		payload := raw
 		enc := json.NewEncoder(&pretty)
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(payload); err == nil {
@@ -286,7 +286,7 @@ func cliWorkspaceSave[T any](c *cliClient, rest []string, path, file string, edi
 	} else if len(rest) != 0 {
 		return usageError{"unexpected arguments"}
 	}
-	var input io.Reader = c.in
+	input := c.in
 	if file != "-" {
 		f, err := os.Open(file) // #nosec G304 -- file chosen explicitly by the CLI user
 		if err != nil {

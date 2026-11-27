@@ -29,7 +29,7 @@ func NewClient(rawURL, username, password string) (*Client, error) {
 	}
 	host := endpoint.Hostname()
 	loopback := strings.EqualFold(host, "localhost") || net.ParseIP(host).IsLoopback()
-	if endpoint.Scheme != "https" && !(endpoint.Scheme == "http" && loopback) {
+	if endpoint.Scheme != "https" && (endpoint.Scheme != "http" || !loopback) {
 		return nil, errors.New("use an HTTPS server URL")
 	}
 	c := &Client{endpoint: endpoint, username: username, password: password}
@@ -69,7 +69,7 @@ func (c *Client) Do(req *http.Request) (*http.Response, error) {
 	if c.username != "" || c.password != "" {
 		request.SetBasicAuth(c.username, c.password)
 	}
-	response, err := c.http.Do(request)
+	response, err := c.http.Do(request) // #nosec G704 -- authenticated user configured this destination and requests/redirects are restricted to its origin
 	if err != nil {
 		// net/http errors can include a private subscription URL or token.
 		return nil, errors.New("could not reach the calendar or address book server")

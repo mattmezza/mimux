@@ -179,6 +179,7 @@ func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf strin
 		v.OpenURL = invitationCalendarURL(matching)
 		v.MyStatus = calendarResponse(matching.Response)
 		v.Delivery = matching.ScheduleStatus
+		v.ShowButtons = v.ShowButtons && matching.CanRespond
 		if matching.Cancelled {
 			v.Cancelled, v.ShowButtons = true, false
 			v.StatusStrip = "This event was cancelled"

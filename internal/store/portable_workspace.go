@@ -202,7 +202,9 @@ func (s *Store) importWorkspace(w *WorkspaceExport, sum *ImportSummary) error {
 		if _, err := dav.NewClient(c.Endpoint, c.Username, c.Password); err != nil {
 			return fmt.Errorf("import: invalid calendar connection: %w", err)
 		}
-		if strings.TrimSpace(c.Name) == "" || !(c.Kind == "caldav" && isDAVPath(c.Collection) || c.Kind == "ics" && c.Collection == "") {
+		caldav := c.Kind == "caldav" && isDAVPath(c.Collection)
+		feed := c.Kind == "ics" && c.Collection == ""
+		if strings.TrimSpace(c.Name) == "" || !caldav && !feed {
 			return errors.New("import: invalid calendar source")
 		}
 		if _, err := tx.Exec(`INSERT INTO calendar_sources

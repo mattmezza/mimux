@@ -206,7 +206,7 @@ func (s *Service) DeleteEventRevision(ctx context.Context, id, revision int64, n
 		return err
 	}
 	event := r.view(component, accounts)
-	if !event.CanEdit && !(r.kind == "local" && r.attendee != "" && !notify) {
+	if !event.CanEdit && (r.kind != "local" || r.attendee == "" || notify) {
 		return ErrReadOnly
 	}
 	src, err := s.source(ctx, r.calendarID)
