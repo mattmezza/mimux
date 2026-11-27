@@ -64,7 +64,9 @@ func TestCalendarDisplayPreferencesRoundTrip(t *testing.T) {
 		t.Fatalf("display save returned %d, %v", saved.Code, saved.Header())
 	}
 	form.Set("density", "16")
-	if invalid := post(form, true, true); invalid.Code != http.StatusUnprocessableEntity || invalid.Header().Get("X-Workspace-Swap") != "true" {
+	form.Set("timezone", "Europe/London")
+	if invalid := post(form, true, true); invalid.Code != http.StatusUnprocessableEntity || invalid.Header().Get("X-Workspace-Swap") != "true" ||
+		!strings.Contains(invalid.Body.String(), `name="timezone" value="Europe/London"`) || !strings.Contains(invalid.Body.String(), "data-calendar-display-error") {
 		t.Fatalf("invalid display save returned %d and %v", invalid.Code, invalid.Header())
 	}
 	wantZones := []string{"Europe/Zurich", "America/Argentina/Buenos_Aires"}

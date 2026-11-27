@@ -27,7 +27,10 @@
 <section class="space-y-6">
   <div class="flex flex-wrap items-center justify-between gap-2">
     <h2 class="text-sm font-semibold text-zinc-100">Calendars</h2>
-    <a href="/calendar" class="inline-flex min-h-11 items-center text-sm text-indigo-400 hover:underline">Open Calendar</a>
+    <div class="flex flex-wrap items-center gap-x-4">
+      <a href="/calendar#calendar-display" class="inline-flex min-h-11 items-center text-sm text-indigo-400 hover:underline">Display preferences</a>
+      <a href="/calendar" class="inline-flex min-h-11 items-center text-sm text-indigo-400 hover:underline">Open Calendar</a>
+    </div>
   </div>
   {{with .CalendarSettings.Notice}}<p role="status" class="text-sm text-emerald-400">{{.}}</p>{{end}}
   {{with .CalendarSettings.Error}}<p role="alert" class="text-sm text-red-400">{{.}}</p>{{end}}

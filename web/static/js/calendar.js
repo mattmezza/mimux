@@ -119,6 +119,10 @@
   catch { root.dataset.calendarSidebar = "open"; }
   desktop.addEventListener("change", syncSidebarToggle);
   hydrate();
+  if (location.hash === "#calendar-display") {
+    const display = root.querySelector("#calendar-display");
+    if (display) display.open = true;
+  }
 
   function renderActivity(state, message, error = false) {
     const indicator = state.indicator;
@@ -152,7 +156,7 @@
     }
     const form = info.elt?.closest("[data-calendar-mutation]");
     const mutation = form?.dataset.calendarMutation;
-    if (mutation) for (const xhr of requests.keys()) xhr.abort();
+    for (const xhr of requests.keys()) xhr.abort();
     const dialog = root.querySelector("[data-calendar-dialog]");
     const indicator = dialog?.querySelector("[data-calendar-modal-network]") || root.querySelector("[data-calendar-network]");
     const busy = form || info.target;
@@ -191,6 +195,7 @@
     if (!isWorkspaceTarget(event.detail.target)) return;
     setSidebarAfterNavigation();
     hydrate();
+    root.querySelector("[data-calendar-display-error]")?.focus({ preventScroll: true });
   });
   document.addEventListener("htmx:historyRestore", () => {
     lastScroll = null;

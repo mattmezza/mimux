@@ -6,8 +6,8 @@
     <div class="calendar-timeline-header">
       <div class="calendar-timeline-row calendar-week-head">
         <div class="calendar-corner calendar-time-zone-columns">
-          <span title="{{$p.TimeZone}}">{{$p.TimeZone}}</span>
-          {{range $p.SecondaryZones}}<span title="{{.ID}}" aria-label="{{.ID}}">{{.Label}}</span>{{end}}
+          <span title="{{$p.TimeZone}}">{{$p.PrimaryZoneLabel}}</span>
+          {{range $p.SecondaryZones}}<span title="{{.ID}}" aria-label="{{.Label}}">{{.ShortLabel}}</span>{{end}}
         </div>
         {{range $p.Days}}
         <a class="calendar-day-heading" href="{{.DayURL}}" hx-sync="#calendar-body:replace" data-calendar-day-heading="{{.DateKey}}" title="{{.Label}}" {{if .Today}}aria-current="date"{{end}}>

@@ -123,6 +123,7 @@ type calendarPendingCard struct {
 
 type calendarPageView struct {
 	Query                                                       calendarQuery
+	Display                                                     calendarDisplayPreferences
 	Days                                                        []calendarDayView
 	Months                                                      []calendarMonthView
 	ViewOptions                                                 []calendarViewOption
@@ -141,7 +142,7 @@ type calendarPageView struct {
 	WeekHeight, SlotMinutes, HourPixels, FirstHour, ColumnCount int
 	HasEvents, HasAllDay, CanCreate, MoreInvitations            bool
 	TimedGrid, MonthGrid, YearGrid, AgendaView                  bool
-	OverlayError                                                bool
+	OverlayError, DisplayError                                  bool
 }
 
 func calendarStatus(event calendar.Event) string {
@@ -233,6 +234,13 @@ func (s *Server) renderCalendarPage(w http.ResponseWriter, r *http.Request, q ca
 	layout := calendarLayoutFor(q.Layout)
 	visible := layout.visible(q.Date)
 	view := calendarPageView{Query: q, Editor: editor, Error: problem}
+	view.Display = calendarDisplayPreferences{TimeZone: q.TimeZone, SecondaryZones: q.SecondaryZones, Density: q.Density}
+	if problem != "" && r.Method == http.MethodPost && r.URL.Path == "/calendar/display" {
+		view.Display = calendarDisplayFromValues(r.PostForm, view.Display)
+		view.Display.Density = validCalendarDensity(view.Display.Density)
+		view.Display.SecondaryZones = view.Display.SecondaryZones[:min(len(view.Display.SecondaryZones), calendarMaxSecondaryZones)]
+		view.DisplayError = true
+	}
 	q.applyView(&view, layout, visible)
 	view.Notice = calendarNotice(r.URL.Query().Get("notice"))
 	cals, calErr := s.calendar.Calendars(r.Context())

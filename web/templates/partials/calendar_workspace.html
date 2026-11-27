@@ -32,7 +32,7 @@
   <main id="main-content" class="calendar-main">
     <h1 class="sr-only">Calendar</h1>
     {{template "calendar_toolbar" .}}
-    {{if and $p.Error (not (or $p.Editor $p.Event $p.OverlayError))}}<p role="alert" class="calendar-feedback calendar-error">{{$p.Error}}</p>{{end}}
+    {{if and $p.Error (not (or $p.Editor $p.Event $p.OverlayError $p.DisplayError))}}<p role="alert" class="calendar-feedback calendar-error">{{$p.Error}}</p>{{end}}
     {{if $p.Notice}}<p role="status" class="calendar-feedback">{{$p.Notice}}</p>{{end}}
     {{template "calendar_invitations" .}}
     <section aria-label="Schedule" class="calendar-schedule">
@@ -57,9 +57,10 @@
 <input type="hidden" name="filter" value="1">
 {{range $q.Sources}}<input type="hidden" name="source" value="{{.}}">{{end}}
 {{end}}
-{{if ne .Skip "display"}}
-{{if $q.TimeZone}}<input type="hidden" name="timezone" value="{{$q.TimeZone}}">{{end}}
+{{if $q.DisplayOverride}}
+<input type="hidden" name="timezone" value="{{$q.TimeZone}}">
 {{range $q.SecondaryZones}}<input type="hidden" name="secondary_timezone" value="{{.}}">{{end}}
+{{if not $q.SecondaryZones}}<input type="hidden" name="secondary_timezone" value="">{{end}}
 <input type="hidden" name="density" value="{{$q.Density}}">
 {{end}}
 {{end}}
@@ -98,7 +99,7 @@
         {{end}}
       </nav>
     </details>
-    <details class="calendar-popover" data-calendar-menu>
+    <details class="calendar-popover" id="calendar-display" data-calendar-menu {{if $p.DisplayError}}open{{end}}>
       <summary class="calendar-control" aria-label="Calendar display" title="Calendar display">
         <svg class="size-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 5h18M3 12h18M3 19h18M7 3v4m10 3v4m-7 3v4"/></svg>
         <span class="calendar-display-word">Display</span>
@@ -116,24 +117,26 @@
 {{end}}
 
 {{define "calendar_display"}}
-{{$q := .Calendar.Query}}
-<form action="/calendar" method="get" class="calendar-popover-menu calendar-display-menu" hx-sync="#calendar-body:replace" data-calendar-display>
-  {{template "calendar_query_fields" (dict "Query" $q "Skip" "display")}}
+{{$p := .Calendar}}{{$display := $p.Display}}
+<form action="{{$p.DisplayURL}}" method="post" hx-post="{{$p.DisplayURL}}" hx-target="#calendar-body" hx-push-url="false"
+  class="calendar-popover-menu calendar-display-menu" data-calendar-display data-calendar-mutation="Saving calendar display">
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+  {{if $p.DisplayError}}<p role="alert" tabindex="-1" class="calendar-error" data-calendar-display-error>{{$p.Error}}</p>{{end}}
   <label class="calendar-field">Time grid density
     <select name="density">
-      <option value="5" {{if eq $q.Density 5}}selected{{end}}>5 minutes</option>
-      <option value="10" {{if eq $q.Density 10}}selected{{end}}>10 minutes</option>
-      <option value="15" {{if eq $q.Density 15}}selected{{end}}>15 minutes</option>
-      <option value="30" {{if eq $q.Density 30}}selected{{end}}>30 minutes</option>
-      <option value="60" {{if eq $q.Density 60}}selected{{end}}>1 hour</option>
-      <option value="120" {{if eq $q.Density 120}}selected{{end}}>2 hours</option>
+      <option value="5" {{if eq $display.Density 5}}selected{{end}}>5 minutes</option>
+      <option value="10" {{if eq $display.Density 10}}selected{{end}}>10 minutes</option>
+      <option value="15" {{if eq $display.Density 15}}selected{{end}}>15 minutes</option>
+      <option value="30" {{if eq $display.Density 30}}selected{{end}}>30 minutes</option>
+      <option value="60" {{if eq $display.Density 60}}selected{{end}}>1 hour</option>
+      <option value="120" {{if eq $display.Density 120}}selected{{end}}>2 hours</option>
     </select>
   </label>
-  {{template "calendar_timezone_field" (dict "Name" "timezone" "Value" $q.TimeZone "Label" "Primary time zone" "Placeholder" "Server time zone")}}
+  {{template "calendar_timezone_field" (dict "Name" "timezone" "Value" $display.TimeZone "Label" "Primary time zone" "Placeholder" "Server time zone")}}
   <fieldset class="calendar-zone-fields">
     <legend>Additional time zones</legend>
     <div data-calendar-secondary>
-      {{range $q.SecondaryZones}}
+      {{range $display.SecondaryZones}}
         {{template "calendar_secondary_zone" .}}
       {{end}}
     </div>
