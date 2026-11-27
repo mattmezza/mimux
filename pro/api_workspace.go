@@ -96,6 +96,7 @@ func queryWorkspaceInt(values url.Values, name string) (int64, error) {
 
 func (a *api) mountWorkspace(r chi.Router) {
 	r.With(requireScope(calendarRead)).Get("/calendars", a.handleWorkspaceCalendars)
+	r.With(requireScope(calendarRead), requireScope("mail:read")).Get("/calendar/invitations", a.handleWorkspacePendingInvitations)
 	r.With(requireScope(calendarRead)).Get("/calendar/events", a.handleWorkspaceEvents)
 	r.With(requireScope(calendarRead)).Get("/calendar/events/{id}", a.handleWorkspaceEvent)
 	r.With(requireScope(calendarWrite)).Post("/calendar/events", a.handleWorkspaceEventSave)
@@ -137,6 +138,32 @@ func (a *api) workspaceCalendar(ctx context.Context, id int64) error {
 		return calendar.ErrNotFound
 	}
 	return err
+}
+
+type workspacePendingInvitation struct {
+	MessageID  int64     `json:"message_id"`
+	FolderID   int64     `json:"folder_id"`
+	CalendarID int64     `json:"calendar_id"`
+	Title      string    `json:"title"`
+	Organizer  string    `json:"organizer"`
+	Start      time.Time `json:"start"`
+	End        time.Time `json:"end"`
+	AllDay     bool      `json:"all_day"`
+}
+
+func (a *api) workspacePendingInvitations(ctx context.Context) (workspaceList[workspacePendingInvitation], error) {
+	result := workspaceList[workspacePendingInvitation]{Data: []workspacePendingInvitation{}}
+	if a.deps.Calendar == nil {
+		return result, errWorkspaceUnavailable
+	}
+	items, err := a.deps.Calendar.PendingAutomationInvitations(ctx)
+	for _, item := range items {
+		result.Data = append(result.Data, workspacePendingInvitation{
+			MessageID: item.MessageID, FolderID: item.FolderID, CalendarID: item.CalendarID,
+			Title: item.Title, Organizer: item.Organizer, Start: item.Start, End: item.End, AllDay: item.AllDay,
+		})
+	}
+	return result, err
 }
 
 type workspaceEventRange struct {
@@ -365,6 +392,11 @@ func (a *api) workspaceCopyMessage(ctx context.Context, id int64, in workspaceCo
 
 func (a *api) handleWorkspaceCalendars(w http.ResponseWriter, r *http.Request) {
 	result, err := a.workspaceCalendars(r.Context())
+	workspaceReply(w, http.StatusOK, result, err)
+}
+
+func (a *api) handleWorkspacePendingInvitations(w http.ResponseWriter, r *http.Request) {
+	result, err := a.workspacePendingInvitations(r.Context())
 	workspaceReply(w, http.StatusOK, result, err)
 }
 

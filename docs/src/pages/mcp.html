@@ -190,6 +190,7 @@ Authorization: Bearer mimux_pat_...</code></pre>
   <thead><tr><th>Scope</th><th>Tools</th></tr></thead>
   <tbody>
     <tr><td><code>calendar:read</code></td><td><code>list_calendars</code>, <code>list_calendar_events</code>, <code>get_calendar_event</code></td></tr>
+    <tr><td><code>calendar:read</code> and <code>mail:read</code></td><td><code>list_pending_calendar_invitations</code></td></tr>
     <tr><td><code>calendar:write</code></td><td><code>create_calendar_event</code>, <code>update_calendar_event</code>, <code>delete_calendar_event</code></td></tr>
     <tr><td><code>calendar:write</code> and <code>calendar:invite</code></td><td><code>send_calendar_invitations</code> and permission to use <code>notify=true</code> on calendar writes</td></tr>
     <tr><td><code>calendar:write</code> and <code>mail:read</code></td><td><code>copy_message_event</code></td></tr>
@@ -207,7 +208,8 @@ Authorization: Bearer mimux_pat_...</code></pre>
   Contact search returns <code>next_cursor</code> when more results are available.
   Read the current revision before updating an existing resource and pass it
   with the write to catch concurrent changes. The invitation and RSVP tools
-  trigger scheduling with the organizer or guests.
+  trigger scheduling with the organizer or guests. The pending invitation
+  tool returns the <code>message_id</code> for <code>respond_to_calendar_message</code>.
 </p>
 
 <h2>The inbox summary resource</h2>

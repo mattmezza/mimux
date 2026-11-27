@@ -90,6 +90,68 @@ func TestWorkspaceAPIRequiresScopeAndSourceOptIn(t *testing.T) {
 	check(full, 404, "DELETE", "/v1/contacts/1", nil, "not_found")
 }
 
+func TestWorkspacePendingInvitationsRequireMailAndCalendarAccess(t *testing.T) {
+	st := openStore(t)
+	ctx := t.Context()
+	cfg := &config.Config{}
+	m := mail.NewManager(cfg, st)
+	cal := calendar.New(st, m)
+	handler := routes(ext.Deps{Mail: m, Store: st, Cfg: cfg, Calendar: cal}).Handler
+	client := func(scopes string) *testAPI {
+		return &testAPI{h: handler, st: st, secret: mintToken(t, st, &store.APIToken{Label: scopes, Scopes: scopes})}
+	}
+	path := "/v1/calendar/invitations"
+	for scopes, missing := range map[string]string{calendarRead: "mail:read", "mail:read": calendarRead} {
+		resp := client(scopes).req(t, http.MethodGet, path, nil)
+		if resp.Code != http.StatusForbidden || !strings.Contains(resp.Body.String(), missing) {
+			t.Fatalf("scopes %q: %d %s", scopes, resp.Code, resp.Body.String())
+		}
+	}
+	if _, err := st.DB.ExecContext(ctx, `INSERT INTO calendar_sources (id,name,kind,writable) VALUES (2,'Private','caldav',1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB.ExecContext(ctx, `INSERT INTO calendar_defaults (account,calendar_id) VALUES ('private',2)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := cal.SetAutomation(ctx, calendar.LocalID, true); err != nil {
+		t.Fatal(err)
+	}
+	seedInvitation := func(account, title string) (int64, int64) {
+		t.Helper()
+		folder := seedFolder(t, st, account, "INBOX", "inbox")
+		id := seedMsg(t, st, store.Message{Account: account, FolderID: folder, UID: 1})
+		if _, err := st.DB.ExecContext(ctx, `INSERT INTO calendar_mail (message_id,state,account,uid,organizer,attendee,title,starts,ends)
+			VALUES (?,'pending',?,?,'organizer@example.test','guest@example.test',?,unixepoch()+3600,unixepoch()+7200)`,
+			id, account, account+"@example.test", title); err != nil {
+			t.Fatal(err)
+		}
+		return id, folder
+	}
+	visible, folder := seedInvitation("local", "Visible invitation")
+	seedInvitation("private", "Private invitation")
+	reader := client("calendar:read mail:read")
+	list := func() []workspacePendingInvitation {
+		t.Helper()
+		resp := reader.req(t, http.MethodGet, path, nil)
+		if resp.Code != http.StatusOK {
+			t.Fatalf("pending invitations: %d %s", resp.Code, resp.Body.String())
+		}
+		var out workspaceList[workspacePendingInvitation]
+		decodeBody(t, resp, &out)
+		return out.Data
+	}
+	items := list()
+	if len(items) != 1 || items[0].MessageID != visible || items[0].FolderID != folder || items[0].CalendarID != calendar.LocalID || items[0].Title != "Visible invitation" {
+		t.Fatalf("pending invitations = %+v", items)
+	}
+	if err := cal.SetAutomation(ctx, calendar.LocalID, false); err != nil {
+		t.Fatal(err)
+	}
+	if items := list(); len(items) != 0 {
+		t.Fatalf("pending invitations after opt-out = %+v", items)
+	}
+}
+
 func TestWorkspaceMCPToolScopes(t *testing.T) {
 	cs, a, _ := mcpSession(t, "calendar:write calendar:rsvp contacts:read")
 	names := toolNames(t, cs)
@@ -121,6 +183,23 @@ func TestWorkspaceMCPToolScopes(t *testing.T) {
 	}
 }
 
+func TestWorkspacePendingInvitationsMCPToolScopes(t *testing.T) {
+	const name = "list_pending_calendar_invitations"
+	for _, scopes := range []string{calendarRead, "mail:read"} {
+		cs, _, _ := mcpSession(t, scopes)
+		if toolNames(t, cs)[name] {
+			t.Errorf("exposed pending invitation tool with only %s", scopes)
+		}
+	}
+	cs, _, _ := mcpSession(t, calendarRead+" mail:read")
+	if !toolNames(t, cs)[name] {
+		t.Fatal("pending invitation tool missing with both scopes")
+	}
+	if result := callTool(t, cs, name, map[string]any{}); result.IsError {
+		t.Fatalf("pending invitation tool call: %+v", result)
+	}
+}
+
 func TestWorkspaceCLIForwardsNestedCommands(t *testing.T) {
 	var event workspaceEventInput
 	create := func(w http.ResponseWriter, r *http.Request) {
@@ -146,5 +225,15 @@ func TestWorkspaceCLIForwardsNestedCommands(t *testing.T) {
 	code, out, stderr = cliRun(t, search, "", "contacts", "search", "Ada Lovelace", "--limit", "5")
 	if code != 0 || !strings.Contains(out, "Ada Lovelace") {
 		t.Fatalf("contact search exit %d, out=%q, stderr=%q", code, out, stderr)
+	}
+	pending := func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != calendarInvitationsPath {
+			t.Errorf("unexpected pending invitation request: %s %s", r.Method, r.URL)
+		}
+		writeList(w, []workspacePendingInvitation{{MessageID: 23, Title: "Upcoming review"}}, "")
+	}
+	code, out, stderr = cliRun(t, pending, "", "calendar", "pending", "--json")
+	if code != 0 || !strings.Contains(out, `"message_id":23`) {
+		t.Fatalf("calendar pending exit %d, out=%q, stderr=%q", code, out, stderr)
 	}
 }

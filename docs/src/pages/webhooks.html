@@ -65,6 +65,7 @@ description: mimux webhooks — signed HMAC-SHA256 deliveries, the seven-step re
   <thead><tr><th>Event</th><th>When it fires</th></tr></thead>
   <tbody>
     <tr><td><code>calendar.event.created</code>, <code>calendar.event.updated</code>, <code>calendar.event.deleted</code></td><td>An event was added, changed, or removed in mimux or detected during a provider refresh.</td></tr>
+    <tr><td><code>calendar.invitation.received</code></td><td>mimux indexes a mailbox invitation that awaits a response on an opted-in calendar.</td></tr>
     <tr><td><code>calendar.invitation.sent</code></td><td>mimux completes sending an invitation, update, or cancellation.</td></tr>
     <tr><td><code>calendar.invitation.responded</code></td><td>mimux sends an RSVP or a provider accepts a native RSVP write.</td></tr>
     <tr><td><code>contacts.contact.created</code>, <code>contacts.contact.updated</code>, <code>contacts.contact.deleted</code></td><td>A contact was added, changed, or removed in mimux or detected during a provider refresh.</td></tr>
@@ -74,8 +75,9 @@ description: mimux webhooks — signed HMAC-SHA256 deliveries, the seven-step re
 
 <p>
   Each event's <code>data</code> contains <code>source_id</code> (calendar or
-  address book), <code>resource_id</code> (event or contact), and
-  <code>origin</code> (<code>mimux</code> or <code>provider</code>). Use a
+  address book), <code>resource_id</code> (event, contact, or message for
+  <code>calendar.invitation.received</code>), and <code>origin</code>
+  (<code>mimux</code> or <code>provider</code>). Use a
   scoped read token to fetch details for records that still exist. The first
   provider sync populates the local mirror without emitting change events.
   Disabling a collection's Pro access also stops pending webhook deliveries

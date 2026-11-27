@@ -20,10 +20,11 @@ import (
 )
 
 const calendarEventPath = "/api/v1/calendar/events"
+const calendarInvitationsPath = "/api/v1/calendar/invitations"
 const contactPath = "/api/v1/contacts"
 
 func calendarSubverbs() []string {
-	return []string{"calendars", "list", "show", "create", "edit", "remove", "invite", "rsvp", "message-rsvp", "copy"}
+	return []string{"calendars", "list", "pending", "show", "create", "edit", "remove", "invite", "rsvp", "message-rsvp", "copy"}
 }
 
 func contactsSubverbs() []string {
@@ -64,7 +65,7 @@ func cliCalendar(c *cliClient, args []string) error {
 		fs.BoolVar(&notify, "notify", false, "send cancellation to the guests")
 	case "copy":
 		fs.Int64Var(&calendarID, "calendar", 0, "destination ID (default mailbox calendar)")
-	case "calendars", "show", "rsvp", "message-rsvp", "invite":
+	case "calendars", "pending", "show", "rsvp", "message-rsvp", "invite":
 	default:
 		return usageError{"unknown calendar subcommand " + verb}
 	}
@@ -77,17 +78,17 @@ func cliCalendar(c *cliClient, args []string) error {
 		return cliWorkspaceList[calendar.Calendar](c, rest, "/api/v1/calendars", "ID\tNAME\tKIND\tWRITABLE", func(x calendar.Calendar) string {
 			return fmt.Sprintf("%d\t%s\t%s\t%t", x.ID, oneLine(x.Name), x.Kind, x.Writable)
 		})
+	case "pending":
+		return cliWorkspaceList[workspacePendingInvitation](c, rest, calendarInvitationsPath, "MESSAGE ID\tSTART\tTITLE\tORGANIZER\tCALENDAR", func(x workspacePendingInvitation) string {
+			return fmt.Sprintf("%d\t%s\t%s\t%s\t%d", x.MessageID, calendarCLIStart(x.Start, x.AllDay), oneLine(x.Title), oneLine(x.Organizer), x.CalendarID)
+		})
 	case "list":
 		q := url.Values{}
 		setWorkspaceQuery(q, "from", from)
 		setWorkspaceQuery(q, "to", to)
 		setWorkspaceID(q, "calendar_id", calendarID)
 		return cliWorkspaceList[calendar.Event](c, rest, calendarEventPath+"?"+q.Encode(), "ID\tSTART\tTITLE\tCALENDAR", func(x calendar.Event) string {
-			start := x.Start.Format(time.RFC3339)
-			if x.AllDay {
-				start = x.Start.Format(time.DateOnly)
-			}
-			return fmt.Sprintf("%d\t%s\t%s\t%d", x.ID, start, oneLine(x.Title), x.CalendarID)
+			return fmt.Sprintf("%d\t%s\t%s\t%d", x.ID, calendarCLIStart(x.Start, x.AllDay), oneLine(x.Title), x.CalendarID)
 		})
 	case "create", "edit":
 		return cliWorkspaceSave[workspaceEventInput](c, rest, calendarEventPath, file, verb == "edit")
@@ -130,6 +131,13 @@ func cliCalendar(c *cliClient, args []string) error {
 			return cliWorkspaceObject(c, http.MethodGet, path, nil)
 		}
 	}
+}
+
+func calendarCLIStart(start time.Time, allDay bool) string {
+	if allDay {
+		return start.Format(time.DateOnly)
+	}
+	return start.Format(time.RFC3339)
 }
 
 func cliContacts(c *cliClient, args []string) error {

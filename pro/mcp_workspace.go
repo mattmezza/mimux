@@ -59,6 +59,11 @@ func (a *api) addWorkspaceTools(s *mcp.Server, token *store.APIToken) {
 		workspaceTool(s, "get_calendar_event", "Get an event by ID from a calendar opted into automation. Recurring series return the master event.", func(ctx context.Context, in workspaceID) (calendar.Event, error) {
 			return a.workspaceEvent(ctx, in.ID)
 		})
+		if token.HasScope("mail:read") {
+			workspaceTool(s, "list_pending_calendar_invitations", "List indexed mailbox invitations awaiting a response on opted-in calendars. The message_id can be used with respond_to_calendar_message when its scope is available.", func(ctx context.Context, _ emptyArgs) (workspaceList[workspacePendingInvitation], error) {
+				return a.workspacePendingInvitations(ctx)
+			})
+		}
 	}
 	if token.HasScope(calendarWrite) {
 		workspaceTool(s, "create_calendar_event", "Create an event on an opted-in writable calendar. Set notify=true to send invitations if the token also has calendar:invite.", func(ctx context.Context, in workspaceEventInput) (calendar.Event, error) {
