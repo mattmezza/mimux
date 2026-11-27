@@ -79,24 +79,27 @@ func (inv invitation) canReply() bool {
 // locateInvitation reconciles the email with a provider-owned event or a
 // previously saved invitation. UID alone is insufficient for a shared calendar.
 func (s *Service) locateInvitation(ctx context.Context, inv invitation) (entry, error) {
-	rows, err := s.entries(ctx, ` WHERE e.uid=? AND (e.recurrence_id=? OR e.recurrence_id='')
-		ORDER BY e.recurrence_id DESC, CASE WHEN s.auto_schedule=1 THEN 0 WHEN e.mail_account<>'' THEN 1 ELSE 2 END, e.id`, inv.key.uid, inv.key.recurrence)
-	if err != nil {
-		return entry{}, err
-	}
-	organizer := inviter(inv.component)
+	return s.findInvitation(ctx, inv.key, inv.account, inv.attendee, inviter(inv.component), inv.method == "CANCEL")
+}
+
+func (s *Service) findInvitation(ctx context.Context, key entryKey, account, attendee, organizer string, cancellation bool) (entry, error) {
 	if organizer == "" {
 		return entry{}, ErrNotFound
+	}
+	rows, err := s.entries(ctx, ` WHERE e.uid=? AND (e.recurrence_id=? OR e.recurrence_id='')
+		ORDER BY e.recurrence_id DESC, CASE WHEN s.auto_schedule=1 THEN 0 WHEN e.mail_account<>'' THEN 1 ELSE 2 END, e.id`, key.uid, key.recurrence)
+	if err != nil {
+		return entry{}, err
 	}
 	for _, r := range rows {
 		_, c, err := r.calendarData()
 		if err != nil || inviter(c) != organizer {
 			continue
 		}
-		if r.account == inv.account && r.attendee != "" && (inv.attendee == r.attendee || inv.attendee == "" && inv.method == "CANCEL") {
+		if r.account == account && r.attendee != "" && (attendee == r.attendee || attendee == "" && cancellation) {
 			return r, nil
 		}
-		if inv.attendee != "" && r.canSchedule(inv.attendee) && attendeeProp(c, inv.attendee) != nil {
+		if attendee != "" && r.providerManaged(c, attendee) && attendeeProp(c, attendee) != nil {
 			return r, nil
 		}
 	}
@@ -110,14 +113,18 @@ func (s *Service) InvitationCalendar(ctx context.Context, msg *store.Message) (C
 	if err != nil {
 		return Calendar{}, err
 	}
-	r, err := s.locateInvitation(ctx, inv)
+	return s.invitationDestination(ctx, inv.key, inv.account, inv.attendee, inviter(inv.component))
+}
+
+func (s *Service) invitationDestination(ctx context.Context, key entryKey, account, attendee, organizer string) (Calendar, error) {
+	r, err := s.findInvitation(ctx, key, account, attendee, organizer, false)
 	if err == nil {
 		return s.Calendar(ctx, r.calendarID)
 	}
 	if !errors.Is(err, ErrNotFound) {
 		return Calendar{}, err
 	}
-	return s.DefaultCalendar(ctx, msg.Account)
+	return s.DefaultCalendar(ctx, account)
 }
 
 func (s *Service) InviteEvent(ctx context.Context, msg *store.Message) (Event, error) {

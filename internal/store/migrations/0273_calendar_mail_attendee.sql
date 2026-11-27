@@ -1,0 +1,1 @@
+ALTER TABLE calendar_mail ADD COLUMN attendee TEXT NOT NULL DEFAULT '';

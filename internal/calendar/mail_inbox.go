@@ -9,18 +9,49 @@ import (
 	"time"
 
 	"github.com/emersion/go-ical"
+
+	"github.com/mattmezza/mimux/internal/store"
 )
 
 type PendingInvitation struct {
 	MessageID, FolderID int64
 	Event
+	key               entryKey
+	account, attendee string
 }
 
 func (s *Service) PendingInvitations(ctx context.Context) ([]PendingInvitation, error) {
-	rows, err := s.store.DB.QueryContext(ctx, `SELECT m.id,m.folder_id,i.title,i.organizer,i.starts,i.ends,i.all_day
+	return s.pendingInvitations(ctx, 26)
+}
+
+func (s *Service) PendingAutomationInvitations(ctx context.Context) ([]PendingInvitation, error) {
+	items, err := s.pendingInvitations(ctx, -1)
+	if err != nil {
+		return nil, err
+	}
+	visible := make([]PendingInvitation, 0)
+	for _, item := range items {
+		if item.attendee == "" {
+			continue
+		}
+		src, err := s.invitationDestination(ctx, item.key, item.account, item.attendee, item.Organizer)
+		if err != nil {
+			return nil, err
+		}
+		if src.Automation {
+			item.CalendarID = src.ID
+			visible = append(visible, item)
+		}
+	}
+	return visible, nil
+}
+
+func (s *Service) pendingInvitations(ctx context.Context, limit int) ([]PendingInvitation, error) {
+	rows, err := s.store.DB.QueryContext(ctx, `SELECT m.id,m.folder_id,i.title,i.organizer,i.starts,i.ends,i.all_day,
+		i.account,i.attendee,i.uid,i.recurrence_id
 		FROM calendar_mail i JOIN messages m ON m.id=i.message_id
 		WHERE i.state='pending' AND i.ends >= unixepoch()-86400
-		ORDER BY i.starts,i.message_id LIMIT 26`)
+		ORDER BY i.starts,i.message_id LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -29,7 +60,8 @@ func (s *Service) PendingInvitations(ctx context.Context) ([]PendingInvitation, 
 	for rows.Next() {
 		var inv PendingInvitation
 		var start, end int64
-		if err := rows.Scan(&inv.MessageID, &inv.FolderID, &inv.Title, &inv.Organizer, &start, &end, &inv.AllDay); err != nil {
+		if err := rows.Scan(&inv.MessageID, &inv.FolderID, &inv.Title, &inv.Organizer, &start, &end, &inv.AllDay,
+			&inv.account, &inv.attendee, &inv.key.uid, &inv.key.recurrence); err != nil {
 			return nil, err
 		}
 		inv.Start, inv.End = time.Unix(start, 0).UTC(), time.Unix(end, 0).UTC()
@@ -178,6 +210,14 @@ func (s *Service) indexCalendarMail(ctx context.Context, inv invitation, organiz
 	if state == "pending" && (ev.Start.IsZero() || ev.End.IsZero()) {
 		return s.completeCalendarMail(ctx, inv.messageID)
 	}
+	var dst Calendar
+	if state == "pending" {
+		var err error
+		dst, err = s.invitationDestination(ctx, inv.key, inv.account, inv.attendee, organizer)
+		if err != nil {
+			return err
+		}
+	}
 	n, stamp := sequence(inv.component), invitationStamp(inv.component)
 	tx, err := s.store.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -197,10 +237,20 @@ func (s *Service) indexCalendarMail(ctx context.Context, inv invitation, organiz
 		if err := clearPendingInvitation(ctx, tx, inv); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE calendar_mail SET state=?, account=?, uid=?, recurrence_id=?, organizer=?, method=?,
+		var result sql.Result
+		result, err = tx.ExecContext(ctx, `UPDATE calendar_mail SET state=?, account=?, uid=?, recurrence_id=?, organizer=?, method=?, attendee=?,
 			sequence=?, stamp=?, title=?, starts=?, ends=?, all_day=? WHERE message_id=?`,
-			state, inv.account, inv.key.uid, inv.key.recurrence, organizer, inv.method, n, stamp,
+			state, inv.account, inv.key.uid, inv.key.recurrence, organizer, inv.method, inv.attendee, n, stamp,
 			ev.Title, ev.Start.Unix(), ev.End.Unix(), ev.AllDay, inv.messageID)
+		if err == nil && dst.Automation {
+			count, countErr := result.RowsAffected()
+			if countErr != nil {
+				return countErr
+			}
+			if count == 1 {
+				err = store.RecordWorkspaceChange(ctx, tx, "calendar.invitation.received", dst.ID, inv.messageID, "mail")
+			}
+		}
 	}
 	if err != nil {
 		return err
