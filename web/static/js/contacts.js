@@ -7,6 +7,7 @@
   const desktop = matchMedia("(min-width: 48rem)");
   const requestState = new WeakMap();
   let pending = null;
+  let searchTimer;
   const root = () => document.getElementById("contacts-workspace");
 
   function inViewport(element) {
@@ -46,6 +47,47 @@
     }
   }, true);
 
+  function stopSearchRequest() {
+    if (pending?.elt.id !== "contacts-search" || pending.mutation) return;
+    pending.superseded = true;
+    pending.xhr.abort();
+  }
+
+  function queueSearch(event) {
+    const input = event.target;
+    if (input.id !== "contacts-query") return;
+    clearTimeout(searchTimer);
+    stopSearchRequest();
+    if (pending || event.isComposing || event.type === "compositionstart") return;
+
+    searchTimer = setTimeout(() => {
+      if (!pending && input.isConnected && input.value.trim() !== input.defaultValue) {
+        window.htmx?.trigger(input.form, "contacts:search");
+      }
+    }, 300);
+  }
+
+  document.addEventListener("input", queueSearch);
+  document.addEventListener("compositionstart", queueSearch);
+  document.addEventListener("compositionend", queueSearch);
+
+  // An explicit click can supersede a search GET before htmx takes its
+  // workspace lock. Neither a search nor navigation can abort a mutation.
+  document.addEventListener("htmx:confirm", (event) => {
+    const { target, triggeringEvent } = event.detail;
+    if (target?.id === "contacts-workspace" && triggeringEvent?.type !== "contacts:search") {
+      stopSearchRequest();
+    }
+  });
+
+  document.addEventListener("htmx:configRequest", (event) => {
+    const { elt, triggeringEvent, headers } = event.detail;
+    if (elt.id === "contacts-search" && triggeringEvent?.type === "contacts:search" &&
+        new URLSearchParams(location.search).get("q")) {
+      headers["X-Mimux-Contacts-Search"] = "replace";
+    }
+  });
+
   document.addEventListener("htmx:beforeRequest", (event) => {
     const { elt, target, xhr, requestConfig } = event.detail;
     if (target?.id !== "contacts-workspace") return;
@@ -53,6 +95,7 @@
       event.preventDefault();
       return;
     }
+    clearTimeout(searchTimer);
     const inDialog = elt.closest("#contacts-dialog");
     const status = (inDialog || target)?.querySelector("[data-contacts-status]");
     const progress = status.querySelector("[data-contacts-progress]");
@@ -91,7 +134,15 @@
     const list = state.target.querySelector("#contacts-results");
     state.scroll = list?.scrollTop;
     state.selected = list?.querySelector('[aria-current="page"]')?.id;
-    state.searchFocus = state.elt.id === "contacts-search" ? document.activeElement?.id : "";
+    if (state.elt.id === "contacts-search") {
+      const control = document.activeElement;
+      state.searchFocus = control?.id;
+      if (state.searchFocus === "contacts-query") {
+        state.selection = {
+          value: control.value, start: control.selectionStart, end: control.selectionEnd, direction: control.selectionDirection,
+        };
+      }
+    }
     state.book = state.target.querySelector("#contacts-book-filter")?.value;
     state.query = state.target.querySelector("#contacts-query")?.defaultValue;
     state.page = state.target.dataset.page;
@@ -106,7 +157,7 @@
     delete state.progress.dataset.visible;
     state.progressText.textContent = "";
     state.elt.removeAttribute("aria-busy");
-    if (state.validFragment || !state.target.isConnected) return;
+    if (state.superseded || state.validFragment || !state.target.isConnected) return;
     if (xhr.status === 413) {
       state.error.textContent = "Choose a vCard file up to 4 MB.";
     } else if (xhr.status === 401 || xhr.status === 403 || /\/login(?:\?|$)/.test(xhr.responseURL)) {
@@ -136,6 +187,11 @@
       const control = document.getElementById(state.searchFocus);
       if (inViewport(control)) {
         control.focus({ preventScroll: true });
+        if (control === query && state.selection && query.value === query.defaultValue) {
+          const { value, start, end, direction } = state.selection;
+          query.value = value;
+          query.setSelectionRange(start, end, direction);
+        }
         return;
       }
     }

@@ -153,6 +153,17 @@ func TestContactsHTMXReturnsRoutableScreensAndKeepsRejectedInput(t *testing.T) {
 		t.Fatalf("stale deletion discarded the revision guard: %d, %s", stale.Code, stale.Body.String())
 	}
 
+	live := httptest.NewRequest(http.MethodGet, "/contacts?q=mir&book=0", nil)
+	live.Header.Set("HX-Request", "true")
+	live.Header.Set("HX-Target", "contacts-workspace")
+	live.Header.Set("X-Mimux-Contacts-Search", "replace")
+	results := httptest.NewRecorder()
+	routes.ServeHTTP(results, live)
+	if results.Code != http.StatusOK || results.Header().Get("HX-Replace-Url") != "/contacts?q=mir" ||
+		!strings.Contains(results.Body.String(), "Mira Example") {
+		t.Fatalf("live search did not replace the in-progress search URL: %d, %s", results.Code, results.Body.String())
+	}
+
 	restore := httptest.NewRequest(http.MethodGet, path, nil)
 	restore.Header.Set("HX-Request", "true")
 	restore.Header.Set("HX-Target", "contacts-workspace")

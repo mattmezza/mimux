@@ -241,7 +241,11 @@ func contactPathID(r *http.Request, name string) int64 {
 }
 
 func (s *Server) handleContactsPage(w http.ResponseWriter, r *http.Request) {
-	s.renderContactsPage(w, r, contactsScreen{})
+	loc := contactsLocation(r)
+	if isContactsFragment(r) && r.Header.Get("X-Mimux-Contacts-Search") == "replace" {
+		w.Header().Set("HX-Replace-Url", loc.link("/contacts"))
+	}
+	s.renderContactsView(w, r, loc, contactsScreen{})
 }
 
 func (s *Server) contactPage(mode string) http.HandlerFunc {
@@ -367,7 +371,7 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 	for _, c := range list {
 		v.Rows = append(v.Rows, contactRow{Contact: c, URL: loc.link("/contacts/" + strconv.FormatInt(c.ID, 10))})
 	}
-	w.Header().Add("Vary", "HX-Request, HX-Target, HX-History-Restore-Request")
+	w.Header().Add("Vary", "HX-Request, HX-Target, HX-History-Restore-Request, X-Mimux-Contacts-Search")
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	fragment := isContactsFragment(r)

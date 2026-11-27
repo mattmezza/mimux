@@ -20,7 +20,7 @@
         </a>
       </header>
       <form id="contacts-search" role="search" method="get" action="/contacts" data-contacts-pending="Searching contacts…"
-        hx-trigger="submit, change from:#contacts-book-filter" hx-disabled-elt="find button[type=submit]"
+        hx-trigger="submit, change from:#contacts-book-filter, contacts:search" hx-disabled-elt="find button[type=submit]"
         class="shrink-0 grid grid-cols-[minmax(0,1fr)_auto] gap-2 border-b border-zinc-800 px-3 py-2">
         <label class="relative min-w-0">
           <span class="sr-only">Search contacts</span>
