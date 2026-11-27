@@ -7,8 +7,6 @@ import (
 	"html/template"
 	"net/http"
 	"net/mail"
-	"net/url"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +19,7 @@ import (
 
 func (s *Server) mountCalendarRoutes(r chi.Router) {
 	r.Get("/calendar", s.handleCalendarPage)
+	r.Get("/calendar/timezones", s.handleCalendarTimeZones)
 	r.Get("/calendar/events/new", s.handleCalendarNew)
 	r.Post("/calendar/events", s.handleCalendarSave)
 	r.Get("/calendar/events/{id}", s.handleCalendarEvent)
@@ -36,80 +35,10 @@ func (s *Server) mountCalendarRoutes(r chi.Router) {
 	r.Post("/messages/{id}/calendar-copy", s.handleCalendarCopy)
 }
 
-const calendarDateLayout = "2006-01-02"
-
-type calendarQuery struct {
-	Date       time.Time
-	Layout     string
-	Sources    []int64
-	Filtered   bool
-	Occurrence string
-}
-
-func calendarQueryFor(r *http.Request) calendarQuery {
-	query := r.URL.Query()
-	loc := time.Local
-	date, err := time.ParseInLocation(calendarDateLayout, query.Get("date"), loc)
-	if err != nil || date.Year() < 2 || date.Year() > 9998 {
-		date = calendarDay(time.Now().In(loc), loc)
-	}
-	q := calendarQuery{Date: date, Layout: "week", Filtered: query.Get("filter") == "1"}
-	if query.Get("view") == "agenda" {
-		q.Layout = "agenda"
-	}
-	if occurrence, err := strconv.ParseInt(query.Get("occurrence"), 10, 64); err == nil {
-		q.Occurrence = strconv.FormatInt(occurrence, 10)
-	}
-	for _, raw := range query["source"] {
-		if id, err := strconv.ParseInt(raw, 10, 64); err == nil && id > 0 {
-			q.Sources = append(q.Sources, id)
-		}
-	}
-	return q
-}
-
-func (q calendarQuery) path(path string, extra ...string) string {
-	values := make(url.Values)
-	values.Set("date", q.Date.Format(calendarDateLayout))
-	if q.Layout != "week" {
-		values.Set("view", q.Layout)
-	}
-	if q.Filtered {
-		values.Set("filter", "1")
-		for _, id := range q.Sources {
-			values.Add("source", strconv.FormatInt(id, 10))
-		}
-	}
-	for i := 0; i+1 < len(extra); i += 2 {
-		if extra[i+1] != "" {
-			values.Set(extra[i], extra[i+1])
-		}
-	}
-	return path + "?" + values.Encode()
-}
-
-func (q calendarQuery) forDate(date time.Time) calendarQuery {
-	q.Date = date
-	return q
-}
-
-func (q calendarQuery) forLayout(layout string) calendarQuery {
-	q.Layout = layout
-	return q
-}
-
-func calendarDay(t time.Time, loc *time.Location) time.Time {
-	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, loc)
-}
-
-func calendarWeek(date time.Time) time.Time {
-	return date.AddDate(0, 0, -(int(date.Weekday())+6)%7)
-}
-
 func eventDisplayTimes(event calendar.Event, loc *time.Location) (time.Time, time.Time) {
 	if event.AllDay {
 		// DATE values represent civil dates, independent of the display zone.
-		return calendarDay(event.Start, loc), calendarDay(event.End, loc)
+		return calendarCivil(event.Start), calendarCivil(event.End)
 	}
 	return event.Start.In(loc), event.End.In(loc)
 }
@@ -119,11 +48,15 @@ func calendarEventPath(id int64) string {
 }
 
 func calendarEventLink(q calendarQuery, ev calendar.Event) string {
+	return calendarEventAction(q, ev, "")
+}
+
+func calendarEventAction(q calendarQuery, ev calendar.Event, action string) string {
 	occurrence := ""
 	if ev.Recurring {
 		occurrence = strconv.FormatInt(ev.Start.Unix(), 10)
 	}
-	return q.path(calendarEventPath(ev.ID), "occurrence", occurrence)
+	return q.path(calendarEventPath(ev.ID)+action, "occurrence", occurrence)
 }
 
 type calendarSourceView struct {
@@ -136,6 +69,8 @@ type calendarCard struct {
 	calendar.Event
 	CalendarName string
 	URL          string
+	DetailURL    string
+	EditURL      string
 	Time         string
 	Status       string
 	Color        int
@@ -146,12 +81,13 @@ type calendarCard struct {
 }
 
 type calendarDayView struct {
-	Date   time.Time
-	Label  string
-	Today  bool
-	Agenda []calendarCard
-	AllDay []calendarCard
-	Timed  []calendarCard
+	Date                  time.Time
+	DateKey, Label        string
+	DayURL, NewURL        string
+	Today, OutsideMonth   bool
+	Agenda, AllDay, Timed []calendarCard
+	Preview               []calendarCard
+	More, EventCount      int
 }
 
 type calendarIdentityView struct {
@@ -163,6 +99,7 @@ type calendarEditor struct {
 	Title, Description, Location, TimeZone, Attendees string
 	StartDate, EndDate, StartTime, EndTime            string
 	Identity, Action, CancelURL                       string
+	DetailURL, RemoveURL                              string
 	CalendarID, Revision                              int64
 	AllDay, Recurring, Editing                        bool
 	HasExistingGuests                                 bool
@@ -186,18 +123,22 @@ type calendarPendingCard struct {
 type calendarPageView struct {
 	Query                                                       calendarQuery
 	Days                                                        []calendarDayView
+	Months                                                      []calendarMonthView
+	ViewOptions                                                 []calendarViewOption
 	Sources                                                     []calendarSourceView
+	SecondaryZones                                              []calendarZoneChoice
 	Identities                                                  []calendarIdentityView
 	Invitations                                                 []calendarPendingCard
 	Event                                                       *calendarDetail
 	Editor                                                      *calendarEditor
-	Title, TimeZone, Error, Notice                              string
+	Title, TimeZone, Error, Notice, EmptyMessage                string
 	BackURL, TodayURL, PreviousURL, NextURL, WeekURL, AgendaURL string
-	NewURL                                                      string
+	PreviousLabel, NextLabel, NewURL                            string
 	Hours                                                       []string
-	WeekHeight                                                  int
-	HasEvents, HasAllDay, CanCreate                             bool
-	MoreInvitations                                             bool
+	HourRows                                                    []calendarHourView
+	WeekHeight, SlotMinutes, HourPixels, FirstHour, ColumnCount int
+	HasEvents, HasAllDay, CanCreate, MoreInvitations            bool
+	TimedGrid, MonthGrid, YearGrid, AgendaView                  bool
 }
 
 func calendarStatus(event calendar.Event) string {
@@ -237,18 +178,6 @@ func calendarEventTime(event calendar.Event, loc *time.Location, date bool) stri
 	return start.Format("15:04") + "–" + end.Format("15:04")
 }
 
-func calendarWeekTitle(start time.Time) string {
-	end := start.AddDate(0, 0, 6)
-	switch {
-	case start.Year() != end.Year():
-		return start.Format("2 Jan 2006") + " – " + end.Format("2 Jan 2006")
-	case start.Month() != end.Month():
-		return start.Format("2 Jan") + " – " + end.Format("2 Jan 2006")
-	default:
-		return start.Format("2") + "–" + end.Format("2 January 2006")
-	}
-}
-
 func calendarSources(cals []calendar.Calendar, q calendarQuery) (views []calendarSourceView, byID map[int64]calendarSourceView) {
 	checked := make(map[int64]bool, len(q.Sources))
 	for _, id := range q.Sources {
@@ -261,67 +190,6 @@ func calendarSources(cals []calendar.Calendar, q calendarQuery) (views []calenda
 		byID[source.ID] = view
 	}
 	return views, byID
-}
-
-func calendarCards(events []calendar.Event, q calendarQuery, week time.Time, byID map[int64]calendarSourceView, activeID int64) (days []calendarDayView, hours []string, height int, hasEvents, hasAllDay bool) {
-	now := time.Now().In(week.Location()).Format(calendarDateLayout)
-	firstHour, lastHour := 8, 18
-	for day := week; day.Before(week.AddDate(0, 0, 7)); day = day.AddDate(0, 0, 1) {
-		next := day.AddDate(0, 0, 1)
-		view := calendarDayView{
-			Date: day, Label: day.Format("Monday, 2 January"),
-			Today: day.Format(calendarDateLayout) == now,
-		}
-		for _, ev := range events {
-			source, exists := byID[ev.CalendarID]
-			if !exists || !source.Checked || ev.Cancelled || ev.Response == "declined" {
-				continue
-			}
-			start, end := eventDisplayTimes(ev, day.Location())
-			if !start.Before(next) || (start.Before(day) && !end.After(day)) {
-				continue
-			}
-			if ev.Title == "" {
-				ev.Title = "Untitled event"
-			}
-			card := calendarCard{
-				Event: ev, CalendarName: source.Name, Color: source.Color,
-				URL: calendarEventLink(q, ev), Time: calendarEventTime(ev, q.Date.Location(), false),
-				Selected: ev.ID == activeID && (q.Occurrence == "" || q.Occurrence == strconv.FormatInt(ev.Start.Unix(), 10)),
-				Status:   calendarStatus(ev),
-			}
-			if ev.AllDay {
-				hasAllDay = true
-				view.AllDay = append(view.AllDay, card)
-			} else {
-				card.DayStart = start.Hour()*60 + start.Minute()
-				if start.Before(day) {
-					card.DayStart = 0
-				}
-				card.DayEnd = end.Hour()*60 + end.Minute()
-				if !end.Before(next) {
-					card.DayEnd = 24 * 60
-				}
-				card.DayEnd = min(max(card.DayStart+1, card.DayEnd), 24*60)
-				firstHour = min(firstHour, card.DayStart/60)
-				lastHour = max(lastHour, (card.DayEnd+59)/60)
-				view.Timed = append(view.Timed, card)
-			}
-			hasEvents = true
-		}
-		sort.SliceStable(view.Timed, func(i, j int) bool { return view.Timed[i].DayStart < view.Timed[j].DayStart })
-		view.Agenda = append(view.Agenda, view.AllDay...)
-		view.Agenda = append(view.Agenda, view.Timed...)
-		days = append(days, view)
-	}
-	for hour := firstHour; hour < lastHour; hour++ {
-		hours = append(hours, fmt.Sprintf("%02d:00", hour))
-	}
-	const hourPixels = 49
-	for i := range days {
-		layoutCalendarDay(days[i].Timed, firstHour, hourPixels)
-	}
-	return days, hours, len(hours) * hourPixels, hasEvents, hasAllDay
 }
 
 // Lay out each group of overlapping events independently. Adjacent events can
@@ -359,23 +227,23 @@ func layoutCalendarDay(cards []calendarCard, firstHour, hourPixels int) {
 }
 
 func (s *Server) renderCalendarPage(w http.ResponseWriter, r *http.Request, q calendarQuery, ev *calendar.Event, editor *calendarEditor, confirmRemove bool, status int, problem string) {
-	week := calendarWeek(calendarDay(q.Date, q.Date.Location()))
-	view := calendarPageView{
-		Query: q, Editor: editor, Error: problem, Title: calendarWeekTitle(week),
-		TimeZone: q.Date.Location().String(), BackURL: q.path("/calendar"),
-		TodayURL:    q.forDate(time.Now().In(q.Date.Location())).path("/calendar"),
-		PreviousURL: q.forDate(q.Date.AddDate(0, 0, -7)).path("/calendar"),
-		NextURL:     q.forDate(q.Date.AddDate(0, 0, 7)).path("/calendar"),
-		WeekURL:     q.forLayout("week").path("/calendar"),
-		AgendaURL:   q.forLayout("agenda").path("/calendar"),
-		NewURL:      q.path("/calendar/events/new"),
-	}
-	if view.TimeZone == "Local" {
-		view.TimeZone, _ = q.Date.Zone()
-	}
+	layout := calendarLayoutFor(q.Layout)
+	visible := layout.visible(q.Date)
+	view := calendarPageView{Query: q, Editor: editor, Error: problem}
+	q.applyView(&view, layout, visible)
 	view.Notice = calendarNotice(r.URL.Query().Get("notice"))
 	cals, calErr := s.calendar.Calendars(r.Context())
-	events, eventErr := s.calendar.Events(r.Context(), week, week.AddDate(0, 0, 7))
+	overlay := calendarFragment(r) == calendarOverlayTemplate
+	var events []calendar.Event
+	var eventErr error
+	switch {
+	case !overlay:
+		events, eventErr = s.calendarEventsForRange(r, visible, q)
+	case ev != nil && ev.Recurring && editor == nil:
+		if date, ok := q.occurrenceDate(ev.AllDay); ok {
+			events, eventErr = s.calendarEventsForRange(r, calendarRange{Start: date, End: date.AddDate(0, 0, 1)}, q)
+		}
+	}
 	if problem == "" && (calErr != nil || eventErr != nil) {
 		view.Error = "Couldn’t load the calendar. Try refreshing."
 		status = http.StatusInternalServerError
@@ -385,7 +253,7 @@ func (s *Server) renderCalendarPage(w http.ResponseWriter, r *http.Request, q ca
 	for _, source := range view.Sources {
 		view.CanCreate = view.CanCreate || source.Writable
 	}
-	if ev == nil && editor == nil {
+	if !overlay && ev == nil && editor == nil {
 		pending, err := s.calendar.PendingInvitations(r.Context())
 		if err == nil {
 			const limit = 25
@@ -396,7 +264,7 @@ func (s *Server) renderCalendarPage(w http.ResponseWriter, r *http.Request, q ca
 					title = "Untitled invitation"
 				}
 				view.Invitations = append(view.Invitations, calendarPendingCard{
-					Title: title, When: calendarEventTime(invitation.Event, q.Date.Location(), true),
+					Title: title, When: calendarEventTime(invitation.Event, q.displayLocation(), true),
 					Organizer:  invitation.Organizer,
 					RespondURL: q.path(fmt.Sprintf("/calendar/invitations/%d/respond", invitation.MessageID)),
 					MailURL:    fmt.Sprintf("/?t=%d&src=%d", invitation.MessageID, invitation.FolderID),
@@ -428,8 +296,8 @@ func (s *Server) renderCalendarPage(w http.ResponseWriter, r *http.Request, q ca
 		view.Event = &calendarDetail{
 			Event: detail, CalendarName: byID[ev.CalendarID].Name, ConfirmRemove: confirmRemove,
 			ReadOnly: !byID[ev.CalendarID].Writable,
-			Time:     calendarEventTime(detail, q.Date.Location(), true), Status: calendarStatus(detail),
-			EditURL: q.path(path + "/edit"), RemoveURL: q.path(path + "/remove"),
+			Time:     calendarEventTime(detail, q.displayLocation(), true), Status: calendarStatus(detail),
+			EditURL: q.path(path+"/edit", "occurrence", q.Occurrence), RemoveURL: q.path(path+"/remove", "occurrence", q.Occurrence),
 			RespondURL: q.path(path+"/respond", "occurrence", q.Occurrence),
 			NotifyURL:  q.path(path + "/notify"),
 		}
@@ -442,13 +310,39 @@ func (s *Server) renderCalendarPage(w http.ResponseWriter, r *http.Request, q ca
 			}
 		}
 	}
-	view.Days, view.Hours, view.WeekHeight, view.HasEvents, view.HasAllDay = calendarCards(events, q, week, byID, activeID)
-	csrf := auth.EnsureCSRF(w, r, s.secure)
-	if status != http.StatusOK {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(status)
+	if !overlay {
+		view.Days, view.HasEvents, view.HasAllDay = calendarDays(events, q, visible, byID, activeID)
+		view.Months = calendarMonthViews(view.Days, q, layout)
+		if view.TimedGrid {
+			view.Hours, view.HourRows = calendarHours(visible, q)
+			view.WeekHeight = len(view.Hours) * view.HourPixels
+			for i := range view.Days {
+				layoutCalendarDay(view.Days[i].Timed, view.FirstHour, view.HourPixels)
+			}
+		}
 	}
-	s.renderRequest(w, r, "calendar", map[string]any{"CSRF": csrf, "Workspace": "calendar", "Calendar": view})
+	s.renderCalendarResponse(w, r, status, view, auth.EnsureCSRF(w, r, s.secure))
+}
+
+func (s *Server) calendarEventsForRange(r *http.Request, visible calendarRange, q calendarQuery) ([]calendar.Event, error) {
+	loc := q.displayLocation()
+	// Include adjacent dates for all-day events near an offset transition.
+	// Calendar cards still show only events in the requested civil range.
+	return s.calendar.Events(r.Context(),
+		calendarDateBoundary(visible.Start.AddDate(0, 0, -1), loc),
+		calendarDateBoundary(visible.End.AddDate(0, 0, 1), loc))
+}
+
+func (q calendarQuery) occurrenceDate(allDay bool) (time.Time, bool) {
+	unix, err := strconv.ParseInt(q.Occurrence, 10, 64)
+	if err != nil {
+		return time.Time{}, false
+	}
+	date := time.Unix(unix, 0).UTC()
+	if !allDay {
+		date = date.In(q.displayLocation())
+	}
+	return calendarCivil(date), date.Year() >= 2 && date.Year() <= 9998
 }
 
 func calendarNotice(notice string) string {
@@ -516,8 +410,11 @@ func (s *Server) showCalendarEvent(w http.ResponseWriter, r *http.Request, confi
 		return
 	}
 	if r.URL.Query().Get("date") == "" {
-		start, _ := eventDisplayTimes(ev, q.Date.Location())
-		q.Date = start
+		start, _ := eventDisplayTimes(ev, q.displayLocation())
+		if occurrence, ok := q.occurrenceDate(ev.AllDay); ev.Recurring && ok {
+			start = occurrence
+		}
+		q = q.forDate(start)
 	}
 	if confirmRemove && !ev.CanDelete {
 		s.renderCalendarPage(w, r, q, &ev, nil, false, http.StatusForbidden, "You don’t have permission to remove this event.")
@@ -536,8 +433,7 @@ func (s *Server) handleCalendarRemove(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCalendarNew(w http.ResponseWriter, r *http.Request) {
 	q := calendarQueryFor(r)
-	now := time.Date(q.Date.Year(), q.Date.Month(), q.Date.Day(), 9, 0, 0, 0, q.Date.Location())
-	ev := calendar.Event{Start: now, End: now.Add(time.Hour)}
+	ev := calendarSelection(q, r.URL.Query())
 	if source, err := s.calendar.DefaultCalendar(r.Context(), ""); err == nil && source.Writable {
 		ev.CalendarID = source.ID
 	}
@@ -562,7 +458,7 @@ func (s *Server) handleCalendarEdit(w http.ResponseWriter, r *http.Request) {
 }
 
 func calendarEditorFor(q calendarQuery, ev calendar.Event) calendarEditor {
-	zone := q.Date.Location()
+	zone := q.displayLocation()
 	if ev.TimeZone != "" {
 		if loc, err := time.LoadLocation(ev.TimeZone); err == nil {
 			zone = loc
@@ -572,11 +468,15 @@ func calendarEditorFor(q calendarQuery, ev calendar.Event) calendarEditor {
 	if ev.AllDay {
 		end = end.AddDate(0, 0, -1)
 	}
-	path := "/calendar/events"
-	cancel := q.path("/calendar")
+	path, cancel := "/calendar/events", q.path("/calendar")
+	detailURL, removeURL := "", ""
 	if ev.ID != 0 {
 		path = calendarEventPath(ev.ID)
-		cancel = calendarEventLink(q, ev)
+		detailURL = q.path(path, "occurrence", q.Occurrence)
+		cancel = detailURL
+		if ev.CanDelete {
+			removeURL = q.path(path+"/remove", "occurrence", q.Occurrence)
+		}
 	}
 	return calendarEditor{
 		Title: ev.Title, Description: ev.Description, Location: ev.Location,
@@ -584,7 +484,8 @@ func calendarEditorFor(q calendarQuery, ev calendar.Event) calendarEditor {
 		StartDate: start.Format(calendarDateLayout), EndDate: end.Format(calendarDateLayout),
 		StartTime: start.Format("15:04"), EndTime: end.Format("15:04"),
 		Revision: ev.Revision, CalendarID: ev.CalendarID, AllDay: ev.AllDay, Recurring: ev.Recurring, Editing: ev.ID != 0,
-		Action: q.path(path), CancelURL: cancel, HasExistingGuests: len(ev.Attendees) > 0, ProviderSchedules: ev.ProviderSchedules,
+		Action: q.path(path), CancelURL: cancel, DetailURL: detailURL, RemoveURL: removeURL,
+		HasExistingGuests: len(ev.Attendees) > 0, ProviderSchedules: ev.ProviderSchedules,
 	}
 }
 
@@ -615,7 +516,7 @@ func (s *Server) calendarEditorEvent(q calendarQuery, editor calendarEditor, ev 
 	if editor.CalendarID <= 0 {
 		return ev, errors.New("choose a calendar")
 	}
-	zone := q.Date.Location()
+	zone := q.displayLocation()
 	if editor.TimeZone != "" {
 		var err error
 		zone, err = time.LoadLocation(editor.TimeZone)
@@ -754,11 +655,11 @@ func calendarDeliveryNotice(ev calendar.Event) string {
 }
 
 func (s *Server) redirectCalendarEvent(w http.ResponseWriter, r *http.Request, q calendarQuery, ev calendar.Event, notice string) {
-	start, _ := eventDisplayTimes(ev, q.Date.Location())
+	start, _ := eventDisplayTimes(ev, q.displayLocation())
 	if !start.IsZero() {
 		q = q.forDate(start)
 	}
-	http.Redirect(w, r, q.path(calendarEventPath(ev.ID), "notice", notice), http.StatusSeeOther)
+	s.finishCalendarPost(w, r, q, calendarEventPath(ev.ID), notice)
 }
 
 func (s *Server) handleCalendarDelete(w http.ResponseWriter, r *http.Request) {
@@ -783,7 +684,7 @@ func (s *Server) handleCalendarDelete(w http.ResponseWriter, r *http.Request) {
 	if notify {
 		notice = "cancelled"
 	}
-	http.Redirect(w, r, q.path("/calendar", "notice", notice), http.StatusSeeOther)
+	s.finishCalendarPost(w, r, q, "/calendar", notice)
 }
 
 func (s *Server) handleCalendarNotify(w http.ResponseWriter, r *http.Request) {

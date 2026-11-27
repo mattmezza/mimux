@@ -1,0 +1,515 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package server
+
+import (
+	"fmt"
+	"net/http"
+	"net/url"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/mattmezza/mimux/internal/calendar"
+)
+
+const calendarDateLayout = time.DateOnly
+const calendarDefaultDensity = 30
+const calendarMaxSecondaryZones = 3
+
+type calendarQuery struct {
+	Date           time.Time // UTC midnight represents the selected civil date.
+	Layout         string
+	TimeZone       string
+	SecondaryZones []string
+	Density        int
+	Sources        []int64
+	Filtered       bool
+	Occurrence     string
+	location       *time.Location
+}
+
+type calendarLayout struct {
+	ID, Label, Span string
+	Days, Months    int
+	Timed           bool
+}
+
+var calendarLayouts = []calendarLayout{
+	{ID: "day", Label: "Day", Span: "day", Days: 1, Timed: true},
+	{ID: "3-day", Label: "3 days", Span: "3 days", Days: 3, Timed: true},
+	{ID: "workweek", Label: "Workweek", Span: "workweek", Days: 5, Timed: true},
+	{ID: "week", Label: "Week", Span: "week", Days: 7, Timed: true},
+	{ID: "weekend", Label: "Weekend", Span: "weekend", Days: 2, Timed: true},
+	{ID: "month", Label: "Month", Span: "month", Months: 1},
+	{ID: "year", Label: "Year", Span: "year", Months: 12},
+	{ID: "agenda", Label: "Agenda", Span: "30 days", Days: 30},
+}
+
+func calendarLayoutFor(value string) calendarLayout {
+	for _, layout := range calendarLayouts {
+		if layout.ID == value {
+			return layout
+		}
+	}
+	return calendarLayouts[3]
+}
+
+func calendarQueryFor(r *http.Request) calendarQuery {
+	values := r.URL.Query()
+	loc := time.Local
+	q := calendarQuery{
+		Layout: calendarLayoutFor(values.Get("view")).ID, Filtered: values.Get("filter") == "1",
+		Density: calendarDefaultDensity,
+	}
+	if zone, ok := calendarLocation(values.Get("timezone")); ok && zone != time.Local {
+		q.TimeZone, loc = zone.String(), zone
+	}
+	q.location = loc
+	date, ok := parseCalendarDate(values.Get("date"))
+	if !ok {
+		date = calendarCivil(time.Now().In(loc))
+	}
+	q.Date = date
+	for _, raw := range values["secondary_timezone"] {
+		zone, ok := calendarLocation(raw)
+		if !ok || zone.String() == loc.String() || slices.Contains(q.SecondaryZones, zone.String()) {
+			continue
+		}
+		q.SecondaryZones = append(q.SecondaryZones, zone.String())
+		if len(q.SecondaryZones) == calendarMaxSecondaryZones {
+			break
+		}
+	}
+	if density, err := strconv.Atoi(values.Get("density")); err == nil {
+		q.Density = validCalendarDensity(density)
+	}
+	if occurrence, err := strconv.ParseInt(values.Get("occurrence"), 10, 64); err == nil {
+		q.Occurrence = strconv.FormatInt(occurrence, 10)
+	}
+	for _, raw := range values["source"] {
+		if id, err := strconv.ParseInt(raw, 10, 64); err == nil && id > 0 && !slices.Contains(q.Sources, id) {
+			q.Sources = append(q.Sources, id)
+		}
+	}
+	return q
+}
+
+func validCalendarDensity(density int) int {
+	switch density {
+	case 5, 10, 15, 30, 60, 120:
+		return density
+	default:
+		return calendarDefaultDensity
+	}
+}
+
+func calendarHourPixels(density int) int {
+	switch density {
+	case 5:
+		return 168
+	case 10:
+		return 108
+	case 15:
+		return 88
+	case 60:
+		return 56
+	case 120:
+		return 40
+	default:
+		return 64
+	}
+}
+
+func (q calendarQuery) displayLocation() *time.Location {
+	if q.location != nil {
+		return q.location
+	}
+	return q.Date.Location()
+}
+
+func (q calendarQuery) path(path string, extra ...string) string {
+	values := make(url.Values)
+	values.Set("date", q.Date.Format(calendarDateLayout))
+	if q.Layout != "" && q.Layout != "week" {
+		values.Set("view", q.Layout)
+	}
+	if q.TimeZone != "" {
+		values.Set("timezone", q.TimeZone)
+	}
+	for _, zone := range q.SecondaryZones {
+		values.Add("secondary_timezone", zone)
+	}
+	if density := validCalendarDensity(q.Density); density != calendarDefaultDensity {
+		values.Set("density", strconv.Itoa(density))
+	}
+	if q.Filtered {
+		values.Set("filter", "1")
+		for _, id := range q.Sources {
+			values.Add("source", strconv.FormatInt(id, 10))
+		}
+	}
+	for i := 0; i+1 < len(extra); i += 2 {
+		if extra[i+1] != "" {
+			values.Set(extra[i], extra[i+1])
+		}
+	}
+	return path + "?" + values.Encode()
+}
+
+func (q calendarQuery) forDate(date time.Time) calendarQuery {
+	q.Date = calendarCivil(date)
+	return q
+}
+
+func (q calendarQuery) forLayout(layout string) calendarQuery {
+	q.Layout = layout
+	return q
+}
+
+func parseCalendarDate(raw string) (time.Time, bool) {
+	date, err := time.Parse(calendarDateLayout, raw)
+	return date, err == nil && date.Year() >= 2 && date.Year() <= 9998 && date.Format(calendarDateLayout) == raw
+}
+
+func calendarCivil(date time.Time) time.Time {
+	return time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+func calendarWeek(date time.Time) time.Time {
+	return date.AddDate(0, 0, -(int(date.Weekday())+6)%7)
+}
+
+func calendarMonth(date time.Time) time.Time {
+	return time.Date(date.Year(), date.Month(), 1, 0, 0, 0, 0, time.UTC)
+}
+
+// calendarDateBoundary finds the first instant in the local civil day. Some
+// zones advance their clocks at midnight or have skipped an entire date.
+func calendarDateBoundary(date time.Time, loc *time.Location) time.Time {
+	boundary := time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, loc)
+	if boundary.Hour() == 0 && calendarCivil(boundary).Equal(date) &&
+		calendarCivil(boundary.Add(-time.Second)).Before(date) {
+		return boundary
+	}
+	lo, hi := date.Add(-48*time.Hour).Unix(), date.Add(48*time.Hour).Unix()
+	for lo < hi {
+		mid := lo + (hi-lo)/2
+		if calendarCivil(time.Unix(mid, 0).In(loc)).Before(date) {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	return time.Unix(lo, 0).In(loc)
+}
+
+type calendarRange struct {
+	Start, End time.Time // Civil dates, with an exclusive End.
+}
+
+func (layout calendarLayout) visible(date time.Time) calendarRange {
+	date = calendarCivil(date)
+	switch layout.ID {
+	case "month":
+		first := calendarMonth(date)
+		last := first.AddDate(0, 1, -1)
+		return calendarRange{Start: calendarWeek(first), End: calendarWeek(last).AddDate(0, 0, 7)}
+	case "year":
+		first := time.Date(date.Year(), time.January, 1, 0, 0, 0, 0, time.UTC)
+		return calendarRange{Start: first, End: first.AddDate(1, 0, 0)}
+	case "week", "workweek":
+		date = calendarWeek(date)
+	case "weekend":
+		date = calendarWeek(date).AddDate(0, 0, 5)
+	}
+	return calendarRange{Start: date, End: date.AddDate(0, 0, layout.Days)}
+}
+
+func (layout calendarLayout) advance(date time.Time, direction int) time.Time {
+	if layout.Months > 0 {
+		first := calendarMonth(date).AddDate(0, layout.Months*direction, 0)
+		last := first.AddDate(0, 1, -1)
+		return first.AddDate(0, 0, min(date.Day(), last.Day())-1)
+	}
+	step := layout.Days
+	if layout.ID == "workweek" || layout.ID == "weekend" {
+		step = 7
+	}
+	return date.AddDate(0, 0, step*direction)
+}
+
+func (layout calendarLayout) title(date time.Time, visible calendarRange) string {
+	switch layout.ID {
+	case "year":
+		return date.Format("2006")
+	case "month":
+		return date.Format("January 2006")
+	case "day":
+		return date.Format("Monday, 2 January 2006")
+	default:
+		return calendarRangeTitle(visible.Start, visible.End.AddDate(0, 0, -1))
+	}
+}
+
+func calendarRangeTitle(start, end time.Time) string {
+	switch {
+	case start.Year() != end.Year():
+		return start.Format("2 Jan 2006") + " – " + end.Format("2 Jan 2006")
+	case start.Month() != end.Month():
+		return start.Format("2 Jan") + " – " + end.Format("2 Jan 2006")
+	default:
+		return start.Format("2") + "–" + end.Format("2 January 2006")
+	}
+}
+
+type calendarViewOption struct {
+	ID, Label, URL string
+	Selected       bool
+}
+
+type calendarMonthView struct {
+	Date       time.Time
+	Title, URL string
+	Weeks      [][]calendarDayView
+}
+
+type calendarHourView struct {
+	Label     string
+	Secondary []string
+}
+
+func calendarHours(visible calendarRange, q calendarQuery) (hours []string, rows []calendarHourView) {
+	day := q.Date
+	if day.Before(visible.Start) || !day.Before(visible.End) {
+		day = visible.Start
+	}
+	loc := q.displayLocation()
+	zones := make([]*time.Location, 0, len(q.SecondaryZones))
+	for _, id := range q.SecondaryZones {
+		if zone, ok := calendarLocation(id); ok {
+			zones = append(zones, zone)
+		}
+	}
+	for hour := 0; hour < 24; hour++ {
+		label := fmt.Sprintf("%02d:00", hour)
+		row := calendarHourView{Label: label}
+		instant := time.Date(day.Year(), day.Month(), day.Day(), hour, 0, 0, 0, loc)
+		for _, zone := range zones {
+			if !calendarCivil(instant).Equal(day) || instant.Hour() != hour {
+				row.Secondary = append(row.Secondary, "")
+				continue
+			}
+			label := instant.In(zone).Format("15:04")
+			delta := calendarCivil(instant.In(zone)).Sub(day) / (24 * time.Hour)
+			if delta != 0 {
+				label += fmt.Sprintf(" (%+dd)", delta)
+			}
+			row.Secondary = append(row.Secondary, label)
+		}
+		hours, rows = append(hours, label), append(rows, row)
+	}
+	return hours, rows
+}
+
+func (q calendarQuery) applyView(view *calendarPageView, layout calendarLayout, visible calendarRange) {
+	loc := q.displayLocation()
+	view.Title = layout.title(q.Date, visible)
+	view.TimeZone = loc.String()
+	if loc == time.Local {
+		_, offset := calendarDateBoundary(q.Date, loc).Zone()
+		view.TimeZone = time.Unix(0, 0).In(time.FixedZone("", offset)).Format("UTC-07:00")
+	}
+	for _, id := range q.SecondaryZones {
+		view.SecondaryZones = append(view.SecondaryZones, calendarZoneChoice{ID: id, Label: calendarZoneLabel(id)})
+	}
+	view.BackURL = q.path("/calendar")
+	view.TodayURL = q.forDate(time.Now().In(loc)).path("/calendar")
+	view.PreviousURL = q.forDate(layout.advance(q.Date, -1)).path("/calendar")
+	view.NextURL = q.forDate(layout.advance(q.Date, 1)).path("/calendar")
+	view.PreviousLabel, view.NextLabel = "Previous "+layout.Span, "Next "+layout.Span
+	view.WeekURL = q.forLayout("week").path("/calendar")
+	view.AgendaURL = q.forLayout("agenda").path("/calendar")
+	view.NewURL = q.path("/calendar/events/new")
+	view.TimedGrid, view.MonthGrid, view.YearGrid, view.AgendaView = layout.Timed, layout.ID == "month", layout.ID == "year", layout.ID == "agenda"
+	view.ColumnCount = layout.Days
+	view.SlotMinutes, view.HourPixels = validCalendarDensity(q.Density), calendarHourPixels(q.Density)
+	view.EmptyMessage = "No events in this range."
+	if layout.ID == "week" {
+		view.EmptyMessage = "No events this week."
+	}
+	for _, option := range calendarLayouts {
+		view.ViewOptions = append(view.ViewOptions, calendarViewOption{
+			ID: option.ID, Label: option.Label, URL: q.forLayout(option.ID).path("/calendar"), Selected: layout.ID == option.ID,
+		})
+	}
+}
+
+func calendarDays(events []calendar.Event, q calendarQuery, visible calendarRange, byID map[int64]calendarSourceView, activeID int64) (days []calendarDayView, hasEvents, hasAllDay bool) {
+	now := calendarCivil(time.Now().In(q.displayLocation()))
+	for day := visible.Start; day.Before(visible.End); day = day.AddDate(0, 0, 1) {
+		days = append(days, calendarDayViewFor(q, day, now))
+	}
+	loc := q.displayLocation()
+	for _, event := range events {
+		source, exists := byID[event.CalendarID]
+		if !exists || !source.Checked || event.Cancelled || event.Response == "declined" {
+			continue
+		}
+		start, end := eventDisplayTimes(event, loc)
+		first, last := calendarCivil(start), calendarCivil(end)
+		if end.Equal(start) || !event.AllDay && !end.Equal(calendarDateBoundary(last, loc)) {
+			last = last.AddDate(0, 0, 1)
+		}
+		if first.Before(visible.Start) {
+			first = visible.Start
+		}
+		if last.After(visible.End) {
+			last = visible.End
+		}
+		if !first.Before(last) {
+			continue
+		}
+		if event.Title == "" {
+			event.Title = "Untitled event"
+		}
+		detail := calendarEventLink(q, event)
+		card := calendarCard{
+			Event: event, CalendarName: source.Name, Color: source.Color,
+			URL: detail, DetailURL: detail, Time: calendarEventTime(event, loc, false),
+			Selected: event.ID == activeID && (q.Occurrence == "" || q.Occurrence == strconv.FormatInt(event.Start.Unix(), 10)),
+			Status:   calendarStatus(event),
+		}
+		if event.CanEdit {
+			card.EditURL = calendarEventAction(q, event, "/edit")
+			card.URL = card.EditURL
+		}
+		for day := first; day.Before(last); day = day.AddDate(0, 0, 1) {
+			index := int(day.Sub(visible.Start) / (24 * time.Hour))
+			view := &days[index]
+			if event.AllDay {
+				view.AllDay = append(view.AllDay, card)
+			} else {
+				timed := card
+				timed.DayStart, timed.DayEnd = calendarEventMinutes(day, start, end)
+				view.Timed = append(view.Timed, timed)
+			}
+		}
+		hasEvents, hasAllDay = true, hasAllDay || event.AllDay
+	}
+	for i := range days {
+		view := &days[i]
+		sort.SliceStable(view.Timed, func(i, j int) bool { return view.Timed[i].DayStart < view.Timed[j].DayStart })
+		view.Agenda = append(view.Agenda, view.AllDay...)
+		view.Agenda = append(view.Agenda, view.Timed...)
+		view.EventCount = len(view.Agenda)
+		visible := min(view.EventCount, 3)
+		view.Preview, view.More = view.Agenda[:visible], view.EventCount-visible
+	}
+	return days, hasEvents, hasAllDay
+}
+
+func calendarDayViewFor(q calendarQuery, day, today time.Time) calendarDayView {
+	key := day.Format(calendarDateLayout)
+	return calendarDayView{
+		Date: day, DateKey: key, Label: day.Format("Monday, 2 January"),
+		Today: day.Equal(today), DayURL: q.forDate(day).forLayout("day").path("/calendar"),
+		NewURL: q.path("/calendar/events/new", "start_date", key, "end_date", key, "all_day", "1"),
+	}
+}
+
+func calendarEventMinutes(day, start, end time.Time) (startMinute, endMinute int) {
+	startMinute, endMinute = start.Hour()*60+start.Minute(), end.Hour()*60+end.Minute()
+	if calendarCivil(start).Before(day) {
+		startMinute = 0
+	}
+	if calendarCivil(end).After(day) {
+		endMinute = 24 * 60
+	}
+	return startMinute, min(max(startMinute+1, endMinute), 24*60)
+}
+
+func calendarMonthViews(days []calendarDayView, q calendarQuery, layout calendarLayout) []calendarMonthView {
+	if layout.ID != "month" && layout.ID != "year" {
+		return nil
+	}
+	count := 1
+	month := calendarMonth(q.Date)
+	if layout.ID == "year" {
+		count = 12
+		month = time.Date(q.Date.Year(), time.January, 1, 0, 0, 0, 0, time.UTC)
+	}
+	today := calendarCivil(time.Now().In(q.displayLocation()))
+	byDay := make(map[time.Time]calendarDayView, len(days))
+	for _, day := range days {
+		byDay[day.Date] = day
+	}
+	months := make([]calendarMonthView, 0, count)
+	for i := 0; i < count; i++ {
+		view := calendarMonthView{Date: month, Title: month.Format("January"), URL: q.forDate(month).forLayout("month").path("/calendar")}
+		last := month.AddDate(0, 1, -1)
+		for week := calendarWeek(month); !week.After(last); week = week.AddDate(0, 0, 7) {
+			days := make([]calendarDayView, 0, 7)
+			for i := 0; i < 7; i++ {
+				day := week.AddDate(0, 0, i)
+				outside := day.Month() != month.Month()
+				cell, exists := byDay[day]
+				if !exists || layout.ID == "year" && outside {
+					cell = calendarDayViewFor(q, day, today)
+				}
+				cell.OutsideMonth = outside
+				days = append(days, cell)
+			}
+			view.Weeks = append(view.Weeks, days)
+		}
+		months = append(months, view)
+		month = month.AddDate(0, 1, 0)
+	}
+	return months
+}
+
+func calendarSelection(q calendarQuery, values url.Values) calendar.Event {
+	loc := q.displayLocation()
+	date, ok := parseCalendarDate(values.Get("start_date"))
+	if !ok {
+		date = q.Date
+	}
+	endDate, ok := parseCalendarDate(values.Get("end_date"))
+	if !ok || endDate.Before(date) {
+		endDate = date
+	}
+	if values.Get("all_day") == "1" {
+		return calendar.Event{Start: date, End: endDate.AddDate(0, 0, 1), AllDay: true}
+	}
+	parse := func(day time.Time, wall string) (time.Time, bool) {
+		if len(wall) != len("15:04") {
+			return time.Time{}, false
+		}
+		text := day.Format(calendarDateLayout) + " " + wall
+		layout := calendarDateLayout + " 15:04"
+		value, err := time.ParseInLocation(layout, text, loc)
+		return value, err == nil && value.Format(layout) == text
+	}
+	start, picked := parse(date, values.Get("start_time"))
+	if !picked {
+		start, ok = parse(date, "09:00")
+		if !ok {
+			start = calendarDateBoundary(date, loc).Add(9 * time.Hour)
+		}
+	}
+	if strings.TrimSpace(values.Get("end_time")) == "24:00" && picked {
+		endDate = endDate.AddDate(0, 0, 1)
+		boundary := calendarDateBoundary(endDate, loc)
+		if boundary.After(start) {
+			return calendar.Event{Start: start, End: boundary, TimeZone: q.TimeZone}
+		}
+	}
+	end, ok := parse(endDate, values.Get("end_time"))
+	if !picked {
+		end = start.Add(time.Hour)
+	} else if !ok || !end.After(start) {
+		end = start.Add(time.Duration(validCalendarDensity(q.Density)) * time.Minute)
+	}
+	return calendar.Event{Start: start, End: end, TimeZone: q.TimeZone}
+}
