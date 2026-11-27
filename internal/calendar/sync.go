@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -36,12 +37,16 @@ type discovery struct {
 	addresses string
 }
 
-const collectionProps = `<D:propfind xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:prop><D:current-user-privilege-set/><C:calendar-user-address-set/></D:prop></D:propfind>`
+const collectionProps = `<D:propfind xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:prop><D:resourcetype/><D:current-user-privilege-set/><C:calendar-user-address-set/></D:prop></D:propfind>`
 
 type davProperties struct {
+	Href      string `xml:"DAV: href"`
 	PropStats []struct {
 		Status string `xml:"DAV: status"`
 		Prop   struct {
+			Resource struct {
+				Calendar *struct{} `xml:"urn:ietf:params:xml:ns:caldav calendar"`
+			} `xml:"DAV: resourcetype"`
 			Privileges []struct {
 				Write *struct{} `xml:"DAV: write"`
 				All   *struct{} `xml:"DAV: all"`
@@ -53,43 +58,52 @@ type davProperties struct {
 	} `xml:"DAV: propstat"`
 }
 
-func probeCollection(ctx context.Context, client *dav.Client, path string) (bool, string, error) {
+type collectionInfo struct {
+	calendar, writable bool
+	addresses, href    string
+}
+
+func probeCollection(ctx context.Context, client *dav.Client, path string) (collectionInfo, error) {
 	target, err := client.Resolve(path)
 	if err != nil {
-		return false, "", err
+		return collectionInfo{}, err
 	}
 	req, err := http.NewRequestWithContext(ctx, "PROPFIND", target, strings.NewReader(collectionProps))
 	if err != nil {
-		return false, "", err
+		return collectionInfo{}, err
 	}
 	req.Header.Set("Depth", "0")
 	req.Header.Set("Content-Type", "application/xml")
 	resp, err := client.Do(req)
 	if err != nil {
-		return false, "", err
+		return collectionInfo{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusMultiStatus {
 		if err := remoteStatus(resp.StatusCode); err != nil {
-			return false, "", err
+			return collectionInfo{}, err
 		}
-		return false, "", errors.New("the calendar server did not return DAV permissions")
+		return collectionInfo{}, errors.New("the calendar server did not return DAV permissions")
 	}
 	var result struct {
 		Responses []davProperties `xml:"DAV: response"`
 	}
 	if err := xml.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return false, "", fmt.Errorf("invalid calendar permission response")
+		return collectionInfo{}, fmt.Errorf("invalid calendar permission response")
 	}
-	var write bool
+	var info collectionInfo
 	var addresses []string
 	for _, item := range result.Responses {
 		for _, status := range item.PropStats {
 			if !strings.Contains(status.Status, " 200 ") {
 				continue
 			}
+			if status.Prop.Resource.Calendar != nil {
+				info.calendar = true
+				info.href = item.Href
+			}
 			for _, p := range status.Prop.Privileges {
-				write = write || p.Write != nil || p.All != nil
+				info.writable = info.writable || p.Write != nil || p.All != nil
 			}
 			for _, href := range status.Prop.AddressSet.Hrefs {
 				if address := mailbox(href); address != "" {
@@ -98,7 +112,8 @@ func probeCollection(ctx context.Context, client *dav.Client, path string) (bool
 			}
 		}
 	}
-	return write, strings.Join(addresses, " "), nil
+	info.addresses = strings.Join(addresses, " ")
+	return info, nil
 }
 
 func autoScheduling(ctx context.Context, client *dav.Client, path string) bool {
@@ -155,10 +170,27 @@ func discover(ctx context.Context, input Setup) (discovery, error) {
 	if path == "" {
 		path = "/"
 	}
-	remote, directErr := c.FindCalendar(ctx, path)
+	info, _ := probeCollection(ctx, client, path)
+	if !info.calendar && !strings.HasSuffix(path, "/") {
+		path += "/"
+		info, _ = probeCollection(ctx, client, path)
+	}
 	var calendars []caldav.Calendar
 	var principal string
-	if directErr == nil {
+	if info.calendar {
+		directPath, _ := url.PathUnescape(path)
+		if info.href != "" {
+			if resolved, err := client.Resolve(info.href); err == nil {
+				if actual, err := url.Parse(resolved); err == nil && strings.TrimRight(actual.Path, "/") == strings.TrimRight(directPath, "/") {
+					directPath = actual.Path
+					path = actual.EscapedPath()
+				}
+			}
+		}
+		remote, err := c.FindCalendar(ctx, directPath)
+		if err != nil {
+			return discovery{}, fmt.Errorf("could not read the calendar collection")
+		}
 		calendars = []caldav.Calendar{*remote}
 		principal, _ = c.FindCurrentUserPrincipal(ctx)
 	} else {
@@ -186,7 +218,8 @@ func discover(ctx context.Context, input Setup) (discovery, error) {
 		}
 	}
 	if principal != "" {
-		_, d.addresses, _ = probeCollection(ctx, client, principal)
+		props, _ := probeCollection(ctx, client, escapedDAVPath(principal))
+		d.addresses = props.addresses
 	}
 	for _, item := range calendars {
 		matches := len(item.SupportedComponentSet) == 0
@@ -196,15 +229,15 @@ func discover(ctx context.Context, input Setup) (discovery, error) {
 		if !matches {
 			continue
 		}
-		calendarPath, err := canonicalHref(client, item.Path)
-		if err != nil {
-			continue
+		calendarPath := escapedDAVPath(item.Path)
+		props := info
+		if !info.calendar || calendarPath != path {
+			props, _ = probeCollection(ctx, client, calendarPath)
 		}
-		writable, _, _ := probeCollection(ctx, client, calendarPath)
 		if item.Name == "" {
 			item.Name = "CalDAV calendar"
 		}
-		d.calendars = append(d.calendars, DiscoveredCalendar{item.Name, calendarPath, writable})
+		d.calendars = append(d.calendars, DiscoveredCalendar{item.Name, calendarPath, props.writable})
 	}
 	if len(d.calendars) == 0 {
 		return discovery{}, fmt.Errorf("the server did not provide any calendars")
@@ -267,16 +300,17 @@ func (s *Service) Connect(ctx context.Context, input Setup, paths []string) ([]C
 	return result, nil
 }
 
-func canonicalHref(client *dav.Client, href string) (string, error) {
-	resolved, err := client.Resolve(href)
-	if err != nil {
-		return "", err
+// go-webdav returns decoded DAV paths and expects decoded paths for its
+// requests. Store the escaped paths used by our raw HTTP requests.
+func escapedDAVPath(path string) string {
+	return (&url.URL{Path: path}).EscapedPath()
+}
+
+func calendarChildPath(collection, href string) (string, error) {
+	if !strings.HasPrefix(href, "/") || path.Dir(path.Clean(href)) != path.Clean(collection) {
+		return "", errors.New("calendar server returned an event outside its collection")
 	}
-	u, err := url.Parse(resolved)
-	if err != nil {
-		return "", err
-	}
-	return u.EscapedPath(), nil
+	return escapedDAVPath(href), nil
 }
 
 type syncedItem struct {
@@ -342,7 +376,14 @@ func pullSnapshot(ctx context.Context, src source) (snapshot, error) {
 		}
 		return delta, nil
 	}
-	writable, _, err := probeCollection(ctx, client, src.collection)
+	info, err := probeCollection(ctx, client, src.collection)
+	if err != nil {
+		return snapshot{}, err
+	}
+	if !info.calendar {
+		return snapshot{}, ErrNotFound
+	}
+	collection, err := url.PathUnescape(src.collection)
 	if err != nil {
 		return snapshot{}, err
 	}
@@ -351,26 +392,26 @@ func pullSnapshot(ctx context.Context, src source) (snapshot, error) {
 		return snapshot{}, err
 	}
 	comp := caldav.CalendarCompRequest{Name: "VCALENDAR", AllProps: true, AllComps: true}
-	delta, syncErr := c.SyncCollection(ctx, src.collection, &caldav.SyncQuery{SyncToken: src.syncToken, CompRequest: comp})
+	delta, syncErr := c.SyncCollection(ctx, collection, &caldav.SyncQuery{SyncToken: src.syncToken, CompRequest: comp})
 	full := src.syncToken == ""
 	if syncErr != nil && !full && ctx.Err() == nil {
-		delta, syncErr = c.SyncCollection(ctx, src.collection, &caldav.SyncQuery{CompRequest: comp})
+		delta, syncErr = c.SyncCollection(ctx, collection, &caldav.SyncQuery{CompRequest: comp})
 		full = true
 	}
 	var updates []caldav.CalendarObject
-	snap := snapshot{full: full, writable: writable}
+	snap := snapshot{full: full, writable: info.writable}
 	if syncErr == nil && delta.SyncToken != "" {
 		snap.token = delta.SyncToken
 		updates = delta.Updated
 		for _, href := range delta.Deleted {
-			path, err := canonicalHref(client, href)
+			path, err := calendarChildPath(collection, href)
 			if err != nil {
 				return snapshot{}, err
 			}
 			snap.deleted = append(snap.deleted, path)
 		}
 	} else {
-		updates, err = c.QueryCalendar(ctx, src.collection, &caldav.CalendarQuery{
+		updates, err = c.QueryCalendar(ctx, collection, &caldav.CalendarQuery{
 			CompRequest: comp,
 			CompFilter:  caldav.CompFilter{Name: "VCALENDAR", Comps: []caldav.CompFilter{{Name: "VEVENT"}}},
 		})
@@ -381,12 +422,12 @@ func pullSnapshot(ctx context.Context, src source) (snapshot, error) {
 	}
 
 	for _, update := range updates {
-		href, err := canonicalHref(client, update.Path)
+		href, err := calendarChildPath(collection, update.Path)
 		if err != nil {
 			return snapshot{}, err
 		}
 		if update.Data == nil {
-			loaded, err := c.GetCalendarObject(ctx, href)
+			loaded, err := c.GetCalendarObject(ctx, update.Path)
 			if err != nil || loaded.Data == nil {
 				return snapshot{}, fmt.Errorf("could not load a changed calendar event")
 			}
