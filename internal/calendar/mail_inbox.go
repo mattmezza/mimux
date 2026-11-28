@@ -21,7 +21,19 @@ type PendingInvitation struct {
 }
 
 func (s *Service) PendingInvitations(ctx context.Context) ([]PendingInvitation, error) {
-	return s.pendingInvitations(ctx, 26)
+	items, err := s.pendingInvitations(ctx, 26)
+	if err != nil {
+		return nil, err
+	}
+	for i := range items {
+		inv := &items[i]
+		if r, err := s.findInvitation(ctx, inv.key, inv.account, inv.attendee, inv.Organizer, false); err == nil && r.autoSchedule {
+			if _, c, err := r.calendarData(); err == nil {
+				inv.ProviderSchedules = r.providerManaged(c, inv.attendee)
+			}
+		}
+	}
+	return items, nil
 }
 
 func (s *Service) PendingAutomationInvitations(ctx context.Context) ([]PendingInvitation, error) {
@@ -155,12 +167,15 @@ func (s *Service) processCalendarMail(ctx context.Context, id int64) error {
 		}
 		return s.completeCalendarMail(ctx, id)
 	}
-	if !inv.canReply() && inv.method != "CANCEL" {
+	if inv.method != "REQUEST" && inv.method != "CANCEL" {
 		return s.completeCalendarMail(ctx, id)
 	}
 	organizer := inviter(inv.component)
 	if organizer == "" || inv.method == "CANCEL" && organizer != mailbox(msg.FromAddress) {
 		return s.completeCalendarMail(ctx, id)
+	}
+	if !inv.canReply() && inv.method == "REQUEST" {
+		return s.indexCalendarMail(ctx, inv, organizer, "done")
 	}
 	s.mutations.Lock()
 	defer s.mutations.Unlock()
@@ -235,34 +250,38 @@ func (s *Service) indexCalendarMail(ctx context.Context, inv invitation, organiz
 	defer func() { _ = tx.Rollback() }()
 	var alreadySeen bool
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM calendar_mail WHERE message_id<>? AND account=? AND uid=?
-		AND recurrence_id=? AND organizer=? AND (sequence>? OR (sequence=? AND stamp>=?)))`,
-		inv.messageID, inv.account, inv.key.uid, inv.key.recurrence, organizer, n, n, stamp).Scan(&alreadySeen)
+		AND recurrence_id=? AND organizer=? AND (method='CANCEL' OR attendee=?)
+		AND (sequence>? OR (sequence=? AND stamp>=?)))`,
+		inv.messageID, inv.account, inv.key.uid, inv.key.recurrence, organizer, inv.attendee, n, n, stamp).Scan(&alreadySeen)
 	if err != nil {
 		return err
 	}
 	if alreadySeen && inv.method != "CANCEL" {
-		_, err = tx.ExecContext(ctx, "UPDATE calendar_mail SET state='done' WHERE message_id=?", inv.messageID)
-	} else {
+		// Retain older versions even when the worker sees the update first.
+		// They still belong to the same mail thread and supply its old time.
+		state = "done"
+	} else if inv.canReply() || inv.method == "CANCEL" {
 		if err := clearPendingInvitation(ctx, tx, inv); err != nil {
 			return err
 		}
-		var result sql.Result
-		result, err = tx.ExecContext(ctx, `UPDATE calendar_mail SET state=?, account=?, uid=?, recurrence_id=?, organizer=?, method=?, attendee=?,
-			sequence=?, stamp=?, title=?, starts=?, ends=?, all_day=? WHERE message_id=?`,
-			state, inv.account, inv.key.uid, inv.key.recurrence, organizer, inv.method, inv.attendee, n, stamp,
-			ev.Title, ev.Start.Unix(), ev.End.Unix(), ev.AllDay, inv.messageID)
-		if err == nil && dst.Automation {
-			count, countErr := result.RowsAffected()
-			if countErr != nil {
-				return countErr
-			}
-			if count == 1 {
-				err = store.RecordWorkspaceChange(ctx, tx, "calendar.invitation.received", dst.ID, inv.messageID, "mail")
-			}
-		}
 	}
+	result, err := tx.ExecContext(ctx, `UPDATE calendar_mail SET state=?, account=?, uid=?, recurrence_id=?, organizer=?, method=?, attendee=?,
+		sequence=?, stamp=?, title=?, starts=?, ends=?, all_day=? WHERE message_id=?`,
+		state, inv.account, inv.key.uid, inv.key.recurrence, organizer, inv.method, inv.attendee, n, stamp,
+		ev.Title, ev.Start.Unix(), ev.End.Unix(), ev.AllDay, inv.messageID)
 	if err != nil {
 		return err
+	}
+	if state == "pending" && dst.Automation {
+		count, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if count == 1 {
+			if err := store.RecordWorkspaceChange(ctx, tx, "calendar.invitation.received", dst.ID, inv.messageID, "mail"); err != nil {
+				return err
+			}
+		}
 	}
 	return tx.Commit()
 }
@@ -289,4 +308,54 @@ func (s *Service) cancellationReceived(ctx context.Context, inv invitation) (boo
 		AND (sequence>? OR (sequence=? AND stamp>=?)))`,
 		inv.account, inv.key.uid, inv.key.recurrence, inviter(inv.component), n, n, invitationStamp(inv.component)).Scan(&cancelled)
 	return cancelled, err
+}
+
+// InvitationHistory holds the adjacent prior request and newest superseding
+// message for the event and occurrence. The latest version may still be in the
+// mail queue the first time its predecessor is opened.
+type InvitationHistory struct {
+	Previous               Event
+	NewerID, NewerFolderID int64
+}
+
+func (s *Service) MessageInvitationHistory(ctx context.Context, msg *store.Message) (InvitationHistory, error) {
+	inv, err := s.readInvitation(ctx, msg)
+	if err != nil || inv.method != "REQUEST" {
+		return InvitationHistory{}, err
+	}
+	var info InvitationHistory
+	var start, end int64
+	n, stamp := sequence(inv.component), invitationStamp(inv.component)
+	err = s.store.DB.QueryRowContext(ctx, `SELECT starts,ends,all_day FROM calendar_mail
+		WHERE account=? AND uid=? AND recurrence_id=? AND organizer=? AND method='REQUEST'
+		AND (sequence,stamp) < (?,?) AND ends > starts ORDER BY sequence DESC,stamp DESC,message_id DESC LIMIT 1`,
+		inv.account, inv.key.uid, inv.key.recurrence, inviter(inv.component), n, stamp).
+		Scan(&start, &end, &info.Previous.AllDay)
+	switch {
+	case err == nil:
+		info.Previous.Start, info.Previous.End = time.Unix(start, 0).UTC(), time.Unix(end, 0).UTC()
+	case !errors.Is(err, sql.ErrNoRows):
+		return info, err
+	case inv.canReply():
+		r, err := s.locateInvitation(ctx, inv)
+		if err == nil {
+			if _, previous, err := r.calendarData(); err == nil && r.recurrence == inv.key.recurrence && newerInvitation(inv.component, previous) {
+				info.Previous = eventView(previous)
+			}
+		}
+	}
+	info.NewerID, info.NewerFolderID, err = s.newerRequestReceived(ctx, inv)
+	return info, err
+}
+
+func (s *Service) newerRequestReceived(ctx context.Context, inv invitation) (id, folder int64, err error) {
+	err = s.store.DB.QueryRowContext(ctx, `SELECT cm.message_id,m.folder_id FROM calendar_mail cm JOIN messages m ON m.id=cm.message_id
+		WHERE cm.account=? AND cm.uid=? AND cm.recurrence_id=? AND cm.organizer=? AND cm.method='REQUEST'
+		AND cm.attendee=? AND (cm.sequence,cm.stamp) > (?,?) ORDER BY cm.sequence DESC,cm.stamp DESC,cm.message_id DESC LIMIT 1`,
+		inv.account, inv.key.uid, inv.key.recurrence, inviter(inv.component), inv.attendee, sequence(inv.component), invitationStamp(inv.component)).
+		Scan(&id, &folder)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return id, folder, err
 }

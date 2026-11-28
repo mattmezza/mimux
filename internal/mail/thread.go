@@ -69,9 +69,64 @@ func BuildThreads(msgs []store.Message) []Thread {
 		threads = append(threads, makeThread(byThrid[id]))
 	}
 	threads = append(threads, jwzThreads(jwzMsgs)...)
+	threads = mergeInvitationThreads(threads)
 
-	sort.SliceStable(threads, func(i, j int) bool { return threads[i].Latest.After(threads[j].Latest) })
+	sort.SliceStable(threads, func(i, j int) bool {
+		if threads[i].Latest.Equal(threads[j].Latest) {
+			return threads[i].RootID() > threads[j].RootID()
+		}
+		return threads[i].Latest.After(threads[j].Latest)
+	})
 	return threads
+}
+
+// iTIP updates often arrive without References. Merge their existing mail
+// threads by the calendar index's scoped meeting key.
+func mergeInvitationThreads(threads []Thread) []Thread {
+	parent := make([]int, len(threads))
+	for i := range parent {
+		parent[i] = i
+	}
+	var root func(int) int
+	root = func(i int) int {
+		if parent[i] != i {
+			parent[i] = root(parent[i])
+		}
+		return parent[i]
+	}
+	first := map[store.CalendarThreadKey]int{}
+	merged := false
+	for i, group := range threads {
+		for _, m := range group.Messages {
+			key := m.CalendarThread
+			if key.UID == "" {
+				continue
+			}
+			if j, present := first[key]; present {
+				if a, b := root(i), root(j); a != b {
+					parent[a] = b
+					merged = true
+				}
+			} else {
+				first[key] = i
+			}
+		}
+	}
+	if !merged {
+		return threads
+	}
+	groups := make([][]store.Message, len(threads))
+	for i, group := range threads {
+		j := root(i)
+		groups[j] = append(groups[j], group.Messages...)
+	}
+	out := threads[:0]
+	for _, group := range groups {
+		if len(group) != 0 {
+			out = append(out, makeThread(group))
+		}
+	}
+	return out
 }
 
 // --- JWZ container algorithm ---
@@ -240,7 +295,12 @@ func threadSubject(g []store.Message) string {
 }
 
 func makeThread(msgs []store.Message) Thread {
-	sort.SliceStable(msgs, func(i, j int) bool { return msgs[i].Date.Before(msgs[j].Date) })
+	sort.SliceStable(msgs, func(i, j int) bool {
+		if msgs[i].Date.Equal(msgs[j].Date) {
+			return msgs[i].ID < msgs[j].ID
+		}
+		return msgs[i].Date.Before(msgs[j].Date)
+	})
 	t := Thread{Messages: msgs, Count: len(msgs), Subject: threadSubject(msgs)}
 	seen := map[string]bool{}
 	for _, m := range msgs {
@@ -271,15 +331,16 @@ func makeThread(msgs []store.Message) Thread {
 // would otherwise be missing. nil when the message can't be placed. Moved down
 // from internal/server so the HTML thread pane and the pro API share it.
 func (m *Manager) Conversation(id int64) *Thread {
-	var msgs []store.Message
-	if seed, err := m.st.MessageByID(id); err == nil && seed != nil {
-		msgs, _ = m.st.ThreadMessages(seed)
+	seed, err := m.st.MessageByID(id)
+	if err != nil || seed == nil {
+		return nil
 	}
+	msgs, _ := m.st.ThreadMessages(seed)
 	for _, t := range BuildThreads(msgs) {
 		for _, mm := range t.Messages {
 			// Match by membership, not RootID: the newest message of the full
 			// conversation is often a Sent reply, not the clicked list row.
-			if mm.ID == id {
+			if mm.ID == id || seed.MessageID != "" && mm.Account == seed.Account && mm.MessageID == seed.MessageID {
 				tt := t
 				return &tt
 			}

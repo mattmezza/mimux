@@ -7,8 +7,66 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mattmezza/mimux/internal/config"
 	"github.com/mattmezza/mimux/internal/store"
 )
+
+func TestInvitationRevisionsShareListAndReadingThread(t *testing.T) {
+	st := testStore(t)
+	inbox, err := st.UpsertFolder("guest", "INBOX", "inbox", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent, err := st.UpsertFolder("host", "Sent", "sent", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put := func(account string, folder int64, uid uint32, messageID string, key store.CalendarThreadKey) *store.Message {
+		t.Helper()
+		m := store.Message{Account: account, FolderID: folder, UID: uid, MessageID: messageID,
+			Subject: "Invitation: Planning", Date: time.Date(2026, 11, 28, 10, int(uid), 0, 0, time.UTC), IsRead: true}
+		if err := st.UpsertMessage(&m); err != nil {
+			t.Fatal(err)
+		}
+		got, err := st.MessageByFolderUID(folder, uid)
+		if err != nil || got == nil {
+			t.Fatalf("lookup = %v, %v", got, err)
+		}
+		if key.UID != "" {
+			if _, err := st.DB.Exec(`INSERT INTO calendar_mail(message_id,state,method,account,organizer,uid,recurrence_id)
+				VALUES(?, 'done','REQUEST',?,?,?,?)`, got.ID, key.Account, key.Organizer, key.UID, key.RecurrenceID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return got
+	}
+	key := store.CalendarThreadKey{Account: "guest", Organizer: "host@example.net", UID: "meeting-1"}
+	otherKey := key
+	otherKey.RecurrenceID = "20261128T120000Z"
+	other := put("guest", inbox, 1, "separate@example.net", otherKey)
+	first := put("guest", inbox, 2, "original@example.net", key)
+	last := put("guest", inbox, 3, "update@example.net", key)
+	put("host", sent, 2, first.MessageID, store.CalendarThreadKey{})
+	put("host", sent, 3, last.MessageID, store.CalendarThreadKey{})
+
+	msgs, next, err := st.ListUnifiedInboxPage("", 1)
+	threads := BuildThreads(msgs)
+	if err != nil || next == "" || len(threads) != 1 || threads[0].RootID() != last.ID || threads[0].Count != 2 {
+		t.Fatalf("first conversation page: %v, %q, %v", threads, next, err)
+	}
+	msgs, next, err = st.ListUnifiedInboxPage(next, 1)
+	if err != nil || next != "" || len(msgs) != 1 || msgs[0].ID != other.ID {
+		t.Fatalf("next page = %v, %q, %v", msgs, next, err)
+	}
+	sizes, err := st.ConversationSizes()
+	if err != nil || sizes[last.ID] != 2 {
+		t.Fatalf("got inbox thread count %d, %v", sizes[last.ID], err)
+	}
+	got := NewManager(&config.Config{}, st).Conversation(last.ID)
+	if got == nil || got.Count != 2 || got.Messages[0].ID != first.ID || got.Messages[1].ID != last.ID {
+		t.Fatalf("opened thread = %+v", got)
+	}
+}
 
 // msg is a terse message builder for threading tests. seq drives Date order.
 func msg(id, msgID, inReplyTo, refs, subject string, seq int) store.Message {
