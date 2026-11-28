@@ -8,7 +8,7 @@
     class="hidden md:inline-flex -ml-1.5 p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors duration-150">
     {{template "ui_icon" (dict "Name" "sidebar" "Class" "w-5 h-5")}}
   </button>
-  <div x-cloak x-show="collapsed" class="hidden shrink-0 md:block">
+  <div class="hidden shrink-0" :class="{ 'md:block': collapsed }">
     {{template "workspace_links" (dict "Workspace" "mail")}}
   </div>
   {{/* min-w-0: lets the search form actually shrink to the space left in the
