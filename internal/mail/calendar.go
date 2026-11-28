@@ -140,7 +140,7 @@ func parseEvent(ev *ical.Event) CalEvent {
 	out := CalEvent{
 		UID:         propText(ev.Props, ical.PropUID),
 		Summary:     propText(ev.Props, ical.PropSummary),
-		Description: propText(ev.Props, ical.PropDescription),
+		Description: calendarDescription(ev.Props.Get(ical.PropDescription)),
 		Location:    propText(ev.Props, ical.PropLocation),
 	}
 	out.Exception = ev.Props.Get(ical.PropRecurrenceID) != nil
@@ -203,6 +203,19 @@ func propText(props ical.Props, name string) string {
 		return strings.TrimSpace(p.Value)
 	}
 	return ""
+}
+
+var calendarDescriptionNewlines = strings.NewReplacer(`\r\n`, "\n", `\r\N`, "\n", `\n`, "\n", `\N`, "\n")
+
+func calendarDescription(prop *ical.Prop) string {
+	if prop == nil {
+		return ""
+	}
+	if parts, err := prop.TextList(); err == nil {
+		// Tolerate providers that leave commas unescaped in the description.
+		return strings.TrimSpace(strings.Join(parts, ","))
+	}
+	return strings.TrimSpace(calendarDescriptionNewlines.Replace(prop.Value))
 }
 
 func parsePerson(p *ical.Prop) CalPerson {

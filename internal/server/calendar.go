@@ -16,7 +16,7 @@ import (
 	"github.com/mattmezza/mimux/internal/store"
 )
 
-// attendeeView is one row in the card's expandable attendee list.
+// attendeeView is one entry in the invitation's invitee list.
 type attendeeView struct {
 	Name   string
 	Email  string
@@ -24,8 +24,8 @@ type attendeeView struct {
 }
 
 type inviteConflict struct {
-	Title, When, Location, Calendar, URL string
-	Color                                int
+	Title, When, Location, Calendar, Description, Organizer, URL string
+	Color                                                        int
 }
 
 // inviteView is the fully-formatted event card model — all date/time/timezone
@@ -47,6 +47,7 @@ type inviteView struct {
 	OrganizerName  string
 	OrganizerEmail string
 	Attendees      []attendeeView
+	MoreAttendees  []attendeeView
 	AttendeeCount  int
 
 	Recurrence string
@@ -66,14 +67,13 @@ type inviteView struct {
 	ReplyAs           string
 	Calendar          string
 	CalendarColor     int
-	Overlap           string
 	Conflicts         []inviteConflict
 	Delivery          string
 	Notice            string
 	Error             string
 	Copies            []calendarSourceView
 	CopyDefault       int64
-	CopyOpen          bool
+	CopyError         string
 	ResponseNote      string
 	EmailOrganizerURL string
 }
@@ -233,10 +233,16 @@ func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf strin
 	if preview {
 		return v
 	}
-	for _, a := range ev.Attendees {
-		v.Attendees = append(v.Attendees, attendeeView{Name: a.Name, Email: a.Email, Status: partStatHuman(a.PartStat)})
+	const visibleInvitees = 3
+	for i, a := range ev.Attendees {
+		entry := attendeeView{Name: a.Name, Email: a.Email, Status: partStatHuman(a.PartStat)}
+		if i < visibleInvitees {
+			v.Attendees = append(v.Attendees, entry)
+		} else {
+			v.MoreAttendees = append(v.MoreAttendees, entry)
+		}
 	}
-	v.AttendeeCount = len(v.Attendees)
+	v.AttendeeCount = len(ev.Attendees)
 	if copy, err := s.calendar.MessageCopy(ctx, msg.ID); err == nil {
 		v.CopyURL = invitationCalendarURL(q, copy)
 	}
@@ -263,14 +269,7 @@ func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf strin
 		v.Calendar, v.CalendarColor = source.Name, source.Color
 	}
 	if v.Forward && history.NewerID == 0 {
-		v.Conflicts = s.invitationConflicts(r, q, ev, matching.ID, sourcesByID)
-		switch count := len(v.Conflicts); count {
-		case 0:
-		case 1:
-			v.Overlap = "Overlaps with one event"
-		default:
-			v.Overlap = fmt.Sprintf("Overlaps with %d events", count)
-		}
+		v.Conflicts = s.invitationConflicts(r, q, ev, msg.ID, sourcesByID)
 	}
 	if v.CopyURL == "" && v.OpenURL == "" && !v.Cancelled && history.NewerID == 0 && (inv.Method == "REQUEST" || inv.Method == "PUBLISH" || inv.Method == "") {
 		for _, source := range sources {
@@ -299,7 +298,7 @@ func invitationCalendarURL(q calendarQuery, event calendar.Event) string {
 	return calendarEventLink(q, event)
 }
 
-func (s *Server) invitationConflicts(r *http.Request, q calendarQuery, invite mail.CalEvent, existingID int64, sources map[int64]calendarSourceView) []inviteConflict {
+func (s *Server) invitationConflicts(r *http.Request, q calendarQuery, invite mail.CalEvent, messageID int64, sources map[int64]calendarSourceView) []inviteConflict {
 	start, end := invite.Start, invite.End
 	if start.IsZero() || !end.After(start) {
 		return nil
@@ -318,14 +317,15 @@ func (s *Server) invitationConflicts(r *http.Request, q calendarQuery, invite ma
 	}
 	var conflicts []inviteConflict
 	for _, event := range events {
-		if event.ID != existingID && event.UID != invite.UID && !event.Cancelled && event.Response != "declined" {
+		if event.MessageID != messageID && event.UID != invite.UID && !event.Cancelled && event.Response != "declined" {
 			source := sources[event.CalendarID]
 			title := strings.TrimSpace(event.Title)
 			if title == "" {
 				title = "Untitled event"
 			}
 			conflicts = append(conflicts, inviteConflict{Title: title, When: invitationEventTime(event, loc),
-				Location: event.Location, Calendar: source.Name, URL: invitationCalendarURL(q, event), Color: source.Color})
+				Location: event.Location, Calendar: source.Name, Description: event.Description,
+				Organizer: event.Organizer, URL: invitationCalendarURL(q, event), Color: source.Color})
 		}
 	}
 	return conflicts
@@ -371,7 +371,9 @@ func (s *Server) renderInvite(w http.ResponseWriter, r *http.Request, msg *store
 		view.ResponseNote = r.PostFormValue("note")
 	}
 	if problem != "" && strings.HasSuffix(r.URL.Path, "/calendar-copy") {
-		view.CopyOpen = true
+		if len(view.Copies) > 0 {
+			view.CopyError, view.Error = problem, ""
+		}
 		selected, _ := strconv.ParseInt(r.PostFormValue("calendar"), 10, 64)
 		for _, source := range view.Copies {
 			if source.ID == selected {

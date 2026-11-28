@@ -7,12 +7,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/mattmezza/mimux/internal/calendar"
 	"github.com/mattmezza/mimux/internal/store"
 )
 
@@ -33,13 +35,21 @@ func TestMailInvitationPreviewAndActivity(t *testing.T) {
 	}
 	ics := strings.Join([]string{"BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Fixture//EN", "METHOD:REQUEST",
 		"BEGIN:VEVENT", "UID:mail-invite-test", "DTSTAMP:20261126T123000Z", "DTSTART:20261127T123000Z", "DTEND:20261127T133000Z",
-		"SUMMARY:Planning session", "DESCRIPTION:Review the release schedule.",
-		"ORGANIZER:mailto:host@example.com", "ATTENDEE:mailto:me@gmail.com", "END:VEVENT", "END:VCALENDAR", ""}, "\r\n")
+		"SUMMARY:Planning session", `DESCRIPTION:Review the release schedule.\nBring notes\, please.`,
+		"ORGANIZER:mailto:host@example.com", "ATTENDEE:mailto:me@gmail.com", "ATTENDEE:mailto:design@example.com",
+		"ATTENDEE:mailto:qa@example.com", "ATTENDEE:mailto:ops@example.com", "END:VEVENT", "END:VCALENDAR", ""}, "\r\n")
 	var buf bytes.Buffer
 	if err := gob.NewEncoder(&buf).Encode(struct{ Calendar []byte }{[]byte(ics)}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.store.SaveMessageBody(msg.ID, buf.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	conflictStart := time.Date(2026, 11, 27, 13, 0, 0, 0, time.UTC)
+	if _, err := s.calendar.SaveEvent(t.Context(), calendar.Event{
+		CalendarID: calendar.LocalID, Title: "Existing workshop", Description: "Discuss the roadmap.",
+		Start: conflictStart, End: conflictStart.Add(time.Hour),
+	}, false); err != nil {
 		t.Fatal(err)
 	}
 	r := chi.NewRouter()
@@ -65,15 +75,32 @@ func TestMailInvitationPreviewAndActivity(t *testing.T) {
 		t.Fatalf("incorrect mail preview: %s", preview)
 	}
 	modal := request(http.MethodGet, "/messages/1/invite/activity", true, nil).Body.String()
-	if !strings.Contains(modal, "<dialog ") || !strings.Contains(modal, "release schedule") || !strings.Contains(modal, "Forward invite") {
-		t.Fatalf("incorrect activity dialog: %s", modal)
+	for _, expected := range []string{
+		"data-mail-invite-dialog", "release schedule.\nBring notes, please.", `data-mail-invite-sheet="overlaps"`,
+		"Overlaps with 1 other event", `data-mail-invite-overlap-detail="0" hidden`, "Discuss the roadmap.",
+		`aria-label="Back to invitation"`, `data-mail-invite-sheet="save-copy"`, `aria-label="Other actions"`,
+		"Forward invite", "Show 1 more", `id="invite-guests-more-1" class="mail-invite-guests-list" hidden`,
+	} {
+		if !strings.Contains(modal, expected) {
+			t.Errorf("activity dialog missing %q: %s", expected, modal)
+		}
 	}
 	page := request(http.MethodGet, "/messages/1/invite/activity", false, nil).Body.String()
 	if !strings.Contains(page, "<!DOCTYPE html>") || !strings.Contains(page, "Back to email") {
 		t.Fatalf("incorrect standalone activity: %s", page)
 	}
+	invalid := request(http.MethodPost, "/messages/1/calendar-copy", true, url.Values{"calendar": {"invalid"}}).Body.String()
+	if !strings.Contains(invalid, `data-mail-invite-sheet="save-copy" data-mail-invite-sheet-reopen`) ||
+		!strings.Contains(invalid, "Choose a writable calendar.") {
+		t.Fatalf("save-copy error did not reopen the dialog: %s", invalid)
+	}
+	copied := request(http.MethodPost, "/messages/1/calendar-copy", true, url.Values{"calendar": {strconv.FormatInt(calendar.LocalID, 10)}}).Body.String()
+	if !strings.Contains(copied, "Open calendar copy") || !strings.Contains(copied, "Overlaps with 1 other event") ||
+		strings.Contains(copied, `data-mail-invite-sheet="save-copy"`) {
+		t.Fatalf("save-copy did not update the activity or counted itself as a conflict: %s", copied)
+	}
 	rec := request(http.MethodPost, "/messages/1/rsvp", true, url.Values{"response": {"tentative"}, "note": {"I will try to join."}})
-	if !strings.Contains(rec.Body.String(), "Response saved.") || strings.Contains(rec.Body.String(), "<dialog ") ||
+	if !strings.Contains(rec.Body.String(), "Response saved.") || strings.Contains(rec.Body.String(), "data-mail-invite-dialog") ||
 		rec.Header().Get("HX-Trigger-After-Swap") != "mimux:invite-1" {
 		t.Fatalf("incorrect activity update: %s, headers = %v", rec.Body, rec.Header())
 	}
