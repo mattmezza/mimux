@@ -1,5 +1,5 @@
 {{define "workspace_links"}}
-<nav aria-label="Workspaces" class="flex min-w-0 items-center justify-center gap-0.5 md:justify-start md:gap-1">
+<nav aria-label="Workspaces" class="workspace-links flex min-w-0 items-center gap-1">
   {{template "workspace_link" (dict "ID" "mail" "Label" "Mail" "URL" "/" "Current" .Workspace)}}
   {{template "workspace_link" (dict "ID" "calendar" "Label" "Calendar" "URL" "/calendar" "Current" .Workspace)}}
   {{template "workspace_link" (dict "ID" "contacts" "Label" "Contacts" "URL" "/contacts" "Current" .Workspace)}}
@@ -8,7 +8,7 @@
 
 {{define "workspace_link"}}
 <a href="{{.URL}}" aria-label="{{.Label}}" {{if eq .Current .ID}}aria-current="page"{{end}}
-  class="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap border-b-2 px-0.5 text-sm font-medium min-[350px]:px-1 md:min-h-10 md:gap-1.5 md:px-2 {{if eq .Current .ID}}border-indigo-400 text-indigo-300{{else}}border-transparent text-zinc-400 hover:text-zinc-100{{end}}">
+  class="workspace-link inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-2 text-sm font-medium {{if eq .Current .ID}}border-indigo-400 text-indigo-300{{else}}border-transparent text-zinc-400 hover:text-zinc-100{{end}}">
   {{template "workspace_app_icon" .ID}}
   {{if eq .ID "calendar"}}<span class="md:hidden">Cal</span><span class="hidden md:inline">{{.Label}}</span>{{else}}{{.Label}}{{end}}
 </a>
@@ -20,7 +20,8 @@
   <button type="button" data-calendar-sidebar-toggle aria-controls="calendar-sources" aria-expanded="false"
     title="Show calendars" aria-label="Show calendars"
     class="workspace-menu-toggle">
-    <svg class="size-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 5.25h16.5v13.5H3.75zM9 5.25v13.5"/></svg>
+    {{template "workspace_menu_icon" "md:hidden"}}
+    <svg class="hidden size-5 md:block" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 5.25h16.5v13.5H3.75zM9 5.25v13.5"/></svg>
   </button>
   {{else}}
   {{template "workspace_drawer_toggle" "contacts-drawer"}}
@@ -45,8 +46,12 @@
 <button type="button" title="Menu" aria-label="Toggle menu" aria-controls="{{.}}" aria-expanded="false"
   @click="sidebarOpen = !sidebarOpen" :aria-expanded="sidebarOpen" x-ref="sidebarToggle"
   class="workspace-menu-toggle workspace-menu-toggle-mobile">
-  <svg class="size-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"/></svg>
+  {{template "workspace_menu_icon" ""}}
 </button>
+{{end}}
+
+{{define "workspace_menu_icon"}}
+<svg class="size-5 {{.}}" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"/></svg>
 {{end}}
 
 {{define "workspace_app_icon"}}
