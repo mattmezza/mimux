@@ -18,7 +18,7 @@
 {{define "mail_search"}}
   <div class="shrink-0 px-3 py-2 border-b border-zinc-800">
     <form id="search-form" action="/search" role="search" hx-get="/search" hx-target="#message-list" hx-swap="outerHTML" hx-indicator="#list-skeleton" hx-push-url="true"
-          hx-on::after-request="document.getElementById('search-suggest').classList.add('hidden')"
+          hx-on::after-request="if (event.detail.elt === this) document.getElementById('search-suggest').classList.add('hidden')"
           class="relative w-full flex items-center workspace-search-field">
       {{$scope := "all"}}{{with .Prefs}}{{if .SearchScope}}{{$scope = .SearchScope}}{{end}}{{end}}{{with .SearchView}}{{$scope = .Scope}}{{end}}
       <button type="button" id="scope-pill" title="Search scope — Tab to cycle"
