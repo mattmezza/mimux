@@ -59,12 +59,16 @@ type inviteView struct {
 	ShowButtons       bool
 	ProviderSchedules bool
 	ForwardFrom       string
+	ForwardAction     string
 	ForwardRecipients string
 	ForwardNote       string
 	ForwardError      string
 	NewerURL          string
 	ActivityURL       string
 	BackURL           string
+	BackLabel         string
+	RSVPAction        string
+	CopyAction        string
 	OpenURL           string
 	CopyURL           string
 	ReplyAs           string
@@ -83,6 +87,13 @@ type inviteView struct {
 
 func invitationActivityPath(id int64) string {
 	return fmt.Sprintf("/messages/%d/invite/activity", id)
+}
+
+func invitationOriginPath(q calendarQuery, origin, path string) string {
+	if origin == "calendar" || origin == calendarInvitationSource {
+		return q.path(path, "from", origin)
+	}
+	return path
 }
 
 func (v inviteView) PreviewStatus() string {
@@ -138,9 +149,21 @@ func partStatHuman(ps string) string {
 // buildInviteView turns a parsed event into the card model, applying the local
 // account identities (for the user's own attendee entry) and any recorded RSVP.
 func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf string, inv *mail.Invite, preview bool) inviteView {
+	q := s.calendarQueryFor(r)
+	origin := r.URL.Query().Get("from")
+	messagePath := fmt.Sprintf("/messages/%d", msg.ID)
 	v := inviteView{
-		MsgID: msg.ID, CSRF: csrf, ActivityURL: invitationActivityPath(msg.ID),
-		BackURL: fmt.Sprintf("/?t=%d&src=%d", msg.ID, msg.FolderID),
+		MsgID: msg.ID, CSRF: csrf, ActivityURL: invitationOriginPath(q, origin, invitationActivityPath(msg.ID)),
+		BackURL: fmt.Sprintf("/?t=%d&src=%d", msg.ID, msg.FolderID), BackLabel: "Back to email",
+		RSVPAction:    invitationOriginPath(q, origin, messagePath+"/rsvp"),
+		CopyAction:    invitationOriginPath(q, origin, messagePath+"/calendar-copy"),
+		ForwardAction: invitationOriginPath(q, origin, messagePath+"/invite/forward"),
+	}
+	switch origin {
+	case calendarInvitationSource:
+		v.BackURL, v.BackLabel = q.path(calendarInvitationsPath), "Back to invitations"
+	case "calendar":
+		v.BackURL, v.BackLabel = q.path("/calendar"), "Back to Calendar"
 	}
 	if inv == nil || len(inv.Events) == 0 {
 		return v
@@ -175,7 +198,6 @@ func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf strin
 		v.OrganizerName = v.OrganizerEmail
 	}
 
-	q := s.calendarQueryFor(r)
 	loc := q.displayLocation()
 	schedule := calendar.Event{Start: ev.Start, End: ev.End, AllDay: ev.AllDay}
 	if !ev.Start.IsZero() {
@@ -199,7 +221,7 @@ func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf strin
 		v.StatusStrip = "This event was cancelled"
 	case history.NewerID != 0:
 		v.StatusStrip = "A newer invitation is available"
-		v.NewerURL = invitationActivityPath(history.NewerID)
+		v.NewerURL = invitationOriginPath(q, origin, invitationActivityPath(history.NewerID))
 	case !history.Previous.Start.IsZero():
 		v.StatusStrip = "Updated invitation"
 	}
@@ -370,7 +392,8 @@ func (s *Server) handleInviteActivity(w http.ResponseWriter, r *http.Request) {
 func (s *Server) renderInvite(w http.ResponseWriter, r *http.Request, msg *store.Message, inv *mail.Invite, notice, problem string) {
 	hx := r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-History-Restore-Request") != "true"
 	if !hx && r.Method == http.MethodPost && problem == "" {
-		http.Redirect(w, r, invitationActivityPath(msg.ID), http.StatusSeeOther)
+		path := invitationOriginPath(s.calendarQueryFor(r), r.URL.Query().Get("from"), invitationActivityPath(msg.ID))
+		http.Redirect(w, r, path, http.StatusSeeOther)
 		return
 	}
 	view := s.buildInviteView(r, msg, auth.EnsureCSRF(w, r, s.secure), inv, false)

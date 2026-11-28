@@ -1,0 +1,86 @@
+{{define "calendar_invitation_banner"}}
+{{$p := .Calendar}}
+<div class="calendar-invitation-banner" {{if $p.PendingInvitationCount}}data-calendar-invitation-attention{{end}}>
+  <span class="calendar-invitation-banner-title">
+    {{template "ui_icon" (dict "Name" "envelope" "Class" "size-4 shrink-0")}}
+    <span>Invitations</span>
+    {{if $p.PendingInvitationCount}}<span class="calendar-count">{{$p.PendingInvitationCount}}<span class="sr-only"> to respond to</span></span>{{end}}
+  </span>
+  <a id="calendar-invitations-link" class="calendar-invitations-link" href="{{$p.InvitationsURL}}" hx-sync="#calendar-body:replace">
+    {{if $p.PendingInvitationCount}}Review invitations{{else}}View invitations{{end}}
+    {{template "ui_icon" (dict "Name" "chevron-right" "Class" "size-4 shrink-0")}}
+  </a>
+</div>
+{{end}}
+
+{{define "calendar_invitation_page"}}
+{{$p := .Calendar}}
+<header class="calendar-invitations-heading">
+  <a class="calendar-control calendar-icon" href="{{$p.ScheduleURL}}" hx-sync="#calendar-body:replace"
+     aria-label="Back to Calendar" title="Back to Calendar" data-calendar-invitations-back>
+    {{template "ui_icon" (dict "Name" "arrow-left" "Class" "size-5")}}
+  </a>
+  <h1 tabindex="-1" data-calendar-invitations-title>Invitations</h1>
+</header>
+{{if and $p.Error (not (or $p.Event $p.Editor $p.OverlayError))}}<p role="alert" class="calendar-feedback calendar-error">{{$p.Error}}</p>{{end}}
+{{if $p.Notice}}<p role="status" class="calendar-feedback">{{$p.Notice}}</p>{{end}}
+<div class="calendar-invitations-scroll">
+  <section aria-labelledby="calendar-pending-heading" class="calendar-invitation-group">
+    <h2 id="calendar-pending-heading">Needs a response {{if $p.Invitations.Pending}}<span class="calendar-count">{{len $p.Invitations.Pending}}</span>{{end}}</h2>
+    {{if $p.Invitations.Pending}}
+      {{template "calendar_invitation_rows" $p.Invitations.Pending}}
+    {{else if not $p.Error}}
+    <p class="calendar-invitations-empty">
+      {{template "calendar_status_icon" "accepted"}}You’re all caught up.
+    </p>
+    {{end}}
+  </section>
+  <section aria-labelledby="calendar-responded-heading" class="calendar-invitation-group">
+    <h2 id="calendar-responded-heading">Responded</h2>
+    {{if $p.Invitations.Responded}}
+      {{template "calendar_invitation_rows" $p.Invitations.Responded}}
+    {{else if not $p.Error}}
+      <p class="calendar-invitations-empty">No responses yet.</p>
+    {{end}}
+  </section>
+</div>
+{{end}}
+
+{{define "calendar_invitation_rows"}}
+<ul class="calendar-invitation-rows">
+  {{range .}}
+  <li>
+    <a class="calendar-invitation-row" href="{{.URL}}"
+       {{if .MailActivity}}hx-boost="false"{{else}}hx-get="{{.URL}}" hx-target="#calendar-overlay" data-calendar-open{{end}}>
+      <span class="calendar-invitation-date" aria-hidden="true"><span>{{.Month}}</span><strong>{{.Day}}</strong></span>
+      <span class="calendar-invitation-info">
+        <strong>{{.Title}}</strong>
+        <span>{{.When}}</span>
+        {{if .Organizer}}<small>{{.Organizer}}</small>{{end}}
+      </span>
+      <span class="calendar-invitation-row-status">
+        <span class="calendar-status-pill" data-calendar-rsvp="{{.StatusKey}}">{{template "calendar_status_icon" .StatusKey}} {{.Status}}</span>
+        {{if eq .ScheduleStatus "pending"}}<small>Reply queued</small>{{end}}
+        {{if eq .ScheduleStatus "failed"}}<small>Reply delivery failed</small>{{end}}
+        {{if eq .ScheduleStatus "uncertain"}}<small>Delivery unconfirmed</small>{{end}}
+      </span>
+      {{template "ui_icon" (dict "Name" "chevron-right" "Class" "calendar-invitation-chevron size-4 shrink-0")}}
+    </a>
+  </li>
+  {{end}}
+</ul>
+{{end}}
+
+{{define "calendar_status_icon"}}
+{{if eq . "accepted"}}
+<svg class="calendar-status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5"/></svg>
+{{else}}
+  {{$name := "clock"}}
+  {{if eq . "tentative"}}{{$name = "question-mark-circle"}}{{end}}
+  {{if or (eq . "declined") (eq . "cancelled")}}{{$name = "x-circle"}}{{end}}
+  {{if or (eq . "needs-action") (eq . "failed") (eq . "uncertain")}}{{$name = "exclamation-circle"}}{{end}}
+  {{if eq . "delegated"}}{{$name = "arrow-uturn-right"}}{{end}}
+  {{if eq . "saved-copy"}}{{$name = "calendar-days"}}{{end}}
+  {{template "ui_icon" (dict "Name" $name "Class" "calendar-status-icon")}}
+{{end}}
+{{end}}

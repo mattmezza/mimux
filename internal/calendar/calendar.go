@@ -63,6 +63,8 @@ type Event struct {
 	Recurring         bool            `json:"recurring"`
 	Attendees         []string        `json:"attendees,omitempty"`
 	GuestResponses    []GuestResponse `json:"guest_responses,omitempty"`
+
+	InvitationAttendee string `json:"-"`
 }
 
 type GuestResponse struct {

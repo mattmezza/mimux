@@ -60,16 +60,19 @@
 {{define "calendar_card"}}
 {{$c := .Card}}{{$kind := .Kind}}
 <a class="{{if eq $kind "time"}}calendar-time-event{{else if eq $kind "all-day"}}calendar-all-day-event{{else}}calendar-month-event{{end}}"
-  {{if eq $kind "time"}}style="{{$c.Style}}"{{end}} data-calendar-event data-calendar-color="{{$c.Color}}" data-calendar-open
+  {{if eq $kind "time"}}style="{{$c.Style}}"{{end}} data-calendar-event data-calendar-color="{{$c.Color}}"
+  {{if $c.StatusKey}}data-calendar-rsvp="{{$c.StatusKey}}"{{end}}
   {{if $c.GridEditURL}}draggable="false" data-calendar-grid-edit="{{$c.GridEditURL}}" data-calendar-revision="{{$c.Revision}}"
     data-calendar-start="{{$c.GridStart}}" data-calendar-end="{{$c.GridEnd}}" {{if $c.AllDay}}data-calendar-all-day{{end}}
     {{if and $c.ProviderSchedules $c.Attendees}}data-calendar-notifies-guests{{end}}{{end}}
-  href="{{$c.URL}}" hx-get="{{$c.URL}}" hx-target="#calendar-overlay"
+  href="{{$c.URL}}" {{if $c.MailActivity}}hx-boost="false"{{else}}hx-get="{{$c.URL}}" hx-target="#calendar-overlay" data-calendar-open{{end}}
   {{if $c.Selected}}aria-current="true"{{end}}
-  aria-label="{{if $c.CanEdit}}Edit {{end}}{{$c.Title}}, {{$c.Time}}, {{$c.CalendarName}}" title="{{$c.Title}} · {{$c.Time}} · {{$c.CalendarName}}">
-  <strong>{{$c.Title}}</strong>
+  aria-label="{{if $c.CanEdit}}Edit {{end}}{{$c.Title}}, {{$c.Time}}, {{$c.CalendarName}}{{if $c.Status}}, {{$c.Status}}{{end}}"
+  title="{{$c.Title}} · {{$c.Time}} · {{$c.CalendarName}}{{if $c.Status}} · {{$c.Status}}{{end}}">
+  <span class="calendar-card-heading">{{if $c.StatusKey}}{{template "calendar_status_icon" $c.StatusKey}}{{end}}<strong>{{$c.Title}}</strong></span>
   {{if eq $kind "time"}}
   <span class="calendar-card-time">{{$c.Time}}</span>
+  {{if $c.Status}}<span class="calendar-card-status">{{$c.Status}}</span>{{end}}
   {{if or $c.Location $c.Description}}
   <div class="calendar-card-extra">
     {{if $c.Location}}<span class="calendar-card-location"><svg class="size-3 shrink-0" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 10c0 4.5-7 10-7 10s-7-5.5-7-10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2"/></svg>{{$c.Location}}</span>{{end}}
@@ -101,13 +104,13 @@
         <div class="calendar-month-day{{if .OutsideMonth}} calendar-outside-month{{end}}"
           {{if not $p.YearGrid}}data-calendar-slot="day" data-calendar-slot-date="{{.DateKey}}" {{if $p.CanCreate}}data-calendar-new="{{.NewURL}}"{{end}}{{end}}>
           <div class="calendar-month-day-nav">
-            <a class="calendar-month-date" href="{{.DayURL}}" hx-sync="#calendar-body:replace" aria-label="{{.Label}}{{if .EventCount}}, {{.EventCount}} events{{end}}" title="{{.Label}}" {{if .Today}}aria-current="date"{{end}}>{{.Date.Day}}</a>
+            <a class="calendar-month-date" href="{{.DayURL}}" hx-sync="#calendar-body:replace" aria-label="{{.Label}}{{if .EventCount}}, {{.EventCount}} events{{end}}{{if .InvitationNeedsResponse}}, invitation needs a response{{end}}" title="{{.Label}}" {{if .Today}}aria-current="date"{{end}}>{{.Date.Day}}</a>
             {{if and $p.CanCreate (not $p.YearGrid)}}
               <a class="calendar-empty-day" href="{{.NewURL}}" hx-get="{{.NewURL}}" hx-target="#calendar-overlay" data-calendar-open aria-label="New all-day event on {{.Label}}" title="New all-day event on {{.Label}}">+</a>
             {{end}}
           </div>
           {{if $p.YearGrid}}
-            {{if and .EventCount (not .OutsideMonth)}}<span class="calendar-year-dot" aria-hidden="true"></span>{{end}}
+            {{if and .EventCount (not .OutsideMonth)}}<span class="calendar-year-dot" {{if .InvitationNeedsResponse}}data-calendar-rsvp="needs-action"{{end}} aria-hidden="true"></span>{{end}}
           {{else}}
             {{range .Preview}}{{template "calendar_card" (dict "Card" . "Kind" "month")}}{{end}}
             {{if .More}}<a class="calendar-day-more" href="{{.DayURL}}" hx-sync="#calendar-body:replace">+{{.More}} more</a>{{end}}
@@ -147,19 +150,20 @@
               <span class="calendar-event-time">{{.Time}}</span>
               <span class="min-w-0">
                 <strong class="block font-medium text-zinc-100 [overflow-wrap:anywhere]">{{.Title}}</strong>
-                <small class="text-zinc-400">{{.CalendarName}}{{if .Status}} · {{.Status}}{{end}}</small>
+                <small class="text-zinc-400">{{.CalendarName}}</small>
+                {{if .Status}}<span class="calendar-agenda-status calendar-status-pill" data-calendar-rsvp="{{.StatusKey}}">{{template "calendar_status_icon" .StatusKey}} {{.Status}}</span>{{end}}
               </span>
               {{template "calendar_chevron_icon" .}}
             </summary>
             <div class="calendar-agenda-details">
               {{if .Location}}<p class="text-xs text-zinc-400 [overflow-wrap:anywhere]">{{.Location}}</p>{{end}}
               {{if .Description}}<p class="line-clamp-3 whitespace-pre-wrap [overflow-wrap:anywhere]">{{.Description}}</p>{{end}}
-              <a class="calendar-action-button workspace-field" href="{{.DetailURL}}" hx-get="{{.DetailURL}}" hx-target="#calendar-overlay" data-calendar-open>Event details
+              <a class="calendar-action-button workspace-field" href="{{.DetailURL}}" {{if .MailActivity}}hx-boost="false"{{else}}hx-get="{{.DetailURL}}" hx-target="#calendar-overlay" data-calendar-open{{end}}>{{if .MailActivity}}Review invitation{{else}}Event details{{end}}
                 <svg class="size-4 text-zinc-400" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m9 18 6-6-6-6"/></svg>
               </a>
             </div>
           </details>
-          <a class="calendar-agenda-edit" href="{{.URL}}" hx-get="{{.URL}}" hx-target="#calendar-overlay" data-calendar-event data-calendar-open
+          <a class="calendar-agenda-edit" href="{{.URL}}" {{if .MailActivity}}hx-boost="false"{{else}}hx-get="{{.URL}}" hx-target="#calendar-overlay" data-calendar-open{{end}} data-calendar-event
             aria-label="{{if .CanEdit}}Edit{{else}}Open{{end}} {{.Title}}" title="{{if .CanEdit}}Edit event{{else}}Open event{{end}}">
             {{if .CanEdit}}
             <svg class="size-4" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m15 5 4 4M5 19l4-.5L20 7a2.8 2.8 0 0 0-4-4L5 14z"/></svg>

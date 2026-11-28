@@ -1,4 +1,4 @@
-{{define "title"}}Calendar — mimux{{end}}
+{{define "title"}}{{if .Calendar.Invitations}}Invitations{{else}}Calendar{{end}} — mimux{{end}}
 {{define "content"}}
 <link rel="stylesheet" href="/static/css/calendar.css">
 <script defer src="/static/js/calendar_grid.js"></script>

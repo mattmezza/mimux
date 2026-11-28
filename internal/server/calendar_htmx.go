@@ -48,6 +48,9 @@ func (s *Server) renderCalendarResponse(w http.ResponseWriter, r *http.Request, 
 }
 
 func (s *Server) finishCalendarPost(w http.ResponseWriter, r *http.Request, q calendarQuery, page, notice string) {
+	if q.Invitations {
+		page = calendarInvitationsPath
+	}
 	if calendarFragment(r) == "" {
 		http.Redirect(w, r, q.path(page, "notice", notice), http.StatusSeeOther)
 		return
@@ -56,7 +59,10 @@ func (s *Server) finishCalendarPost(w http.ResponseWriter, r *http.Request, q ca
 	// normal success banner is included without putting it in browser history.
 	w.Header().Set("HX-Retarget", "#calendar-body")
 	w.Header().Set("HX-Reswap", "outerHTML")
-	w.Header().Set("HX-Replace-Url", q.path("/calendar"))
+	if !q.Invitations {
+		page = "/calendar"
+	}
+	w.Header().Set("HX-Replace-Url", q.path(page))
 	bodyRequest := r.Clone(r.Context())
 	bodyRequest.Header.Set("HX-Target", "calendar-body")
 	query := bodyRequest.URL.Query()

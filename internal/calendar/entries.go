@@ -116,6 +116,7 @@ func (r entry) view(c *ical.Component, accounts []config.Account) Event {
 	item.ID, item.CalendarID, item.Revision = r.id, r.calendarID, r.revision
 	item.MessageID, item.MailAccount = r.messageID, r.account
 	item.Response, item.ScheduleStatus = r.response, r.scheduleStatus
+	item.InvitationAttendee = r.attendee
 	item.CanEdit = r.writable && r.attendee == "" && item.Organizer == ""
 	item.CanRespond = r.writable && !item.Cancelled && r.attendee != "" && item.Organizer != ""
 	for _, account := range accounts {
@@ -133,6 +134,7 @@ func (r entry) view(c *ical.Component, accounts []config.Account) Event {
 			if r.canSchedule(address) {
 				item.CanRespond = true
 				item.MailAccount = account.Name
+				item.InvitationAttendee = address
 				item.ProviderSchedules = r.providerManaged(c, address)
 				if item.Response == "" {
 					item.Response = strings.ToLower(attendeeProp(c, address).Params.Get(ical.ParamParticipationStatus))
@@ -179,16 +181,35 @@ func (s *Service) Event(ctx context.Context, id int64) (Event, error) {
 }
 
 func (s *Service) Events(ctx context.Context, from, to time.Time) ([]Event, error) {
-	if from.IsZero() || !to.After(from) || to.Sub(from) > 370*24*time.Hour {
-		return nil, fmt.Errorf("%w: choose a date range of up to one year", ErrInvalid)
+	items, err := s.projectEvents(ctx, from, to, false)
+	return items.Events, err
+}
+
+// Schedule includes declined invitations for display in the web calendar.
+// Events keeps the existing active-event projection for automation and conflicts.
+type Schedule struct {
+	Events      []Event
+	Invitations []Event
+}
+
+// CalendarSchedule also returns the saved invitations for the invitation list.
+// An empty range loads the list without expanding recurring events.
+func (s *Service) CalendarSchedule(ctx context.Context, from, to time.Time) (Schedule, error) {
+	return s.projectEvents(ctx, from, to, true)
+}
+
+func (s *Service) projectEvents(ctx context.Context, from, to time.Time, includeInvitations bool) (Schedule, error) {
+	listOnly := includeInvitations && from.IsZero() && to.IsZero()
+	if !listOnly && (from.IsZero() || !to.After(from) || to.Sub(from) > 370*24*time.Hour) {
+		return Schedule{}, fmt.Errorf("%w: choose a date range of up to one year", ErrInvalid)
 	}
 	entries, err := s.queryEntries(ctx, projectionEntries)
 	if err != nil {
-		return nil, err
+		return Schedule{}, err
 	}
 	accounts, err := s.store.ListAccounts()
 	if err != nil {
-		return nil, err
+		return Schedule{}, err
 	}
 	type seriesKey struct {
 		calendarID int64
@@ -203,12 +224,12 @@ func (s *Service) Events(ctx context.Context, from, to time.Time) ([]Event, erro
 	cancelled := make(map[seriesKey]bool)
 	for _, r := range entries {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return Schedule{}, err
 		}
 		if r.data != "" {
 			cal, err := parseCalendar([]byte(r.data))
 			if err != nil {
-				return nil, err
+				return Schedule{}, err
 			}
 			components := make(map[entryKey]*ical.Component)
 			for _, c := range cal.Children {
@@ -230,23 +251,27 @@ func (s *Service) Events(ctx context.Context, from, to time.Time) ([]Event, erro
 			exceptions[key][r.recurrence] = true
 		}
 	}
-	result := make([]Event, 0)
+	result := Schedule{Events: make([]Event, 0)}
 	for _, r := range entries {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return Schedule{}, err
 		}
 		component := objects[objectKey{r.calendarID, r.href}][r.entryKey]
 		if component == nil {
-			return nil, ErrNotFound
+			return Schedule{}, ErrNotFound
 		}
 		event := r.view(component, accounts)
 		key := seriesKey{r.calendarID, r.uid, r.href}
-		if cancelled[key] || event.Cancelled || event.Response == "declined" {
+		event.Cancelled = event.Cancelled || cancelled[key]
+		if includeInvitations && (r.attendee != "" || event.CanRespond) {
+			result.Invitations = append(result.Invitations, event)
+		}
+		if listOnly || event.Cancelled || (!includeInvitations && event.Response == "declined") {
 			continue
 		}
-		result = append(result, occurrences(component, event, from, to, exceptions[key])...)
+		result.Events = append(result.Events, occurrences(component, event, from, to, exceptions[key])...)
 	}
-	sortedEvents(result)
+	sortedEvents(result.Events)
 	return result, nil
 }
 

@@ -32,6 +32,7 @@ type calendarQuery struct {
 	Filtered             bool
 	DisplayOverride      bool
 	Occurrence           string
+	Invitations          bool
 	location             *time.Location
 }
 
@@ -72,6 +73,7 @@ func calendarQueryFor(r *http.Request, display calendarDisplayPreferences) calen
 	}
 	q := calendarQuery{
 		Layout: layout, PreferredLayout: preferred, Filtered: values.Get("filter") == "1",
+		Invitations:          r.URL.Path == calendarInvitationsPath || values.Get("from") == calendarInvitationSource,
 		DisplayOverride:      values.Has("timezone") || values.Has("secondary_timezone") || values.Has("density"),
 		SecondaryZonesPinned: display.SecondaryZonesPinned,
 	}
@@ -414,7 +416,7 @@ func calendarDays(events []calendar.Event, q calendarQuery, visible calendarRang
 	loc := q.displayLocation()
 	for _, event := range events {
 		source, exists := byID[event.CalendarID]
-		if !exists || !source.Checked || event.Cancelled || event.Response == "declined" {
+		if !exists || !source.Checked || event.Cancelled {
 			continue
 		}
 		start, end := eventDisplayTimes(event, loc)
@@ -435,11 +437,15 @@ func calendarDays(events []calendar.Event, q calendarQuery, visible calendarRang
 			event.Title = "Untitled event"
 		}
 		detail := calendarEventLink(q, event)
+		mailInvitation := event.ID == 0 && event.MessageID != 0
+		if mailInvitation {
+			detail = q.path(invitationActivityPath(event.MessageID), "from", "calendar")
+		}
 		card := calendarCard{
 			Event: event, CalendarName: source.Name, Color: source.Color,
 			URL: detail, DetailURL: detail, Time: calendarEventTime(event, loc, false),
-			Selected: event.ID == activeID && (q.Occurrence == "" || q.Occurrence == strconv.FormatInt(event.Start.Unix(), 10)),
-			Status:   calendarStatus(event),
+			Selected: event.ID != 0 && event.ID == activeID && (q.Occurrence == "" || q.Occurrence == strconv.FormatInt(event.Start.Unix(), 10)),
+			Status:   calendarStatus(event), StatusKey: calendarStatusKey(event), MailActivity: mailInvitation,
 		}
 		if event.CanEdit {
 			card.EditURL = calendarEventAction(q, event, "/edit")
@@ -453,6 +459,7 @@ func calendarDays(events []calendar.Event, q calendarQuery, visible calendarRang
 		for day := first; day.Before(last); day = day.AddDate(0, 0, 1) {
 			index := int(day.Sub(visible.Start) / (24 * time.Hour))
 			view := &days[index]
+			view.InvitationNeedsResponse = view.InvitationNeedsResponse || card.StatusKey == "needs-action"
 			segment := card
 			segment.ResizeStart = calendarCivil(start).Equal(day)
 			if event.AllDay {

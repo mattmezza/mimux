@@ -223,6 +223,7 @@
   }
 
   function hydrate(editorBaseline) {
+    document.title = root.querySelector("[data-calendar-invitations-title]") ? "Invitations — mimux" : "Calendar — mimux";
     for (const field of root.querySelectorAll("[data-calendar-zone]")) {
       const list = field.querySelector("[role=listbox]");
       if (list.id) continue;
@@ -329,7 +330,8 @@
     busy?.setAttribute("aria-busy", "true");
     requests.set(info.xhr, state);
     syncPageLeaveGuard();
-    const action = mutation || (info.target.id === "calendar-overlay" ? "Opening event" : "Loading calendar");
+    const action = mutation || (info.target.id === "calendar-overlay" ? "Opening event"
+      : info.elt?.id === "calendar-invitations-link" ? "Loading invitations" : "Loading calendar");
     if (mutation) renderActivity(state, action + "…");
     else state.timer = setTimeout(() => renderActivity(state, action + "…"), 140);
     state.slow = setTimeout(() => renderActivity(state, mutation ? action + "… Waiting for confirmation." : action + "… Still waiting for the server."), 2200);
@@ -372,12 +374,23 @@
     // comparing against the original values until a save succeeds.
     const baseline = xhr.status >= 400 && requestConfig?.elt === editor?.form ? editor?.baseline : undefined;
     hydrate(baseline);
+    if (requestConfig?.elt?.id === "calendar-invitations-link") {
+      root.querySelector("[data-calendar-invitations-title]")?.focus({ preventScroll: true });
+    } else if (requestConfig?.elt?.matches("[data-calendar-invitations-back]")) {
+      root.querySelector("#calendar-invitations-link")?.focus({ preventScroll: true });
+    }
     root.querySelector("[data-calendar-display-error]")?.focus({ preventScroll: true });
   });
   document.addEventListener("htmx:historyRestore", () => {
     lastScroll = null;
     markHistoryPosition();
     hydrate();
+  });
+  window.addEventListener("pageshow", (event) => {
+    // A response may have changed while the invitation activity was open.
+    if (event.persisted && ["/calendar", "/calendar/invitations"].includes(location.pathname) && !root.querySelector("[data-calendar-dialog]")) {
+      window.htmx?.ajax("GET", location.pathname + location.search, { target: "#calendar-body", swap: "outerHTML show:none" });
+    }
   });
 
   // HTMX writes its own state during a push or replace. Keep an index on each
@@ -432,7 +445,7 @@
     syncPageLeaveGuard();
     history.replaceState(history.state, "", link.href);
     if (lastTrigger?.isConnected) lastTrigger.focus({ preventScroll: true });
-    else root.querySelector(".calendar-toolbar a[aria-label]")?.focus({ preventScroll: true });
+    else root.querySelector("[data-calendar-invitations-title], .calendar-toolbar a[aria-label]")?.focus({ preventScroll: true });
   }
 
   root.addEventListener("click", (event) => {

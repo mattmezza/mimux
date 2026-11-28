@@ -29,11 +29,14 @@
   <button type="button" class="calendar-sidebar-backdrop" data-calendar-sidebar-toggle aria-label="Close calendar list" tabindex="-1"></button>
 
   <main id="main-content" class="calendar-main">
+    {{if $p.Invitations}}
+    {{template "calendar_invitation_page" .}}
+    {{else}}
     <h1 class="sr-only">Calendar</h1>
     {{template "calendar_toolbar" .}}
     {{if and $p.Error (not (or $p.Editor $p.Event $p.OverlayError $p.DisplayError))}}<p role="alert" class="calendar-feedback calendar-error">{{$p.Error}}</p>{{end}}
     {{if $p.Notice}}<p role="status" class="calendar-feedback">{{$p.Notice}}</p>{{end}}
-    {{template "calendar_invitations" .}}
+    {{template "calendar_invitation_banner" .}}
     <section aria-label="Schedule" class="calendar-schedule">
       <span class="calendar-gesture-hint calendar-edge-hint" data-calendar-edge-hint hidden aria-hidden="true"></span>
       {{if $p.TimedGrid}}
@@ -66,8 +69,9 @@
       </form>
     </dialog>
     {{end}}
+    {{end}}
   </main>
-  {{if $p.CanCreate}}
+  {{if and $p.CanCreate (not $p.Invitations)}}
     <a class="workspace-fab" href="{{$p.NewURL}}" hx-get="{{$p.NewURL}}" hx-target="#calendar-overlay" data-calendar-open aria-label="New event" title="New event">
       {{template "workspace_add_icon" .}}
     </a>
@@ -230,31 +234,6 @@
   {{template "calendar_timezone_field" (dict "Name" "secondary_timezone" "Value" . "Label" "Additional time zone" "Placeholder" "e.g. New York" "HiddenLabel" true)}}
   <button type="button" class="calendar-control calendar-icon" data-calendar-remove-zone aria-label="Remove time zone" title="Remove time zone">{{template "calendar_close_icon" .}}</button>
 </div>
-{{end}}
-
-{{define "calendar_invitations"}}
-{{$p := .Calendar}}
-{{if $p.Invitations}}
-<details class="calendar-invitations" {{if $p.OpenInvitations}}open{{end}}>
-  <summary>Invitations <span class="calendar-count">{{len $p.Invitations}}{{if $p.MoreInvitations}}+{{end}}</span>{{template "calendar_chevron_icon" .}}</summary>
-  <ul class="calendar-invitation-list">
-    {{range $p.Invitations}}
-    <li class="calendar-invitation">
-      <div class="calendar-invitation-meta">
-        <h2 class="font-medium text-zinc-100 [overflow-wrap:anywhere]">{{.Title}}</h2>
-        <p>{{.When}}</p>
-        <p class="text-xs text-zinc-400 [overflow-wrap:anywhere]">{{.Organizer}}</p>
-      </div>
-        <form action="{{.RespondURL}}" method="post" hx-post="{{.RespondURL}}" hx-target="#calendar-body" class="calendar-rsvp" data-calendar-mutation="Saving response" aria-label="Respond to {{.Title}}">
-          <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
-          {{template "calendar_rsvp_actions" (dict "Response" "" "ProviderSchedules" .ProviderSchedules "Note" .ResponseNote)}}
-        </form>
-        <a class="calendar-invitation-email calendar-text-action" href="{{.MailURL}}" hx-boost="false">View invitation email</a>
-    </li>
-    {{end}}
-  </ul>
-</details>
-{{end}}
 {{end}}
 
 {{define "calendar_chevron_icon"}}

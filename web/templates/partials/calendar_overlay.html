@@ -14,7 +14,7 @@
         {{end}}
         <a class="calendar-dialog-back" href="{{$p.BackURL}}" hx-get="{{$p.BackURL}}" hx-target="#calendar-body" data-calendar-back>
           <span class="calendar-mobile-only">
-            <span class="sr-only">Back to calendar</span>
+            <span class="sr-only">Back to {{if $p.Invitations}}invitations{{else}}calendar{{end}}</span>
             <svg class="size-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m15 18-6-6 6-6"/></svg>
           </span>
           <span class="calendar-desktop-only"><span class="sr-only">Close</span>{{template "calendar_close_icon" .}}</span>

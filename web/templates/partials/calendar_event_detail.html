@@ -20,10 +20,10 @@
     <h3 class="text-xl font-semibold text-zinc-100 [overflow-wrap:anywhere]">{{$e.Title}}</h3>
     <p class="text-sm text-zinc-300">{{$e.Time}}</p>
   </header>
-  {{if $e.Status}}<p class="text-sm font-medium text-indigo-300">{{$e.Status}}</p>{{end}}
-  {{if eq $e.ScheduleStatus "pending"}}<p class="text-xs text-zinc-400">Invitation delivery pending.</p>{{end}}
-  {{if eq $e.ScheduleStatus "failed"}}<p class="text-xs text-amber-300">Invitation delivery incomplete.</p>{{end}}
-  {{if eq $e.ScheduleStatus "uncertain"}}<p class="text-xs text-amber-300">The mail server may have accepted the invitation. Delivery could not be confirmed.</p>{{end}}
+  {{if $e.Status}}<p class="calendar-status-pill" data-calendar-rsvp="{{$e.StatusKey}}">{{template "calendar_status_icon" $e.StatusKey}} {{$e.Status}}</p>{{end}}
+  {{if eq $e.ScheduleStatus "pending"}}<p class="text-xs text-zinc-400">{{if $e.InvitationAttendee}}Reply queued.{{else}}Invitation delivery pending.{{end}}</p>{{end}}
+  {{if eq $e.ScheduleStatus "failed"}}<p class="text-xs text-amber-300">{{if $e.InvitationAttendee}}Reply delivery failed.{{else}}Invitation delivery incomplete.{{end}}</p>{{end}}
+  {{if eq $e.ScheduleStatus "uncertain"}}<p class="text-xs text-amber-300">The mail server may have accepted the {{if $e.InvitationAttendee}}reply{{else}}invitation{{end}}. Delivery could not be confirmed.</p>{{end}}
 
   {{if or $e.Location $e.Description}}
   <div class="calendar-detail-notes">

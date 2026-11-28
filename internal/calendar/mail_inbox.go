@@ -59,11 +59,23 @@ func (s *Service) PendingAutomationInvitations(ctx context.Context) ([]PendingIn
 }
 
 func (s *Service) pendingInvitations(ctx context.Context, limit int) ([]PendingInvitation, error) {
+	return s.queryPendingInvitations(ctx, true, limit)
+}
+
+// MailInvitations returns all indexed requests that still need a reply. The
+// workspace uses the index so viewing the list does not download mail bodies.
+func (s *Service) MailInvitations(ctx context.Context) ([]PendingInvitation, error) {
+	return s.queryPendingInvitations(ctx, false, -1)
+}
+
+func (s *Service) queryPendingInvitations(ctx context.Context, recentOnly bool, limit int) ([]PendingInvitation, error) {
 	rows, err := s.store.DB.QueryContext(ctx, `SELECT m.id,m.folder_id,i.title,i.organizer,i.starts,i.ends,i.all_day,
-		i.account,i.attendee,i.uid,i.recurrence_id
+		i.account,i.attendee,i.uid,i.recurrence_id,COALESCE(src.id,?)
 		FROM calendar_mail i JOIN messages m ON m.id=i.message_id
-		WHERE i.state='pending' AND i.ends >= unixepoch()-86400
-		ORDER BY i.starts,i.message_id LIMIT ?`, limit)
+		LEFT JOIN calendar_defaults d ON d.account=i.account
+		LEFT JOIN calendar_sources src ON src.id=d.calendar_id AND src.writable=1
+		WHERE i.state='pending' AND (NOT ? OR i.ends >= unixepoch()-86400)
+		ORDER BY i.starts,i.message_id LIMIT ?`, LocalID, recentOnly, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -73,10 +85,12 @@ func (s *Service) pendingInvitations(ctx context.Context, limit int) ([]PendingI
 		var inv PendingInvitation
 		var start, end int64
 		if err := rows.Scan(&inv.MessageID, &inv.FolderID, &inv.Title, &inv.Organizer, &start, &end, &inv.AllDay,
-			&inv.account, &inv.attendee, &inv.key.uid, &inv.key.recurrence); err != nil {
+			&inv.account, &inv.attendee, &inv.key.uid, &inv.key.recurrence, &inv.CalendarID); err != nil {
 			return nil, err
 		}
 		inv.Start, inv.End = time.Unix(start, 0).UTC(), time.Unix(end, 0).UTC()
+		inv.Event.MessageID, inv.MailAccount, inv.InvitationAttendee = inv.MessageID, inv.account, inv.attendee
+		inv.UID, inv.RecurrenceID, inv.Response = inv.key.uid, inv.key.recurrence, "needs-action"
 		invitations = append(invitations, inv)
 	}
 	return invitations, rows.Err()

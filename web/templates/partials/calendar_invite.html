@@ -33,7 +33,7 @@
 {{define "calendar_invite_header"}}
 <header class="mail-invite-header">
   <h1 id="mail-invite-heading">Invitation</h1>
-  <a href="{{.BackURL}}" data-mail-invite-close class="mail-invite-close" aria-label="Back to email">
+  <a href="{{.BackURL}}" data-mail-invite-close class="mail-invite-close" aria-label="{{.BackLabel}}">
     <span class="mail-invite-back-icon">{{template "ui_icon" (dict "Name" "arrow-left" "Class" "size-5")}}</span>
     <span class="mail-invite-x">{{template "ui_icon" (dict "Name" "x-mark" "Class" "size-5")}}</span>
   </a>
@@ -88,7 +88,7 @@
       <section class="mail-invite-action-group" aria-labelledby="mail-invite-respond-title">
         <h3 id="mail-invite-respond-title">Your response</h3>
         <p class="mail-invite-meta">Reply as {{.ReplyAs}}{{if .Calendar}} · <span class="inline-flex items-center gap-1"><span class="calendar-picker-dot" data-calendar-color="{{.CalendarColor}}" aria-hidden="true"></span>{{.Calendar}}</span>{{end}}</p>
-        <form method="post" action="/messages/{{.MsgID}}/rsvp" hx-post="/messages/{{.MsgID}}/rsvp"
+        <form method="post" action="{{.RSVPAction}}" hx-post="{{.RSVPAction}}"
               hx-target="closest [data-mail-invite-content]" hx-swap="innerHTML show:none"
               hx-disabled-elt="find fieldset" hx-sync="closest [data-mail-invite-content]:drop">
           <input type="hidden" name="csrf_token" value="{{.CSRF}}">
@@ -253,8 +253,8 @@
     <h2 id="invite-copy-title">Save without replying</h2>
     {{template "calendar_invite_sheet_back" .}}
   </header>
-  <form method="post" action="/messages/{{.MsgID}}/calendar-copy"
-        hx-post="/messages/{{.MsgID}}/calendar-copy" hx-target="closest [data-mail-invite-content]"
+  <form method="post" action="{{.CopyAction}}"
+        hx-post="{{.CopyAction}}" hx-target="closest [data-mail-invite-content]"
         hx-swap="innerHTML show:none" hx-disabled-elt="find fieldset" hx-sync="closest [data-mail-invite-content]:drop">
     <input type="hidden" name="csrf_token" value="{{.CSRF}}">
     <fieldset class="mail-invite-sheet-body mail-invite-copy-fields">
@@ -277,8 +277,8 @@
     <h2 id="invite-forward-title">Forward invitation</h2>
     {{template "calendar_invite_sheet_back" .}}
   </header>
-  <form method="post" action="/messages/{{.MsgID}}/invite/forward" data-mail-invite-forward
-        hx-post="/messages/{{.MsgID}}/invite/forward" hx-target="find fieldset"
+  <form method="post" action="{{.ForwardAction}}" data-mail-invite-forward
+        hx-post="{{.ForwardAction}}" hx-target="find fieldset"
         hx-swap="outerHTML show:none" hx-disabled-elt="find fieldset" hx-sync="this:drop">
     <input type="hidden" name="csrf_token" value="{{.CSRF}}">
     {{template "calendar_invite_forward_fields" .}}
