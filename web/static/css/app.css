@@ -475,6 +475,13 @@ body.mimux-syncing #list-syncing { display: flex; }
 .workspace-field:focus { outline: none; }
 .workspace-field::placeholder { color: var(--color-zinc-500); }
 
+textarea[data-autogrow] {
+  field-sizing: content;
+  min-block-size: 4rem;
+  max-block-size: 18rem;
+  resize: none;
+}
+
 .workspace-search-input {
   flex: 1;
   min-width: 0;

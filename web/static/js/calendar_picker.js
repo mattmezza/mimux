@@ -42,13 +42,25 @@
       active = Math.max(0, Math.min(index, items.length - 1));
       items[active].dataset.active = "";
       toggle.setAttribute("aria-activedescendant", items[active].id);
-      items[active].scrollIntoView({ block: "nearest" });
+      const item = items[active];
+      const top = item.offsetTop;
+      const bottom = top + item.offsetHeight;
+      if (top < list.scrollTop) list.scrollTop = top;
+      else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
     }
 
     function setOpen(open, index = select.selectedIndex) {
       list.hidden = !open;
       toggle.setAttribute("aria-expanded", String(open));
       if (open) {
+        const button = toggle.getBoundingClientRect();
+        const scroller = picker.closest(".calendar-dialog-content, #message-pane");
+        const bounds = scroller?.getBoundingClientRect();
+        const below = Math.min(window.innerHeight, bounds?.bottom ?? window.innerHeight) - button.bottom;
+        const above = button.top - Math.max(0, bounds?.top ?? 0);
+        const openUp = below < Math.min(list.scrollHeight + 8, 170) && above > below;
+        list.toggleAttribute("data-open-up", openUp);
+        list.style.setProperty("--calendar-picker-room", `${Math.max(44, (openUp ? above : below) - 8)}px`);
         if (currentPicker?.element !== picker) {
           currentPicker?.close();
           currentPicker = { element: picker, close: () => setOpen(false) };
