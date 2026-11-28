@@ -285,7 +285,11 @@ func (s *Server) invitationConflicts(r *http.Request, q calendarQuery, invite ma
 	for _, event := range events {
 		if event.ID != existingID && event.UID != invite.UID && !event.Cancelled && event.Response != "declined" {
 			source := sources[event.CalendarID]
-			conflicts = append(conflicts, inviteConflict{Title: event.Title, When: invitationEventTime(event, loc),
+			title := strings.TrimSpace(event.Title)
+			if title == "" {
+				title = "Untitled event"
+			}
+			conflicts = append(conflicts, inviteConflict{Title: title, When: invitationEventTime(event, loc),
 				Location: event.Location, Calendar: source.Name, URL: invitationCalendarURL(q, event), Color: source.Color})
 		}
 	}

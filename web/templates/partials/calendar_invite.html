@@ -6,7 +6,7 @@
     <div class="rounded-t-lg px-3 py-1.5 text-xs font-medium {{if .Cancelled}}bg-red-500/10 text-red-400{{else}}bg-amber-500/10 text-amber-300{{end}}">
       {{.StatusStrip}}
       {{if .NewerURL}}
-      <a href="{{.NewerURL}}" hx-get="{{.NewerFragment}}" hx-target="#reading-pane" hx-swap="innerHTML settle:150ms"
+      <a href="{{.NewerURL}}" hx-get="{{.NewerFragment}}" hx-target="#reading-pane" hx-swap="innerHTML settle:150ms" hx-push-url="{{.NewerURL}}"
          class="ml-2 inline-flex min-h-8 items-center font-semibold underline">Open latest</a>
       {{end}}
     </div>
