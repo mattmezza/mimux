@@ -85,7 +85,8 @@
     }
     if (!timeline) return;
     const now = root.querySelector(".calendar-now");
-    const hour = now ? Math.max(0, Number(now.dataset.calendarMinute) / 60 - 1) : 8;
+    const focusedOnToday = now?.parentElement.dataset.calendarSlotDate === body.dataset.calendarDate;
+    const hour = focusedOnToday ? Math.max(0, Number(now.dataset.calendarMinute) / 60 - 1) : 8;
     area.scrollTop = (height || 0) * hour;
     if (!desktop.matches) {
       const headings = [...timeline.querySelectorAll("[data-calendar-day-heading]")];
