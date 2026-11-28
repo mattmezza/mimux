@@ -23,19 +23,7 @@
       <div data-calendar-timed>
         {{template "calendar_timezone_field" (dict "Name" "timezone" "Value" $e.TimeZone "Label" "Time zone" "Placeholder" $p.TimeZone)}}
       </div>
-      {{if $e.Editing}}
-      {{range $p.Sources}}{{if eq .ID $e.CalendarID}}
-        <div class="calendar-edit-source">
-          <span>Calendar</span><strong>{{.Name}}</strong>
-        </div>
-      {{end}}{{end}}
-      {{else}}
-      <label class="calendar-field">Calendar
-        <select name="calendar" required>
-          {{range $p.Sources}}{{if .Writable}}<option value="{{.ID}}" {{if eq .ID $e.CalendarID}}selected{{end}}>{{.Name}}</option>{{end}}{{end}}
-        </select>
-      </label>
-      {{end}}
+      {{template "calendar_picker" $p}}
     </div>
     <label class="calendar-field">Location<input name="location" value="{{$e.Location}}" placeholder="Add a place or meeting link"></label>
     <label class="calendar-field">Description<textarea name="description" rows="3" placeholder="Add notes for this event">{{$e.Description}}</textarea></label>

@@ -1,0 +1,31 @@
+{{define "calendar_picker"}}
+{{$id := .Editor.CalendarID}}
+{{if .Editor.Editing}}
+  {{range .Sources}}{{if eq .ID $id}}
+  <div class="calendar-edit-source">
+    <span>Calendar</span>
+    <strong class="calendar-picker-choice">
+      <span class="calendar-picker-dot" data-calendar-color="{{.Color}}" aria-hidden="true"></span>
+      <span>{{.Name}}</span>
+    </strong>
+  </div>
+  {{end}}{{end}}
+{{else}}
+  <div class="calendar-field calendar-picker" data-calendar-picker>
+    <label for="calendar-picker-select" id="calendar-picker-label">Calendar</label>
+    <select class="workspace-field" id="calendar-picker-select" name="calendar" required>
+      {{range .Sources}}{{if .Writable}}<option value="{{.ID}}" data-calendar-color="{{.Color}}" {{if eq .ID $id}}selected{{end}}>{{.Name}}</option>{{end}}{{end}}
+    </select>
+    <button class="workspace-field calendar-picker-toggle" id="calendar-picker-toggle" type="button" role="combobox"
+      aria-labelledby="calendar-picker-label" aria-describedby="calendar-picker-value"
+      aria-expanded="false" aria-controls="calendar-picker-list" hidden>
+      <span class="calendar-picker-choice">
+        <span class="calendar-picker-dot" aria-hidden="true"></span>
+        <span id="calendar-picker-value"></span>
+      </span>
+      {{template "calendar_chevron_icon" .}}
+    </button>
+    <ul class="calendar-picker-list" id="calendar-picker-list" role="listbox" aria-labelledby="calendar-picker-label" hidden></ul>
+  </div>
+{{end}}
+{{end}}

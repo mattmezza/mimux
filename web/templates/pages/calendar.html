@@ -1,7 +1,9 @@
 {{define "title"}}Calendar — mimux{{end}}
 {{define "content"}}
 <link rel="stylesheet" href="/static/css/calendar.css">
+<link rel="stylesheet" href="/static/css/calendar_picker.css">
 <script defer src="/static/js/calendar.js"></script>
+<script defer src="/static/js/calendar_picker.js"></script>
 <div class="calendar-shell" data-calendar-workspace hx-history-elt hx-history="false">
   {{template "workspace_nav" .}}
   <div class="calendar-network" data-calendar-network hidden role="status" aria-live="polite">
