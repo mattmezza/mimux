@@ -216,8 +216,13 @@ func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf strin
 	if v.ShowButtons {
 		v.ReplyAs = attendee.Email
 		if v.ProviderSchedules {
-			mailto := url.URL{Scheme: "mailto", Opaque: ev.Organizer.Email, RawQuery: url.Values{"subject": {mail.PrefixSubject("reply", msg.Subject)}}.Encode()}
-			v.EmailOrganizerURL = "/compose?" + url.Values{"mailto": {mailto.String()}}.Encode()
+			// Keep the receiving mailbox and mail thread, but direct the note
+			// to the organizer rather than the provider's notification address.
+			subject := url.Values{"subject": {mail.PrefixSubject("reply", msg.Subject)}}.Encode()
+			mailto := url.URL{Scheme: "mailto", Opaque: url.PathEscape(ev.Organizer.Email), RawQuery: strings.ReplaceAll(subject, "+", "%20")}
+			v.EmailOrganizerURL = "/compose?" + url.Values{
+				"reply": {strconv.FormatInt(msg.ID, 10)}, "mailto": {mailto.String()},
+			}.Encode()
 		}
 		source := sourcesByID[matching.CalendarID]
 		if source.ID == 0 {
