@@ -1,13 +1,24 @@
 {{define "calendar_timeline"}}
 {{$p := .Calendar}}
 <div class="calendar-scroll" data-calendar-scroll data-calendar-columns="{{$p.ColumnCount}}">
-  <div class="calendar-timeline" style="--calendar-columns:{{$p.ColumnCount}};--calendar-zone-columns:{{len $p.SecondaryZones}};--calendar-grid-height:{{$p.WeekHeight}}px;--calendar-hour-height:{{$p.HourPixels}}px"
+  <div class="calendar-timeline" style="--calendar-columns:{{$p.ColumnCount}};--calendar-secondary-count:{{len $p.SecondaryZones}};--calendar-grid-height:{{$p.WeekHeight}}px;--calendar-hour-height:{{$p.HourPixels}}px"
+    {{if $p.Display.SecondaryZonesPinned}}data-calendar-zones-pinned{{end}}
     data-calendar-timeline data-calendar-density="{{$p.SlotMinutes}}" data-calendar-first-hour="{{$p.FirstHour}}">
     <div class="calendar-timeline-header">
       <div class="calendar-timeline-row calendar-week-head">
         <div class="calendar-corner calendar-time-zone-columns">
-          <span title="{{$p.TimeZone}}">{{$p.PrimaryZoneLabel}}</span>
-          {{range $p.SecondaryZones}}<span title="{{.ID}}" aria-label="{{.Label}}">{{.ShortLabel}}</span>{{end}}
+          {{if $p.SecondaryZones}}
+          <form action="{{$p.ZoneVisibilityURL}}" method="post" hx-post="{{$p.ZoneVisibilityURL}}" hx-swap="none" hx-push-url="false"
+            data-calendar-zone-pin data-calendar-mutation="Saving time zone display">
+            <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+            <input type="hidden" name="pinned" value="{{if $p.Display.SecondaryZonesPinned}}0{{else}}1{{end}}">
+            <button type="submit" class="calendar-zone-toggle" data-calendar-zone-toggle aria-pressed="false"
+              aria-label="Additional time zones (primary: {{$p.TimeZone}})" title="Show additional time zones">
+              <span>{{$p.PrimaryZoneLabel}}</span>{{template "calendar_chevron_icon" .}}
+            </button>
+          </form>
+          {{else}}<span title="{{$p.TimeZone}}">{{$p.PrimaryZoneLabel}}</span>{{end}}
+          {{range $p.SecondaryZones}}<span class="calendar-secondary-time" title="{{.ID}}" aria-label="{{.Label}}">{{.ShortLabel}}</span>{{end}}
         </div>
         {{range $p.Days}}
         <a class="calendar-day-heading" href="{{.DayURL}}" hx-sync="#calendar-body:replace" data-calendar-day-heading="{{.DateKey}}" title="{{.Label}}" {{if .Today}}aria-current="date"{{end}}>
@@ -30,7 +41,7 @@
         {{range $p.HourRows}}
         <div class="calendar-hour calendar-time-zone-columns">
           <span>{{.Label}}</span>
-          {{range .Secondary}}<span>{{.}}</span>{{end}}
+          {{range .Secondary}}<span class="calendar-secondary-time">{{.}}</span>{{end}}
         </div>
         {{end}}
       </div>
@@ -62,7 +73,7 @@
   <div class="{{if $p.YearGrid}}calendar-year{{else}}calendar-months{{end}}" data-calendar-event-list>
     {{range $p.Months}}
     <section class="calendar-month" aria-label="{{.Title}}">
-      {{if $p.YearGrid}}<h2><a href="{{.URL}}" hx-sync="#calendar-body:replace">{{.Title}}</a></h2>{{end}}
+      {{if $p.YearGrid}}<h2><a href="{{.URL}}" hx-sync="#calendar-body:replace" aria-label="{{.Title}}"><span class="calendar-desktop-only">{{.Title}}</span><span class="calendar-mobile-only">{{.CompactTitle}}</span></a></h2>{{end}}
       <div class="calendar-month-week calendar-month-days" aria-hidden="true">
         <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
       </div>
@@ -102,13 +113,13 @@
       <svg class="size-6" fill="none" stroke="currentColor" stroke-width="1.55" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 3v4m10-4v4M4 9h16m-14-4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm3 9h6"/></svg>
     </div>
     <h2>{{$p.EmptyMessage}}</h2>
-    {{if $p.CanCreate}}<a class="calendar-control" href="{{$p.NewURL}}" hx-get="{{$p.NewURL}}" hx-target="#calendar-overlay" data-calendar-open>New event</a>{{end}}
+    {{if $p.CanCreate}}<a class="calendar-control calendar-new" href="{{$p.NewURL}}" hx-get="{{$p.NewURL}}" hx-target="#calendar-overlay" data-calendar-open>New event</a>{{end}}
   </div>
   {{else}}
   {{range $p.Days}}
     {{if .Agenda}}
     <section class="calendar-agenda-group">
-      <h2 class="calendar-agenda-day">{{if .Today}}Today · {{end}}{{.Label}}</h2>
+      <h2 class="calendar-agenda-day">{{if .Today}}Today · {{end}}<span class="calendar-desktop-only">{{.Label}}</span><span class="calendar-mobile-only">{{.CompactLabel}}</span></h2>
       <ul>
         {{range .Agenda}}
         <li class="calendar-agenda-item" data-calendar-color="{{.Color}}">

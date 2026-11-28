@@ -5,16 +5,16 @@
   <aside class="calendar-sources" id="calendar-sources" aria-label="Calendars">
     <div class="calendar-source-heading">
       <h2 class="font-semibold text-zinc-100">Calendars</h2>
-      <button type="button" class="calendar-control calendar-icon calendar-mobile-only" data-calendar-sidebar-toggle aria-label="Close calendar list">
-        {{template "calendar_close_icon" .}}
-      </button>
+      <a href="/settings/calendar" hx-boost="false" class="calendar-source-settings" aria-label="Manage calendars" title="Manage calendars">
+        {{template "settings_icon" .}}
+      </a>
     </div>
-    <form action="/calendar" method="get" hx-sync="#calendar-body:replace" data-calendar-source-form>
+    <form action="/calendar" method="get" hx-sync="#calendar-body:replace" hx-trigger="submit, change" data-calendar-source-form>
       {{template "calendar_query_fields" (dict "Query" $p.Query "Skip" "source")}}
       <input type="hidden" name="filter" value="1">
       {{range $p.Sources}}
       <label class="calendar-source">
-        <input type="checkbox" name="source" value="{{.ID}}" {{if .Checked}}checked{{end}}>
+        <input type="checkbox" id="calendar-source-{{.ID}}" name="source" value="{{.ID}}" {{if .Checked}}checked{{end}}>
         <span class="calendar-source-dot" data-calendar-color="{{.Color}}" aria-hidden="true"></span>
         <span class="min-w-0 [overflow-wrap:anywhere]">
           {{.Name}}
@@ -23,9 +23,8 @@
         </span>
       </label>
       {{end}}
-      {{if $p.Sources}}<button type="submit" class="calendar-control calendar-source-apply">Apply</button>{{end}}
+      {{if $p.Sources}}<noscript><button type="submit" class="calendar-control">Apply</button></noscript>{{end}}
     </form>
-    <a href="/settings/calendar" hx-boost="false" class="calendar-source-link">Manage calendars</a>
   </aside>
   <button type="button" class="calendar-sidebar-backdrop" data-calendar-sidebar-toggle aria-label="Close calendar list" tabindex="-1"></button>
 
@@ -45,6 +44,11 @@
       {{end}}
     </section>
   </main>
+  {{if $p.CanCreate}}
+    <a class="workspace-fab" href="{{$p.NewURL}}" hx-get="{{$p.NewURL}}" hx-target="#calendar-overlay" data-calendar-open aria-label="New event" title="New event">
+      {{template "workspace_add_icon" .}}
+    </a>
+  {{end}}
   {{template "calendar_overlay" .}}
 </div>
 {{end}}
@@ -69,24 +73,27 @@
 {{$p := .Calendar}}
 <div class="calendar-toolbar">
   <div class="calendar-period">
-    <div class="calendar-actions" role="group" aria-label="Calendar navigation">
-      <a class="calendar-control calendar-icon" href="{{$p.PreviousURL}}" hx-sync="#calendar-body:replace" aria-label="{{$p.PreviousLabel}}" title="{{$p.PreviousLabel}}">
-        <svg class="size-4" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </a>
-      <a class="calendar-control" href="{{$p.TodayURL}}" hx-sync="#calendar-body:replace">Today</a>
-      <a class="calendar-control calendar-icon" href="{{$p.NextURL}}" hx-sync="#calendar-body:replace" aria-label="{{$p.NextLabel}}" title="{{$p.NextLabel}}">
-        <svg class="size-4" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </a>
-    </div>
     <details class="calendar-popover calendar-date-popover" data-calendar-menu>
-      <summary class="calendar-period-title" aria-label="Jump to date, {{$p.Title}}">{{$p.Title}}{{template "calendar_chevron_icon" .}}</summary>
+      <summary class="calendar-period-title" aria-label="Jump to date, {{$p.Title}}">
+        <span class="calendar-desktop-only">{{$p.Title}}</span><span class="calendar-mobile-only">{{$p.CompactTitle}}</span>
+        {{template "calendar_chevron_icon" .}}
+      </summary>
       <form action="/calendar" method="get" class="calendar-popover-menu" hx-sync="#calendar-body:replace">
         {{template "calendar_query_fields" (dict "Query" $p.Query "Skip" "date")}}
         <label class="calendar-field">Jump to date<input type="date" name="date" required value="{{$p.Query.Date.Format "2006-01-02"}}"></label>
         <button type="submit" class="calendar-control mt-2">Go to date</button>
       </form>
     </details>
+    <div class="calendar-step" role="group" aria-label="Calendar navigation">
+      <a class="calendar-control calendar-icon" id="calendar-previous" href="{{$p.PreviousURL}}" hx-sync="#calendar-body:replace" aria-label="{{$p.PreviousLabel}}" aria-keyshortcuts="ArrowLeft" title="{{$p.PreviousLabel}}">
+        <svg class="size-4" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </a>
+      <a class="calendar-control calendar-icon" id="calendar-next" href="{{$p.NextURL}}" hx-sync="#calendar-body:replace" aria-label="{{$p.NextLabel}}" aria-keyshortcuts="ArrowRight" title="{{$p.NextLabel}}">
+        <svg class="size-4" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </a>
+    </div>
   </div>
+  <a class="calendar-control calendar-today" href="{{$p.TodayURL}}" hx-sync="#calendar-body:replace">Today</a>
   <div class="calendar-tools">
     <details class="calendar-popover" data-calendar-menu>
       <summary class="calendar-control" aria-label="Calendar view">
@@ -100,14 +107,14 @@
       </nav>
     </details>
     <details class="calendar-popover" id="calendar-display" data-calendar-menu {{if $p.DisplayError}}open{{end}}>
-      <summary class="calendar-control" aria-label="Calendar display" title="Calendar display">
+      <summary class="calendar-control calendar-display-control" aria-label="Calendar display" title="Calendar display">
         <svg class="size-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 5h18M3 12h18M3 19h18M7 3v4m10 3v4m-7 3v4"/></svg>
         <span class="calendar-display-word">Display</span>
       </summary>
       {{template "calendar_display" .}}
     </details>
     {{if $p.CanCreate}}
-      <a class="calendar-control calendar-primary" href="{{$p.NewURL}}" hx-get="{{$p.NewURL}}" hx-target="#calendar-overlay" data-calendar-open>
+      <a class="calendar-control calendar-primary calendar-new" href="{{$p.NewURL}}" hx-get="{{$p.NewURL}}" hx-target="#calendar-overlay" data-calendar-open>
         <svg class="size-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>
         New event
       </a>

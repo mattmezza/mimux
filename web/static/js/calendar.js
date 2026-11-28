@@ -9,6 +9,7 @@
   let lastTrigger;
   let lastScroll;
   let nextZoneListID = 0;
+  let showMobileZones = false;
 
   const getBody = () => root.querySelector("#calendar-body");
   const isWorkspaceTarget = (target) => target?.id === "calendar-body" || target?.id === "calendar-overlay";
@@ -27,6 +28,19 @@
     toggle?.setAttribute("aria-expanded", String(open));
     toggle?.setAttribute("aria-label", open ? "Hide calendars" : "Show calendars");
     if (toggle) toggle.title = open ? "Hide calendars" : "Show calendars";
+  }
+
+  function syncZoneVisibility() {
+    const toggle = root.querySelector("[data-calendar-zone-toggle]");
+    if (!toggle) return;
+    const timeline = toggle.closest("[data-calendar-timeline]");
+    const pending = timeline.dataset.calendarZonesPending;
+    const pinned = pending === undefined ? timeline.hasAttribute("data-calendar-zones-pinned") : pending === "1";
+    timeline.toggleAttribute("data-calendar-zones-mobile", !desktop.matches && showMobileZones);
+    toggle.setAttribute("aria-pressed", String(desktop.matches ? pinned : showMobileZones));
+    toggle.title = desktop.matches
+      ? pinned ? "Unpin additional time zones" : "Pin additional time zones"
+      : showMobileZones ? "Hide additional time zones" : "Show additional time zones";
   }
 
   function setTimedFields(form) {
@@ -109,6 +123,7 @@
     }
     const secondary = root.querySelector("[data-calendar-secondary]");
     if (secondary) updateZoneButtons(secondary);
+    syncZoneVisibility();
     prepareSchedule();
     prepareDialog();
     syncSidebarToggle();
@@ -117,7 +132,11 @@
   root.dataset.calendarEnhanced = "1";
   try { root.dataset.calendarSidebar = localStorage.getItem("mimux.calendarSidebar") || "open"; }
   catch { root.dataset.calendarSidebar = "open"; }
-  desktop.addEventListener("change", syncSidebarToggle);
+  desktop.addEventListener("change", () => {
+    showMobileZones = false;
+    syncZoneVisibility();
+    syncSidebarToggle();
+  });
   hydrate();
   if (location.hash === "#calendar-display") {
     const display = root.querySelector("#calendar-display");
@@ -138,6 +157,16 @@
     requests.delete(info.xhr);
     clearTimeout(state.timer);
     clearTimeout(state.slow);
+    if (state.pin) {
+      const timeline = state.pin.closest("[data-calendar-timeline]");
+      if (info.xhr.status === 204) {
+        timeline.toggleAttribute("data-calendar-zones-pinned", state.pin.elements.pinned.value === "1");
+        state.pin.elements.pinned.value = timeline.hasAttribute("data-calendar-zones-pinned") ? "0" : "1";
+      }
+      delete timeline.dataset.calendarZonesPending;
+      syncZoneVisibility();
+    }
+    if (message) resetSources(state.sourceForm);
     for (const button of state.buttons) button.disabled = false;
     if (![...requests.values()].some(req => req.busy === state.busy)) state.busy?.removeAttribute("aria-busy");
     const active = [...requests.values()].some(req => req.indicator === state.indicator);
@@ -147,21 +176,36 @@
     }
   }
 
+  function resetSources(form) {
+    if (!form) return;
+    for (const input of form.querySelectorAll("input[type=checkbox]")) input.checked = input.defaultChecked;
+  }
+
   document.addEventListener("htmx:beforeRequest", (event) => {
     const info = event.detail;
     if (!isWorkspaceTarget(info.target)) return;
+    const sourceForm = info.elt?.closest("[data-calendar-source-form]");
     if ([...requests.values()].some(state => state.mutation)) {
+      resetSources(sourceForm);
       event.preventDefault();
       return;
     }
     const form = info.elt?.closest("[data-calendar-mutation]");
     const mutation = form?.dataset.calendarMutation;
-    for (const xhr of requests.keys()) xhr.abort();
+    for (const [xhr, active] of requests) {
+      if (active.sourceForm !== sourceForm) resetSources(active.sourceForm);
+      xhr.abort();
+    }
     const dialog = root.querySelector("[data-calendar-dialog]");
     const indicator = dialog?.querySelector("[data-calendar-modal-network]") || root.querySelector("[data-calendar-network]");
     const busy = form || info.target;
     const buttons = form ? [...form.querySelectorAll("button[type=submit]:enabled")] : [];
-    const state = { indicator, busy, buttons, mutation };
+    const pin = form?.matches("[data-calendar-zone-pin]") ? form : null;
+    const state = { indicator, busy, buttons, mutation, pin, sourceForm };
+    if (pin) {
+      pin.closest("[data-calendar-timeline]").dataset.calendarZonesPending = pin.elements.pinned.value;
+      syncZoneVisibility();
+    }
     for (const button of buttons) button.disabled = true;
     busy?.setAttribute("aria-busy", "true");
     requests.set(info.xhr, state);
@@ -182,11 +226,12 @@
   });
   document.addEventListener("htmx:afterRequest", (event) => {
     const info = event.detail;
-    if (info.failed && info.xhr.status && info.xhr.getResponseHeader("X-Workspace-Swap") !== "true") {
+    if (!info.xhr.status) return;
+    if (requests.get(info.xhr)?.pin && info.xhr.status !== 204) {
+      finish(info, "Couldn’t save time zone display. Try again.");
+    } else if (info.failed && info.xhr.getResponseHeader("X-Workspace-Swap") !== "true") {
       finish(info, "Couldn’t load the calendar. Try again.");
-    } else if (info.xhr.status) {
-      finish(info);
-    }
+    } else finish(info);
   });
   function connectionError(info, message) {
     finish(info, requests.get(info?.xhr)?.mutation
@@ -198,7 +243,7 @@
   document.addEventListener("htmx:sendAbort", (event) => finish(event.detail));
   document.addEventListener("htmx:afterSwap", (event) => {
     if (!isWorkspaceTarget(event.detail.target)) return;
-    setSidebarAfterNavigation();
+    if (!event.detail.requestConfig?.elt?.matches("[data-calendar-source-form]")) setSidebarAfterNavigation();
     hydrate();
     root.querySelector("[data-calendar-display-error]")?.focus({ preventScroll: true });
   });
@@ -230,9 +275,15 @@
       const open = desktop.matches ? root.dataset.calendarSidebar !== "closed" : root.dataset.calendarMobileSidebar === "open";
       setSidebar(!open);
       if (!desktop.matches) {
-        const focus = open ? root.querySelector("header [data-calendar-sidebar-toggle]") : root.querySelector(".calendar-source-heading button");
+        const focus = open ? root.querySelector("header [data-calendar-sidebar-toggle]") : root.querySelector(".calendar-source-settings");
         focus?.focus();
       }
+      return;
+    }
+    if (!desktop.matches && event.target.closest("[data-calendar-zone-toggle]")) {
+      event.preventDefault();
+      showMobileZones = !showMobileZones;
+      syncZoneVisibility();
       return;
     }
     const back = event.target.closest("[data-calendar-back]");
@@ -401,6 +452,17 @@
       return;
     }
     if (root.querySelector("dialog[open]") || event.target.closest?.("input, textarea, select, [contenteditable], #compose-root")) return;
+    if (desktop.matches && !menu && !event.shiftKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+      const link = root.querySelector(event.key === "ArrowLeft" ? "#calendar-previous" : "#calendar-next");
+      if (!link) return;
+      if (!event.repeat) {
+        if (window.htmx) window.htmx.ajax("GET", link.getAttribute("href"), { source: link, target: "#calendar-body" }).catch(() => {});
+        else link.click();
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     const keys = window.SM_KEYBINDINGS || {};
     const delta = event.key === (keys.next || "j") ? 1 : event.key === (keys.previous || "k") ? -1 : 0;
     if (!delta) return;
