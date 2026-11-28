@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/emersion/go-ical"
+
 	"github.com/mattmezza/mimux/internal/config"
 	"github.com/mattmezza/mimux/internal/mail"
 	"github.com/mattmezza/mimux/internal/store"
@@ -17,6 +19,80 @@ import (
 type capturedMeetingMail struct {
 	account, from, method, data string
 	to                          []string
+}
+
+func TestRSVPIncludesNoteWithoutChangingCalendarDescription(t *testing.T) {
+	ctx := t.Context()
+	m := &calendarTestMail{data: map[int64]string{5: meetingRequest}}
+	s := newCalendarTest(t, m)
+	msg := &store.Message{ID: 5, Account: "work", FromAddress: "host@example.net"}
+	note := "Thanks, I can’t join.\nI’ll review the notes."
+	ev, err := s.RespondToMessageWithNote(ctx, msg, "declined", note)
+	if err != nil || ev.Response != "declined" || ev.Description != "" {
+		t.Fatalf("response = %+v, %v", ev, err)
+	}
+	if work, err := s.dispatch(ctx); !work || err != nil {
+		t.Fatalf("dispatch = %t, %v", work, err)
+	}
+	if _, err := s.RespondToMessageWithNote(ctx, msg, "declined", note); err != nil {
+		t.Fatal(err)
+	}
+	if work, err := s.dispatch(ctx); work || err != nil || len(m.sent) != 1 {
+		t.Fatalf("repeat reply = %t, %v, sent %d", work, err, len(m.sent))
+	}
+	reply, err := parseCalendar([]byte(m.sent[0].data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := field(eventComponent(reply, ev.UID, "").Props, ical.PropComment); got != note {
+		t.Fatalf("reply comment = %q", got)
+	}
+}
+
+func TestInviteHistorySurvivesWorkerProcessingNewestFirst(t *testing.T) {
+	ctx := t.Context()
+	m := &calendarTestMail{data: map[int64]string{}}
+	s := newCalendarTest(t, m)
+	st := s.store
+	folder, err := st.UpsertFolder("work", "Inbox", "inbox", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := time.Date(2026, 11, 27, 12, 30, 0, 0, time.UTC)
+	update := strings.NewReplacer("SEQUENCE:0", "SEQUENCE:1", "20261127T123000Z", "20261127T160000Z",
+		"20261127T130000Z", "20261127T163000Z").Replace(meetingRequest)
+	index := func(uid uint32, payload string) *store.Message {
+		t.Helper()
+		if err := st.UpsertMessage(&store.Message{Account: "work", FolderID: folder, UID: uid,
+			FromAddress: "host@example.net", Date: time.Now(), StructureUnknown: true}); err != nil {
+			t.Fatal(err)
+		}
+		msg, err := st.MessageByFolderUID(folder, uid)
+		if err != nil || msg == nil {
+			t.Fatalf("message = %+v, %v", msg, err)
+		}
+		m.data[msg.ID] = payload
+		if err := st.SetMessageStructure(folder, uid, false, "", true); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.processCalendarMail(ctx, msg.ID); err != nil {
+			t.Fatal(err)
+		}
+		return msg
+	}
+	newer := index(2, update)
+	older := index(1, meetingRequest)
+	history, err := s.MessageInvitationHistory(ctx, newer)
+	if err != nil || !history.Previous.Start.Equal(first) || history.NewerID != 0 {
+		t.Fatalf("history = %+v, %v", history, err)
+	}
+	stale, err := s.MessageInvitationHistory(ctx, older)
+	if err != nil || stale.NewerID != newer.ID || stale.NewerFolderID != folder {
+		t.Fatalf("superseded version = %+v, %v", stale, err)
+	}
+	if _, err := s.RespondToMessage(ctx, older, "accepted"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("RSVP to superseded message = %v", err)
+	}
 }
 
 type calendarTestMail struct {

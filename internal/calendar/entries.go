@@ -133,6 +133,7 @@ func (r entry) view(c *ical.Component, accounts []config.Account) Event {
 			if r.canSchedule(address) {
 				item.CanRespond = true
 				item.MailAccount = account.Name
+				item.ProviderSchedules = r.providerManaged(c, address)
 				if item.Response == "" {
 					item.Response = strings.ToLower(attendeeProp(c, address).Params.Get(ical.ParamParticipationStatus))
 				}

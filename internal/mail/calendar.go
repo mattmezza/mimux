@@ -152,6 +152,15 @@ func parseEvent(ev *ical.Event) CalEvent {
 	}
 	out.Start, out.AllDay, out.TZID = icalTime(ev.Props.Get(ical.PropDateTimeStart))
 	out.End, _, _ = icalTime(ev.Props.Get(ical.PropDateTimeEnd))
+	if out.End.IsZero() && !out.Start.IsZero() {
+		if p := ev.Props.Get(ical.PropDuration); p != nil {
+			if duration, err := p.Duration(); err == nil {
+				out.End = out.Start.Add(duration)
+			}
+		} else if out.AllDay {
+			out.End = out.Start.AddDate(0, 0, 1)
+		}
+	}
 	out.Organizer = parsePerson(ev.Props.Get(ical.PropOrganizer))
 	for i := range ev.Props[ical.PropAttendee] {
 		p := &ev.Props[ical.PropAttendee][i]

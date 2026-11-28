@@ -2,12 +2,37 @@
 package mail
 
 import (
+	"bytes"
+	"io"
 	"strings"
 	"testing"
 	"time"
 
+	emmail "github.com/emersion/go-message/mail"
+
 	"github.com/mattmezza/mimux/internal/config"
 )
+
+func TestSchedulingReplyRendersOrganizerMessageInPlainText(t *testing.T) {
+	ics := strings.Replace(googleRequest, "METHOD:REQUEST", "METHOD:REPLY", 1)
+	ics = strings.Replace(ics, "END:VEVENT", "COMMENT:Thanks\\nSee you then.\nEND:VEVENT", 1)
+	raw, err := schedulingMessage(emmail.Header{}, "REPLY", "Response: Planning", []byte(ics))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := emmail.CreateReader(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	part, err := reader.NextPart()
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(part.Body)
+	if err != nil || !strings.Contains(string(body), "Thanks\r\nSee you then.") {
+		t.Fatalf("plain-text reply = %q, %v", body, err)
+	}
+}
 
 // wrapICS wraps an iCalendar body in a minimal multipart/alternative RFC 822
 // message with a text/calendar part, mimicking how Google/Outlook ship invites.

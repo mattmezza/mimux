@@ -73,6 +73,7 @@
         <div hx-get="/messages/{{.ID}}/ext-banner" hx-trigger="revealed" hx-swap="outerHTML"></div>
         {{if $.TranslateEnabled}}{{template "translate_bar" .}}{{end}}
         {{template "summary_bar" .}}
+        <div hx-get="/messages/{{.ID}}/invite" hx-trigger="revealed" hx-swap="outerHTML"></div>
         <iframe {{if $expanded}}src="/messages/{{.ID}}/body"{{else}}data-src="/messages/{{.ID}}/body"{{end}}
                 onload="applyBodyTheme(this)" sandbox="allow-popups allow-popups-to-escape-sandbox allow-same-origin" class="w-full h-96 border-0 bg-white rounded" title="Message body"></iframe>
         <div class="mt-2 flex items-center gap-1 flex-wrap">

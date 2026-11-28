@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/emersion/go-ical"
 	emmail "github.com/emersion/go-message/mail"
 	"github.com/emersion/go-smtp"
 
@@ -136,6 +137,22 @@ func schedulingMessage(h emmail.Header, method, subject string, data []byte) ([]
 	var text, calendar emmail.InlineHeader
 	text.SetContentType("text/plain", map[string]string{"charset": "utf-8"})
 	calendar.SetContentType("text/calendar", map[string]string{"charset": "utf-8", "method": method, "component": "VEVENT"})
+	if method == "REPLY" {
+		// The same queued iTIP payload supplies the plain-text body so the
+		// organizer can read the note in a client without calendar support.
+		if cal, err := ical.NewDecoder(bytes.NewReader(data)).Decode(); err == nil {
+			for _, c := range cal.Children {
+				if c.Name == ical.CompEvent {
+					if p := c.Props.Get(ical.PropComment); p != nil {
+						if note, err := p.Text(); err == nil && note != "" {
+							subject += "\n\n" + note
+						}
+					}
+					break
+				}
+			}
+		}
+	}
 	for _, part := range []struct {
 		header emmail.InlineHeader
 		body   []byte

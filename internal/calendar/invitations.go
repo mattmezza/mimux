@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/emersion/go-ical"
 	"github.com/google/uuid"
@@ -233,6 +234,12 @@ func normalizeResponse(response string) (string, error) {
 }
 
 func (s *Service) RespondToMessage(ctx context.Context, msg *store.Message, response string) (Event, error) {
+	return s.RespondToMessageWithNote(ctx, msg, response, "")
+}
+
+// RespondToMessageWithNote includes an optional iTIP COMMENT addressed to the
+// organizer. It travels in the reply, not in the saved event.
+func (s *Service) RespondToMessageWithNote(ctx context.Context, msg *store.Message, response, note string) (Event, error) {
 	response, err := normalizeResponse(response)
 	if err != nil {
 		return Event{}, err
@@ -251,6 +258,11 @@ func (s *Service) RespondToMessage(ctx context.Context, msg *store.Message, resp
 	} else if cancelled {
 		return Event{}, ErrConflict
 	}
+	if newerID, _, err := s.newerRequestReceived(ctx, inv); err != nil {
+		return Event{}, err
+	} else if newerID != 0 {
+		return Event{}, ErrConflict
+	}
 	r, err := s.locateInvitation(ctx, inv)
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return Event{}, err
@@ -265,10 +277,14 @@ func (s *Service) RespondToMessage(ctx context.Context, msg *store.Message, resp
 			return Event{}, ErrConflict
 		}
 	}
-	return s.respondInvitation(ctx, inv, r, response)
+	return s.respondInvitation(ctx, inv, r, response, note)
 }
 
 func (s *Service) Respond(ctx context.Context, id int64, response string) (Event, error) {
+	return s.RespondWithNote(ctx, id, response, "")
+}
+
+func (s *Service) RespondWithNote(ctx context.Context, id int64, response, note string) (Event, error) {
 	response, err := normalizeResponse(response)
 	if err != nil {
 		return Event{}, err
@@ -299,10 +315,14 @@ func (s *Service) Respond(ctx context.Context, id int64, response string) (Event
 		r.attendee = matchedAttendee(c, account)
 	}
 	inv := invitation{cal: cal, component: c, key: r.entryKey, account: view.MailAccount, attendee: r.attendee, messageID: r.messageID}
-	return s.respondInvitation(ctx, inv, r, response)
+	return s.respondInvitation(ctx, inv, r, response, note)
 }
 
-func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry, response string) (Event, error) {
+func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry, response, note string) (Event, error) {
+	note = strings.TrimSpace(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(note))
+	if utf8.RuneCountInString(note) > 2000 || strings.ContainsRune(note, 0) {
+		return Event{}, fmt.Errorf("%w: use a message of up to 2,000 characters", ErrInvalid)
+	}
 	account, err := s.account(inv.account)
 	if err != nil || identity(account, inv.attendee) == "" {
 		return Event{}, fmt.Errorf("%w: the attendee must match a mailbox identity", ErrInvalid)
@@ -337,6 +357,9 @@ func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry
 		cal = newCalendar()
 	}
 	native := component != nil && r.providerManaged(component, inv.attendee)
+	if native && note != "" {
+		return Event{}, fmt.Errorf("%w: reply by email to send a message for a provider-managed invitation", ErrInvalid)
+	}
 	sameSequence := component != nil && sequence(component) == sequence(inv.component) && !newerInvitation(inv.component, component)
 	var existingResponse string
 	if component != nil {
@@ -344,7 +367,15 @@ func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry
 			existingResponse = strings.ToLower(p.Params.Get(ical.ParamParticipationStatus))
 		}
 	}
-	if sameSequence && (r.response == response || native && existingResponse == response) {
+	sameReply := sameSequence && (r.response == response || native && existingResponse == response)
+	if sameReply && note != "" {
+		lastNote, err := s.latestReplyNote(ctx, r.id, inv.key)
+		if err != nil {
+			return Event{}, err
+		}
+		sameReply = lastNote == note
+	}
+	if sameReply {
 		if r.scheduleStatus == "failed" {
 			if err := s.retryLatestScheduling(ctx, r.id); err != nil {
 				return Event{}, err
@@ -407,6 +438,9 @@ func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry
 		}
 	} else {
 		reply := replyComponent(component, inv.attendee, response)
+		if note != "" {
+			reply.Props.SetText(ical.PropComment, note)
+		}
 		event := eventView(component)
 		event.MailAccount, event.Organizer = inv.account, inv.attendee
 		organizer := inviter(component)
@@ -418,7 +452,7 @@ func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry
 		if legacyErr != nil {
 			return Event{}, legacyErr
 		}
-		if inv.key.recurrence != "" || r.id != 0 || !recorded ||
+		if note != "" || inv.key.recurrence != "" || r.id != 0 || !recorded ||
 			legacy.Sequence != sequence(component) || !strings.EqualFold(legacy.PartStat, response) {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM calendar_scheduling WHERE event_id=? AND method='REPLY' AND state='pending'`, id); err != nil {
 				return Event{}, err
@@ -436,6 +470,26 @@ func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry
 	}
 	s.wakeScheduler()
 	return s.Event(ctx, id)
+}
+
+func (s *Service) latestReplyNote(ctx context.Context, id int64, key entryKey) (string, error) {
+	var data string
+	err := s.store.DB.QueryRowContext(ctx, `SELECT data FROM calendar_scheduling
+		WHERE event_id=? AND method='REPLY' ORDER BY id DESC LIMIT 1`, id).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	cal, err := parseCalendar([]byte(data))
+	if err != nil {
+		return "", err
+	}
+	if reply := eventComponent(cal, key.uid, key.recurrence); reply != nil {
+		return field(reply.Props, ical.PropComment), nil
+	}
+	return "", nil
 }
 
 func legacyRSVP(ctx context.Context, tx *sql.Tx, account, uid string) (store.RSVP, bool, error) {
