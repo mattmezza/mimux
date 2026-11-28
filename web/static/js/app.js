@@ -338,12 +338,12 @@ function pushUI(vapidKey) {
 // signed in.
 document.addEventListener("submit", (e) => {
   const form = e.target;
-  if (!form || form.getAttribute("action") !== "/logout" || form.dataset.pushCleared) return;
+  if (e.defaultPrevented || !form || form.getAttribute("action") !== "/logout" || form.dataset.pushCleared) return;
   if (!pushSupported()) return;
   e.preventDefault();
   form.dataset.pushCleared = "1";
-  navigator.serviceWorker.ready
-    .then((reg) => reg.pushManager.getSubscription())
+  navigator.serviceWorker.getRegistration()
+    .then((reg) => reg?.pushManager.getSubscription())
     .then((sub) => {
       if (!sub) return null;
       return postAction("/push/unsubscribe", { body: { endpoint: sub.endpoint } }).then(() => sub.unsubscribe());
