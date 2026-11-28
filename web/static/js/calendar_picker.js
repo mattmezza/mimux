@@ -1,21 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 (() => {
-  const root = document.querySelector("[data-calendar-workspace]");
-  if (!root) return;
-  let dismiss;
+  const initialized = new WeakSet();
+  let currentPicker;
 
-  function initialize() {
-    const picker = root.querySelector("[data-calendar-picker]");
-    if (!picker) {
-      dismiss = undefined;
-      return;
-    }
-    if (picker.hasAttribute("data-ready")) return;
+  function initialize(picker) {
+    if (initialized.has(picker)) return;
     const select = picker.querySelector("select");
     if (select.selectedIndex < 0) return;
     const toggle = picker.querySelector("[role=combobox]");
     const list = picker.querySelector("[role=listbox]");
-    const name = toggle.querySelector("#calendar-picker-value");
+    const name = toggle.querySelector("[data-calendar-picker-value]");
     const dot = toggle.querySelector(".calendar-picker-dot");
     const options = [...select.options];
     const items = options.map((option, index) => {
@@ -54,8 +48,14 @@
     function setOpen(open, index = select.selectedIndex) {
       list.hidden = !open;
       toggle.setAttribute("aria-expanded", String(open));
-      if (open) highlight(index);
-      else {
+      if (open) {
+        if (currentPicker?.element !== picker) {
+          currentPicker?.close();
+          currentPicker = { element: picker, close: () => setOpen(false) };
+        }
+        highlight(index);
+      } else {
+        if (currentPicker?.element === picker) currentPicker = undefined;
         typed = "";
         toggle.removeAttribute("aria-activedescendant");
       }
@@ -116,19 +116,26 @@
       }
     });
     select.addEventListener("change", updateValue);
-    dismiss = (event) => {
-      if (!list.hidden && !picker.contains(event.target)) setOpen(false);
-    };
-
     picker.querySelector("label").htmlFor = toggle.id;
-    picker.dataset.ready = "";
+    initialized.add(picker);
     select.hidden = true;
     toggle.hidden = false;
     updateValue();
+    setOpen(false);
   }
 
-  document.addEventListener("click", (event) => dismiss?.(event));
-  document.addEventListener("htmx:afterSwap", initialize);
-  document.addEventListener("htmx:historyRestore", initialize);
-  initialize();
+  function initializeWithin(root) {
+    if (root.matches?.("[data-calendar-picker]")) initialize(root);
+    for (const picker of root.querySelectorAll("[data-calendar-picker]")) initialize(picker);
+  }
+
+  document.addEventListener("click", (event) => {
+    if (currentPicker && !currentPicker.element.contains(event.target)) currentPicker.close();
+  });
+  document.addEventListener("htmx:load", (event) => initializeWithin(event.detail.elt));
+  document.addEventListener("htmx:historyRestore", () => initializeWithin(document));
+  document.addEventListener("htmx:beforeCleanupElement", (event) => {
+    if (currentPicker && event.detail.elt.contains(currentPicker.element)) currentPicker.close();
+  });
+  initializeWithin(document);
 })();

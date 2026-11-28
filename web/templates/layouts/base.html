@@ -36,6 +36,7 @@
   <meta name="htmx-config" content='{"historyCacheSize":3}'>
   <title>{{block "title" .}}mimux{{end}}</title>
   <link rel="stylesheet" href="/static/css/dist.css">
+  <link rel="stylesheet" href="/static/css/calendar_picker.css">
   {{/* Accent override (Settings → Appearance): redefines the indigo scale
        Tailwind compiled into every utility. Must sit after dist.css — same
        specificity as its light-theme block, so source order decides — and in
@@ -52,6 +53,7 @@
   <!-- app.js must load before Alpine: it registers the mimuxUI component on the
        alpine:init event, which Alpine fires the moment its own script runs. -->
   <script defer src="/static/js/app.js"></script>
+  <script defer src="/static/js/calendar_picker.js"></script>
   <script defer src="/static/js/alpinejs.min.js"></script>
   {{with .CSRF}}<meta name="csrf-token" content="{{.}}">{{end}}
 </head>

@@ -68,42 +68,43 @@
     {{if or .ShowButtons .OpenURL .CopyURL .Delivery .Copies .Notice .Error}}
     <div class="space-y-2 px-3 pb-3 border-t border-zinc-800/80 pt-3">
       {{if .ShowButtons}}
-      <p class="text-xs text-zinc-400 break-words">Reply as {{.ReplyAs}}{{if .Calendar}} · Calendar {{.Calendar}}{{end}}</p>
+      <p class="text-xs text-zinc-400 break-words">Reply as {{.ReplyAs}}{{if .Calendar}} · Calendar <span class="inline-flex items-center gap-1"><span class="calendar-picker-dot" data-calendar-color="{{.CalendarColor}}" aria-hidden="true"></span>{{.Calendar}}</span>{{end}}</p>
       {{if .Overlap}}<p class="text-xs text-amber-300">{{.Overlap}}</p>{{end}}
       <form method="post" action="/messages/{{.MsgID}}/rsvp" hx-post="/messages/{{.MsgID}}/rsvp"
-            hx-target="closest .message-invite-card" hx-swap="outerHTML" hx-disabled-elt="find fieldset">
+            hx-target="closest .message-invite-card" hx-swap="outerHTML" hx-disabled-elt="find fieldset" hx-sync="closest .message-invite-card:drop">
         <input type="hidden" name="csrf_token" value="{{.CSRF}}">
         <fieldset class="min-w-0 grid grid-cols-3 gap-1.5 sm:gap-2" aria-label="Respond to invitation">
           <button type="submit" name="response" value="accepted" aria-pressed="{{eq .MyStatus "accepted"}}"
-                  class="min-h-11 rounded-md px-1.5 py-1.5 text-xs font-medium border {{if eq .MyStatus "accepted"}}bg-emerald-600 text-white border-emerald-600{{else}}border-zinc-600 text-zinc-300 hover:bg-zinc-750{{end}}">Accept</button>
+                  class="workspace-field min-h-11 cursor-pointer px-1 text-sm font-medium hover:bg-zinc-700 disabled:opacity-60">Accept</button>
           <button type="submit" name="response" value="tentative" aria-pressed="{{eq .MyStatus "tentative"}}"
-                  class="min-h-11 rounded-md px-1.5 py-1.5 text-xs font-medium border {{if eq .MyStatus "tentative"}}bg-amber-500 text-zinc-900 border-amber-500{{else}}border-zinc-600 text-zinc-300 hover:bg-zinc-750{{end}}">Maybe</button>
+                  class="workspace-field min-h-11 cursor-pointer px-1 text-sm font-medium hover:bg-zinc-700 disabled:opacity-60">Maybe</button>
           <button type="submit" name="response" value="declined" aria-pressed="{{eq .MyStatus "declined"}}"
-                  class="min-h-11 rounded-md px-1.5 py-1.5 text-xs font-medium border {{if eq .MyStatus "declined"}}bg-red-600 text-white border-red-600{{else}}border-zinc-600 text-zinc-300 hover:bg-zinc-750{{end}}">Decline</button>
+                  class="workspace-field min-h-11 cursor-pointer px-1 text-sm font-medium hover:bg-zinc-700 disabled:opacity-60">Decline</button>
         </fieldset>
+        <p data-invite-progress role="status" class="hidden mt-2 text-xs text-zinc-400">Saving your response…</p>
       </form>
       {{else if .MyStatus}}
       <p class="text-xs text-zinc-400">You {{if eq .MyStatus "accepted"}}accepted{{else if eq .MyStatus "tentative"}}tentatively accepted{{else}}declined{{end}} this invitation.</p>
       {{end}}
       {{if eq .Delivery "pending"}}<p class="text-xs text-zinc-400">Response delivery pending.</p>{{end}}
-      {{if eq .Delivery "failed"}}<p class="text-xs text-amber-300">Response delivery incomplete.</p>{{end}}
+      {{if eq .Delivery "failed"}}<p class="text-xs text-amber-300">Your response was saved, but delivery failed.{{if .ShowButtons}} Choose the same response again to retry.{{end}}</p>{{end}}
       {{if eq .Delivery "uncertain"}}<p class="text-xs text-amber-300">The mail server may have accepted the response. Delivery could not be confirmed.</p>{{end}}
       {{if .OpenURL}}<a href="{{.OpenURL}}" class="inline-flex min-h-11 items-center text-xs font-medium text-indigo-300 hover:text-indigo-400">Open in Calendar <span class="ml-1" aria-hidden="true">↗</span></a>{{end}}
       {{if .CopyURL}}<a href="{{.CopyURL}}" class="inline-flex min-h-11 items-center text-xs font-medium text-indigo-300 hover:text-indigo-400 {{if .OpenURL}}ml-3{{end}}">Open personal copy <span class="ml-1" aria-hidden="true">↗</span></a>{{end}}
       {{if .Copies}}
-      <details>
+      <details {{if .CopyOpen}}open{{end}}>
         <summary class="min-h-11 content-center cursor-pointer text-xs font-medium text-zinc-200">Add a copy to calendar</summary>
-        <form class="flex flex-wrap items-stretch gap-2" method="post" action="/messages/{{.MsgID}}/calendar-copy"
-              hx-post="/messages/{{.MsgID}}/calendar-copy" hx-target="closest .message-invite-card" hx-swap="outerHTML" hx-disabled-elt="find button">
+        <form method="post" action="/messages/{{.MsgID}}/calendar-copy"
+              hx-post="/messages/{{.MsgID}}/calendar-copy" hx-target="closest .message-invite-card"
+              hx-swap="outerHTML" hx-disabled-elt="find fieldset" hx-sync="closest .message-invite-card:drop">
           <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-          <label class="min-w-0 flex-1">
-            <span class="sr-only">Calendar</span>
-            <select name="calendar" class="w-full min-h-11 rounded-md border border-zinc-700 bg-zinc-900 px-2 py-1 text-base sm:text-xs text-zinc-200">
-              {{$default := .CopyDefault}}
-              {{range .Copies}}<option value="{{.ID}}" {{if eq .ID $default}}selected{{end}}>{{.Name}}</option>{{end}}
-            </select>
-          </label>
-          <button type="submit" class="min-h-11 rounded-md border border-zinc-600 px-3 text-xs font-medium text-zinc-200 hover:bg-zinc-750">Add copy</button>
+          <fieldset class="flex min-w-0 items-start gap-2">
+            <div class="min-w-0 flex-1">
+              {{template "calendar_select" (dict "Prefix" (printf "invite-calendar-%d" .MsgID) "Sources" .Copies "Selected" .CopyDefault "ShowLabel" false)}}
+            </div>
+            <button type="submit" class="min-h-11 shrink-0 cursor-pointer rounded-md bg-indigo-500 px-3 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60">Add copy</button>
+          </fieldset>
+          <p data-invite-progress role="status" class="hidden mt-2 text-xs text-zinc-400">Adding the event copy…</p>
         </form>
       </details>
       {{end}}

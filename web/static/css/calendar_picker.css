@@ -1,4 +1,12 @@
-.calendar-picker { align-content: start; }
+[data-calendar-color="0"] { --calendar-color: var(--color-indigo-400, #818cf8); }
+[data-calendar-color="1"] { --calendar-color: var(--color-green-500, #22c55e); }
+[data-calendar-color="2"] { --calendar-color: var(--color-sky-500, #0ea5e9); }
+[data-calendar-color="3"] { --calendar-color: var(--color-orange-500, #f97316); }
+[data-calendar-color="4"] { --calendar-color: var(--color-fuchsia-500, #d946ef); }
+[data-calendar-color="5"] { --calendar-color: var(--color-teal-500, #14b8a6); }
+
+.calendar-picker { display: grid; align-content: start; gap: .25rem; min-width: 0; }
+[data-calendar-picker] [hidden] { display: none !important; }
 .calendar-picker-choice {
   display: flex;
   align-items: center;
@@ -13,7 +21,7 @@
   border-radius: 50%;
   background: var(--calendar-color);
 }
-.calendar-picker .calendar-picker-toggle {
+.calendar-picker > .workspace-field.calendar-picker-toggle {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -45,3 +53,13 @@
 .calendar-picker-list [aria-selected="true"] { font-weight: 600; }
 .calendar-picker-list [role="option"]:hover { background: var(--color-zinc-800); }
 .calendar-picker-list [data-active] { background: var(--color-zinc-800); color: var(--color-indigo-300); }
+
+.message-invite-card .calendar-picker .workspace-field { width: 100%; min-height: 2.75rem; font-size: .875rem; }
+@media (max-width: 767px) {
+  .message-invite-card .calendar-picker .workspace-field { font-size: 1rem; }
+}
+.message-invite-card .workspace-field[aria-pressed="true"] {
+  border-color: var(--color-indigo-500);
+  color: var(--color-indigo-300);
+}
+.message-invite-card .htmx-request [data-invite-progress] { display: block; }

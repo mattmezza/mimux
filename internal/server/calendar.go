@@ -3,6 +3,7 @@ package server
 
 import (
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -45,20 +46,22 @@ type inviteView struct {
 	Recurrence string
 	MoreCount  int // extra VEVENTs beyond the first ("+N more")
 
-	StatusStrip string // "This event was cancelled" | "Updated invitation" | ""
-	Cancelled   bool
-	MyStatus    string // "accepted" | "tentative" | "declined" | "" (for button highlight)
-	ShowButtons bool
-	OpenURL     string
-	CopyURL     string
-	ReplyAs     string
-	Calendar    string
-	Overlap     string
-	Delivery    string
-	Notice      string
-	Error       string
-	Copies      []calendar.Calendar
-	CopyDefault int64
+	StatusStrip   string // "This event was cancelled" | "Updated invitation" | ""
+	Cancelled     bool
+	MyStatus      string // "accepted" | "tentative" | "declined" | "" (for button highlight)
+	ShowButtons   bool
+	OpenURL       string
+	CopyURL       string
+	ReplyAs       string
+	Calendar      string
+	CalendarColor int
+	Overlap       string
+	Delivery      string
+	Notice        string
+	Error         string
+	Copies        []calendarSourceView
+	CopyDefault   int64
+	CopyOpen      bool
 }
 
 // accountEmails returns an account's identity addresses: its primary plus every
@@ -189,25 +192,20 @@ func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf strin
 		v.CopyURL = invitationCalendarURL(copy)
 	}
 	calendars, _ := s.calendar.Calendars(ctx)
+	sources, sourcesByID := calendarSources(calendars, calendarQuery{})
 	if v.ShowButtons {
 		v.ReplyAs = attendee.Email
-		if matching.CalendarID > 0 {
-			for _, source := range calendars {
-				if source.ID == matching.CalendarID {
-					v.Calendar = source.Name
-					break
-				}
+		source := sourcesByID[matching.CalendarID]
+		if source.ID == 0 {
+			if dst, err := s.calendar.DefaultCalendar(ctx, msg.Account); err == nil {
+				source = sourcesByID[dst.ID]
 			}
 		}
-		if v.Calendar == "" {
-			if source, err := s.calendar.DefaultCalendar(ctx, msg.Account); err == nil {
-				v.Calendar = source.Name
-			}
-		}
+		v.Calendar, v.CalendarColor = source.Name, source.Color
 		v.Overlap = s.invitationOverlap(r, ev, matching.ID)
 	}
 	if v.CopyURL == "" && !v.Cancelled && (inv.Method == "REQUEST" || inv.Method == "PUBLISH" || inv.Method == "") {
-		for _, source := range calendars {
+		for _, source := range sources {
 			if source.Writable {
 				v.Copies = append(v.Copies, source)
 			}
@@ -278,6 +276,16 @@ func (s *Server) renderInvite(w http.ResponseWriter, r *http.Request, msg *store
 	view := s.buildInviteView(r, msg, auth.EnsureCSRF(w, r, s.secure), inv)
 	view.Notice = notice
 	view.Error = problem
+	if problem != "" && strings.HasSuffix(r.URL.Path, "/calendar-copy") {
+		view.CopyOpen = true
+		selected, _ := strconv.ParseInt(r.PostFormValue("calendar"), 10, 64)
+		for _, source := range view.Copies {
+			if source.ID == selected {
+				view.CopyDefault = selected
+				break
+			}
+		}
+	}
 	s.renderPartial(w, "calendar_invite", view)
 }
 
@@ -302,7 +310,13 @@ func (s *Server) handleRSVP(w http.ResponseWriter, r *http.Request) {
 			s.renderInvite(w, r, msg, inv, "Response saved on the calendar.", "Delivery is incomplete.")
 			return
 		}
-		_, problem := calendarError(err, "Couldn’t respond to this invitation.")
+		status, problem := calendarError(err, "Couldn’t save your response to the calendar. Try again.")
+		if status >= http.StatusInternalServerError {
+			slog.Error("respond to mail invitation", "message", msg.ID, "err", err)
+		}
+		if status == http.StatusConflict {
+			problem = "This invitation has changed. Open the latest invitation before responding."
+		}
 		s.renderInvite(w, r, msg, inv, "", problem)
 		return
 	}

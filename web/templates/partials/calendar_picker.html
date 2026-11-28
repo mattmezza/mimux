@@ -11,21 +11,26 @@
   </div>
   {{end}}{{end}}
 {{else}}
+  {{template "calendar_select" (dict "Prefix" "calendar-picker" "Sources" .Sources "Selected" $id "ShowLabel" true)}}
+{{end}}
+{{end}}
+
+{{define "calendar_select"}}
+{{$prefix := .Prefix}}{{$id := .Selected}}
   <div class="calendar-field calendar-picker" data-calendar-picker>
-    <label for="calendar-picker-select" id="calendar-picker-label">Calendar</label>
-    <select class="workspace-field" id="calendar-picker-select" name="calendar" required>
+    <label for="{{$prefix}}-select" id="{{$prefix}}-label" {{if not .ShowLabel}}class="sr-only"{{end}}>Calendar</label>
+    <select class="workspace-field" id="{{$prefix}}-select" name="calendar" required>
       {{range .Sources}}{{if .Writable}}<option value="{{.ID}}" data-calendar-color="{{.Color}}" {{if eq .ID $id}}selected{{end}}>{{.Name}}</option>{{end}}{{end}}
     </select>
-    <button class="workspace-field calendar-picker-toggle" id="calendar-picker-toggle" type="button" role="combobox"
-      aria-labelledby="calendar-picker-label" aria-describedby="calendar-picker-value"
-      aria-expanded="false" aria-controls="calendar-picker-list" hidden>
+    <button class="workspace-field calendar-picker-toggle" id="{{$prefix}}-toggle" type="button" role="combobox"
+      aria-labelledby="{{$prefix}}-label" aria-describedby="{{$prefix}}-value"
+      aria-expanded="false" aria-controls="{{$prefix}}-list" hidden>
       <span class="calendar-picker-choice">
         <span class="calendar-picker-dot" aria-hidden="true"></span>
-        <span id="calendar-picker-value"></span>
+        <span id="{{$prefix}}-value" data-calendar-picker-value></span>
       </span>
       {{template "calendar_chevron_icon" .}}
     </button>
-    <ul class="calendar-picker-list" id="calendar-picker-list" role="listbox" aria-labelledby="calendar-picker-label" hidden></ul>
+    <ul class="calendar-picker-list" id="{{$prefix}}-list" role="listbox" aria-labelledby="{{$prefix}}-label" hidden></ul>
   </div>
-{{end}}
 {{end}}
