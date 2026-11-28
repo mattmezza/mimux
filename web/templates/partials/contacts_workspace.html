@@ -15,23 +15,24 @@
         <h1 tabindex="-1" data-contacts-focus class="min-w-0 flex-1 truncate font-semibold text-zinc-100">Contacts</h1>
         <a href="{{.ImportURL}}" class="inline-flex min-h-11 items-center rounded-md px-2 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800">Import</a>
         <a href="{{.NewURL}}" id="contacts-new" data-contacts-pending="Opening editor…"
-          class="inline-flex min-h-11 items-center gap-1.5 px-2.5 rounded-md bg-indigo-500 hover:bg-indigo-400 text-white font-medium md:min-h-9">
+          class="hidden min-h-9 items-center gap-1.5 px-2.5 rounded-md bg-indigo-500 hover:bg-indigo-400 text-white font-medium md:inline-flex">
           <svg aria-hidden="true" class="size-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>New contact
         </a>
       </header>
       <form id="contacts-search" role="search" method="get" action="/contacts" data-contacts-pending="Searching contacts…"
         hx-trigger="submit, change from:#contacts-book-filter, contacts:search" hx-disabled-elt="find button[type=submit]"
-        class="shrink-0 grid grid-cols-[minmax(0,1fr)_auto] gap-2 border-b border-zinc-800 px-3 py-2">
-        <label class="relative min-w-0">
-          <span class="sr-only">Search contacts</span>
-          <svg aria-hidden="true" class="absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-zinc-500" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" d="M21 21l-4.35-4.35M10.9 18a7.1 7.1 0 1 0 0-14.2 7.1 7.1 0 0 0 0 14.2Z"/></svg>
-          <input type="search" id="contacts-query" name="q" value="{{.Query}}" maxlength="200" placeholder="Search contacts" autocomplete="off"
-            class="min-h-11 md:min-h-9 w-full rounded-md border border-zinc-700 bg-zinc-800 pl-8 pr-2 text-base md:text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-indigo-500 focus:outline-none">
-        </label>
-        <button type="submit" class="min-h-11 md:min-h-9 rounded-md border border-zinc-700 px-3 hover:bg-zinc-800 disabled:opacity-60">Search</button>
-        <label class="min-w-0 col-span-2">
+        class="shrink-0 grid gap-2 border-b border-zinc-800 px-3 py-2">
+        <div class="workspace-search-field flex min-w-0 items-stretch">
+          <button type="submit" id="contacts-search-submit" aria-label="Search contacts" title="Search contacts"
+            class="grid min-h-11 w-10 shrink-0 place-items-center rounded-l-md text-zinc-500 hover:bg-zinc-700 hover:text-zinc-100 disabled:opacity-60 md:min-h-8 md:w-8">
+            <svg aria-hidden="true" class="size-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><circle cx="10.9" cy="10.9" r="7.1"/><path stroke-linecap="round" d="m16 16 5 5"/></svg>
+          </button>
+          <input type="search" id="contacts-query" name="q" value="{{.Query}}" maxlength="200" aria-label="Search contacts" placeholder="Search contacts" autocomplete="off"
+            class="workspace-search-input">
+        </div>
+        <label class="min-w-0">
           <span class="sr-only">Address book</span>
-          <select id="contacts-book-filter" name="book" class="min-h-11 md:min-h-8 w-full rounded-md border border-zinc-700 bg-zinc-800 px-2 text-base md:text-sm text-zinc-300 focus:border-indigo-500 focus:outline-none">
+          <select id="contacts-book-filter" name="book" class="contacts-field">
             <option value="0">All address books</option>
             {{range .Books}}<option value="{{.ID}}" {{if eq .ID $.BookID}}selected{{end}}>{{.Name}}</option>{{end}}
           </select>
@@ -107,6 +108,11 @@
       {{template "contact_dialog" .}}
     {{end}}
   </div>
+  {{if not .Mode}}
+  <a href="{{.NewURL}}" class="workspace-fab" title="New contact" aria-label="New contact" data-contacts-pending="Opening editor…">
+    {{template "workspace_add_icon" .}}
+  </a>
+  {{end}}
 </div>
 {{end}}
 

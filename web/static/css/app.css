@@ -426,6 +426,57 @@ body.mimux-syncing #list-syncing { display: flex; }
 .htmx-request #settings-save .idle { display: none; }
 .htmx-request #settings-save .saving { display: inline; }
 
+.workspace-header {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: .5rem;
+  height: 3rem;
+  padding-inline: .75rem;
+  border-bottom: 1px solid var(--color-zinc-800);
+  background: var(--color-zinc-900);
+}
+
+.workspace-menu-toggle {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 2rem;
+  height: 2.25rem;
+  border-radius: .375rem;
+  color: var(--color-zinc-400);
+}
+
+.workspace-menu-toggle:hover, .workspace-menu-toggle[aria-expanded="true"] {
+  color: var(--color-zinc-100);
+  background: var(--color-zinc-800);
+}
+
+.workspace-header-mail, .workspace-menu-toggle-mobile, .workspace-drawer-scrim, .workspace-fab { display: none; }
+
+.workspace-search-field {
+  border: 1px solid transparent;
+  border-radius: .375rem;
+  background: var(--color-zinc-800);
+  transition: background-color 150ms, border-color 150ms;
+}
+
+.workspace-search-field:focus-within {
+  border-color: var(--color-indigo-500);
+  background: var(--color-zinc-900);
+}
+
+.workspace-search-input {
+  flex: 1;
+  min-width: 0;
+  padding: .375rem .5rem;
+  color: var(--color-zinc-100);
+  background: transparent;
+}
+
+.workspace-search-input::placeholder { color: var(--color-zinc-500); }
+.workspace-search-input:focus { outline: none; }
+
 /* Compose affordances: a little lift on hover/press, nothing flashy. */
 .btn-compose { transition: transform 150ms ease, background-color 150ms ease; }
 .btn-compose:hover { transform: translateY(-1px); }
@@ -464,6 +515,53 @@ body.mimux-syncing #list-syncing { display: flex; }
   html { font-size: 18px; overflow-x: clip; }
   /* 16px+ inputs stop iOS Safari from auto-zooming on focus. */
   input, select, textarea { font-size: 16px; }
+
+  .workspace-header {
+    display: grid;
+    grid-template-columns: 2.5rem minmax(0, 1fr) 2.5rem;
+    gap: 0;
+    padding-inline: .25rem;
+  }
+
+  .workspace-menu-toggle {
+    display: inline-grid;
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+
+  .workspace-drawer-scrim {
+    display: block;
+    position: fixed;
+    z-index: 40;
+    inset: 3rem 0 0;
+    background: rgb(0 0 0 / .5);
+  }
+
+  #mail-sidebar {
+    top: 3rem;
+    transition-property: transform, visibility;
+  }
+
+  #mail-sidebar:not([data-mobile-open="true"]) { visibility: hidden; }
+
+  .workspace-fab {
+    display: grid;
+    position: fixed;
+    z-index: 20;
+    right: calc(1rem + env(safe-area-inset-right));
+    bottom: calc(1rem + env(safe-area-inset-bottom));
+    width: 3.125rem;
+    height: 3.125rem;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--color-indigo-500);
+    color: white;
+    box-shadow: 0 6px 16px rgb(0 0 0 / .35);
+    transition: background-color 150ms;
+  }
+
+  .workspace-fab:hover { background: var(--color-indigo-400); }
+
   /* Breathing room under the last row (the statusbar is hidden on mobile). */
   #message-list { padding-bottom: 5rem; overscroll-behavior-y: contain; }
   #reading-pane { display: none; }

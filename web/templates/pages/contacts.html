@@ -4,6 +4,15 @@
 <script defer src="/static/js/contacts.js"></script>
 <div class="h-dvh min-h-0 flex flex-col" x-data="mimuxUI" :data-filter="filter" hx-history="false">
   {{template "workspace_nav" .}}
+  <div x-show="sidebarOpen" x-cloak x-transition.opacity.duration.200ms
+    class="workspace-drawer-scrim" @click="sidebarOpen = false" aria-hidden="true"></div>
+  <nav id="contacts-drawer" aria-label="Contacts menu" x-show="sidebarOpen" x-cloak
+    @keydown.escape.window="if (sidebarOpen) { sidebarOpen = false; $refs.sidebarToggle.focus() }"
+    class="contacts-drawer">
+    <a href="/settings/contacts" class="flex min-h-11 items-center gap-2 rounded-md px-2 hover:bg-zinc-800 hover:text-zinc-100">
+      {{template "settings_icon" .}} Settings
+    </a>
+  </nav>
   <main id="main-content" class="relative flex flex-1 min-h-0 min-w-0">
     {{template "contacts_workspace" .Contacts}}
   </main>
