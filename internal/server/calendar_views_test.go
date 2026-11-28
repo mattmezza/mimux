@@ -196,6 +196,20 @@ func TestCalendarSundayStartAndYearBoundaryNumbers(t *testing.T) {
 	}
 }
 
+func TestCalendarTodayShowsDateOutsideWorkweekWithoutChangingPreference(t *testing.T) {
+	q := calendarQueryFor(httptest.NewRequest(http.MethodGet, "/calendar?date=2026-11-27&timezone=Europe%2FZurich", nil),
+		calendarDisplayPreferences{Layout: "workweek"})
+	now := time.Date(2026, time.November, 27, 23, 30, 0, 0, time.UTC)
+	today := q.todayQuery(calendarLayoutFor(q.Layout), now)
+	if today.Layout != "day" || today.PreferredLayout != "workweek" || today.Date.Format(time.DateOnly) != "2026-11-28" {
+		t.Fatalf("Saturday Today in workweek = %+v", today)
+	}
+	today = q.todayQuery(calendarLayoutFor(q.Layout), now.Add(-time.Hour))
+	if today.Layout != "workweek" || today.Date.Format(time.DateOnly) != "2026-11-27" {
+		t.Fatalf("Friday Today in workweek = %+v", today)
+	}
+}
+
 func TestCalendarTimezoneAutocomplete(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/calendar/timezones?q=New+York", nil)
 	rec := httptest.NewRecorder()

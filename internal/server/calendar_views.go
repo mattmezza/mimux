@@ -205,6 +205,15 @@ func (q calendarQuery) weekNumber(day time.Time) int {
 	return number
 }
 
+func (q calendarQuery) todayQuery(layout calendarLayout, now time.Time) calendarQuery {
+	today := q.forDate(now.In(q.displayLocation()))
+	visible := layout.visible(today.Date, q.WeekStart)
+	if today.Date.Before(visible.Start) || !today.Date.Before(visible.End) {
+		return today.forLayout("day")
+	}
+	return today
+}
+
 func calendarMonth(date time.Time) time.Time {
 	return time.Date(date.Year(), date.Month(), 1, 0, 0, 0, 0, time.UTC)
 }
@@ -373,7 +382,7 @@ func (q calendarQuery) applyView(view *calendarPageView, layout calendarLayout, 
 	view.DensityURL = q.path(calendarDensityPath)
 	view.LayoutURL = q.path(calendarLayoutPath)
 	view.ZoneVisibilityURL = calendarZoneVisibilityPath
-	view.TodayURL = q.forDate(time.Now().In(loc)).path("/calendar")
+	view.TodayURL = q.todayQuery(layout, time.Now()).path("/calendar")
 	view.PreviousURL = q.forDate(layout.advance(q.Date, -1)).path("/calendar")
 	view.NextURL = q.forDate(layout.advance(q.Date, 1)).path("/calendar")
 	view.PreviousLabel, view.NextLabel = "Previous "+layout.Span, "Next "+layout.Span
