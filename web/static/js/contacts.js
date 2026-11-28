@@ -7,22 +7,65 @@
   const desktop = matchMedia("(min-width: 48rem)");
   const requestState = new WeakMap();
   let pending = null;
+  let editor;
   let searchTimer;
+  let historyPosition = history.state?.contactsPosition ?? 0;
+  let interruptedHistoryPosition;
+  let backdropPressed = false;
   const root = () => document.getElementById("contacts-workspace");
 
   function inViewport(element) {
     return element && element.getClientRects().length !== 0;
   }
 
-  function showDialog(workspace, focus) {
+  function editorValues(form) {
+    return JSON.stringify([...new FormData(form)]);
+  }
+
+  function editorIsDirty() {
+    return editor?.form.isConnected && editor.baseline !== editorValues(editor.form);
+  }
+
+  function confirmPageLeave(event) {
+    if (!editorIsDirty() && !pending?.mutation) return;
+    event.preventDefault();
+    event.returnValue = "";
+  }
+
+  function syncPageLeaveGuard() {
+    if (editorIsDirty() || pending?.mutation) window.addEventListener("beforeunload", confirmPageLeave);
+    else window.removeEventListener("beforeunload", confirmPageLeave);
+  }
+
+  function confirmDiscard(leave) {
+    if (pending?.mutation) return;
+    if (!editorIsDirty()) {
+      leave();
+      return;
+    }
+    const confirm = root()?.querySelector("[data-contacts-discard-dialog]");
+    if (!confirm || confirm.open) return;
+    confirm.returnValue = "";
+    confirm.showModal();
+    confirm.addEventListener("close", () => {
+      showDialog(root(), false);
+      if (confirm.returnValue === "discard") leave();
+    }, { once: true });
+  }
+
+  function showDialog(workspace, focus, baseline) {
     const dialog = workspace?.querySelector("#contacts-dialog");
-    if (!dialog) return;
+    const form = dialog?.querySelector("#contacts-editor");
+    if (!form) editor = null;
+    else if (editor?.form !== form) editor = { form, baseline: baseline ?? editorValues(form) };
+    syncPageLeaveGuard();
+    if (!dialog || workspace.querySelector("[data-contacts-discard-dialog][open]")) return;
     if (desktop.matches && typeof dialog.showModal === "function" && !dialog.matches(":modal")) {
-      dialog.removeAttribute("open");
+      if (dialog.open) dialog.close();
       dialog.showModal();
     } else if (!desktop.matches && dialog.matches(":modal")) {
       dialog.close();
-      dialog.setAttribute("open", "");
+      dialog.show();
     }
     if (focus) {
       const primary = dialog.querySelector("[data-contacts-error]") ||
@@ -37,13 +80,77 @@
     showDialog(root(), true);
   }, { once: true });
   desktop.addEventListener("change", () => showDialog(root(), false));
-  document.addEventListener("htmx:historyRestore", () => showDialog(root(), true));
+  document.addEventListener("htmx:historyRestore", () => {
+    markHistoryPosition();
+    showDialog(root(), true);
+  });
+
+  function dismiss(dialog) {
+    if (!pending?.mutation) {
+      [...dialog.querySelectorAll("[data-contacts-close]")].find(inViewport)?.click();
+    }
+  }
 
   document.addEventListener("cancel", (event) => {
     if (event.target.id !== "contacts-dialog") return;
     event.preventDefault();
-    if (!pending) {
-      [...event.target.querySelectorAll("[data-contacts-close]")].find(inViewport)?.click();
+    dismiss(event.target);
+  }, true);
+
+  function onBackdrop(event) {
+    if (!desktop.matches || event.target.id !== "contacts-dialog") return false;
+    const { left, right, top, bottom } = event.target.getBoundingClientRect();
+    return event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom;
+  }
+
+  document.addEventListener("pointerdown", (event) => { backdropPressed = onBackdrop(event); });
+  document.addEventListener("click", (event) => {
+    if (backdropPressed && onBackdrop(event)) dismiss(event.target);
+    backdropPressed = false;
+  });
+
+  function editorChanged(event) {
+    if (editor && event.target.form === editor.form) syncPageLeaveGuard();
+  }
+
+  document.addEventListener("input", editorChanged);
+  document.addEventListener("change", editorChanged);
+
+  // Keep a position on each HTMX entry so Back can restore the editor before
+  // asking whether to discard, then continue to the original destination.
+  function markHistoryPosition() {
+    if (root()) history.replaceState({ ...history.state, contactsPosition: historyPosition }, "");
+  }
+  markHistoryPosition();
+  document.addEventListener("htmx:beforeHistoryUpdate", markHistoryPosition);
+  document.addEventListener("htmx:pushedIntoHistory", () => {
+    if (!root()) return;
+    historyPosition++;
+    markHistoryPosition();
+  });
+  document.addEventListener("htmx:replacedInHistory", markHistoryPosition);
+  window.addEventListener("popstate", (event) => {
+    const position = event.state?.contactsPosition;
+    if (!root() || position === undefined) return;
+    if (interruptedHistoryPosition !== undefined) {
+      event.stopImmediatePropagation();
+      if (position !== historyPosition) {
+        history.go(historyPosition - position);
+        return;
+      }
+      const destination = interruptedHistoryPosition;
+      interruptedHistoryPosition = undefined;
+      confirmDiscard(() => {
+        if (editor) editor.baseline = editorValues(editor.form);
+        syncPageLeaveGuard();
+        history.go(destination - historyPosition);
+      });
+    } else if (position !== historyPosition && (editorIsDirty() || pending?.mutation)) {
+      event.stopImmediatePropagation();
+      interruptedHistoryPosition = position;
+      history.go(historyPosition - position);
+    } else {
+      historyPosition = position;
     }
   }, true);
 
@@ -74,10 +181,14 @@
   // An explicit click can supersede a search GET before htmx takes its
   // workspace lock. Neither a search nor navigation can abort a mutation.
   document.addEventListener("htmx:confirm", (event) => {
-    const { target, triggeringEvent } = event.detail;
-    if (target?.id === "contacts-workspace" && triggeringEvent?.type !== "contacts:search") {
+    const { target, triggeringEvent, verb, issueRequest } = event.detail;
+    if (target?.id !== "contacts-workspace") return;
+    if (triggeringEvent?.type !== "contacts:search") {
       stopSearchRequest();
     }
+    if (verb !== "get" || (!editorIsDirty() && !pending?.mutation)) return;
+    event.preventDefault();
+    confirmDiscard(() => issueRequest(true));
   });
 
   document.addEventListener("htmx:configRequest", (event) => {
@@ -105,6 +216,7 @@
     const message = elt.dataset.contactsPending || "Loading contacts…";
     const state = { target, elt, xhr, error, progress, progressText, mutation };
     pending = state;
+    syncPageLeaveGuard();
     requestState.set(xhr, state);
     error.textContent = "";
     progressText.textContent = message;
@@ -132,6 +244,7 @@
     event.detail.shouldSwap = true;
     event.detail.isError = false;
     state.validFragment = true;
+    if (xhr.status >= 400 && state.elt === editor?.form) state.editorBaseline = editor.baseline;
     const list = state.target.querySelector("#contacts-results");
     state.scroll = list?.scrollTop;
     state.selected = list?.querySelector('[aria-current="page"]')?.id;
@@ -156,6 +269,7 @@
     clearTimeout(state.show);
     clearTimeout(state.timer);
     if (pending === state) pending = null;
+    syncPageLeaveGuard();
     delete state.progress.dataset.visible;
     state.progressText.textContent = "";
     state.elt.removeAttribute("aria-busy");
@@ -171,6 +285,11 @@
     }
   });
 
+  document.addEventListener("htmx:afterSwap", (event) => {
+    const state = requestState.get(event.detail.xhr);
+    if (state?.validFragment) showDialog(root(), true, state.editorBaseline);
+  });
+
   document.addEventListener("htmx:afterSettle", (event) => {
     const state = requestState.get(event.detail.xhr);
     const workspace = root();
@@ -181,10 +300,7 @@
     if (state.scroll != null && state.book === book?.value && state.query === query?.value && state.page === workspace.dataset.page) {
       workspace.querySelector("#contacts-results").scrollTop = state.scroll;
     }
-    if (workspace.querySelector("#contacts-dialog")) {
-      showDialog(workspace, true);
-      return;
-    }
+    if (workspace.querySelector("#contacts-dialog")) return;
     if (state.searchFocus) {
       const control = document.getElementById(state.searchFocus);
       if (inViewport(control)) {

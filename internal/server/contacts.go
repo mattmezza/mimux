@@ -3,6 +3,7 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -166,6 +167,7 @@ type contactDetailsView struct {
 	Contact                                contacts.Contact
 	ContactBook                            contacts.Book
 	ListURL, EditURL, DeleteURL, ExportURL string
+	AvatarURL                              string
 	AllowCompose                           bool
 }
 
@@ -185,7 +187,18 @@ type contactsPageView struct {
 
 type contactRow struct {
 	contacts.Contact
-	URL string
+	URL, AvatarURL string
+}
+
+func contactAvatarURL(c contacts.Contact) string {
+	if len(c.Emails) == 0 {
+		return ""
+	}
+	email := strings.ToLower(strings.TrimSpace(c.Emails[0]))
+	if email == "" {
+		return ""
+	}
+	return fmt.Sprintf("https://gravatar.com/avatar/%x?s=96&d=404", sha256.Sum256([]byte(email)))
 }
 
 type contactsScreen struct {
@@ -305,6 +318,7 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 		v.Backdrop = &contactDetailsView{
 			Contact: previous, AllowCompose: v.AllowCompose, ListURL: v.ListURL,
 			EditURL: loc.link(path + "/edit"), DeleteURL: loc.link(path + "/delete"), ExportURL: path + "/export",
+			AvatarURL: contactAvatarURL(previous),
 		}
 		v.SelectedID = previous.ID
 		v.ListURL = loc.link(path)
@@ -332,6 +346,9 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 	if selected != nil {
 		v.Contact = *selected
 		if v.Contact.ID > 0 {
+			if screen.message == "" {
+				v.AvatarURL = contactAvatarURL(v.Contact)
+			}
 			v.SelectedID = v.Contact.ID
 			path := "/contacts/" + strconv.FormatInt(v.Contact.ID, 10)
 			if mode == "edit" || mode == "delete" {
@@ -369,7 +386,7 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 		v.PrevURL = prev.link("/contacts")
 	}
 	for _, c := range list {
-		v.Rows = append(v.Rows, contactRow{Contact: c, URL: loc.link("/contacts/" + strconv.FormatInt(c.ID, 10))})
+		v.Rows = append(v.Rows, contactRow{Contact: c, URL: loc.link("/contacts/" + strconv.FormatInt(c.ID, 10)), AvatarURL: contactAvatarURL(c)})
 	}
 	w.Header().Add("Vary", "HX-Request, HX-Target, HX-History-Restore-Request, X-Mimux-Contacts-Search")
 	w.Header().Set("Cache-Control", "private, no-store")

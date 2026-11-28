@@ -23,6 +23,21 @@
   background: rgb(0 0 0 / 55%);
 }
 
+.contacts-discard-dialog {
+  inset: 0;
+  width: min(25rem, calc(100% - 2rem));
+  margin: auto;
+  padding: 1rem;
+  border: 1px solid var(--color-zinc-700);
+  border-radius: .75rem;
+  background: var(--color-zinc-900);
+  color: var(--color-zinc-100);
+}
+
+.contacts-discard-dialog::backdrop {
+  background: rgb(5 8 14 / 63%);
+}
+
 .contacts-form {
   display: flex;
   flex: 1;

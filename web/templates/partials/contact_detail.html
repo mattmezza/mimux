@@ -13,8 +13,7 @@
 </div>
 <article class="w-full max-w-3xl px-4 pt-5 pb-8 md:px-6 md:pt-6">
   <header class="flex items-start gap-4 pb-5 border-b border-zinc-800">
-    <span aria-hidden="true" class="flex size-12 shrink-0 select-none items-center justify-center rounded-full text-base font-semibold text-white"
-      style="background-color:{{avatarColor .Contact.UID}}">{{avatarInitials .Contact.Name ""}}</span>
+    {{template "contacts_avatar" (dict "Contact" .Contact "URL" .AvatarURL "Size" "size-12 text-base")}}
     <div class="min-w-0 space-y-1">
       <h2 tabindex="-1" data-contacts-focus class="break-words text-xl font-semibold text-zinc-100">{{.Contact.Name}}</h2>
       {{if or .Contact.Title .Contact.Organization}}
@@ -81,11 +80,7 @@
       <p class="text-sm text-zinc-400 sm:col-span-2">{{.ContactBook.Name}}</p>
       <input type="hidden" name="book_id" value="{{.Contact.BookID}}">
       {{end}}
-      <label class="contacts-field-label sm:col-span-2">
-        <span>Display name</span>
-        <input name="name" value="{{.Contact.Name}}" maxlength="240" data-contacts-editor-focus autocomplete="off" class="contacts-field workspace-field">
-      </label>
-      {{template "contacts_text_field" (dict "Label" "First name" "Name" "given_name" "Value" .Contact.GivenName)}}
+      {{template "contacts_text_field" (dict "Label" "First name" "Name" "given_name" "Value" .Contact.GivenName "Focus" true)}}
       {{template "contacts_text_field" (dict "Label" "Last name" "Name" "family_name" "Value" .Contact.FamilyName)}}
       <label class="contacts-field-label">
         <span>Email addresses</span>
@@ -99,9 +94,10 @@
       </label>
       {{template "contacts_text_field" (dict "Label" "Organization" "Name" "organization" "Value" .Contact.Organization)}}
       {{template "contacts_text_field" (dict "Label" "Job title" "Name" "title" "Value" .Contact.Title)}}
-      <details class="rounded-md border border-zinc-800 px-3 sm:col-span-2" {{if or .Contact.Nickname .Contact.Website .Contact.Birthday .Contact.Address .Contact.Note}}open{{end}}>
+      <details class="rounded-md border border-zinc-800 px-3 sm:col-span-2" {{if or .Contact.Nickname .Contact.Website .Contact.Birthday .Contact.Address .Contact.Note (and .Error .Contact.Name)}}open{{end}}>
         <summary class="min-h-11 content-center select-none text-sm font-medium text-zinc-300">More fields</summary>
         <div class="grid gap-3 pb-3 sm:grid-cols-2">
+          {{template "contacts_text_field" (dict "Label" "Display name" "Name" "name" "Value" .Contact.Name)}}
           {{template "contacts_text_field" (dict "Label" "Nickname" "Name" "nickname" "Value" .Contact.Nickname)}}
           <label class="contacts-field-label"><span>Birthday</span><input name="birthday" value="{{.Contact.Birthday}}" maxlength="40" placeholder="YYYY-MM-DD" class="contacts-field workspace-field"></label>
           <label class="contacts-field-label sm:col-span-2"><span>Website</span><input name="website" type="url" value="{{.Contact.Website}}" maxlength="2000" class="contacts-field workspace-field"></label>
@@ -124,6 +120,6 @@
 {{define "contacts_text_field"}}
 <label class="contacts-field-label">
   <span>{{.Label}}</span>
-  <input name="{{.Name}}" value="{{.Value}}" maxlength="240" autocomplete="off" class="contacts-field workspace-field">
+  <input name="{{.Name}}" value="{{.Value}}" maxlength="240" {{if .Focus}}data-contacts-editor-focus{{end}} autocomplete="off" class="contacts-field workspace-field">
 </label>
 {{end}}

@@ -38,7 +38,7 @@ func TestContactsEditorPreservesSearchAndProvidesAddressSuggestions(t *testing.T
 	}
 	form := url.Values{
 		"csrf_token": {cookie.Value}, "book_id": {"1"},
-		"name": {"Zoe Person"}, "emails": {"zoe@example.net\nsecond@example.net"},
+		"name": {"Zoe Person"}, "emails": {"ZOE@example.net\nsecond@example.net"},
 	}
 	req := httptest.NewRequest(http.MethodPost, "/contacts?q=zoe", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -54,11 +54,15 @@ func TestContactsEditorPreservesSearchAndProvidesAddressSuggestions(t *testing.T
 	if !strings.Contains(detail.Body.String(), "second@example.net") || !strings.Contains(detail.Body.String(), "Back to contacts") {
 		t.Fatalf("contact detail missing saved fields or back link: %s", detail.Body.String())
 	}
+	const primaryAvatar = `src="https://gravatar.com/avatar/e81c76cb385b65d78536b57bfb3fe908d7c0634c40ca36ed78396905f71d5dc8?s=96&amp;d=404"`
+	if strings.Count(detail.Body.String(), primaryAvatar) != 2 || strings.Count(detail.Body.String(), `src="https://gravatar.com/avatar/`) != 2 {
+		t.Fatalf("contact list and detail should use the same normalized primary email avatar")
+	}
 
 	export := httptest.NewRecorder()
 	routes.ServeHTTP(export, httptest.NewRequest(http.MethodGet, strings.SplitN(location, "?", 2)[0]+"/export", nil))
 	if export.Code != http.StatusOK || export.Header().Get("Content-Type") != "text/vcard; charset=utf-8" ||
-		!strings.Contains(export.Body.String(), "EMAIL:zoe@example.net") {
+		!strings.Contains(export.Body.String(), "EMAIL:ZOE@example.net") {
 		t.Fatalf("vCard export = %d, %s", export.Code, export.Body.String())
 	}
 
@@ -88,7 +92,7 @@ func TestContactsEditorPreservesSearchAndProvidesAddressSuggestions(t *testing.T
 
 	suggest := httptest.NewRecorder()
 	routes.ServeHTTP(suggest, httptest.NewRequest(http.MethodGet, "/compose/suggest?attendees=zoe", nil))
-	if !strings.Contains(suggest.Body.String(), "zoe@example.net") {
+	if !strings.Contains(strings.ToLower(suggest.Body.String()), "zoe@example.net") {
 		t.Fatalf("address suggestion missing contact: %s", suggest.Body.String())
 	}
 }
@@ -120,6 +124,12 @@ func TestContactsHTMXReturnsRoutableScreensAndKeepsRejectedInput(t *testing.T) {
 	if editor.Code != http.StatusOK || editor.Header().Get("X-Mimux-Contacts-Fragment") != "true" ||
 		strings.Contains(editor.Body.String(), "<!DOCTYPE") || !strings.Contains(editor.Body.String(), `id="contacts-dialog"`) {
 		t.Fatalf("HTMX editor response = %d, %s", editor.Code, editor.Body.String())
+	}
+	markup := editor.Body.String()
+	moreFields := strings.Index(markup, "More fields")
+	if moreFields < 0 || strings.Index(markup, `name="name"`) < moreFields ||
+		!strings.Contains(markup, `data-contacts-discard-dialog`) || !strings.Contains(markup, `name="given_name" value="" maxlength="240" data-contacts-editor-focus`) {
+		t.Fatalf("contact editor should prioritize first name and offer a discard prompt")
 	}
 	cookies := editor.Result().Cookies()
 	if len(cookies) == 0 || cookies[0].Name != auth.CSRFCookie {
