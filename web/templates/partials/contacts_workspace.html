@@ -43,7 +43,7 @@
         </label>
       </form>
       <div class="contacts-directory">
-      <div id="contacts-results" data-jump-letter="{{.JumpLetter}}" class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain">
+      <div id="contacts-results" data-jump-letter="{{.JumpLetter}}" class="relative flex min-h-0 min-w-0 flex-col overflow-y-auto overscroll-contain">
         {{if .Sections}}
         {{range .Sections}}
         <section aria-labelledby="contact-letter-{{.Letter.ID}}" class="shrink-0">
@@ -53,7 +53,7 @@
           <li>
             <a id="contact-row-{{.ID}}" href="{{.URL}}" {{if eq .ID $.SelectedID}}aria-current="page"{{end}}
               data-contacts-pending="Opening contact…"
-              class="flex min-h-14 items-center gap-3 px-3 py-2.5 border-b border-zinc-800/60 hover:bg-zinc-800/60 focus:bg-zinc-800 transition-colors {{if eq .ID $.SelectedID}}bg-indigo-500/10 border-l-2 border-l-indigo-500 !pl-2.5{{end}}">
+              class="contacts-row flex min-h-14 items-center gap-3 px-3 py-2.5 border-b border-zinc-800/60 hover:bg-zinc-800/60 focus:bg-zinc-800 transition-colors {{if eq .ID $.SelectedID}}bg-indigo-500/10 border-l-2 border-l-indigo-500 !pl-2.5{{end}}">
               {{template "contacts_avatar" (dict "Contact" .Contact "URL" .AvatarURL "Size" "size-8 text-xs")}}
               <span class="min-w-0 flex-1">
                 <span class="block truncate font-medium text-zinc-100">{{.DisplayName}}</span>
@@ -91,7 +91,7 @@
         </div>
         {{end}}
         {{if or .PrevURL .NextURL}}
-        <nav aria-label="Contact pages" class="flex shrink-0 items-center justify-between gap-3 px-3 py-1 text-sm">
+        <nav aria-label="Contact pages" class="contacts-pages flex shrink-0 items-center justify-between gap-3 px-3 py-1 text-sm">
           {{with .PrevURL}}<a class="inline-flex min-h-11 items-center text-indigo-300" href="{{.}}">Previous</a>{{end}}
           <span class="text-zinc-400">Page {{.Page}}</span>
           {{with .NextURL}}<a class="inline-flex min-h-11 items-center text-indigo-300" href="{{.}}">Next</a>{{end}}
