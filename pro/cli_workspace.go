@@ -50,7 +50,7 @@ func cliCalendar(c *cliClient, args []string) error {
 	}
 	verb, args := args[0], args[1:]
 	fs := c.flags("calendar " + verb)
-	var from, to, file string
+	var from, to, file, note string
 	var calendarID, revision int64
 	var notify bool
 	switch verb {
@@ -65,7 +65,9 @@ func cliCalendar(c *cliClient, args []string) error {
 		fs.BoolVar(&notify, "notify", false, "send cancellation to the guests")
 	case "copy":
 		fs.Int64Var(&calendarID, "calendar", 0, "destination ID (default mailbox calendar)")
-	case "calendars", "pending", "show", "rsvp", "message-rsvp", "invite":
+	case "rsvp", "message-rsvp":
+		fs.StringVar(&note, "note", "", "optional message to the organizer for email-delivered replies")
+	case "calendars", "pending", "show", "invite":
 	default:
 		return usageError{"unknown calendar subcommand " + verb}
 	}
@@ -115,7 +117,7 @@ func cliCalendar(c *cliClient, args []string) error {
 		if verb == "message-rsvp" {
 			path = workspaceCLIPath("/api/v1/messages", id) + "/calendar-rsvp"
 		}
-		return cliWorkspaceObject(c, http.MethodPost, path, workspaceRSVP{Response: rest[1]})
+		return cliWorkspaceObject(c, http.MethodPost, path, workspaceRSVP{Response: rest[1], Note: note})
 	default:
 		id, err := workspaceOneID(rest)
 		if err != nil {

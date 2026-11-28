@@ -313,13 +313,14 @@ func (a *api) workspaceDeleteEvent(ctx context.Context, token *store.APIToken, i
 
 type workspaceRSVP struct {
 	Response string `json:"response" jsonschema:"accepted, tentative, or declined"`
+	Note     string `json:"note,omitempty" jsonschema:"optional message to the organizer, up to 2000 characters; for email-delivered replies"`
 }
 
 func (a *api) workspaceRespond(ctx context.Context, id int64, in workspaceRSVP) (calendar.Event, error) {
 	if _, err := a.workspaceEvent(ctx, id); err != nil {
 		return calendar.Event{}, err
 	}
-	return a.deps.Calendar.Respond(ctx, id, in.Response)
+	return a.deps.Calendar.RespondWithNote(ctx, id, in.Response, in.Note)
 }
 
 func (a *api) workspaceInvite(ctx context.Context, id int64) (calendar.Event, error) {
@@ -365,7 +366,7 @@ func (a *api) workspaceRespondToMessage(ctx context.Context, id int64, in worksp
 	if !source.Automation {
 		return calendar.Event{}, calendar.ErrNotFound
 	}
-	return a.deps.Calendar.RespondToMessage(ctx, msg, in.Response)
+	return a.deps.Calendar.RespondToMessageWithNote(ctx, msg, in.Response, in.Note)
 }
 
 type workspaceCopy struct {

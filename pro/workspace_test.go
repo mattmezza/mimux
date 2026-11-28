@@ -5,7 +5,9 @@
 package pro
 
 import (
+	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -82,7 +84,7 @@ func TestWorkspaceAPIRequiresScopeAndSourceOptIn(t *testing.T) {
 	check(full, 404, "GET", "/v1/calendar/events/1", nil, "not_found")
 	check(full, 404, "PUT", "/v1/calendar/events/1", event, "not_found")
 	check(full, 404, "DELETE", "/v1/calendar/events/1", nil, "not_found")
-	check(full, 404, "POST", "/v1/calendar/events/1/rsvp", workspaceRSVP{Response: "accepted"}, "not_found")
+	check(full, 404, "POST", "/v1/calendar/events/1/rsvp", workspaceRSVP{Response: "accepted", Note: "Thanks for the invitation."}, "not_found")
 	check(full, 200, "GET", "/v1/contacts", nil, `"data":[]`)
 	check(full, 404, "GET", "/v1/contacts?book_id=1", nil, "not_found")
 	check(full, 404, "GET", "/v1/contacts/1", nil, "not_found")
@@ -180,6 +182,38 @@ func TestWorkspaceMCPToolScopes(t *testing.T) {
 	input["notify"] = true
 	if res := callTool(t, cs, "create_calendar_event", input); !res.IsError {
 		t.Fatal("sent an event without the invitation scope")
+	}
+}
+
+func TestWorkspaceMCPInvitationNoteIsOptional(t *testing.T) {
+	cs, _, _ := mcpSession(t, "calendar:rsvp mail:read")
+	result, err := cs.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked := 0
+	for _, tool := range result.Tools {
+		if tool.Name != "respond_to_calendar_event" && tool.Name != "respond_to_calendar_message" {
+			continue
+		}
+		raw, err := json.Marshal(tool.InputSchema)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var schema struct {
+			Properties map[string]json.RawMessage
+			Required   []string
+		}
+		if err := json.Unmarshal(raw, &schema); err != nil {
+			t.Fatal(err)
+		}
+		if len(schema.Properties["note"]) == 0 || slices.Contains(schema.Required, "note") {
+			t.Fatalf("%s did not expose an optional note: %s", tool.Name, raw)
+		}
+		checked++
+	}
+	if checked != 2 {
+		t.Fatalf("checked %d RSVP tools", checked)
 	}
 }
 

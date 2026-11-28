@@ -30,8 +30,8 @@ type workspaceEditContact struct {
 }
 
 type workspaceRSVPArgs struct {
-	ID       int64  `json:"id" jsonschema:"calendar event or message ID, as named by the tool"`
-	Response string `json:"response" jsonschema:"accepted, tentative, or declined"`
+	ID int64 `json:"id" jsonschema:"calendar event or message ID, as named by the tool"`
+	workspaceRSVP
 }
 
 type workspaceCopyArgs struct {
@@ -91,11 +91,11 @@ func (a *api) addWorkspaceTools(s *mcp.Server, token *store.APIToken) {
 	}
 	if token.HasScope(calendarRSVP) {
 		workspaceTool(s, "respond_to_calendar_event", "Accept, tentatively accept, or decline an event on an opted-in calendar and send the RSVP to its organizer.", func(ctx context.Context, in workspaceRSVPArgs) (calendar.Event, error) {
-			return a.workspaceRespond(ctx, in.ID, workspaceRSVP{Response: in.Response})
+			return a.workspaceRespond(ctx, in.ID, in.workspaceRSVP)
 		})
 		if token.HasScope("mail:read") {
 			workspaceTool(s, "respond_to_calendar_message", "Accept, tentatively accept, or decline an email invitation. Uses the matching opted-in calendar or the opted-in mailbox default.", func(ctx context.Context, in workspaceRSVPArgs) (calendar.Event, error) {
-				return a.workspaceRespondToMessage(ctx, in.ID, workspaceRSVP{Response: in.Response})
+				return a.workspaceRespondToMessage(ctx, in.ID, in.workspaceRSVP)
 			})
 		}
 	}

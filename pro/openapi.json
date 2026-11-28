@@ -2124,7 +2124,10 @@
       },
       "CalendarRSVPInput": {
         "type": "object",
-        "properties": {"response": {"type": "string", "enum": ["accepted", "tentative", "declined"]}},
+        "properties": {
+          "response": {"type": "string", "enum": ["accepted", "tentative", "declined"]},
+          "note": {"type": "string", "maxLength": 2000, "description": "Optional message to the organizer for RSVP replies delivered by email."}
+        },
         "required": ["response"]
       },
       "CalendarCopyInput": {
