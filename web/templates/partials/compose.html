@@ -27,12 +27,12 @@
       {{if eq .Layout "popup"}}
       <button type="button" id="compose-expand" title="Full screen" aria-label="Full screen" onclick="expandCompose()"
         class="hidden sm:block p-1.5 rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 transition-colors duration-150">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15"/></svg>
+        {{template "ui_icon" (dict "Name" "arrows-pointing-out" "Class" "w-4 h-4")}}
       </button>
       {{end}}
       <button type="button" title="Close (Esc)" aria-label="Close" onclick="closeCompose()" data-compose-send-control
         class="p-1.5 rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 transition-colors duration-150">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12"/></svg>
+        {{template "ui_icon" (dict "Name" "x-mark" "Class" "w-4 h-4")}}
       </button>
       </div>
     </div>
@@ -116,7 +116,7 @@
       <div x-data="aiAssist({kind:'{{.Kind}}'})">
         <div class="flex items-center gap-2 flex-wrap">
           <label class="compose-tool cursor-pointer">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m18.375 12.739-7.693 7.693a4.5 4.5 0 0 1-6.364-6.364l10.94-10.94A3 3 0 1 1 19.5 7.372L8.552 18.32m.009-.01-.01.01m5.699-9.941-7.81 7.81a1.5 1.5 0 0 0 2.112 2.13"/></svg>
+            {{template "ui_icon" (dict "Name" "paper-clip" "Class" "w-4 h-4")}}
             Attach
             <input type="file" name="attachments" multiple class="hidden"
               @change="add($event.target.files)">
@@ -148,7 +148,7 @@
           {{end}}
           <button type="button" @click="toggle()" :aria-expanded="open" title="Draft with AI"
             class="compose-tool" :class="open && 'ring-1 ring-indigo-500/50'">
-            <svg class="w-4 h-4 text-indigo-400" fill="currentColor" viewBox="0 0 24 24"><path d="M9 4 7.6 8.1 3.5 9.5l4.1 1.4L9 15l1.4-4.1L14.5 9.5 10.4 8.1 9 4Zm8 6-.9 2.6-2.6.9 2.6.9.9 2.6.9-2.6 2.6-.9-2.6-.9L17 10Z"/></svg>
+            {{template "ui_icon" (dict "Name" "sparkles" "Class" "w-4 h-4 text-indigo-400")}}
             <span>Draft with AI</span>
           </button>
           {{/* Include/skip the linked signature for this compose. Shown by app.js
@@ -180,7 +180,7 @@
               <label class="inline-flex min-w-0 cursor-pointer items-center gap-1.5">
                 <input type="checkbox" name="forward_attachment" value="{{toJSON .}}" checked
                   onchange="onForwardAttachmentCheck(this)" class="shrink-0 rounded border-zinc-600 bg-zinc-800 text-indigo-500 focus:ring-indigo-500">
-                <svg class="h-3.5 w-3.5 shrink-0 text-indigo-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m18.375 12.739-7.693 7.693a4.5 4.5 0 0 1-6.364-6.364l10.94-10.94A3 3 0 1 1 19.5 7.372L8.552 18.32m.009-.01-.01.01m5.699-9.941-7.81 7.81a1.5 1.5 0 0 0 2.112 2.13"/></svg>
+                {{template "ui_icon" (dict "Name" "paper-clip" "Class" "h-3.5 w-3.5 shrink-0 text-indigo-400")}}
                 <span data-forward-name class="min-w-0 max-w-[12rem] truncate" title="{{.Filename}}">{{.Filename}}</span>
               </label>
               <span class="shrink-0 text-zinc-500">{{humanBytes .ByteSize}}</span>
@@ -209,7 +209,7 @@
               <span class="shrink-0 text-zinc-500" x-text="fmtSize(it.f.size)"></span>
               <button type="button" @click="remove(i)" :aria-label="'Remove attachment ' + it.name"
                 class="shrink-0 rounded p-0.5 text-zinc-500 hover:bg-zinc-700 hover:text-red-400 transition-colors duration-150">
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12"/></svg>
+                {{template "ui_icon" (dict "Name" "x-mark" "Class" "w-3.5 h-3.5")}}
               </button>
             </span>
           </template>
@@ -226,13 +226,13 @@
           <div class="flex items-center justify-between">
             <span class="text-xs font-medium text-zinc-300" x-text="stage==='draft' ? 'Draft preview' : (isReply ? 'Reply directions' : 'New email')"></span>
             <button type="button" @click="open=false" aria-label="Close" class="p-1 -m-1 rounded text-zinc-500 hover:text-zinc-200">
-              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12"/></svg>
+              {{template "ui_icon" (dict "Name" "x-mark" "Class" "w-3.5 h-3.5")}}
             </button>
           </div>
 
           {{/* loading */}}
           <div x-show="loading" class="flex items-center gap-2 text-xs text-zinc-400 py-2">
-            <svg class="w-4 h-4 animate-spin text-indigo-400" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 0 1 8-8v4a4 4 0 0 0-4 4H4Z"/></svg>
+            {{template "ui_icon" (dict "Name" "loader" "Class" "w-4 h-4 animate-spin text-indigo-400")}}
             <span x-text="loadingMsg"></span>
           </div>
 
@@ -282,7 +282,7 @@
               <button type="button" @click="refine('friendlier')" class="rounded-full border border-zinc-700 hover:border-indigo-500 transition-colors text-xs text-zinc-200 px-2.5 py-1">Friendlier</button>
             </div>
             <div class="flex justify-between pt-1">
-              <button type="button" @click="stage='menu'" class="text-xs text-zinc-400 hover:text-zinc-200">← Back</button>
+              <button type="button" @click="stage='menu'" class="inline-flex items-center gap-1 text-xs text-zinc-400 hover:text-zinc-200">{{template "ui_icon" (dict "Name" "arrow-left" "Class" "size-3.5")}}Back</button>
               <button type="button" @click="insert()"
                 class="rounded-md bg-indigo-500 hover:bg-indigo-400 transition-colors duration-150 text-white text-xs font-medium px-4 py-1.5">Insert draft</button>
             </div>
@@ -316,7 +316,7 @@
           <details class="send-more relative">
             <summary title="More send options" onclick="if(this.getAttribute('aria-disabled')==='true')event.preventDefault()"
               class="list-none cursor-pointer select-none h-full flex items-center rounded-r-md border-l border-indigo-400/40 bg-indigo-500 hover:bg-indigo-400 transition-colors duration-150 text-white px-2 py-1.5">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5"/></svg>
+              {{template "ui_icon" (dict "Name" "chevron-down" "Class" "w-4 h-4")}}
             </summary>
             <div class="send-more-menu absolute right-0 bottom-full mb-1 w-48 rounded-md border border-zinc-700 bg-zinc-800 shadow-lg py-1 z-10">
               <button type="button" onclick="setSendMode('now');submitCompose()" data-compose-send-control
@@ -401,7 +401,7 @@
        the headers are the same. */}}
   <div data-attachment class="max-w-full rounded-md border border-zinc-700 bg-zinc-800 overflow-hidden text-xs text-zinc-200">
     <div class="flex items-center gap-1.5 py-1 pl-2 pr-1">
-      <svg class="w-3.5 h-3.5 shrink-0 text-zinc-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m18.375 12.739-7.693 7.693a4.5 4.5 0 0 1-6.364-6.364l10.94-10.94A3 3 0 1 1 19.5 7.372L8.552 18.32m.009-.01-.01.01m5.699-9.941-7.81 7.81a1.5 1.5 0 0 0 2.112 2.13"/></svg>
+      {{template "ui_icon" (dict "Name" "paper-clip" "Class" "w-3.5 h-3.5 shrink-0 text-zinc-500")}}
       <span class="truncate max-w-[12rem]" title="{{.Filename}}">{{.Filename}}</span>
       <span class="shrink-0 text-zinc-500">{{humanBytes .Size}}</span>
       {{$kind := attachKind .ContentType .Filename}}
@@ -414,7 +414,7 @@
       <button type="button" title="Remove attachment" aria-label="Remove attachment {{.Filename}}"
         hx-post="/compose/draft/{{$draft}}/attachment/{{.ID}}/delete" hx-swap="none"
         class="shrink-0 rounded p-0.5 text-zinc-500 hover:bg-zinc-700 hover:text-red-400 transition-colors duration-150">
-        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12"/></svg>
+        {{template "ui_icon" (dict "Name" "x-mark" "Class" "w-3.5 h-3.5")}}
       </button>
     </div>
     <div data-preview class="hidden border-t border-zinc-700 p-2"></div>
@@ -436,10 +436,10 @@
            with a compact toolbar. app.js syncs the editor into the hidden
            textarea before every save/submit; execCommand does the formatting. */}}
       <div class="compose-toolbar flex items-center gap-0.5 overflow-x-auto rounded-t-md bg-zinc-800 border border-zinc-700 px-1.5 py-1" data-compose-toolbar>
-        <button type="button" data-cmd="bold" title="Bold (Ctrl+B)" class="ct-btn font-bold">B</button>
-        <button type="button" data-cmd="italic" title="Italic (Ctrl+I)" class="ct-btn italic">I</button>
-        <button type="button" data-cmd="underline" title="Underline (Ctrl+U)" class="ct-btn underline">U</button>
-        <button type="button" data-cmd="strikeThrough" title="Strikethrough" class="ct-btn line-through">S</button>
+        <button type="button" data-cmd="bold" title="Bold (Ctrl+B)" aria-label="Bold (Ctrl+B)" class="ct-btn">{{template "ui_icon" (dict "Name" "bold" "Class" "size-4")}}</button>
+        <button type="button" data-cmd="italic" title="Italic (Ctrl+I)" aria-label="Italic (Ctrl+I)" class="ct-btn">{{template "ui_icon" (dict "Name" "italic" "Class" "size-4")}}</button>
+        <button type="button" data-cmd="underline" title="Underline (Ctrl+U)" aria-label="Underline (Ctrl+U)" class="ct-btn">{{template "ui_icon" (dict "Name" "underline" "Class" "size-4")}}</button>
+        <button type="button" data-cmd="strikeThrough" title="Strikethrough" aria-label="Strikethrough" class="ct-btn">{{template "ui_icon" (dict "Name" "strikethrough" "Class" "size-4")}}</button>
         <span class="ct-sep"></span>
         <select data-cmd-font title="Font" class="ct-select">
           <option value="">Font</option>
@@ -458,13 +458,13 @@
           <input type="color" data-cmd-color class="absolute inset-0 opacity-0 cursor-pointer w-full h-full">
         </label>
         <span class="ct-sep"></span>
-        <button type="button" data-cmd="insertUnorderedList" title="Bulleted list" class="ct-btn">•—</button>
-        <button type="button" data-cmd="insertOrderedList" title="Numbered list" class="ct-btn">1.</button>
-        <button type="button" data-cmd-block="blockquote" title="Quote" class="ct-btn">&rdquo;</button>
-        <button type="button" data-cmd-link title="Insert link" class="ct-btn">🔗</button>
-        <button type="button" data-cmd-unlink title="Remove link" class="ct-btn relative">🔗<span class="absolute inset-0 flex items-center justify-center text-red-500 font-bold pointer-events-none">/</span></button>
+        <button type="button" data-cmd="insertUnorderedList" title="Bulleted list" aria-label="Bulleted list" class="ct-btn">{{template "ui_icon" (dict "Name" "list-bullet" "Class" "size-4")}}</button>
+        <button type="button" data-cmd="insertOrderedList" title="Numbered list" aria-label="Numbered list" class="ct-btn">{{template "ui_icon" (dict "Name" "numbered-list" "Class" "size-4")}}</button>
+        <button type="button" data-cmd-block="blockquote" title="Quote" aria-label="Quote" class="ct-btn">{{template "ui_icon" (dict "Name" "quote" "Class" "size-4")}}</button>
+        <button type="button" data-cmd-link title="Insert link" aria-label="Insert link" class="ct-btn">{{template "ui_icon" (dict "Name" "link" "Class" "size-4")}}</button>
+        <button type="button" data-cmd-unlink title="Remove link" aria-label="Remove link" class="ct-btn">{{template "ui_icon" (dict "Name" "link-slash" "Class" "size-4")}}</button>
         <span class="ct-sep"></span>
-        <button type="button" data-cmd="removeFormat" title="Clear formatting" class="ct-btn">⌫</button>
+        <button type="button" data-cmd="removeFormat" title="Clear formatting" aria-label="Clear formatting" class="ct-btn">{{template "ui_icon" (dict "Name" "backspace" "Class" "size-4")}}</button>
       </div>
       <div id="compose-wysiwyg" contenteditable="true" data-compose-editor
         class="compose-wysiwyg flex-1 min-h-[16rem] rounded-b-md border border-t-0 border-zinc-700 px-3 py-2 focus:outline-none focus:border-indigo-500 transition-colors duration-150 overflow-y-auto">{{composeHTML .Body}}</div>
@@ -491,4 +491,4 @@
         class="w-full flex-1 min-h-[16rem] font-mono text-[13px] leading-relaxed rounded-md bg-zinc-950 border border-zinc-800 focus:border-indigo-500 px-3 py-2 text-zinc-100 placeholder-zinc-500 focus:outline-none transition-colors duration-150">{{.Body}}</textarea>
       {{end}}
 {{end}}
-{{define "compose_send_progress"}}<span data-compose-send-progress hidden role="status"><svg aria-hidden="true" class="inline-block w-3.5 h-3.5 animate-spin mr-1" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 0 1 8-8V0C5.373 0 0 5.373 0 12h4z"/></svg>Sending…</span>{{end}}
+{{define "compose_send_progress"}}<span data-compose-send-progress hidden role="status">{{template "ui_icon" (dict "Name" "loader" "Class" "inline-block w-3.5 h-3.5 animate-spin mr-1")}}Sending…</span>{{end}}

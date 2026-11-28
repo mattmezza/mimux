@@ -6,7 +6,7 @@
 <header class="h-12 shrink-0 flex items-center gap-2 px-4 border-b border-zinc-800 bg-zinc-900 md:gap-3 lg:gap-4">
   <button type="button" @click="toggleCollapse()" :title="collapsed ? 'Show sidebar' : 'Hide sidebar'" :aria-expanded="!collapsed" aria-label="Toggle sidebar" aria-controls="mail-sidebar"
     class="hidden md:inline-flex -ml-1.5 p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors duration-150">
-    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 5.25h16.5v13.5H3.75zM9 5.25v13.5"/></svg>
+    {{template "ui_icon" (dict "Name" "sidebar" "Class" "w-5 h-5")}}
   </button>
   <div x-cloak x-show="collapsed" class="hidden shrink-0 md:block">
     {{template "workspace_links" (dict "Workspace" "mail")}}

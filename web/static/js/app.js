@@ -1193,7 +1193,7 @@ window.toggleThreadMessage = toggleThreadMessage;
     if (!el) {
       el = document.createElement("div");
       el.id = "ptr-indicator";
-      el.innerHTML = '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99"/></svg>';
+      el.innerHTML = '<svg aria-hidden="true" class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><use href="/static/icons/heroicons.svg#arrow-path"/></svg>';
       document.body.appendChild(el);
     }
     return el;
@@ -1446,7 +1446,7 @@ window.previewAttachment = async function (btn, url, kind) {
   // Fetching the part means a live IMAP round-trip, so show the same spinner
   // the list header uses until the element fires load (or errors).
   holder.setAttribute("aria-busy", "true");
-  holder.innerHTML = `<span data-preview-spinner role="status" class="flex items-center gap-1.5 text-[11px] text-zinc-500"><svg class="w-3 h-3 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" d="M12 3a9 9 0 1 0 9 9"/></svg>Loading preview…</span>`;
+  holder.innerHTML = `<span data-preview-spinner role="status" class="flex items-center gap-1.5 text-[11px] text-zinc-500"><svg aria-hidden="true" class="size-3 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><use href="/static/icons/heroicons.svg#loader"/></svg>Loading preview…</span>`;
   if (kind === "pdf") {
     let state;
     try {
@@ -2616,23 +2616,23 @@ function toggleRowRead(row) {
 const ROW_ACTIONS = {
   unread: {
     label: (r) => (r.hasAttribute("data-unread") ? "Mark read" : "Mark unread"),
-    icon: '<path stroke-linecap="round" stroke-linejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 0 1-2.25 2.25h-15a2.25 2.25 0 0 1-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0 0 19.5 4.5h-15a2.25 2.25 0 0 0-2.25 2.25m19.5 0v.243a2.25 2.25 0 0 1-1.07 1.916l-7.5 4.615a2.25 2.25 0 0 1-2.36 0L3.32 8.91a2.25 2.25 0 0 1-1.07-1.916V6.75"/>',
+    icon: "envelope",
   },
   star: {
     label: (r) => (r.hasAttribute("data-starred") ? "Unstar" : "Star"),
-    icon: '<path stroke-linecap="round" stroke-linejoin="round" d="M11.48 3.5a.562.562 0 0 1 1.04 0l2.125 5.111a.563.563 0 0 0 .475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 0 0-.182.557l1.285 5.385a.562.562 0 0 1-.84.61l-4.725-2.885a.562.562 0 0 0-.586 0L6.982 20.54a.562.562 0 0 1-.84-.61l1.285-5.386a.562.562 0 0 0-.182-.557l-4.204-3.602a.562.562 0 0 1 .321-.988l5.518-.442a.563.563 0 0 0 .475-.345L11.48 3.5Z"/>',
+    icon: "star",
   },
   archive: {
     label: () => "Archive",
-    icon: '<path stroke-linecap="round" stroke-linejoin="round" d="m20.25 7.5-.625 10.632a2.25 2.25 0 0 1-2.247 2.118H6.622a2.25 2.25 0 0 1-2.247-2.118L3.75 7.5m6 4.125 2.25 2.25m0 0 2.25 2.25M12 13.875l2.25-2.25M12 13.875l-2.25 2.25M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125Z"/>',
+    icon: "archive-box-arrow-down",
   },
   delete: {
     label: () => "Delete",
-    icon: '<path stroke-linecap="round" stroke-linejoin="round" d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0"/>',
+    icon: "trash",
   },
   open: {
     label: () => "Open",
-    icon: '<path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3"/>',
+    icon: "arrow-right",
   },
 };
 
@@ -2706,7 +2706,7 @@ document.addEventListener("dblclick", (e) => {
     }
     if (pane.dataset.act !== action) {
       pane.dataset.act = action;
-      pane.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">${ROW_ACTIONS[action].icon}</svg><span>${ROW_ACTIONS[action].label(swRow)}</span>`;
+      pane.innerHTML = `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><use href="/static/icons/heroicons.svg#${ROW_ACTIONS[action].icon}"/></svg><span>${ROW_ACTIONS[action].label(swRow)}</span>`;
     }
     pane.classList.toggle("from-start", !left); // swipe right uncovers the left edge
     pane.classList.toggle("committed", dist > swRow.clientWidth * COMMIT);

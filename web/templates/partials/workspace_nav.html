@@ -21,7 +21,7 @@
     title="Show calendars" aria-label="Show calendars"
     class="workspace-menu-toggle">
     {{template "workspace_menu_icon" "md:hidden"}}
-    <svg class="hidden size-5 md:block" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 5.25h16.5v13.5H3.75zM9 5.25v13.5"/></svg>
+    {{template "ui_icon" (dict "Name" "sidebar" "Class" "hidden size-5 md:block")}}
   </button>
   {{else}}
   {{template "workspace_drawer_toggle" "contacts-drawer"}}
@@ -36,7 +36,7 @@
   <input type="hidden" name="csrf_token" value="{{.CSRF}}">
   <button title="Sign out" aria-label="Sign out"
     class="flex items-center gap-1.5 pl-2 pr-2.5 py-1.5 rounded-md text-zinc-400 hover:text-red-400 hover:bg-red-500/10 transition-colors duration-150">
-    <svg class="size-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9"/></svg>
+    {{template "ui_icon" (dict "Name" "arrow-right-start-on-rectangle" "Class" "size-4 shrink-0")}}
     <span class="text-xs font-medium">Sign out</span>
   </button>
 </form>
@@ -51,25 +51,18 @@
 {{end}}
 
 {{define "workspace_menu_icon"}}
-<svg class="size-5 {{.}}" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"/></svg>
+{{template "ui_icon" (dict "Name" "bars-3" "Class" (printf "size-5 %s" .))}}
 {{end}}
 
 {{define "workspace_app_icon"}}
-<svg class="size-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24" aria-hidden="true">
-  {{if eq . "mail"}}
-    <rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6" stroke-linecap="round" stroke-linejoin="round"/>
-  {{else if eq . "calendar"}}
-    <rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 3v4m8-4v4M4 10h16m-11 5h2m3 0h1" stroke-linecap="round"/>
-  {{else}}
-    <rect x="5" y="3" width="14" height="18" rx="2"/><circle cx="12" cy="10" r="2"/><path d="M8.5 17a3.5 3.5 0 0 1 7 0m3.5-9h2m-2 4h2m-2 4h2" stroke-linecap="round"/>
-  {{end}}
-</svg>
+{{- $name := index (dict "mail" "envelope" "calendar" "calendar-days" "contacts" "address-book") . -}}
+{{template "ui_icon" (dict "Name" $name "Class" "size-4 shrink-0")}}
 {{end}}
 
 {{define "workspace_add_icon"}}
-<svg class="size-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>
+{{template "ui_icon" (dict "Name" "plus" "Class" "size-6")}}
 {{end}}
 
 {{define "settings_icon"}}
-<svg class="size-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M10.343 3.94c.09-.542.56-.94 1.11-.94h1.093c.55 0 1.02.398 1.11.94l.149.894c.07.424.384.764.78.93.398.164.855.142 1.205-.108l.737-.527a1.125 1.125 0 0 1 1.45.12l.773.774c.39.389.44 1.002.12 1.45l-.527.737c-.25.35-.272.806-.107 1.204.165.397.505.71.93.78l.893.15c.543.09.94.559.94 1.109v1.094c0 .55-.397 1.02-.94 1.11l-.894.149c-.424.07-.764.383-.929.78-.165.398-.143.854.107 1.204l.527.738c.32.447.269 1.06-.12 1.45l-.774.773a1.125 1.125 0 0 1-1.449.12l-.737-.527c-.35-.25-.806-.272-1.203-.107-.398.165-.71.505-.781.929l-.149.894c-.09.542-.56.94-1.11.94h-1.094c-.55 0-1.019-.398-1.11-.94l-.148-.894c-.071-.424-.384-.764-.781-.93-.398-.164-.855-.142-1.204.107l-.737.527a1.125 1.125 0 0 1-1.45-.12l-.773-.774a1.125 1.125 0 0 1-.12-1.45l.527-.737c.25-.35.272-.806.108-1.204-.165-.397-.506-.71-.93-.78l-.894-.15c-.542-.09-.94-.56-.94-1.11v-1.093c0-.55.398-1.02.94-1.11l.894-.149c.424-.07.765-.383.93-.78.164-.398.142-.855-.107-1.205l-.527-.737a1.125 1.125 0 0 1 .12-1.45l.773-.774a1.125 1.125 0 0 1 1.45-.12l.737.528c.35.25.807.272 1.204.107.398-.165.71-.505.78-.929l.15-.894Z"/><circle cx="12" cy="12" r="3"/></svg>
+{{template "ui_icon" (dict "Name" "cog-6-tooth" "Class" "size-4 shrink-0")}}
 {{end}}
