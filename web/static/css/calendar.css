@@ -124,17 +124,43 @@
   box-shadow: 0 8px 24px #0004;
 }
 .calendar-date-popover .calendar-popover-menu { inset-inline-start: 0; inset-inline-end: auto; min-width: 13rem; padding: .625rem; }
-.calendar-view-menu a {
+.calendar-view-menu button, .calendar-editor-menu a {
   display: flex;
   align-items: center;
   min-height: 2.75rem;
   padding: .375rem .625rem;
   border-radius: .375rem;
   white-space: nowrap;
+  cursor: pointer;
 }
-.calendar-view-menu a:is(:hover, [aria-current]) { background: var(--color-zinc-800); color: var(--color-zinc-100); }
-.calendar-view-menu a[aria-current] { color: var(--color-indigo-300); }
-.calendar-display-menu { width: min(22rem, calc(100vw - 1.25rem)); gap: .75rem; padding: .75rem; }
+.calendar-view-menu button:is(:hover, [aria-current]), .calendar-editor-menu a:hover { background: var(--color-zinc-800); color: var(--color-zinc-100); }
+.calendar-view-menu button[aria-current] { color: var(--color-indigo-300); }
+.calendar-command-panel {
+  inset: 0;
+  width: min(26rem, calc(100vw - 1.5rem));
+  max-height: calc(100dvh - 1.5rem);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--color-zinc-700);
+  border-radius: .75rem;
+  background: var(--color-zinc-900);
+  color: var(--color-zinc-300);
+  box-shadow: 0 1rem 4rem #0006;
+}
+.calendar-command-panel > header { position: sticky; top: 0; z-index: 30; }
+.calendar-command-panel .calendar-dialog-footer { position: sticky; bottom: 0; z-index: 30; }
+.calendar-command-fields { display: grid; gap: .875rem; padding: .875rem; }
+.calendar-shell:not([data-calendar-enhanced]) [data-calendar-command][open] > .calendar-command-panel {
+  display: block;
+  position: fixed;
+  z-index: 20;
+  inset: 3.5rem 0 auto;
+  max-height: calc(100dvh - 4.25rem);
+  box-shadow: 0 0 0 100vmax #0008;
+}
+.calendar-shell:not([data-calendar-enhanced]) [data-calendar-command-close] { display: none; }
 .calendar-zone-fields { min-width: 0; display: grid; justify-items: start; gap: .5rem; }
 .calendar-zone-fields > legend { color: var(--color-zinc-400); margin-bottom: .25rem; }
 .calendar-zone-fields [data-calendar-secondary] { display: grid; width: 100%; gap: .5rem; }
@@ -405,7 +431,10 @@
   overflow: hidden;
   z-index: 50;
 }
-.calendar-dialog::backdrop { background: rgb(5 8 14 / .63); }
+.calendar-dialog::backdrop, .calendar-command-panel::backdrop, .calendar-discard-dialog::backdrop {
+  background: rgb(5 8 14 / .52);
+  backdrop-filter: blur(4px);
+}
 .calendar-dialog[open] { display: flex; }
 .calendar-dialog-frame { display: flex; flex-direction: column; width: 100%; min-height: 0; }
 .calendar-dialog-header, .calendar-dialog-footer {
@@ -423,7 +452,6 @@
   border: 1px solid var(--color-zinc-700); border-radius: .75rem;
   background: var(--color-zinc-900); color: var(--color-zinc-100);
 }
-.calendar-discard-dialog::backdrop { background: rgb(5 8 14 / .63); }
 .calendar-discard-dialog h2 { margin-bottom: 1rem; font-size: 1rem; font-weight: 600; }
 .calendar-discard-dialog .calendar-actions { justify-content: flex-end; }
 .calendar-control.calendar-discard-action { background: var(--color-red-700); border-color: var(--color-red-700); color: white; }
@@ -437,8 +465,13 @@
 .calendar-editor-fields:has(input[name="all_day"]:checked) .calendar-location-row > :not([data-calendar-timed]) { grid-column: 1 / -1; }
 .calendar-edit-source { display: grid; align-content: start; gap: .25rem; color: var(--color-zinc-400); overflow-wrap: anywhere; }
 .calendar-edit-source strong { color: var(--color-zinc-200); }
-.calendar-dialog-footer { justify-content: space-between; border-top: 1px solid var(--calendar-border); border-bottom: 0; }
+.calendar-dialog-footer { justify-content: flex-end; border-top: 1px solid var(--calendar-border); border-bottom: 0; }
 .calendar-save-actions { margin-inline-start: auto; }
+.calendar-dialog-header:has(.calendar-editor-options) .calendar-dialog-back { order: 1; margin-inline-start: 0; }
+.calendar-editor-options { margin-inline-start: auto; }
+.calendar-editor-options > summary { min-height: 2.25rem; width: 2.25rem; }
+.calendar-editor-menu .calendar-danger { color: var(--color-red-400); }
+.calendar-editor-menu { z-index: 60; }
 .calendar-event-detail { display: grid; gap: .625rem; min-width: 0; }
 .calendar-event-detail summary { display: flex; align-items: center; min-height: 2.75rem; cursor: pointer; }
 
@@ -465,7 +498,6 @@
   .calendar-today { justify-self: start; }
   .calendar-display-control { width: 2.75rem; padding: 0; }
   .calendar-display-word, .calendar-new { display: none; }
-  .calendar-tools .calendar-display-menu { max-height: calc(100dvh - 10rem); overflow-y: auto; }
   .calendar-network { top: 3.25rem; right: .5rem; max-width: calc(100% - 1rem); }
   .calendar-body:has(> .workspace-fab) .calendar-scroll { padding-bottom: calc(4.5rem + env(safe-area-inset-bottom)); }
   .calendar-timeline { --calendar-zone-width: 2.75rem; --calendar-day-width: 7rem; }
@@ -486,12 +518,17 @@
   .calendar-dialog-frame, .calendar-form { flex: 1; }
   .calendar-dialog-content { flex: 1; }
   .calendar-dialog-back { order: -1; width: 2.75rem; height: 2.75rem; margin-inline-start: 0; }
+  .calendar-dialog-header:has(.calendar-editor-options) .calendar-dialog-back { order: -1; }
+  .calendar-editor-options > summary { width: 2.75rem; min-height: 2.75rem; }
   .calendar-field .workspace-field { font-size: 1rem; }
   .calendar-time-fields { grid-template-columns: minmax(0, 1fr); gap: .5rem; }
   .calendar-editor-fields:has(input[name="all_day"]:checked) .calendar-time-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .calendar-editor-fields:has(input[name="all_day"]:checked) .calendar-time-fields > fieldset { grid-template-columns: minmax(0, 1fr); }
   .calendar-dialog-footer { padding-bottom: max(.625rem, env(safe-area-inset-bottom)); }
-  .calendar-dialog-footer .calendar-save-actions { justify-content: flex-end; }
+  .calendar-dialog-footer .calendar-save-actions { display: grid; grid-auto-flow: column; grid-auto-columns: auto; }
+  .calendar-editor-footer { padding-inline: .75rem; }
+  .calendar-editor-footer .calendar-primary { padding-inline: .65rem; }
+  .calendar-editor-footer .calendar-primary:only-child { grid-column: auto; }
   .calendar-year .calendar-month-date { min-width: 2.5rem; min-height: 2.5rem; }
 }
 @media (max-width: 360px) {

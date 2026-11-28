@@ -51,13 +51,7 @@
     </label>
     {{end}}
   </div>
-  <footer class="calendar-dialog-footer">
-    {{if $e.Editing}}
-    <div class="calendar-actions">
-      {{if $e.DetailURL}}<a class="calendar-control" href="{{$e.DetailURL}}" hx-get="{{$e.DetailURL}}" data-calendar-open>Event details</a>{{end}}
-      {{if $e.RemoveURL}}<a class="calendar-control calendar-danger" href="{{$e.RemoveURL}}" hx-get="{{$e.RemoveURL}}" data-calendar-open>Remove</a>{{end}}
-    </div>
-    {{end}}
+  <footer class="calendar-dialog-footer calendar-editor-footer">
     {{if or $e.Editing $p.CanCreate}}
     <div class="calendar-actions calendar-save-actions">
       {{if not (and $e.ProviderSchedules $e.HasExistingGuests)}}<button type="submit" name="notify" value="0" class="calendar-control{{if not $p.Identities}} calendar-primary{{end}}">Save draft</button>{{end}}

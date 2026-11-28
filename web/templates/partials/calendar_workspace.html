@@ -73,16 +73,21 @@
 {{$p := .Calendar}}
 <div class="calendar-toolbar">
   <div class="calendar-period">
-    <details class="calendar-popover calendar-date-popover" data-calendar-menu>
-      <summary class="calendar-period-title workspace-field" aria-label="Jump to date, {{$p.Title}}">
+    <details class="calendar-popover calendar-date-popover" data-calendar-menu data-calendar-command>
+      <summary class="calendar-period-title workspace-field" aria-label="Jump to date, {{$p.Title}}" aria-haspopup="dialog">
         <span class="calendar-desktop-only">{{$p.Title}}</span><span class="calendar-mobile-only">{{$p.CompactTitle}}</span>
         {{template "calendar_chevron_icon" .}}
       </summary>
-      <form action="/calendar" method="get" class="calendar-popover-menu" hx-sync="#calendar-body:replace">
-        {{template "calendar_query_fields" (dict "Query" $p.Query "Skip" "date")}}
-        <label class="calendar-field">Jump to date<input class="workspace-field" type="date" name="date" required value="{{$p.Query.Date.Format "2006-01-02"}}"></label>
-        <button type="submit" class="calendar-control mt-2">Go to date</button>
-      </form>
+      <dialog class="calendar-command-panel" aria-labelledby="calendar-jump-title">
+        {{template "calendar_command_header" (dict "ID" "calendar-jump-title" "Title" "Jump to date")}}
+        <form action="/calendar" method="get" hx-sync="#calendar-body:replace">
+          {{template "calendar_query_fields" (dict "Query" $p.Query "Skip" "date")}}
+          <div class="calendar-command-fields">
+            <label class="calendar-field">Date<input class="workspace-field" type="date" name="date" required value="{{$p.Query.Date.Format "2006-01-02"}}"></label>
+          </div>
+          <footer class="calendar-dialog-footer"><button type="submit" class="calendar-control calendar-primary">Go to date</button></footer>
+        </form>
+      </dialog>
     </details>
     <div class="calendar-step" role="group" aria-label="Calendar navigation">
       <a class="calendar-control calendar-icon workspace-field" id="calendar-previous" href="{{$p.PreviousURL}}" hx-sync="#calendar-body:replace" aria-label="{{$p.PreviousLabel}}" aria-keyshortcuts="ArrowLeft" title="{{$p.PreviousLabel}}">
@@ -100,18 +105,23 @@
         {{range $p.ViewOptions}}{{if .Selected}}{{.Label}}{{end}}{{end}}
         {{template "calendar_chevron_icon" .}}
       </summary>
-      <nav class="calendar-popover-menu calendar-view-menu" aria-label="Calendar views">
+      <form method="post" action="{{$p.LayoutURL}}" hx-post="{{$p.LayoutURL}}" hx-push-url="false"
+        class="calendar-popover-menu calendar-view-menu" aria-label="Calendar views" data-calendar-mutation="Saving calendar view">
+        <input type="hidden" name="csrf_token" value="{{.CSRF}}">
         {{range $p.ViewOptions}}
-          <a href="{{.URL}}" hx-sync="#calendar-body:replace" {{if .Selected}}aria-current="page"{{end}}>{{.Label}}</a>
+          <button type="submit" name="layout" value="{{.ID}}" {{if .Selected}}aria-current="true"{{end}}>{{.Label}}</button>
         {{end}}
-      </nav>
+      </form>
     </details>
-    <details class="calendar-popover" id="calendar-display" data-calendar-menu {{if $p.DisplayError}}open{{end}}>
-      <summary class="calendar-control calendar-display-control workspace-field" aria-label="Calendar display" title="Calendar display">
+    <details class="calendar-popover" id="calendar-display" data-calendar-menu data-calendar-command {{if $p.DisplayError}}open{{end}}>
+      <summary class="calendar-control calendar-display-control workspace-field" aria-label="Calendar display" title="Calendar display" aria-haspopup="dialog">
         <svg class="size-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 5h18M3 12h18M3 19h18M7 3v4m10 3v4m-7 3v4"/></svg>
         <span class="calendar-display-word">Display</span>
       </summary>
-      {{template "calendar_display" .}}
+      <dialog class="calendar-command-panel" aria-labelledby="calendar-display-title">
+        {{template "calendar_command_header" (dict "ID" "calendar-display-title" "Title" "Calendar display")}}
+        {{template "calendar_display" .}}
+      </dialog>
     </details>
     {{if $p.CanCreate}}
       <a class="calendar-control calendar-primary calendar-new" href="{{$p.NewURL}}" hx-get="{{$p.NewURL}}" hx-target="#calendar-overlay" data-calendar-open>
@@ -126,8 +136,9 @@
 {{define "calendar_display"}}
 {{$p := .Calendar}}{{$display := $p.Display}}
 <form action="{{$p.DisplayURL}}" method="post" hx-post="{{$p.DisplayURL}}" hx-target="#calendar-body" hx-push-url="false"
-  class="calendar-popover-menu calendar-display-menu" data-calendar-display data-calendar-mutation="Saving calendar display">
+  data-calendar-display data-calendar-mutation="Saving calendar display">
   <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+  <div class="calendar-command-fields">
   {{if $p.DisplayError}}<p role="alert" tabindex="-1" class="calendar-error" data-calendar-display-error>{{$p.Error}}</p>{{end}}
   <label class="calendar-field">Time grid density
     <select class="workspace-field" name="density">
@@ -151,8 +162,19 @@
     <button type="button" class="calendar-control" data-calendar-add-zone>Add time zone</button>
     <noscript>{{template "calendar_secondary_zone" ""}}</noscript>
   </fieldset>
-  <button class="calendar-control calendar-primary justify-self-start" type="submit">Apply display</button>
+  </div>
+  <footer class="calendar-dialog-footer"><button class="calendar-control calendar-primary" type="submit">Apply display</button></footer>
 </form>
+{{end}}
+
+{{define "calendar_command_header"}}
+<header class="calendar-dialog-header">
+  <h2 id="{{.ID}}">{{.Title}}</h2>
+  <button type="button" class="calendar-dialog-back" data-calendar-command-close aria-label="Close" autofocus>{{template "calendar_close_icon" .}}</button>
+</header>
+<div class="calendar-dialog-activity" data-calendar-modal-network hidden role="status" aria-live="polite">
+  <span class="calendar-spinner" aria-hidden="true"></span><span data-calendar-network-message></span>
+</div>
 {{end}}
 
 {{define "calendar_timezone_field"}}

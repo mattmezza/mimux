@@ -62,6 +62,27 @@ func TestCalendarDisplayPreferencesRoundTrip(t *testing.T) {
 	if _, exists := s.store.Setting(calendarDisplaySetting); exists {
 		t.Fatal("an unauthorized request persisted settings")
 	}
+	const layoutPath = calendarLayoutPath + query
+	layout := url.Values{"layout": {"day"}}
+	if got := post(layoutPath, layout, session, true).Code; got != http.StatusForbidden {
+		t.Fatalf("layout without CSRF returned %d", got)
+	}
+	layout.Set(auth.CSRFField, csrf)
+	if w := post(layoutPath, layout, session, true); w.Code != http.StatusOK ||
+		w.Header().Get("HX-Replace-Url") != "/calendar?date=2026-11-27&filter=1&source=1&view=day" {
+		t.Fatalf("layout save returned %d and %v", w.Code, w.Header())
+	}
+	other := httptest.NewRequest(http.MethodGet, "/calendar", nil)
+	other.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: otherSession})
+	page := httptest.NewRecorder()
+	handler.ServeHTTP(page, other)
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `data-calendar-view="day"`) {
+		t.Fatalf("separate session did not load preferred day view (status %d)", page.Code)
+	}
+	q := s.calendarQueryFor(httptest.NewRequest(http.MethodGet, "/calendar?date=2026-11-27&view=week", nil))
+	if q.Layout != "week" || q.path("/calendar") != "/calendar?date=2026-11-27&view=week" {
+		t.Fatalf("explicit week link = %+v", q)
+	}
 	saved := post(displayPath, form, session, true)
 	if saved.Code != http.StatusOK || saved.Header().Get("HX-Retarget") != "#calendar-body" ||
 		saved.Header().Get("HX-Replace-Url") != "/calendar"+query || !strings.Contains(saved.Body.String(), "Display settings saved.") {
@@ -99,7 +120,7 @@ func TestCalendarDisplayPreferencesRoundTrip(t *testing.T) {
 		t.Helper()
 		q := s.calendarQueryFor(httptest.NewRequest(http.MethodGet, "/calendar?date=2026-11-27&pinned=0", nil))
 		if q.TimeZone != "America/New_York" || q.Density != 15 || !q.SecondaryZonesPinned ||
-			!slices.Equal(q.SecondaryZones, wantZones) || q.Layout != "week" || q.DisplayOverride {
+			!slices.Equal(q.SecondaryZones, wantZones) || q.Layout != "day" || q.DisplayOverride {
 			t.Fatalf("plain calendar request loaded %+v", q)
 		}
 		layout := calendarLayoutFor(q.Layout)
@@ -120,9 +141,9 @@ func TestCalendarDisplayPreferencesRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertPreferences(restored)
-	q := s.calendarQueryFor(httptest.NewRequest(http.MethodGet, "/calendar?date=2026-11-27&density=30&timezone=&secondary_timezone=", nil))
+	q = s.calendarQueryFor(httptest.NewRequest(http.MethodGet, "/calendar?date=2026-11-27&density=30&timezone=&secondary_timezone=", nil))
 	if q.displayLocation() != time.Local || len(q.SecondaryZones) != 0 || q.Density != 30 ||
-		q.path("/calendar") != "/calendar?date=2026-11-27&density=30&secondary_timezone=&timezone=" {
+		q.path("/calendar") != "/calendar?date=2026-11-27&density=30&secondary_timezone=&timezone=&view=day" {
 		t.Fatalf("temporary reset overrides = %+v", q)
 	}
 	assertPreferences(s)

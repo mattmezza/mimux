@@ -21,6 +21,7 @@ func (s *Server) mountCalendarRoutes(r chi.Router) {
 	r.Get("/calendar", s.handleCalendarPage)
 	r.Get("/calendar/timezones", s.handleCalendarTimeZones)
 	r.Post("/calendar/display", s.handleCalendarDisplay)
+	r.Post(calendarLayoutPath, s.handleCalendarLayout)
 	r.Post(calendarZoneVisibilityPath, s.handleCalendarZoneVisibility)
 	r.Get("/calendar/events/new", s.handleCalendarNew)
 	r.Post("/calendar/events", s.handleCalendarSave)
@@ -137,7 +138,7 @@ type calendarPageView struct {
 	Title, CompactTitle, TimeZone, Error, Notice, EmptyMessage  string
 	BackURL, TodayURL, PreviousURL, NextURL, WeekURL, AgendaURL string
 	PreviousLabel, NextLabel, NewURL                            string
-	DisplayURL, ZoneVisibilityURL, PrimaryZoneLabel             string
+	DisplayURL, LayoutURL, ZoneVisibilityURL, PrimaryZoneLabel  string
 	Hours                                                       []string
 	HourRows                                                    []calendarHourView
 	WeekHeight, SlotMinutes, HourPixels, FirstHour, ColumnCount int

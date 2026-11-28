@@ -19,6 +19,21 @@
           </span>
           <span class="calendar-desktop-only"><span class="sr-only">Close</span>{{template "calendar_close_icon" .}}</span>
         </a>
+        {{if $p.Editor}}
+        {{with $p.Editor}}
+        {{if or .DetailURL .RemoveURL}}
+        <details class="calendar-popover calendar-editor-options" data-calendar-menu>
+          <summary class="calendar-control calendar-icon" aria-label="Event actions" title="Event actions">
+            <svg class="size-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
+          </summary>
+          <div class="calendar-popover-menu calendar-editor-menu">
+            {{if .DetailURL}}<a href="{{.DetailURL}}" hx-get="{{.DetailURL}}" data-calendar-open>Event details</a>{{end}}
+            {{if .RemoveURL}}<a class="calendar-danger" href="{{.RemoveURL}}" hx-get="{{.RemoveURL}}" data-calendar-open>Remove event</a>{{end}}
+          </div>
+        </details>
+        {{end}}
+        {{end}}
+        {{end}}
       </header>
       {{if $p.Error}}<p role="alert" class="calendar-feedback calendar-error" tabindex="-1">{{$p.Error}}</p>{{end}}
       <div class="calendar-dialog-activity" data-calendar-modal-network hidden role="status" aria-live="polite">

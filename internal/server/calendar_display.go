@@ -14,12 +14,15 @@ import (
 
 // One app_settings row keeps display changes atomic and in portable backups.
 const calendarDisplaySetting = "calendar_display"
+const calendarLayoutSetting = "calendar_preferred_layout"
+const calendarLayoutPath = "/calendar/display/layout"
 
 // Pinning is independent of edits to the display settings.
 const calendarZoneVisibilitySetting = "calendar_secondary_timezones_pinned"
 const calendarZoneVisibilityPath = "/calendar/display/zones"
 
 type calendarDisplayPreferences struct {
+	Layout               string   `json:"-"`
 	TimeZone             string   `json:"timezone"`
 	SecondaryZones       []string `json:"secondary_timezones"`
 	Density              int      `json:"density"`
@@ -35,7 +38,25 @@ func (s *Server) calendarQueryFor(r *http.Request) calendarQuery {
 	}
 	pinned, _ := s.store.Setting(calendarZoneVisibilitySetting)
 	display.SecondaryZonesPinned = pinned == "1"
+	display.Layout, _ = s.store.Setting(calendarLayoutSetting)
 	return calendarQueryFor(r, display)
+}
+
+func (s *Server) handleCalendarLayout(w http.ResponseWriter, r *http.Request) {
+	q := s.calendarQueryFor(r)
+	value := r.PostFormValue("layout")
+	layout := calendarLayoutFor(value)
+	if layout.ID != value {
+		s.renderCalendarPage(w, r, q, nil, nil, false, http.StatusUnprocessableEntity, "Choose a calendar view.")
+		return
+	}
+	if err := s.store.SetSetting(calendarLayoutSetting, value); err != nil {
+		slog.Error("save preferred calendar layout", "err", err)
+		s.renderCalendarPage(w, r, q, nil, nil, false, http.StatusInternalServerError, "Couldn’t save the calendar view.")
+		return
+	}
+	q.PreferredLayout = value
+	s.finishCalendarPost(w, r, q.forLayout(value), "/calendar", "")
 }
 
 func calendarDisplayFromValues(values url.Values, display calendarDisplayPreferences) calendarDisplayPreferences {

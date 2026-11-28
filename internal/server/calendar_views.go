@@ -21,6 +21,7 @@ const calendarMaxSecondaryZones = 3
 type calendarQuery struct {
 	Date                 time.Time // UTC midnight represents the selected civil date.
 	Layout               string
+	PreferredLayout      string
 	TimeZone             string
 	SecondaryZones       []string
 	SecondaryZonesPinned bool
@@ -62,8 +63,13 @@ func calendarLayoutFor(value string) calendarLayout {
 
 func calendarQueryFor(r *http.Request, display calendarDisplayPreferences) calendarQuery {
 	values := r.URL.Query()
+	preferred := calendarLayoutFor(display.Layout).ID
+	layout := preferred
+	if values.Has("view") {
+		layout = calendarLayoutFor(values.Get("view")).ID
+	}
 	q := calendarQuery{
-		Layout: calendarLayoutFor(values.Get("view")).ID, Filtered: values.Get("filter") == "1",
+		Layout: layout, PreferredLayout: preferred, Filtered: values.Get("filter") == "1",
 		DisplayOverride:      values.Has("timezone") || values.Has("secondary_timezone") || values.Has("density"),
 		SecondaryZonesPinned: display.SecondaryZonesPinned,
 	}
@@ -120,7 +126,7 @@ func (q calendarQuery) displayLocation() *time.Location {
 func (q calendarQuery) path(path string, extra ...string) string {
 	values := make(url.Values)
 	values.Set("date", q.Date.Format(calendarDateLayout))
-	if q.Layout != "" && q.Layout != "week" {
+	if q.Layout != "" && (q.Layout != "week" || (q.PreferredLayout != "" && q.PreferredLayout != "week")) {
 		values.Set("view", q.Layout)
 	}
 	if q.DisplayOverride {
@@ -258,8 +264,8 @@ func calendarRangeTitle(start, end time.Time, month string) string {
 }
 
 type calendarViewOption struct {
-	ID, Label, URL string
-	Selected       bool
+	ID, Label string
+	Selected  bool
 }
 
 type calendarMonthView struct {
@@ -321,6 +327,7 @@ func (q calendarQuery) applyView(view *calendarPageView, layout calendarLayout, 
 	}
 	view.BackURL = q.path("/calendar")
 	view.DisplayURL = q.path("/calendar/display")
+	view.LayoutURL = q.path(calendarLayoutPath)
 	view.ZoneVisibilityURL = calendarZoneVisibilityPath
 	view.TodayURL = q.forDate(time.Now().In(loc)).path("/calendar")
 	view.PreviousURL = q.forDate(layout.advance(q.Date, -1)).path("/calendar")
@@ -338,7 +345,7 @@ func (q calendarQuery) applyView(view *calendarPageView, layout calendarLayout, 
 	}
 	for _, option := range calendarLayouts {
 		view.ViewOptions = append(view.ViewOptions, calendarViewOption{
-			ID: option.ID, Label: option.Label, URL: q.forLayout(option.ID).path("/calendar"), Selected: layout.ID == option.ID,
+			ID: option.ID, Label: option.Label, Selected: layout.ID == option.ID,
 		})
 	}
 }

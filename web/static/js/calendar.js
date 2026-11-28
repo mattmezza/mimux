@@ -145,7 +145,7 @@
       editor = { form, baseline: baseline ?? editorValues(form) };
     }
     if (typeof dialog.showModal === "function") {
-      dialog.removeAttribute("open");
+      if (dialog.open) dialog.close();
       dialog.showModal();
     }
     dialog.addEventListener("cancel", (event) => {
@@ -174,6 +174,32 @@
     if (form) form.querySelector("[data-calendar-add-zone]").disabled = container.children.length >= 3;
   }
 
+  function openCommand(command) {
+    const dialog = command.querySelector("dialog");
+    if (dialog.open) return;
+    command.open = true;
+    dialog.showModal();
+  }
+
+  function prepareCommands() {
+    for (const command of root.querySelectorAll("[data-calendar-command]")) {
+      if (command.dataset.calendarReady) continue;
+      command.dataset.calendarReady = "1";
+      const dialog = command.querySelector("dialog");
+      dialog.addEventListener("close", () => { if (!dialog.open) command.open = false; });
+      dialog.addEventListener("cancel", (event) => {
+        if (mutationInProgress()) event.preventDefault();
+      });
+      let pressedBackdrop;
+      dialog.addEventListener("pointerdown", (event) => { pressedBackdrop = event.target === dialog; });
+      dialog.addEventListener("click", (event) => {
+        if (pressedBackdrop && event.target === dialog && !mutationInProgress()) dialog.close();
+        pressedBackdrop = false;
+      });
+      if (command.open) openCommand(command);
+    }
+  }
+
   function hydrate(editorBaseline) {
     for (const field of root.querySelectorAll("[data-calendar-zone]")) {
       const list = field.querySelector("[role=listbox]");
@@ -186,6 +212,7 @@
     syncZoneVisibility();
     prepareSchedule();
     prepareDialog(editorBaseline);
+    prepareCommands();
     syncPageLeaveGuard();
     syncSidebarToggle();
   }
@@ -201,7 +228,7 @@
   hydrate();
   if (location.hash === "#calendar-display") {
     const display = root.querySelector("#calendar-display");
-    if (display) display.open = true;
+    if (display) openCommand(display);
   }
 
   function renderActivity(state, message, error = false) {
@@ -259,7 +286,7 @@
       if (active.sourceForm !== sourceForm) resetSources(active.sourceForm);
       xhr.abort();
     }
-    const dialog = root.querySelector("[data-calendar-dialog]");
+    const dialog = root.querySelector("dialog[open]:has([data-calendar-modal-network])");
     const indicator = dialog?.querySelector("[data-calendar-modal-network]") || root.querySelector("[data-calendar-network]");
     const busy = form || info.target;
     const buttons = form ? [...form.querySelectorAll("button[type=submit]:enabled")] : [];
@@ -288,7 +315,10 @@
       info.shouldSwap = true;
       info.isError = false;
     }
-    if (info.target.id === "calendar-body" && info.shouldSwap) captureScroll();
+    if (info.target.id === "calendar-body" && info.shouldSwap) {
+      captureScroll();
+      root.querySelector("[data-calendar-command] dialog[open]")?.close();
+    }
   });
   document.addEventListener("htmx:afterRequest", (event) => {
     const info = event.detail;
@@ -334,7 +364,7 @@
     historyPosition++;
     markHistoryPosition();
   });
-  document.addEventListener("htmx:replacedIntoHistory", markHistoryPosition);
+  document.addEventListener("htmx:replacedInHistory", markHistoryPosition);
   window.addEventListener("popstate", (event) => {
     const position = event.state?.calendarPosition;
     if (position === undefined) return;
@@ -379,6 +409,16 @@
   }
 
   root.addEventListener("click", (event) => {
+    const command = event.target.closest("[data-calendar-command] > summary")?.parentElement;
+    if (command) {
+      event.preventDefault();
+      openCommand(command);
+      return;
+    }
+    if (event.target.closest("[data-calendar-command-close]")) {
+      if (!mutationInProgress()) event.target.closest("dialog").close();
+      return;
+    }
     const toggle = event.target.closest("[data-calendar-sidebar-toggle]");
     if (toggle) {
       const open = desktop.matches ? root.dataset.calendarSidebar !== "closed" : root.dataset.calendarMobileSidebar === "open";
@@ -430,7 +470,7 @@
   });
   document.addEventListener("htmx:confirm", (event) => {
     const { elt, issueRequest } = event.detail;
-    if (!elt.matches("[data-calendar-open]") || !editor?.form.contains(elt) || !editorIsDirty()) return;
+    if (!elt.matches("[data-calendar-open]") || !elt.closest("[data-calendar-dialog]") || !editorIsDirty()) return;
     event.preventDefault();
     confirmDiscard(() => issueRequest(true));
   });
@@ -555,7 +595,7 @@
       event.stopPropagation();
       return;
     }
-    const menu = root.querySelector("[data-calendar-menu][open]");
+    const menu = root.querySelector("[data-calendar-menu][open]:not([data-calendar-command])");
     if (menu && event.key === "Escape") {
       menu.open = false;
       menu.querySelector("summary").focus();
