@@ -1,28 +1,32 @@
 {{define "topbar"}}
-<div class="workspace-header workspace-header-mail">
+<header class="workspace-header">
   {{template "workspace_drawer_toggle" "mail-sidebar"}}
-  {{template "workspace_links" (dict "Workspace" "mail")}}
-</div>
-<header class="h-12 shrink-0 flex items-center gap-2 px-4 border-b border-zinc-800 bg-zinc-900 md:gap-3 lg:gap-4">
   <button type="button" @click="toggleCollapse()" :title="collapsed ? 'Show sidebar' : 'Hide sidebar'" :aria-expanded="!collapsed" aria-label="Toggle sidebar" aria-controls="mail-sidebar"
-    class="hidden md:inline-flex -ml-1.5 p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors duration-150">
-    {{template "ui_icon" (dict "Name" "sidebar" "Class" "w-5 h-5")}}
+    class="workspace-menu-toggle workspace-menu-toggle-desktop">
+    {{template "ui_icon" (dict "Name" "sidebar" "Class" "size-5")}}
   </button>
-  <div class="hidden shrink-0" :class="{ 'md:block': collapsed }">
-    {{template "workspace_links" (dict "Workspace" "mail")}}
+  {{template "workspace_links" (dict "Workspace" "mail")}}
+  <div class="workspace-header-actions hidden md:flex items-center gap-2">
+    <a href="/settings" data-settings-link title="Settings" aria-label="Settings" class="p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors duration-150">
+      {{template "settings_icon" .}}
+    </a>
+    {{template "workspace_sign_out" .}}
   </div>
-  {{/* min-w-0: lets the search form actually shrink to the space left in the
-       header instead of overflowing off-screen on narrow viewports. */}}
-  <div class="flex-1 min-w-0 flex justify-center">
-    <form id="search-form" hx-get="/search" hx-target="#message-list" hx-swap="outerHTML" hx-indicator="#list-skeleton" hx-push-url="true"
+</header>
+{{end}}
+
+{{define "mail_search"}}
+  <div class="shrink-0 px-3 py-2 border-b border-zinc-800">
+    <form id="search-form" action="/search" role="search" hx-get="/search" hx-target="#message-list" hx-swap="outerHTML" hx-indicator="#list-skeleton" hx-push-url="true"
           hx-on::after-request="document.getElementById('search-suggest').classList.add('hidden')"
-          class="relative w-full max-w-xl flex items-center workspace-search-field">
+          class="relative w-full flex items-center workspace-search-field">
       {{$scope := "all"}}{{with .Prefs}}{{if .SearchScope}}{{$scope = .SearchScope}}{{end}}{{end}}{{with .SearchView}}{{$scope = .Scope}}{{end}}
       <button type="button" id="scope-pill" title="Search scope — Tab to cycle"
               class="shrink-0 ml-1.5 my-1 px-2 py-0.5 rounded text-[11px] font-medium bg-zinc-700 text-zinc-200 hover:bg-zinc-600 transition-colors duration-150">{{$scope}}</button>
       <input type="hidden" name="scope" id="search-scope" value="{{$scope}}">
-      <input type="hidden" name="folder" id="search-folder" value="0">
-      <input id="search" name="q" type="search" autocomplete="off" placeholder="Search mail — try from:alice or has:attachment"
+      {{$folder := .CurrentFolder}}{{with .SearchView}}{{$folder = .Folder}}{{end}}
+      <input type="hidden" name="folder" id="search-folder" value="{{or $folder 0}}">
+      <input id="search" name="q" type="search" autocomplete="off" placeholder="Search mail" aria-label="Search mail"
              {{with .SearchView}}value="{{.Q}}"{{end}}
              hx-get="/search/suggest" hx-trigger="input changed delay:150ms, focus" hx-push-url="false"
              hx-target="#search-suggest" hx-swap="innerHTML" hx-include="#search-form"
@@ -31,11 +35,4 @@
       <div id="search-suggest" class="hidden absolute top-full left-0 right-0 mt-1 z-50 rounded-md bg-zinc-900 border border-zinc-700 shadow-xl max-h-96 overflow-y-auto"></div>
     </form>
   </div>
-  <div class="hidden md:flex items-center gap-2 shrink-0">
-    <a href="/settings" data-settings-link title="Settings" aria-label="Settings" class="p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors duration-150">
-      {{template "settings_icon" .}}
-    </a>
-    {{template "workspace_sign_out" .}}
-  </div>
-</header>
 {{end}}

@@ -421,7 +421,7 @@ func (s *Server) handleThread(w http.ResponseWriter, r *http.Request) {
 	// from) renders the empty pane rather than a message whose body no longer
 	// fetches — same rule as before, just checked before the thread is built.
 	if !s.messageInScope(id, unified, scopeFolder) {
-		_, _ = w.Write([]byte(readingPaneEmpty))
+		s.renderPartial(w, "reading_pane_empty", nil)
 		return
 	}
 	thread := s.conversationOf(id)
@@ -1177,12 +1177,6 @@ func (s *Server) handleUnsubscribe(w http.ResponseWriter, r *http.Request) {
 }
 
 // --- helpers ---
-
-// readingPaneEmpty is the placeholder htmx swaps into #reading-pane when there
-// is nothing to read — the same markup the client's closeReadingPane() writes,
-// and the #reading-pane-empty marker the mobile layout keys off to show the
-// list behind a closed pane.
-const readingPaneEmpty = `<p id="reading-pane-empty">Select a message to read it here.</p>`
 
 // messageInScope reports whether the message with id still belongs to the list
 // scope a thread row was opened from: the unified inbox, or one named folder.

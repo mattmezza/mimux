@@ -1012,8 +1012,9 @@ function cleanupDayGroup(group) {
 // list again (see app.css).
 function closeReadingPane() {
   const rp = document.getElementById("reading-pane");
-  if (rp) rp.innerHTML = '<p id="reading-pane-empty">Select a message to read it here.</p>';
-  // Plain innerHTML, not a swap, so htmx:afterSettle never fires: restore the
+  const placeholder = document.getElementById("reading-empty-template");
+  if (rp && placeholder) rp.replaceChildren(placeholder.content.cloneNode(true));
+  // No HTMX swap, so htmx:afterSettle never fires. Restore the
   // title ourselves, then the unread badge it doesn't carry (see refreshUnreadTitle).
   updateViewTitle();
   refreshUnreadTitle();

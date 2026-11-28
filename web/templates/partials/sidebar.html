@@ -8,9 +8,6 @@
      :data-mobile-open="sidebarOpen"
      :class="{ 'translate-x-0': sidebarOpen, '-translate-x-full': !sidebarOpen, 'md:hidden': collapsed }"
      class="w-72 max-w-full md:w-56 md:translate-x-0 fixed md:static bottom-0 left-0 z-50 md:z-auto shrink-0 border-r border-zinc-800 bg-zinc-900 flex flex-col overflow-y-auto transition-transform duration-200 ease-out">
-  <div class="mail-sidebar-workspaces hidden md:block">
-    {{template "workspace_links" (dict "Workspace" "mail")}}
-  </div>
   <div class="md:hidden shrink-0 flex items-center gap-2 pl-3 pr-2 pt-2">
     <img src="{{.IconURL}}" alt="" class="w-7 h-7">
     <span class="text-zinc-100 font-semibold flex-1">mimux</span>
@@ -22,7 +19,7 @@
     <div class="flex items-center gap-2">
       <button type="button" title="Compose (c)" aria-label="Compose" hx-get="/compose" hx-target="#compose-root" hx-swap="innerHTML" @click="sidebarOpen = false"
         class="btn-compose flex-1 rounded-md bg-indigo-500 hover:bg-indigo-400 text-white font-medium py-2 flex items-center justify-center gap-2">
-        {{template "ui_icon" (dict "Name" "pencil" "Class" "w-4 h-4")}}
+        {{template "ui_icon" (dict "Name" "pencil-square" "Class" "size-4")}}
         Compose
       </button>
       <button type="button" title="Refresh all accounts now" aria-label="Refresh now"

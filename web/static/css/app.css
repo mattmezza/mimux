@@ -209,8 +209,10 @@
 /* --- resizable message-list column (desktop). Width is a CSS variable on the
    stable #main-content so it survives htmx list swaps; #list-resizer drags it,
    app.js persists it. --- */
+.mail-list-column { width: 100%; }
+#message-list { height: 100%; }
 @media (min-width: 768px) {
-  #message-list, #list-skeleton { width: var(--list-w, 26rem); }
+  .mail-list-column { width: var(--list-w, 26rem); }
 }
 #list-resizer:hover, #list-resizer.dragging { background-color: color-mix(in srgb, var(--color-indigo-500, #6366f1) 40%, transparent); }
 
@@ -427,18 +429,33 @@ body.mimux-syncing #list-syncing { display: flex; }
 .htmx-request #settings-save .saving { display: inline; }
 
 .workspace-header {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   flex: none;
-  gap: .5rem;
   height: 3rem;
   padding-inline: .75rem;
   border-bottom: 1px solid var(--color-zinc-800);
   background: var(--color-zinc-900);
 }
 
+.workspace-header > .workspace-links {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: stretch;
+}
+
+.workspace-header-actions {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+}
+
 .workspace-menu-toggle {
   display: inline-grid;
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: start;
   flex: none;
   place-items: center;
   width: 2rem;
@@ -452,24 +469,7 @@ body.mimux-syncing #list-syncing { display: flex; }
   background: var(--color-zinc-800);
 }
 
-.workspace-header-mail, .workspace-menu-toggle-mobile, .workspace-drawer-scrim, .workspace-fab { display: none; }
-
-.mail-sidebar-workspaces {
-  flex: none;
-  padding-inline: .5rem;
-  border-bottom: 1px solid var(--color-zinc-800);
-}
-
-.mail-sidebar-workspaces .workspace-links { justify-content: space-between; gap: 0; }
-
-.mail-sidebar-workspaces .workspace-link {
-  min-height: 2.375rem;
-  gap: .25rem;
-  padding-inline: .25rem;
-  font-size: .8125rem;
-}
-
-.mail-sidebar-workspaces .workspace-link svg { width: .875rem; height: .875rem; }
+.workspace-menu-toggle-mobile, .workspace-drawer-scrim, .workspace-fab { display: none; }
 
 .workspace-search-field, .workspace-field {
   border: 1px solid transparent;
@@ -550,16 +550,7 @@ textarea[data-autogrow] {
   input, select, textarea { font-size: 16px; }
 
   .workspace-header {
-    display: flex;
-    gap: .25rem;
-    padding-left: max(.25rem, env(safe-area-inset-left));
-    padding-right: max(.5rem, env(safe-area-inset-right));
-  }
-
-  .workspace-header > .workspace-links {
-    align-self: stretch;
-    margin-inline-start: auto;
-    gap: .125rem;
+    padding-inline: max(.25rem, env(safe-area-inset-left), env(safe-area-inset-right));
   }
 
   .workspace-header .workspace-link {
@@ -578,6 +569,8 @@ textarea[data-autogrow] {
     width: 2.5rem;
     height: 2.5rem;
   }
+  .workspace-header .workspace-menu-toggle { max-width: 100%; }
+  .workspace-menu-toggle-desktop { display: none; }
 
   .workspace-drawer-scrim {
     display: block;
@@ -666,6 +659,10 @@ textarea[data-autogrow] {
   .empty-state {
     padding-bottom: 15vh;
   }
+}
+
+@media (max-width: 360px) {
+  .workspace-header .workspace-link { padding-inline: .3125rem; }
 }
 
 /* Pull-to-refresh indicator (mobile, see app.js): a round chip that fades and

@@ -1,5 +1,5 @@
 {{define "workspace_links"}}
-<nav aria-label="Workspaces" class="workspace-links flex min-w-0 items-center gap-1">
+<nav aria-label="Workspaces" class="workspace-links flex min-w-0 items-center">
   {{template "workspace_link" (dict "ID" "mail" "Label" "Mail" "URL" "/" "Current" .Workspace)}}
   {{template "workspace_link" (dict "ID" "calendar" "Label" "Calendar" "URL" "/calendar" "Current" .Workspace)}}
   {{template "workspace_link" (dict "ID" "contacts" "Label" "Contacts" "URL" "/contacts" "Current" .Workspace)}}
@@ -8,7 +8,7 @@
 
 {{define "workspace_link"}}
 <a href="{{.URL}}" aria-label="{{.Label}}" {{if eq .Current .ID}}aria-current="page"{{end}}
-  class="workspace-link inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-2 text-sm font-medium {{if eq .Current .ID}}border-indigo-400 text-indigo-300{{else}}border-transparent text-zinc-400 hover:text-zinc-100{{end}}">
+  class="workspace-link inline-flex h-full shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 text-sm font-medium {{if eq .Current .ID}}border-indigo-400 text-indigo-300{{else}}border-transparent text-zinc-400 hover:text-zinc-100{{end}}">
   {{template "workspace_app_icon" .ID}}
   {{if eq .ID "calendar"}}<span class="md:hidden">Cal</span><span class="hidden md:inline">{{.Label}}</span>{{else}}{{.Label}}{{end}}
 </a>
@@ -27,7 +27,7 @@
   {{template "workspace_drawer_toggle" "contacts-drawer"}}
   {{end}}
   {{template "workspace_links" .}}
-  <div class="ml-auto hidden shrink-0 md:flex">{{template "workspace_sign_out" .}}</div>
+  <div class="workspace-header-actions hidden md:flex">{{template "workspace_sign_out" .}}</div>
 </header>
 {{end}}
 
