@@ -76,10 +76,11 @@
         </button>
         {{end}}
       </div>
-      {{if or .Forward .Copies .EmailOrganizerURL}}{{template "calendar_invite_other_actions" .}}{{end}}
+      {{if or .ForwardFrom .Copies .EmailOrganizerURL}}{{template "calendar_invite_other_actions" .}}{{end}}
     </div>
   </section>
 
+  <p class="mail-invite-feedback" role="status" tabindex="-1" data-mail-invite-forward-status hidden></p>
   <div class="mail-invite-body">
     {{if or .ShowButtons .OpenURL .CopyURL .Delivery .Notice .Error .MyStatus}}
     <div class="mail-invite-actions">
@@ -163,6 +164,7 @@
   <p role="alert" class="mail-invite-feedback is-error" tabindex="-1" data-mail-invite-error hidden></p>
   {{if .Conflicts}}{{template "calendar_invite_overlaps" .}}{{end}}
   {{if .Copies}}{{template "calendar_invite_save_copy" .}}{{end}}
+  {{if .ForwardFrom}}{{template "calendar_invite_forward" .}}{{end}}
 </div>
 {{end}}
 
@@ -179,9 +181,8 @@
     {{template "ui_icon" (dict "Name" "ellipsis-horizontal" "Class" "size-5")}}
   </summary>
   <div class="msg-actions-more-menu">
-    {{if .Forward}}
-    <button type="button" data-mail-invite-compose
-            hx-get="/compose?reply={{.MsgID}}&mode=forward-eml" hx-target="#compose-root" hx-swap="innerHTML" hx-disabled-elt="this">
+    {{if .ForwardFrom}}
+    <button type="button" data-mail-invite-sheet-open="forward" aria-haspopup="dialog">
       {{template "ui_icon" (dict "Name" "arrow-uturn-right" "Class" "size-4 shrink-0")}} Forward invite
     </button>
     {{end}}
@@ -268,6 +269,45 @@
     </fieldset>
   </form>
 </dialog>
+{{end}}
+
+{{define "calendar_invite_forward"}}
+<dialog class="mail-invite-sheet" data-mail-invite-sheet="forward" {{if .ForwardError}}data-mail-invite-sheet-reopen{{end}} aria-labelledby="invite-forward-title">
+  <header class="mail-invite-sheet-header">
+    <h2 id="invite-forward-title">Forward invitation</h2>
+    {{template "calendar_invite_sheet_back" .}}
+  </header>
+  <form method="post" action="/messages/{{.MsgID}}/invite/forward" data-mail-invite-forward
+        hx-post="/messages/{{.MsgID}}/invite/forward" hx-target="find fieldset"
+        hx-swap="outerHTML show:none" hx-disabled-elt="find fieldset" hx-sync="this:drop">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    {{template "calendar_invite_forward_fields" .}}
+  </form>
+</dialog>
+{{end}}
+
+{{define "calendar_invite_forward_fields"}}
+<fieldset class="mail-invite-sheet-body mail-invite-forward-fields">
+  <div>
+    <p class="font-semibold">{{.Title}}</p>
+    {{if .When}}<p class="mail-invite-meta">{{.When}}</p>{{end}}
+  </div>
+  <label class="mail-invite-forward-field">
+    <span>To</span>
+    <input class="workspace-field w-full" name="recipients" type="email" multiple required maxlength="4096"
+           placeholder="name@example.com" value="{{.ForwardRecipients}}" aria-describedby="invite-forward-address-hint">
+    <span id="invite-forward-address-hint" class="mail-invite-meta">Separate addresses with commas.</span>
+  </label>
+  <label class="mail-invite-forward-field">
+    <span>Message <span class="mail-invite-meta">(optional)</span></span>
+    <textarea name="note" rows="2" maxlength="2000" data-autogrow class="workspace-field w-full">{{.ForwardNote}}</textarea>
+  </label>
+  <p role="alert" class="mail-invite-feedback is-error" tabindex="-1" data-mail-invite-error {{if not .ForwardError}}hidden{{end}}>{{.ForwardError}}</p>
+  <footer class="mail-invite-sheet-footer">
+    <p data-invite-progress role="status" class="mail-invite-meta hidden">Queueing forward…</p>
+    <button type="submit" class="mail-invite-button mail-invite-primary workspace-field">Forward invite</button>
+  </footer>
+</fieldset>
 {{end}}
 
 {{define "calendar_invite_sheet_back"}}

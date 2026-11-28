@@ -58,7 +58,10 @@ type inviteView struct {
 	MyStatus          string // "accepted" | "tentative" | "declined" | "" (for button highlight)
 	ShowButtons       bool
 	ProviderSchedules bool
-	Forward           bool
+	ForwardFrom       string
+	ForwardRecipients string
+	ForwardNote       string
+	ForwardError      string
 	NewerURL          string
 	ActivityURL       string
 	BackURL           string
@@ -191,7 +194,6 @@ func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf strin
 
 	history, _ := s.calendar.MessageInvitationHistory(ctx, msg)
 	v.Cancelled = inv.Method == "CANCEL" || ev.Cancelled
-	v.Forward = inv.Method == "REQUEST" && ev.UID != "" && !v.Cancelled
 	switch {
 	case v.Cancelled:
 		v.StatusStrip = "This event was cancelled"
@@ -248,7 +250,17 @@ func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf strin
 	}
 	calendars, _ := s.calendar.Calendars(ctx)
 	sources, sourcesByID := calendarSources(calendars, calendarQuery{})
-	v.Forward = v.Forward && !v.Cancelled && history.NewerID == 0
+	if inv.Method == "REQUEST" && ev.UID != "" && !v.Cancelled && history.NewerID == 0 {
+		v.Conflicts = s.invitationConflicts(r, q, ev, msg.ID, sourcesByID)
+		if account, ok := s.accountByName(msg.Account); ok {
+			v.ForwardFrom = account.Email
+			if matched {
+				v.ForwardFrom = attendee.Email
+			} else if alias := receivedAlias(account.Name, msg.ToAddresses, msg.CcAddresses); alias != "" {
+				v.ForwardFrom = bareEmail(alias)
+			}
+		}
+	}
 	if v.ShowButtons {
 		v.ReplyAs = attendee.Email
 		if v.ProviderSchedules {
@@ -267,9 +279,6 @@ func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf strin
 			}
 		}
 		v.Calendar, v.CalendarColor = source.Name, source.Color
-	}
-	if v.Forward && history.NewerID == 0 {
-		v.Conflicts = s.invitationConflicts(r, q, ev, msg.ID, sourcesByID)
 	}
 	if v.CopyURL == "" && v.OpenURL == "" && !v.Cancelled && history.NewerID == 0 && (inv.Method == "REQUEST" || inv.Method == "PUBLISH" || inv.Method == "") {
 		for _, source := range sources {

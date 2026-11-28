@@ -5,7 +5,7 @@
   const pageURL = () => location.pathname + location.search + location.hash;
   let opening;
   let active;
-  let forwarding;
+  let emailingOrganizer;
   let backingOut;
   let sheet;
 
@@ -24,10 +24,11 @@
 
   function hideSheet(restoreFocus = true) {
     if (!sheet) return;
-    const { dialog, trigger } = sheet;
+    const { dialog, trigger, onClose } = sheet;
     dialog.close();
     sheet = undefined;
     if (restoreFocus) trigger?.focus({ preventScroll: true });
+    onClose?.();
   }
 
   function closeSheet(restoreFocus = true) {
@@ -200,8 +201,10 @@
     } else if (target?.id === "mail-invite-root" && opening?.restored) {
       opening.xhr = xhr;
     } else if (elt.closest?.("[data-mail-invite-compose]")) {
-      forwarding = xhr;
+      emailingOrganizer = xhr;
       clearError(elt.closest("[data-mail-invite-content]"));
+    } else if (elt.matches?.("[data-mail-invite-forward]")) {
+      clearError(elt);
     } else if (target?.matches?.("[data-mail-invite-content]")) {
       clearError(target);
       clearError(elt.closest("[data-mail-invite-sheet]"));
@@ -224,8 +227,8 @@
         return;
       }
       mountActivity(target, request);
-    } else if (target?.id === "compose-root" && xhr === forwarding) {
-      forwarding = undefined;
+    } else if (target?.id === "compose-root" && xhr === emailingOrganizer) {
+      emailingOrganizer = undefined;
       if (target.firstElementChild) goBack(false);
     } else if (target?.matches?.("[data-mail-invite-content]")) {
       const retry = target.querySelector("[data-mail-invite-sheet-reopen]");
@@ -248,7 +251,33 @@
     const { elt, target, xhr } = event.detail;
     elt?.closest?.("[data-mail-invite-open]")?.removeAttribute("aria-busy");
     if (target?.matches?.("[data-mail-invite-content]")) target.removeAttribute("aria-busy");
-    if (forwarding === xhr) forwarding = undefined;
+    if (emailingOrganizer === xhr) emailingOrganizer = undefined;
+    if (!elt?.matches?.("[data-mail-invite-forward]")) return;
+    if (xhr.status !== 204) {
+      elt.querySelector("[data-mail-invite-error]:not([hidden])")?.focus();
+      return;
+    }
+    for (const input of elt.querySelectorAll('[name="recipients"], [name="note"]')) {
+      input.defaultValue = "";
+      input.value = "";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    const showQueued = () => {
+      const status = elt.closest("[data-mail-invite-content]")?.querySelector("[data-mail-invite-forward-status]");
+      if (status) {
+        status.hidden = false;
+        status.textContent = "Invitation forward queued.";
+        status.focus({ preventScroll: true });
+      } else {
+        window.toast?.("Invitation forward queued.");
+      }
+    };
+    if (sheet?.dialog.contains(elt)) {
+      sheet.onClose = showQueued;
+      closeSheet(false);
+    } else {
+      showQueued();
+    }
   });
 
   function requestFailed(event) {

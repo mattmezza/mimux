@@ -80,6 +80,7 @@ func TestMailInvitationPreviewAndActivity(t *testing.T) {
 		"Overlaps with 1 other event", `data-mail-invite-overlap-detail="0" hidden`, "Discuss the roadmap.",
 		`aria-label="Back to invitation"`, `data-mail-invite-sheet="save-copy"`, `aria-label="Other actions"`,
 		"Forward invite", "Show 1 more", `id="invite-guests-more-1" class="mail-invite-guests-list" hidden`,
+		`data-mail-invite-sheet="forward"`, `name="recipients" type="email" multiple required`, "Queueing forward",
 	} {
 		if !strings.Contains(modal, expected) {
 			t.Errorf("activity dialog missing %q: %s", expected, modal)
@@ -103,5 +104,39 @@ func TestMailInvitationPreviewAndActivity(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "Response saved.") || strings.Contains(rec.Body.String(), "data-mail-invite-dialog") ||
 		rec.Header().Get("HX-Trigger-After-Swap") != "mimux:invite-1" {
 		t.Fatalf("incorrect activity update: %s, headers = %v", rec.Body, rec.Header())
+	}
+
+	const forwardPath = "/messages/1/invite/forward"
+	invalidForward := request(http.MethodPost, forwardPath, true, url.Values{
+		"recipients": {"not-an-email"}, "note": {"For your calendar."},
+	}).Body.String()
+	if !strings.Contains(invalidForward, "Enter email addresses separated by commas.") ||
+		!strings.Contains(invalidForward, "For your calendar.") ||
+		!strings.Contains(invalidForward, `value="not-an-email"`) {
+		t.Fatalf("invalid forward lost its error or entered values: %s", invalidForward)
+	}
+	if queued, err := s.store.ListScheduled(); err != nil || len(queued) != 0 {
+		t.Fatalf("invalid forward queued a message: %v, %v", queued, err)
+	}
+	forwardReq := httptest.NewRequest(http.MethodPost, forwardPath, strings.NewReader(url.Values{
+		"recipients": {"partner@example.com, reader@example.com, PARTNER@example.com"},
+		"note":       {"For your calendar."},
+	}.Encode()))
+	forwardReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	forwardReq.Header.Set("HX-Request", "true")
+	forward := httptest.NewRecorder()
+	r.ServeHTTP(forward, forwardReq)
+	if forward.Code != http.StatusNoContent {
+		t.Fatalf("forward = %d, %s", forward.Code, forward.Body)
+	}
+	queued, err := s.store.ListScheduled()
+	if err != nil || len(queued) != 1 {
+		t.Fatalf("queued forwards = %v, %v", queued, err)
+	}
+	out := queued[0]
+	if out.Account != msg.Account || out.From != "me@gmail.com" || out.To != "partner@example.com, reader@example.com" ||
+		out.Subject != "Fwd: Planning invitation" || !strings.HasPrefix(out.Body, "For your calendar.\n\nForwarded invitation: Planning session") ||
+		len(out.Attachments) != 1 || out.Attachments[0].Filename != "invitation.ics" || string(out.Attachments[0].Data) != ics {
+		t.Fatalf("unexpected queued forward: %+v", out)
 	}
 }
