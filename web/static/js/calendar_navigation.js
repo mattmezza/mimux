@@ -104,13 +104,18 @@
 
   function showEdge(state, direction, distance) {
     const hint = state.area.parentElement.querySelector("[data-calendar-edge-hint]");
-    const ready = distance >= edgeThreshold;
+    const progress = Math.min(distance / edgeThreshold, 1);
+    const ready = progress === 1;
     state.edge = { direction, distance, ready };
-    hint.hidden = distance < 16;
-    hint.dataset.direction = direction;
+    hint.hidden = distance < 8;
+    if (hint.dataset.direction !== direction) {
+      hint.dataset.direction = direction;
+      const label = root.querySelector(`#calendar-${direction}`).getAttribute("aria-label");
+      hint.textContent = `${direction === "previous" ? "←" : "→"} ${label}`;
+    }
     hint.toggleAttribute("data-ready", ready);
-    const label = root.querySelector(`#calendar-${direction}`).getAttribute("aria-label");
-    hint.textContent = `${direction === "previous" ? "←" : "→"} ${ready ? label + " on release" : label}`;
+    hint.style.setProperty("--calendar-edge-accent", `${progress * 100}%`);
+    hint.style.setProperty("--calendar-edge-scale", String(.82 + .25 * progress));
   }
 
   function clearEdge(state) {
@@ -193,17 +198,27 @@
       return;
     }
     const edge = state.edge;
-    clearEdge(state);
     if (event.type === "touchend" && state.area.isConnected && edge?.ready && canNavigate()) {
       const link = root.querySelector(`#calendar-${edge.direction}`);
+      state.area.parentElement.querySelector("[data-calendar-edge-hint]").setAttribute("data-released", "");
       link.setAttribute("data-calendar-edge-navigation", "");
       link.click();
       link.removeAttribute("data-calendar-edge-navigation");
-    }
+    } else clearEdge(state);
   }
 
   root.addEventListener("touchend", finishTouch);
   root.addEventListener("touchcancel", finishTouch);
+  function clearReleasedEdge(event) {
+    if (!event.detail.requestConfig?.elt?.matches("#calendar-next, #calendar-previous")) return;
+    const hint = root.querySelector("[data-calendar-edge-hint][data-released]");
+    if (!hint) return;
+    hint.hidden = true;
+    hint.removeAttribute("data-released");
+  }
+  for (const name of ["htmx:afterRequest", "htmx:sendError", "htmx:timeout", "htmx:sendAbort"]) {
+    document.addEventListener(name, clearReleasedEdge);
+  }
   root.addEventListener("htmx:beforeSwap", (event) => {
     if (zoom?.saving && event.detail.requestConfig?.elt === zoom.form && event.detail.xhr.status >= 400) {
       setDensity(zoom.area, zoom.timeline, zoom.settled, zoom.origin);
