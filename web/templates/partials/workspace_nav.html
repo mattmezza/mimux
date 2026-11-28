@@ -26,10 +26,19 @@
   {{template "workspace_drawer_toggle" "contacts-drawer"}}
   {{end}}
   {{template "workspace_links" .}}
-  <a href="/settings/{{.Workspace}}" title="Settings" aria-label="Settings" class="ml-auto hidden size-10 shrink-0 items-center justify-center rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 md:inline-flex">
-    {{template "settings_icon" .}}
-  </a>
+  <div class="ml-auto hidden shrink-0 md:flex">{{template "workspace_sign_out" .}}</div>
 </header>
+{{end}}
+
+{{define "workspace_sign_out"}}
+<form method="post" action="/logout" onsubmit="return confirm('Sign out of mimux?')">
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+  <button title="Sign out" aria-label="Sign out"
+    class="flex items-center gap-1.5 pl-2 pr-2.5 py-1.5 rounded-md text-zinc-400 hover:text-red-400 hover:bg-red-500/10 transition-colors duration-150">
+    <svg class="size-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9"/></svg>
+    <span class="text-xs font-medium">Sign out</span>
+  </button>
+</form>
 {{end}}
 
 {{define "workspace_drawer_toggle"}}

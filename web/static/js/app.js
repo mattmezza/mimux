@@ -411,6 +411,50 @@ document.addEventListener("alpine:init", () => {
   });
 });
 
+// The workspace link lives in the browser because HTMX may have changed the
+// URL since rendering the link. Keep it per tab across Settings sections,
+// redirects and refreshes.
+{
+  const storageKey = "mimux.settingsReturn";
+  function workspace(value) {
+    let url;
+    try { url = new URL(value); } catch { return null; }
+    if (url.origin !== location.origin) return null;
+    if (/^\/calendar(?:\/|$)/.test(url.pathname)) return { url, name: "Calendar" };
+    if (/^\/contacts(?:\/|$)/.test(url.pathname)) return { url, name: "Contacts" };
+    if (/^\/(?:search|drafts|outgoing|u)?$/.test(url.pathname) || /^\/(?:f|t|messages)\/\d+$/.test(url.pathname)) {
+      return { url, name: "Mail" };
+    }
+    return null;
+  }
+
+  function remember(origin) {
+    try { sessionStorage.setItem(storageKey, origin.url.href); } catch {}
+  }
+
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest?.("[data-settings-link]")) return;
+    const origin = workspace(location.href);
+    if (origin) remember(origin);
+  }, true);
+
+  const back = document.querySelector("[data-settings-back]");
+  if (back) {
+    let saved;
+    try { saved = workspace(sessionStorage.getItem(storageKey)); } catch {}
+    const referrer = workspace(document.referrer);
+    const samePage = saved && referrer &&
+      referrer.url.pathname === saved.url.pathname && referrer.url.search === saved.url.search;
+    const origin = samePage ? saved : referrer ?? saved;
+    if (origin) {
+      remember(origin);
+      back.href = origin.url.href;
+      back.title = "Back to " + origin.name;
+      back.setAttribute("aria-label", back.title);
+    }
+  }
+}
+
 // --- offline banner: sw.js falls back to the last-cached page when a fetch
 // fails, but the user should know they're looking at stale data. ---
 function updateOfflineBanner() {

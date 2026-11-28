@@ -9,7 +9,7 @@
   <nav id="contacts-drawer" aria-label="Contacts menu" x-show="sidebarOpen" x-cloak
     @keydown.escape.window="if (sidebarOpen) { sidebarOpen = false; $refs.sidebarToggle.focus() }"
     class="contacts-drawer">
-    <a href="/settings/contacts" class="flex min-h-11 items-center gap-2 rounded-md px-2 hover:bg-zinc-800 hover:text-zinc-100">
+    <a href="/settings/contacts" data-settings-link class="flex min-h-11 items-center gap-2 rounded-md px-2 hover:bg-zinc-800 hover:text-zinc-100">
       {{template "settings_icon" .}} Settings
     </a>
   </nav>

@@ -11,7 +11,7 @@
   <div class="md:hidden shrink-0 flex items-center gap-2 pl-3 pr-2 pt-2">
     <img src="{{.IconURL}}" alt="" class="w-7 h-7">
     <span class="text-zinc-100 font-semibold flex-1">mimux</span>
-    <a href="/settings" title="Settings" aria-label="Settings" class="workspace-menu-toggle">
+    <a href="/settings" data-settings-link title="Settings" aria-label="Settings" class="workspace-menu-toggle">
       {{template "settings_icon" .}}
     </a>
   </div>
@@ -100,7 +100,7 @@
       </div>
     </div>
     {{else}}
-    <a href="/settings/accounts" class="mx-2 flex items-center gap-2 px-2 py-2 rounded-md bg-indigo-500/10 text-indigo-300 hover:bg-indigo-500/20 transition-colors duration-150 text-xs">
+    <a href="/settings/accounts" data-settings-link class="mx-2 flex items-center gap-2 px-2 py-2 rounded-md bg-indigo-500/10 text-indigo-300 hover:bg-indigo-500/20 transition-colors duration-150 text-xs">
       <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/></svg>
       <span class="truncate flex-1">Add your first account</span>
     </a>
