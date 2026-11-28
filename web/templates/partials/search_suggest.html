@@ -3,7 +3,7 @@
 <div class="py-1">
   <div class="flex items-center justify-between px-3 py-1 text-[10px] uppercase tracking-wider text-zinc-500">
     <span>Recent searches</span>
-    <button hx-post="/search/history/clear" hx-target="#search-suggest" hx-swap="innerHTML"
+    <button type="button" hx-post="/search/history/clear" hx-target="#search-suggest" hx-swap="innerHTML"
             class="hover:text-zinc-200">Clear</button>
   </div>
   {{range .History}}
