@@ -4,7 +4,7 @@
     {{template "contacts_back_icon" .}}Contacts
   </a>
   <div class="ml-auto flex flex-wrap items-center gap-1">
-    <a href="{{.ExportURL}}" download hx-boost="false" hx-push-url="false" class="inline-flex min-h-11 items-center rounded-md px-2 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 md:min-h-9">Export<span class="hidden md:inline">&nbsp;vCard</span></a>
+    <a href="{{.ExportURL}}" download hx-boost="false" hx-push-url="false" class="inline-flex min-h-11 items-center rounded-md px-2 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 md:min-h-9"><span>Export<span class="hidden md:inline">&nbsp;vCard</span></span></a>
     {{if .ContactBook.Writable}}
     <a href="{{.EditURL}}" data-contacts-pending="Opening editor…" class="inline-flex min-h-11 items-center rounded-md px-2 font-medium text-indigo-300 hover:bg-zinc-800 md:min-h-9">Edit</a>
     <a href="{{.DeleteURL}}" class="inline-flex min-h-11 items-center rounded-md px-2 text-zinc-400 hover:bg-zinc-800 hover:text-red-400 md:min-h-9">Delete</a>

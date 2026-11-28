@@ -35,3 +35,30 @@ test("restoring a detail URL keeps its reading pane", () => {
   assert.equal(restore("?t=42&src=inbox", "message"), 0);
   assert.equal(restore("?q=hello&m=42", "message"), 0);
 });
+
+test("Back restores the previous Mail scroll without overwriting it on popstate", () => {
+  const start = app.indexOf("// --- preserve the Mail list's scroll");
+  const end = app.indexOf("// --- Hover-prefetch", start);
+  const handlers = new Map();
+  const list = { scrollTop: 4200 };
+  const location = { href: "http://localhost/" };
+  vm.runInNewContext(app.slice(start, end), {
+    document: {
+      addEventListener: (name, handler) => handlers.set(name, handler),
+      getElementById: (id) => id === "mail-list-scroll" ? list : null,
+    },
+    location, URL,
+    requestAnimationFrame: (callback) => callback(),
+  });
+  const save = handlers.get("htmx:beforeHistorySave");
+  const restoreScroll = handlers.get("htmx:historyRestore");
+  const jump = "/?f=u&date=2026-08-20";
+  save({ detail: { path: "/" } });
+  list.scrollTop = 52;
+  // During popstate, the old DOM is still at 52 but the address bar is at /.
+  save({ detail: { path: jump } });
+  restoreScroll({ detail: { path: "/" } });
+  assert.equal(list.scrollTop, 4200);
+  restoreScroll({ detail: { path: jump } });
+  assert.equal(list.scrollTop, 52);
+});

@@ -482,7 +482,7 @@
       </div>
       <textarea name="body" placeholder="Write your message… (Markdown supported)" rows="12" data-md-write
         hx-on:keydown="if(event.ctrlKey&&event.key==='Enter'){event.preventDefault();submitCompose()}"
-        class="workspace-field w-full flex-1 min-h-[16rem] font-mono text-[13px] leading-relaxed rounded-tl-none px-3 py-2">{{.Body}}</textarea>
+        class="workspace-field w-full flex-1 min-h-[16rem] font-mono text-[13px] leading-relaxed px-3 py-2">{{.Body}}</textarea>
       <div id="md-preview" data-md-preview class="hidden compose-wysiwyg flex-1 min-h-[16rem] rounded-b-md rounded-tr-md border border-zinc-800 px-3 py-2 overflow-y-auto"></div>
 
       {{else}}

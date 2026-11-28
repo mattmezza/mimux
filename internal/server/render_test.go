@@ -104,6 +104,68 @@ func listRouter(s *Server) http.Handler {
 	return r
 }
 
+func TestMailListJumpToDate(t *testing.T) {
+	var inbox int64
+	loc := time.Local
+	day := time.Date(2026, 1, 10, 0, 0, 0, 0, loc)
+	s := serverWith(t, []config.Account{{Name: "A"}, {Name: "B"}}, func(st *store.Store) {
+		var err error
+		inbox, err = st.UpsertFolder("A", "INBOX", "inbox", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, message := range []store.Message{
+			{Date: day.AddDate(0, 0, 1), Subject: "After boundary", MessageID: "new@x", InReplyTo: "old@x"},
+			{Date: day.AddDate(0, 0, 1).Add(-time.Minute), Subject: "On requested date", MessageID: "target@x"},
+			{Date: day.Add(-time.Minute), Subject: "Earlier conversation", MessageID: "earlier@x"},
+			{Date: day.Add(-time.Hour), Subject: "Old reply in newer thread", MessageID: "old@x"},
+		} {
+			message.Account, message.FolderID, message.UID = "A", inbox, uint32(i+1)
+			if err := st.UpsertMessage(&message); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	check := func(rec *httptest.ResponseRecorder) {
+		t.Helper()
+		body := rec.Body.String()
+		if rec.Code != http.StatusOK || !strings.Contains(body, "On requested date") || !strings.Contains(body, "Earlier conversation") ||
+			strings.Contains(body, "After boundary") || strings.Contains(body, "Old reply in newer thread") {
+			t.Fatalf("unexpected date window, status %d: %s", rec.Code, body)
+		}
+		if !strings.Contains(body, `data-list-day="2026-01-10"`) || !strings.Contains(body, `data-jump-date="2026-01-10"`) {
+			t.Fatal("date window lacks navigation metadata")
+		}
+	}
+	router := listRouter(s)
+	folder := strconv.FormatInt(inbox, 10)
+	for _, scope := range []struct{ fragment, page string }{{"/u", "u"}, {"/f/" + folder, folder}} {
+		page := "/?f=" + scope.page + "&date=2026-01-10"
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, scope.fragment+"?date=2026-01-10&jump=1", nil))
+		check(rec)
+		if rec.Header().Get("HX-Push-Url") != page {
+			t.Fatalf("unexpected jump URL: %s", rec.Header().Get("HX-Push-Url"))
+		}
+
+		rec = httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, scope.fragment+"?date=2026-01-10", nil))
+		check(rec)
+		if rec.Header().Get("HX-Push-Url") != "" {
+			t.Fatal("refresh changed history")
+		}
+
+		rec = httptest.NewRecorder()
+		s.handleInbox(rec, httptest.NewRequest(http.MethodGet, page, nil))
+		check(rec)
+	}
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/u?date=2026-02-30&jump=1", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid date returned %d", rec.Code)
+	}
+}
+
 // TestRenderThreadedUnifiedList seeds a 3-message conversation split across two
 // accounts and verifies the unified list renders a thread row with a count
 // badge, and the thread detail renders every message without a template error.

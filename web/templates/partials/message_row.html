@@ -48,7 +48,7 @@
     hx-get="/messages/{{$m.ID}}" hx-target="#reading-pane" hx-swap="innerHTML settle:150ms"
     {{end}}
     hx-on:click="document.querySelectorAll('#message-list li').forEach(e=>e.classList.remove('bg-zinc-800'));this.classList.add('bg-zinc-800')"
-    data-message-row data-prefetch="/messages/{{$m.ID}}/body" data-folder="{{$m.FolderID}}" {{if not $m.IsRead}}data-unread{{end}}{{if $m.IsStarred}} data-starred{{end}} tabindex="-1"
+    data-message-row data-list-day="{{dayKey $m.Date}}" data-prefetch="/messages/{{$m.ID}}/body" data-folder="{{$m.FolderID}}" {{if not $m.IsRead}}data-unread{{end}}{{if $m.IsStarred}} data-starred{{end}} tabindex="-1"
     class="flex gap-3 px-3 py-2 border-b border-zinc-800/60 cursor-pointer hover:bg-zinc-800/60 transition-colors duration-150 outline-none focus:bg-zinc-800">
   <div class="sender-avatar shrink-0 w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold text-white select-none"
        style="background-color:{{avatarColor $m.FromAddress}}">{{avatarInitials $m.FromName $m.FromAddress}}</div>

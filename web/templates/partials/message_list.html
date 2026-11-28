@@ -1,26 +1,36 @@
 {{define "message_list"}}
-<section id="message-list" data-folder="{{if .CurrentFolder}}{{.CurrentFolder}}{{else}}0{{end}}"
-  hx-get="{{.ListURL}}" hx-trigger="mimux:refresh from:body" hx-swap="outerHTML"
-  class="overflow-y-auto flex flex-col">
-  <div class="sticky top-0 z-10 bg-zinc-900/95 backdrop-blur px-3 py-2 border-b border-zinc-800 text-zinc-100 font-medium shrink-0 flex items-center gap-2">
-    {{/* id read by app.js to set the tab title on htmx swaps (folder switch) —
-         same text the server puts in <title> on a fresh page load below. */}}
-    <span id="list-title" class="min-w-0 truncate">{{if .Unified}}All inboxes{{else}}{{folderLabel .Folder}}{{end}}</span>
-    {{if and (not .Unified) .Folder .Folder.Account}}
+<section id="message-list" data-folder="{{if .CurrentFolder}}{{.CurrentFolder}}{{else}}0{{end}}" data-list-url="{{.ListURL}}" data-jump-date="{{.JumpDate}}"
+  hx-get="{{.ListURL}}{{if .JumpDate}}?date={{.JumpDate}}{{end}}" hx-trigger="mimux:refresh from:body" hx-swap="outerHTML" hx-sync="#mail-list-scroll:drop"
+  class="flex flex-col">
+  <div class="mail-list-header text-zinc-100">
+    <div class="flex items-center gap-2 pl-3 pr-1">
+      <span id="list-title" class="min-w-0 truncate font-medium">{{if .Unified}}All inboxes{{else}}{{folderLabel .Folder}}{{end}}</span>
+      {{if and (not .Unified) .Folder .Folder.Account}}
       {{$account := acctLabel .Folder.Account}}
       {{$color := index .AccountColors .Folder.Account}}
       <span class="flex min-w-0 items-center gap-1.5 text-xs font-normal text-zinc-400" title="{{$account}}">
         <span class="size-2 shrink-0 rounded-full" style="background-color:{{if $color}}{{$color}}{{else}}var(--color-indigo-400){{end}}" aria-hidden="true"></span>
         <span class="truncate">{{$account}}</span>
       </span>
+      {{end}}
+      <div class="ml-auto flex shrink-0 items-center">
+        <span id="list-syncing" class="items-center gap-1 px-1 text-[11px] text-zinc-500" title="Syncing" role="status" aria-label="Syncing">
+          {{template "ui_icon" (dict "Name" "loader" "Class" "size-3 animate-spin")}}
+          <span class="hidden md:inline">Syncing…</span>
+        </span>
+        {{template "mail_search_button" .}}
+        <button type="button" data-mail-date-open class="mail-list-icon" title="Jump to date" aria-label="Jump to date" aria-haspopup="dialog">
+          {{template "ui_icon" (dict "Name" "calendar-days" "Class" "size-4")}}
+        </button>
+      </div>
+    </div>
+    {{if .JumpDate}}
+    <div class="flex items-center justify-between gap-2 border-t border-zinc-800 px-3 py-1.5 text-xs">
+      <span class="text-zinc-400">On or before {{.JumpLabel}}</span>
+      <a href="{{.ListPageURL}}" hx-get="{{.ListURL}}" hx-target="#message-list" hx-swap="outerHTML" hx-push-url="{{.ListPageURL}}"
+        class="rounded px-1 py-1 font-medium text-indigo-300 hover:bg-zinc-800">Back to newest</a>
+    </div>
     {{end}}
-    {{/* Mobile has no statusbar (hidden md:flex) to show sync state and desktop
-         renders this header too, so this one static element is the spinner for
-         both. It fetches nothing and knows nothing: app.css shows it while
-         <body> carries .mimux-syncing. */}}
-    <span id="list-syncing" class="ml-auto shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px] font-normal text-zinc-500">
-      {{template "ui_icon" (dict "Name" "loader" "Class" "w-3 h-3 animate-spin")}}<span>Syncing…</span>
-    </span>
   </div>
   {{if .HasMessages}}
   <ul id="message-list-items">
@@ -28,7 +38,10 @@
   </ul>
   {{else}}
   <div class="empty-state flex-1 flex flex-col items-center justify-center gap-2 text-center p-8">
-    {{if .Unified}}
+    {{if .JumpDate}}
+    {{template "ui_icon" (dict "Name" "calendar-days" "Class" "size-8 text-zinc-500")}}
+    <p class="text-zinc-400">No messages on or before {{.JumpLabel}}.</p>
+    {{else if .Unified}}
     {{template "ui_icon" (dict "Name" "inbox" "Class" "size-8 text-zinc-500")}}
     <p class="text-zinc-400">You're all caught up. Go touch some grass.</p>
     {{else if .Folder}}
@@ -55,26 +68,36 @@
 {{$previous := .PreviousDay}}{{range .DayGroups}}
 <li data-day-group="{{.Key}}" class="day-group list-none">
   {{if ne .Key $previous}}<div data-day-separator class="px-3 pt-2 pb-1 text-[11px] font-medium text-zinc-500 border-b border-zinc-800/50" aria-label="Messages from {{.Label}}">{{.Label}}</div>{{end}}
-  <ul>{{range .Threads}}{{template "thread_row" (dict "T" . "Unified" $.Unified "Src" $.Src "Colors" $.AccountColors "ShowFavicon" $.Prefs.ShowFavicon "ShowBadge" $.Prefs.ShowAccountBadge "ShowAttach" $.Prefs.ShowAttachMarker "ShowLabels" $.Prefs.ShowListLabels "DraftLinks" $.DraftLinks)}}{{end}}</ul>
+  <ul>{{range .Threads}}{{template "message_page_row" (dict "Thread" . "View" $)}}{{end}}</ul>
 </li>
 {{$previous = .Key}}{{end}}
-{{else}}{{range .Threads}}{{template "thread_row" (dict "T" . "Unified" $.Unified "Src" $.Src "Colors" $.AccountColors "ShowFavicon" $.Prefs.ShowFavicon "ShowBadge" $.Prefs.ShowAccountBadge "ShowAttach" $.Prefs.ShowAttachMarker "ShowLabels" $.Prefs.ShowListLabels "DraftLinks" $.DraftLinks)}}{{end}}{{end}}
+{{else}}{{range .Threads}}{{template "message_page_row" (dict "Thread" . "View" $)}}{{end}}{{end}}
 {{/* No NextCursor means the scope is exhausted and the sentinel simply isn't
      rendered. intersect, not htmx's revealed: revealed only listens for scroll
-     on window, and #message-list is its own scroll container, so it would never
+     on window, and the message list has its own scroll container, so it would never
      fire here. The button IS the sentinel — one element, auto-load when it
      scrolls into view and a manual click for when it doesn't (a short viewport,
      a browser without IntersectionObserver). Carries no data-message-row, so
      j/k skip it; app.css hides it outright while a quick filter is on. */}}
 {{if .NextCursor}}
-<li id="list-more">
-  <button type="button" hx-get="{{.ListURL}}?before={{.NextCursor}}{{if .LastDay}}&amp;previous_day={{.LastDay}}{{end}}" hx-trigger="intersect once, click"
+<li id="list-more" data-page-through="{{.PageThrough}}">
+  <button type="button" hx-get="{{.ListURL}}?before={{.NextCursor}}{{if .LastDay}}&amp;previous_day={{.LastDay}}{{end}}{{if .JumpDate}}&amp;date={{.JumpDate}}{{end}}" hx-trigger="intersect once, click"
     hx-target="closest li" hx-swap="outerHTML"
     class="w-full px-3 py-3 text-xs text-zinc-500 hover:bg-zinc-800/60 hover:text-zinc-300 transition-colors duration-150">
     Load older messages
   </button>
 </li>
 {{end}}
+{{end}}
+
+{{define "message_page_row"}}
+{{with .View}}{{template "thread_row" (dict "T" $.Thread "Unified" .Unified "Src" .Src "JumpDate" .JumpDate "Colors" .AccountColors "ShowFavicon" .Prefs.ShowFavicon "ShowBadge" .Prefs.ShowAccountBadge "ShowAttach" .Prefs.ShowAttachMarker "ShowLabels" .Prefs.ShowListLabels "DraftLinks" .DraftLinks)}}{{end}}
+{{end}}
+
+{{define "mail_search_button"}}
+<button type="button" data-mail-search-reveal inert class="mail-list-icon" title="Show search" aria-label="Show search" aria-controls="mail-search-row">
+  {{template "ui_icon" (dict "Name" "magnifying-glass" "Class" "size-4")}}
+</button>
 {{end}}
 
 {{define "skeleton_row"}}

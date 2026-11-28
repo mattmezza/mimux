@@ -191,7 +191,13 @@ func (s *Store) ListMessages(folderID int64, limit int) ([]Message, error) {
 
 // ListMessagesPage is ListMessages one page at a time — see listPage.
 func (s *Store) ListMessagesPage(folderID int64, before string, limit int) ([]Message, string, error) {
-	return s.listPage(`m.folder_id = ?`, []any{folderID}, before, limit)
+	return s.ListMessagesPageUntil(folderID, before, limit, time.Time{})
+}
+
+// ListMessagesPageUntil limits a folder window by the newest message of each conversation.
+// A zero end leaves the window unbounded. Otherwise end is exclusive.
+func (s *Store) ListMessagesPageUntil(folderID int64, before string, limit int, end time.Time) ([]Message, string, error) {
+	return s.listPage(`m.folder_id = ?`, []any{folderID}, before, limit, end)
 }
 
 // ListUnifiedInbox returns the first page of every account's inbox folder,
@@ -204,7 +210,12 @@ func (s *Store) ListUnifiedInbox(limit int) ([]Message, error) {
 
 // ListUnifiedInboxPage is ListUnifiedInbox one page at a time — see listPage.
 func (s *Store) ListUnifiedInboxPage(before string, limit int) ([]Message, string, error) {
-	return s.listPage(`f.special_use = 'inbox'`, nil, before, limit)
+	return s.ListUnifiedInboxPageUntil(before, limit, time.Time{})
+}
+
+// ListUnifiedInboxPageUntil applies the same exclusive upper bound to all inboxes.
+func (s *Store) ListUnifiedInboxPageUntil(before string, limit int, end time.Time) ([]Message, string, error) {
+	return s.listPage(`f.special_use = 'inbox'`, nil, before, limit, end)
 }
 
 // ListMessagesPageByMessage is ListMessagesPage paged by message — see messagePage.
@@ -303,7 +314,7 @@ func splitCursor(c string) (date string, id int64, ok bool) {
 // conversation (a mailing list where every message References the same root)
 // pulls all of its members into one page. Cap the members per conversation to
 // the newest few if that ever shows up.
-func (s *Store) listPage(where string, args []any, before string, limit int) ([]Message, string, error) {
+func (s *Store) listPage(where string, args []any, before string, limit int, end time.Time) ([]Message, string, error) {
 	rows, err := s.conversationRows(where, args...)
 	if err != nil {
 		return nil, "", err
@@ -339,8 +350,15 @@ func (s *Store) listPage(where string, args []any, before string, limit int) ([]
 	sort.Slice(order, func(i, j int) bool { return order[i].key > order[j].key })
 
 	var ids []int64
+	endKey := ""
+	if !end.IsZero() && end.UTC().Year() <= 9999 {
+		endKey = end.UTC().Format(time.RFC3339)
+	}
 	next, n, more := "", 0, false
 	for _, c := range order {
+		if endKey != "" && c.key >= endKey {
+			continue
+		}
 		if before != "" && (c.key >= before || c.unread) {
 			continue // already delivered: newer than the cursor, or unread on page one
 		}

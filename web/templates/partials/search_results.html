@@ -1,6 +1,6 @@
 {{define "search_results"}}
-<section id="message-list" class="overflow-y-auto flex flex-col">
-  <div class="sticky top-0 z-10 bg-zinc-900/95 backdrop-blur px-3 py-2 border-b border-zinc-800 shrink-0 space-y-2">
+<section id="message-list" class="flex flex-col">
+  <div class="mail-list-header space-y-1 px-3 pb-2">
     <div class="flex items-center gap-2">
       <a href="/" hx-get="/u" hx-target="#message-list" hx-swap="outerHTML" hx-push-url="/"
          onclick="var s=document.getElementById('search');if(s)s.value=''"
@@ -12,6 +12,7 @@
       {{/* id read by app.js for the tab title, same as message_list's. */}}
       <span id="list-title" class="text-zinc-100 font-medium">Search</span>
       <span class="text-[11px] text-zinc-500">{{.Count}} local {{if eq .Count 1}}result{{else}}results{{end}} · {{.Scope}}</span>
+      <div class="ml-auto shrink-0">{{template "mail_search_button" .}}</div>
     </div>
     {{if .Pills}}
     <div class="flex flex-wrap gap-1">

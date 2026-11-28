@@ -762,9 +762,11 @@ function syncSearchFolder() {
 let selBefore = null;
 document.addEventListener("htmx:beforeSwap", (e) => {
   if (!e.target || e.target.id !== "message-list") return;
+  const scroller = document.getElementById("mail-list-scroll");
+  if (!scroller) return;
   const r = selectedRow();
   selBefore = e.detail?.requestConfig?.elt?.id !== "message-list" ? null
-    : { id: r?.id, i: r ? listRows().indexOf(r) : -1, scroll: e.target.scrollTop, anchors: listRows().map((row) => ({ id: row.id, top: row.getBoundingClientRect().top })).filter((a) => a.top >= e.target.getBoundingClientRect().top), ids: new Set(listRows().map((x) => x.id)) };
+    : { id: r?.id, i: r ? listRows().indexOf(r) : -1, scroll: scroller.scrollTop, anchors: listRows().map((row) => ({ id: row.id, top: row.getBoundingClientRect().top })).filter((a) => a.top >= scroller.getBoundingClientRect().top), ids: new Set(listRows().map((x) => x.id)) };
 });
 // afterSettle, not afterSwap: with hx-swap="outerHTML" the new section is only
 // in the DOM by then — at afterSwap the class would land on the doomed one.
@@ -772,9 +774,11 @@ document.addEventListener("htmx:afterSettle", (e) => {
   if (!e.target || e.target.id !== "message-list" || !selBefore) return;
   const prev = selBefore;
   selBefore = null;
-  e.target.scrollTop = prev.scroll;
+  const scroller = document.getElementById("mail-list-scroll");
+  if (!scroller) return;
+  scroller.scrollTop = prev.scroll;
   const anchor = prev.anchors.find((a) => document.getElementById(a.id)?.offsetParent !== null && document.getElementById(a.id));
-  if (anchor) e.target.scrollTop += document.getElementById(anchor.id).getBoundingClientRect().top - anchor.top;
+  if (anchor) scroller.scrollTop += document.getElementById(anchor.id).getBoundingClientRect().top - anchor.top;
   // Rows that weren't in the pre-swap snapshot just arrived at the top — a
   // fresh render/folder switch/search takes no snapshot, so nothing animates then.
   listRows().forEach((row) => { if (!prev.ids.has(row.id)) row.classList.add("row-enter"); });
@@ -1225,11 +1229,11 @@ function scrollToLatestThreadMessage(detail) {
   // — the armed, "let go and it syncs" state.
   function show(d) {
     const el = indicator();
-    // The sidebar is user-resizable, so #message-list's screen offset isn't
+    // The sidebar is user-resizable, so the list's screen offset isn't
     // known at author time — read it fresh on every reveal instead of
-    // hardcoding a breakpoint. No #message-list (shouldn't happen): fall back
+    // hardcoding a breakpoint. Without a list (shouldn't happen), fall back
     // to CSS's viewport-centered left: 50%.
-    const list = document.getElementById("message-list");
+    const list = document.getElementById("mail-list-scroll");
     el.style.left = list ? `${list.getBoundingClientRect().left + list.offsetWidth / 2}px` : "";
     if (d <= 0) { el.style.opacity = "0"; el.classList.remove("ready"); return; }
     el.style.opacity = String(Math.min(1, d / THRESHOLD));
@@ -1259,7 +1263,7 @@ function scrollToLatestThreadMessage(detail) {
       .then(() => { busy = false; hide(); });
   }
   document.addEventListener("touchstart", (e) => {
-    const list = e.target.closest && e.target.closest("#message-list");
+    const list = e.target.closest?.("#message-list")?.closest("#mail-list-scroll");
     pulling = !!list && list.scrollTop <= 0;
     if (pulling) { startY = e.touches[0].clientY; dist = 0; }
   }, { passive: true });
@@ -1295,7 +1299,7 @@ function scrollToLatestThreadMessage(detail) {
   const IDLE = 250, WHEEL_THRESHOLD = 500, WHEEL_WINDOW = 450;
   let wheelDist = 0, wheelAt = 0, wheelTimer = 0, startedAtTop = false, wheelSince = 0;
   document.addEventListener("wheel", (e) => {
-    const list = e.target.closest && e.target.closest("#message-list");
+    const list = e.target.closest?.("#message-list")?.closest("#mail-list-scroll");
     if (!list || pulling || busy) return; // touchscreen laptop: touch path wins
     const now = Date.now();
     if (now - wheelAt > IDLE) { startedAtTop = list.scrollTop <= 0; wheelDist = 0; wheelSince = now; }
@@ -2901,7 +2905,7 @@ document.addEventListener("dblclick", (e) => {
     e.stopPropagation();
   }, true);
 
-  // Capture, so it sees scrolls on #message-list (which don't bubble).
+  // Capture, so it sees scrolls on the list (which don't bubble).
   document.addEventListener("scroll", () => { lastScrollT = Date.now(); }, true);
 })();
 
@@ -3461,7 +3465,7 @@ function readingScroller() {
 const actionKeymap = {
   focus_list: () => focusSection(-1),
   focus_reading: () => focusSection(1),
-  search: () => { const s = document.getElementById("search"); if (s) { s.focus(); return true; } },
+  search: () => window.focusMailSearch?.(),
   help: () => toggleHelp(),
   compose: () => openCompose(""),
   next: () => moveSelection(1),
@@ -3582,6 +3586,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target?.closest?.("#mail-date-dialog")) return;
   const composeRoot = document.getElementById("compose-root");
   const composeWin = composeRoot && composeRoot.firstElementChild;
   // The popup layout leaves the rest of the app visible and interactive, so it
@@ -3610,6 +3615,7 @@ document.addEventListener("keydown", (e) => {
     if (t.id === "search") {
       if (e.key === "Tab") { cycleScope(); e.preventDefault(); return; }
       if (e.key === "Escape") {
+        if (window.dismissMailSearch?.()) { e.preventDefault(); return; }
         t.value = "";
         document.getElementById("search-suggest")?.classList.add("hidden");
         t.blur();
@@ -3693,18 +3699,21 @@ document.addEventListener("keydown", (e) => {
   });
 })();
 
-// --- preserve #message-list scroll across htmx history navigation. htmx
+// --- preserve the Mail list's scroll across htmx history navigation. htmx
 // restores the body HTML on Back but not an inner overflow container's
 // scrollTop, so returning to a search/inbox list would jump to the top. Stash
 // the list's scroll keyed by URL when htmx snapshots the page, reapply when it
 // restores. Fixes both list<->detail flows (inbox threads and search results).
 (function () {
   const pos = Object.create(null);
-  const list = () => document.getElementById("message-list");
-  const save = () => { const l = list(); if (l) pos[location.href] = l.scrollTop; };
+  const list = () => document.getElementById("mail-list-scroll");
+  // On popstate the address bar already points to the destination, while htmx
+  // saves the previous page. Its event path identifies the snapshot being saved.
+  const key = (e) => new URL(e.detail?.path || location.href, location.href).href;
+  const save = (e) => { const l = list(); if (l) pos[key(e)] = l.scrollTop; };
   document.addEventListener("htmx:beforeHistorySave", save);
-  document.addEventListener("htmx:historyRestore", () => {
-    const y = pos[location.href];
+  document.addEventListener("htmx:historyRestore", (e) => {
+    const y = pos[key(e)];
     if (y == null) return;
     requestAnimationFrame(() => { const l = list(); if (l) l.scrollTop = y; });
   });

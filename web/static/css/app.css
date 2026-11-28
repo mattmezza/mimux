@@ -30,7 +30,7 @@
   /* Surfaces: a cool-gray staircase so canvas / panel / hover / border each read
      as a distinct step (the old ramp sat within ~15 levels of white and mushed).
      Contrast ratios (vs #fff canvas) computed, not eyeballed — see report. */
-  --color-zinc-950: #fafafa; /* near-white: markdown textarea bg (must stay light) */
+  --color-zinc-950: #fafafa; /* near-white recessed surfaces */
   --color-zinc-900: #ffffff; /* page canvas */
   --color-zinc-800: #eaecf1; /* panels, inputs, hover bg, dividers (1.18:1 vs canvas) */
   --color-zinc-750: #dfe2e9; /* row hover (distinctly darker) */
@@ -210,7 +210,64 @@
    stable #main-content so it survives htmx list swaps; #list-resizer drags it,
    app.js persists it. --- */
 .mail-list-column { width: 100%; }
-#message-list { height: 100%; }
+#mail-list-scroll {
+  --mail-search-height: 3rem;
+  overscroll-behavior: contain;
+}
+#message-list { flex: 1 0 auto; }
+#message-list [data-message-row] { scroll-margin-top: var(--mail-list-header-height, 2.25rem); }
+#mail-search-row { position: relative; z-index: 12; overflow-anchor: none; }
+.mail-list-header {
+  position: sticky;
+  top: 0;
+  z-index: 11;
+  flex: none;
+  border-bottom: 1px solid var(--color-zinc-800);
+  background: color-mix(in srgb, var(--color-zinc-900) 95%, transparent);
+  backdrop-filter: blur(10px);
+  transition: top 170ms ease-out;
+}
+.mail-search-open #message-list [data-message-row] {
+  scroll-margin-top: calc(var(--mail-list-header-height, 2.25rem) + var(--mail-search-height));
+}
+.mail-search-open #mail-search-row { position: sticky; top: 0; animation: mail-search-reveal 170ms ease-out; }
+.mail-search-open .mail-list-header { top: var(--mail-search-height); }
+#list-skeleton { top: var(--mail-skeleton-top, 3rem); }
+
+.mail-list-icon {
+  display: grid;
+  width: 2.125rem;
+  height: 2.125rem;
+  place-items: center;
+  border-radius: .375rem;
+  color: var(--color-zinc-400);
+  cursor: pointer;
+  transition: color 150ms, background-color 150ms;
+}
+.mail-list-icon:hover { color: var(--color-zinc-100); background: var(--color-zinc-800); }
+[data-mail-search-reveal] {
+  opacity: 0;
+  transform: translateX(.25rem);
+  transition: opacity 160ms, transform 160ms, color 150ms, background-color 150ms;
+}
+[data-mail-search-reveal]:not([inert]) { opacity: 1; transform: none; }
+@keyframes mail-search-reveal { from { opacity: .55; translate: 0 -.25rem; } }
+
+#mail-date-dialog {
+  position: fixed;
+  inset: 0;
+  width: min(calc(100% - 1.5rem), 24rem);
+  margin: auto;
+  border: 1px solid var(--color-zinc-700);
+  border-radius: .75rem;
+  background: var(--color-zinc-900);
+  color: var(--color-zinc-100);
+  box-shadow: 0 1rem 2.5rem rgb(0 0 0 / .35);
+}
+#mail-date-dialog[open] { animation: mail-date-enter 160ms ease-out; }
+#mail-date-dialog::backdrop { background: rgb(9 9 11 / .55); backdrop-filter: blur(4px); }
+@keyframes mail-date-enter { from { opacity: 0; transform: translateY(.375rem) scale(.985); } }
+
 @media (min-width: 768px) {
   .mail-list-column { width: var(--list-w, 26rem); }
 }
@@ -331,7 +388,7 @@ details[open] > .qa-move-summary .qa-move-chev { transform: rotate(90deg); }
    whose action is disabled (we deliberately don't preventDefault there) chains
    to the browser's overscroll back-navigation.
    The gesture chains all the way to the viewport, so the root has to opt out. */
-html, #message-list { overscroll-behavior-x: contain; }
+html { overscroll-behavior-x: contain; }
 /* Rows are gesture surfaces, not prose: a double-click should run the row
    action, not flash a selected word, and a swipe shouldn't start a selection. */
 #message-list li[data-message-row] { user-select: none; -webkit-user-select: none; }
@@ -623,7 +680,8 @@ textarea[data-autogrow] {
   .workspace-fab:hover { background: var(--color-indigo-400); }
 
   /* Breathing room under the last row (the statusbar is hidden on mobile). */
-  #message-list { padding-bottom: 5rem; overscroll-behavior-y: contain; }
+  #message-list { padding-bottom: 5rem; }
+  .mail-list-icon { width: 2.5rem; height: 2.5rem; }
   #reading-pane { display: none; }
   #reading-pane:not(:has(#reading-pane-empty)) {
     display: flex;
@@ -839,6 +897,7 @@ select.compose-tool { padding-right: 0.5rem; }
   background: var(--color-zinc-800, #27272a);
   border-color: var(--color-zinc-700, #3f3f46);
 }
+textarea.workspace-field[data-md-write] { border-start-start-radius: 0; }
 
 /* --- send-later split button dropdown (opus: send-later feature) --- */
 .send-more > summary { list-style: none; }

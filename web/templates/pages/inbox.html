@@ -16,26 +16,27 @@
   <div class="flex-1 flex min-h-0 relative">
     {{template "sidebar" .}}
     <main id="main-content" class="flex-1 flex min-w-0 relative">
-      <div class="mail-list-column flex flex-col min-w-0 shrink-0 border-r border-zinc-800">
-        {{template "mail_search" .}}
-        <div class="flex-1 min-h-0 relative">
+      <div class="mail-list-column relative flex flex-col min-w-0 shrink-0 border-r border-zinc-800">
+        <div id="mail-list-scroll" class="flex flex-1 min-h-0 flex-col overflow-y-auto">
+          {{template "mail_search" .}}
           {{if .SearchView}}
           {{template "search_results" .SearchView}}
           {{else if or .Unified .Folder}}
           {{template "message_list" .}}
           {{else}}
-          <section id="message-list" class="overflow-y-auto">
-            <div class="empty-state h-full flex flex-col items-center justify-center gap-2 text-center p-8">
+          <section id="message-list" class="flex flex-col">
+            <div class="empty-state flex flex-1 flex-col items-center justify-center gap-2 text-center p-8">
               {{template "ui_icon" (dict "Name" "inbox" "Class" "size-8 text-zinc-500")}}
               <p class="text-zinc-400">You're all caught up. Go touch some grass.</p>
             </div>
           </section>
           {{end}}
-          <div id="list-skeleton" class="htmx-indicator absolute inset-0 z-10 bg-zinc-900 overflow-hidden pointer-events-none" aria-hidden="true">
-            {{template "skeleton_row" .}}{{template "skeleton_row" .}}{{template "skeleton_row" .}}{{template "skeleton_row" .}}
-            {{template "skeleton_row" .}}{{template "skeleton_row" .}}{{template "skeleton_row" .}}{{template "skeleton_row" .}}
-          </div>
         </div>
+        <div id="list-skeleton" class="htmx-indicator absolute inset-x-0 bottom-0 z-10 bg-zinc-900 overflow-hidden pointer-events-none" aria-hidden="true">
+          {{template "skeleton_row" .}}{{template "skeleton_row" .}}{{template "skeleton_row" .}}{{template "skeleton_row" .}}
+          {{template "skeleton_row" .}}{{template "skeleton_row" .}}{{template "skeleton_row" .}}{{template "skeleton_row" .}}
+        </div>
+        {{template "mail_date_dialog" .}}
       </div>
       <div id="list-resizer" class="hidden md:block shrink-0 w-1.5 -ml-0.5 cursor-col-resize z-20 transition-colors duration-150" title="Drag to resize (or focus and use arrow keys)"
            role="separator" aria-orientation="vertical" aria-label="Resize message list" tabindex="0" aria-valuemin="240" aria-valuemax="700"></div>
@@ -55,6 +56,30 @@
 {{template "help-overlay" .}}
 {{template "about-overlay" .}}
 {{template "accounts-overlay" .}}
+{{end}}
+
+{{define "mail_date_dialog"}}
+<dialog id="mail-date-dialog" aria-labelledby="mail-date-title">
+  <form id="mail-date-form" method="dialog" hx-sync="#mail-list-scroll:replace" class="grid gap-4 p-4 md:p-5">
+    <header class="flex items-center justify-between gap-4">
+      <h2 id="mail-date-title" class="font-semibold text-zinc-100">Jump to date</h2>
+      <button type="button" data-mail-date-close class="mail-list-icon" title="Close" aria-label="Close">
+        {{template "ui_icon" (dict "Name" "x-mark" "Class" "size-4")}}
+      </button>
+    </header>
+    <label class="grid gap-1.5 text-sm text-zinc-300">
+      Date
+      <input name="date" type="date" required min="0001-01-01" max="9999-12-31" class="workspace-field min-h-11 px-3" autofocus>
+    </label>
+    <p data-mail-date-error hidden role="alert" class="text-sm text-red-400"></p>
+    <footer class="flex justify-end gap-2">
+      <button type="button" data-mail-date-close class="min-h-11 rounded-md px-3 text-zinc-300 hover:bg-zinc-800">Cancel</button>
+      <button type="submit" class="min-h-11 rounded-md bg-indigo-500 px-4 font-medium text-white hover:bg-indigo-400 disabled:opacity-60">
+        <span data-mail-date-idle>Jump</span><span data-mail-date-pending hidden role="status">Finding messages…</span>
+      </button>
+    </footer>
+  </form>
+</dialog>
 {{end}}
 
 {{define "reading_skeleton"}}

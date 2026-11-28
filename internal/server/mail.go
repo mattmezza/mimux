@@ -247,15 +247,30 @@ func (s *Server) sidebarData() []sidebarAccount {
 }
 
 // fillList populates a template data map with one page of the threaded message
-// list. folder is nil for the unified view; before is the page cursor the
-// previous page handed out ("" for the first page).
-func (s *Server) fillList(data map[string]any, folder *store.Folder, unified bool, before string) {
+// list. folder is nil for the unified view. before is the previous page's
+// cursor, and day optionally caps the window at the end of that local date.
+func (s *Server) fillList(data map[string]any, folder *store.Folder, unified bool, before string, day time.Time) error {
 	var msgs []store.Message
 	var next string
+	var err error
+	var end time.Time
+	if !day.IsZero() {
+		end = day.AddDate(0, 0, 1)
+		data["JumpDate"] = day.Format(time.DateOnly)
+		data["JumpLabel"] = day.Format("2 Jan 2006")
+	}
 	if unified {
-		msgs, next, _ = s.store.ListUnifiedInboxPage(before, listLimit)
+		msgs, next, err = s.store.ListUnifiedInboxPageUntil(before, listLimit, end)
 	} else if folder != nil {
-		msgs, next, _ = s.store.ListMessagesPage(folder.ID, before, listLimit)
+		msgs, next, err = s.store.ListMessagesPageUntil(folder.ID, before, listLimit, end)
+	}
+	if err != nil {
+		return err
+	}
+	if date, _, ok := strings.Cut(next, "_"); ok {
+		if t, parseErr := time.Parse(time.RFC3339, date); parseErr == nil {
+			data["PageThrough"] = dayKey(t)
+		}
 	}
 	// "" once the scope is exhausted, which is what drops the load-more sentinel.
 	data["NextCursor"] = next
@@ -309,12 +324,15 @@ func (s *Server) fillList(data map[string]any, folder *store.Folder, unified boo
 	data["DraftLinks"] = s.draftLinks(latest)
 	if unified {
 		data["ListURL"] = "/u"
+		data["ListPageURL"] = "/?f=u"
 		data["Src"] = "u"
 	} else if folder != nil {
 		data["CurrentFolder"] = folder.ID
 		data["ListURL"] = "/f/" + strconv.FormatInt(folder.ID, 10)
+		data["ListPageURL"] = "/?f=" + strconv.FormatInt(folder.ID, 10)
 		data["Src"] = strconv.FormatInt(folder.ID, 10)
 	}
+	return nil
 }
 
 // --- handlers ---
@@ -373,19 +391,31 @@ func (s *Server) handleFolder(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	before := r.URL.Query().Get("before")
-	data := map[string]any{"CSRF": auth.EnsureCSRF(w, r, s.secure)}
-	s.fillList(data, f, false, before)
-	data["PreviousDay"] = r.URL.Query().Get("previous_day")
-	s.renderPartial(w, listTemplate(before), data)
+	s.renderMessageList(w, r, f, false)
 }
 
 // handleUnified renders the "All inboxes" threaded list partial.
 func (s *Server) handleUnified(w http.ResponseWriter, r *http.Request) {
-	before := r.URL.Query().Get("before")
+	s.renderMessageList(w, r, nil, true)
+}
+
+func (s *Server) renderMessageList(w http.ResponseWriter, r *http.Request, folder *store.Folder, unified bool) {
+	query := r.URL.Query()
+	before := query.Get("before")
+	day, err := time.ParseInLocation(time.DateOnly, query.Get("date"), time.Local)
+	if query.Get("date") != "" && (err != nil || day.Year() < 1) {
+		http.Error(w, "Choose a valid date.", http.StatusBadRequest)
+		return
+	}
 	data := map[string]any{"CSRF": auth.EnsureCSRF(w, r, s.secure)}
-	s.fillList(data, nil, true, before)
-	data["PreviousDay"] = r.URL.Query().Get("previous_day")
+	if err := s.fillList(data, folder, unified, before, day); err != nil {
+		http.Error(w, "Couldn't load messages.", http.StatusInternalServerError)
+		return
+	}
+	if query.Get("jump") == "1" && before == "" && !day.IsZero() {
+		w.Header().Set("HX-Push-Url", data["ListPageURL"].(string)+"&date="+day.Format(time.DateOnly))
+	}
+	data["PreviousDay"] = query.Get("previous_day")
 	s.renderPartial(w, listTemplate(before), data)
 }
 

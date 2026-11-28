@@ -544,6 +544,7 @@ func (s *Server) renderInbox(w http.ResponseWriter, r *http.Request, initialComp
 	// carries the list scope in src, so a numeric src selects the same folder
 	// (the client then opens the thread into the reading pane, see app.js).
 	fid := r.URL.Query().Get("f")
+	day, _ := time.ParseInLocation(time.DateOnly, r.URL.Query().Get("date"), time.Local)
 	if fid == "" {
 		if src := r.URL.Query().Get("src"); src != "" && src != "u" {
 			fid = src
@@ -552,7 +553,7 @@ func (s *Server) renderInbox(w http.ResponseWriter, r *http.Request, initialComp
 	if fid != "" {
 		if id, err := strconv.ParseInt(fid, 10, 64); err == nil {
 			if f, _ := s.store.FolderByID(id); f != nil {
-				s.fillList(data, f, false, "")
+				_ = s.fillList(data, f, false, "", day)
 				s.renderRequest(w, r, "inbox", data)
 				return
 			}
@@ -560,10 +561,10 @@ func (s *Server) renderInbox(w http.ResponseWriter, r *http.Request, initialComp
 	}
 	// Default landing view: unified inbox when more than one account, the
 	// single account's inbox otherwise.
-	if len(s.cfg.Accounts) > 1 {
-		s.fillList(data, nil, true, "")
+	if fid == "u" || len(s.cfg.Accounts) > 1 {
+		_ = s.fillList(data, nil, true, "", day)
 	} else if current, _ := s.store.FirstInbox(); current != nil {
-		s.fillList(data, current, false, "")
+		_ = s.fillList(data, current, false, "", day)
 	}
 	s.renderRequest(w, r, "inbox", data)
 }
