@@ -33,15 +33,8 @@ func (m *Manager) Body(ctx context.Context, msg *store.Message, allowExternal, f
 // overwrites them.
 func (m *Manager) parsedBody(ctx context.Context, msg *store.Message, force bool) (*messageBody, error) {
 	if !force {
-		if b, ok := m.bodies.get(msg.ID); ok {
+		if b, ok := m.cachedBody(msg.ID); ok {
 			return b, nil
-		}
-		if blob, ok, _ := m.st.GetMessageBody(msg.ID); ok {
-			if b, err := decodeBody(blob); err == nil {
-				m.bodies.put(msg.ID, b)
-				return b, nil
-			}
-			// corrupt/incompatible blob: fall through and re-fetch.
 		}
 	}
 	raw, err := m.fetchRaw(ctx, msg)
@@ -54,6 +47,19 @@ func (m *Manager) parsedBody(ctx context.Context, msg *store.Message, force bool
 	}
 	m.bodies.put(msg.ID, body)
 	return body, nil
+}
+
+func (m *Manager) cachedBody(id int64) (*messageBody, bool) {
+	if b, ok := m.bodies.get(id); ok {
+		return b, true
+	}
+	if blob, ok, _ := m.st.GetMessageBody(id); ok {
+		if b, err := decodeBody(blob); err == nil {
+			m.bodies.put(id, b)
+			return b, true
+		}
+	}
+	return nil, false
 }
 
 func (m *Manager) fetchRaw(ctx context.Context, msg *store.Message) ([]byte, error) {

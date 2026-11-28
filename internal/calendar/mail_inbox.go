@@ -151,6 +151,9 @@ func (s *Service) processCalendarMail(ctx context.Context, id int64) error {
 	if err != nil || msg == nil {
 		return err
 	}
+	if msg.Date.Before(time.Now().Add(-45 * 24 * time.Hour)) {
+		return s.recoverCachedInvite(ctx, msg)
+	}
 	inv, err := s.readInvitation(ctx, msg)
 	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrInvalid) {
 		return s.completeCalendarMail(ctx, id)
@@ -167,11 +170,8 @@ func (s *Service) processCalendarMail(ctx context.Context, id int64) error {
 		}
 		return s.completeCalendarMail(ctx, id)
 	}
-	if inv.method != "REQUEST" && inv.method != "CANCEL" {
-		return s.completeCalendarMail(ctx, id)
-	}
-	organizer := inviter(inv.component)
-	if organizer == "" || inv.method == "CANCEL" && organizer != mailbox(msg.FromAddress) {
+	organizer := inviteIndexOrganizer(inv, msg)
+	if organizer == "" {
 		return s.completeCalendarMail(ctx, id)
 	}
 	if !inv.canReply() && inv.method == "REQUEST" {
@@ -210,6 +210,33 @@ func (s *Service) processCalendarMail(ctx context.Context, id int64) error {
 		}
 	}
 	return s.indexCalendarMail(ctx, inv, organizer, state)
+}
+
+func inviteIndexOrganizer(inv invitation, msg *store.Message) string {
+	organizer := inviter(inv.component)
+	if inv.method == "REQUEST" || inv.method == "CANCEL" && organizer == mailbox(msg.FromAddress) {
+		return organizer
+	}
+	return ""
+}
+
+func (s *Service) recoverCachedInvite(ctx context.Context, msg *store.Message) error {
+	if s.mail == nil {
+		return s.completeCalendarMail(ctx, msg.ID)
+	}
+	inv, err := s.parseInvitation(msg, s.mail.CachedCalendarData(msg.ID))
+	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrInvalid) {
+		return s.completeCalendarMail(ctx, msg.ID)
+	}
+	if err != nil {
+		return err
+	}
+	organizer := inviteIndexOrganizer(inv, msg)
+	if organizer == "" {
+		return s.completeCalendarMail(ctx, msg.ID)
+	}
+	_, err = writeCalendarMail(ctx, s.store.DB, inv, organizer, "done", false)
+	return err
 }
 
 func (s *Service) completeCalendarMail(ctx context.Context, id int64) error {
@@ -265,10 +292,7 @@ func (s *Service) indexCalendarMail(ctx context.Context, inv invitation, organiz
 			return err
 		}
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE calendar_mail SET state=?, account=?, uid=?, recurrence_id=?, organizer=?, method=?, attendee=?,
-		sequence=?, stamp=?, title=?, starts=?, ends=?, all_day=? WHERE message_id=?`,
-		state, inv.account, inv.key.uid, inv.key.recurrence, organizer, inv.method, inv.attendee, n, stamp,
-		ev.Title, ev.Start.Unix(), ev.End.Unix(), ev.AllDay, inv.messageID)
+	result, err := writeCalendarMail(ctx, tx, inv, organizer, state, false)
 	if err != nil {
 		return err
 	}
@@ -290,13 +314,27 @@ type calendarMailUpdater interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }
 
+func writeCalendarMail(ctx context.Context, db calendarMailUpdater, inv invitation, organizer, state string, onlyMissing bool) (sql.Result, error) {
+	ev := eventView(inv.component)
+	return db.ExecContext(ctx, `INSERT INTO calendar_mail
+		(message_id,state,account,uid,recurrence_id,organizer,method,attendee,sequence,stamp,title,starts,ends,all_day)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(message_id) DO UPDATE SET state=excluded.state, account=excluded.account,
+		uid=excluded.uid, recurrence_id=excluded.recurrence_id, organizer=excluded.organizer, method=excluded.method,
+		attendee=excluded.attendee, sequence=excluded.sequence, stamp=excluded.stamp, title=excluded.title,
+		starts=excluded.starts, ends=excluded.ends, all_day=excluded.all_day
+		WHERE NOT ? OR (calendar_mail.state='done' AND calendar_mail.uid='')`,
+		inv.messageID, state, inv.account, inv.key.uid, inv.key.recurrence, organizer, inv.method, inv.attendee,
+		sequence(inv.component), invitationStamp(inv.component), ev.Title, ev.Start.Unix(), ev.End.Unix(), ev.AllDay, onlyMissing)
+}
+
 func clearPendingInvitation(ctx context.Context, db calendarMailUpdater, inv invitation) error {
 	n := sequence(inv.component)
 	_, err := db.ExecContext(ctx, `UPDATE calendar_mail SET state='done'
 		WHERE state='pending' AND account=? AND uid=? AND (recurrence_id=? OR ?)
-		AND organizer=? AND (sequence<? OR (sequence=? AND stamp<=?))`,
+		AND organizer=? AND (attendee=? OR ?) AND (sequence<? OR (sequence=? AND stamp<=?))`,
 		inv.account, inv.key.uid, inv.key.recurrence, inv.method == "CANCEL" && inv.key.recurrence == "",
-		inviter(inv.component), n, n, invitationStamp(inv.component))
+		inviter(inv.component), inv.attendee, inv.method == "CANCEL", n, n, invitationStamp(inv.component))
 	return err
 }
 
@@ -320,8 +358,19 @@ type InvitationHistory struct {
 
 func (s *Service) MessageInvitationHistory(ctx context.Context, msg *store.Message) (InvitationHistory, error) {
 	inv, err := s.readInvitation(ctx, msg)
-	if err != nil || inv.method != "REQUEST" {
+	if err != nil {
 		return InvitationHistory{}, err
+	}
+	organizer := inviteIndexOrganizer(inv, msg)
+	if organizer != "" {
+		// Browsing a loaded invitation can fill an old or missing index row
+		// without generating pending work, changing a response, or sending mail.
+		if _, err := writeCalendarMail(ctx, s.store.DB, inv, organizer, "done", true); err != nil {
+			return InvitationHistory{}, err
+		}
+	}
+	if inv.method != "REQUEST" {
+		return InvitationHistory{}, nil
 	}
 	var info InvitationHistory
 	var start, end int64
@@ -329,7 +378,7 @@ func (s *Service) MessageInvitationHistory(ctx context.Context, msg *store.Messa
 	err = s.store.DB.QueryRowContext(ctx, `SELECT starts,ends,all_day FROM calendar_mail
 		WHERE account=? AND uid=? AND recurrence_id=? AND organizer=? AND method='REQUEST'
 		AND (sequence,stamp) < (?,?) AND ends > starts ORDER BY sequence DESC,stamp DESC,message_id DESC LIMIT 1`,
-		inv.account, inv.key.uid, inv.key.recurrence, inviter(inv.component), n, stamp).
+		inv.account, inv.key.uid, inv.key.recurrence, organizer, n, stamp).
 		Scan(&start, &end, &info.Previous.AllDay)
 	switch {
 	case err == nil:

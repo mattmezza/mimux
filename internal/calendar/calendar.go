@@ -73,6 +73,7 @@ type GuestResponse struct {
 
 type mailer interface {
 	CalendarData(context.Context, *store.Message) ([]byte, error)
+	CachedCalendarData(int64) []byte
 	SendCalendarScheduling(context.Context, string, string, []string, string, string, []byte) error
 }
 

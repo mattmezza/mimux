@@ -34,6 +34,10 @@ func (s *Service) readInvitation(ctx context.Context, msg *store.Message) (invit
 	if err != nil {
 		return invitation{}, err
 	}
+	return s.parseInvitation(msg, data)
+}
+
+func (s *Service) parseInvitation(msg *store.Message, data []byte) (invitation, error) {
 	if len(data) == 0 {
 		return invitation{}, ErrNotFound
 	}

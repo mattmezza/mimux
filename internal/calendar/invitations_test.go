@@ -95,14 +95,67 @@ func TestInviteHistorySurvivesWorkerProcessingNewestFirst(t *testing.T) {
 	}
 }
 
+func TestOldInviteHistoryRecoversFromCacheOrWhenRead(t *testing.T) {
+	ctx := t.Context()
+	m := &calendarTestMail{data: map[int64]string{}, cached: map[int64]string{}}
+	s := newCalendarTest(t, m)
+	st := s.store
+	folder, err := st.UpsertFolder("work", "Inbox", "inbox", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed := func(uid uint32) *store.Message {
+		t.Helper()
+		if err := st.UpsertMessage(&store.Message{Account: "work", FolderID: folder, UID: uid,
+			FromAddress: "host@example.net", Date: time.Now().AddDate(0, -3, 0)}); err != nil {
+			t.Fatal(err)
+		}
+		msg, err := st.MessageByFolderUID(folder, uid)
+		if err != nil || msg == nil {
+			t.Fatalf("message = %+v, %v", msg, err)
+		}
+		if _, err := st.DB.Exec(`INSERT INTO calendar_mail(message_id) VALUES(?)`, msg.ID); err != nil {
+			t.Fatal(err)
+		}
+		return msg
+	}
+	cached, uncached := seed(1), seed(2)
+	m.cached[cached.ID] = meetingRequest
+	m.data[uncached.ID] = strings.Replace(meetingRequest, "SEQUENCE:0", "SEQUENCE:1", 1)
+	for _, msg := range []*store.Message{cached, uncached} {
+		if err := s.processCalendarMail(ctx, msg.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantIndex := func(id int64, wantUID string) {
+		t.Helper()
+		var got, state string
+		if err := st.DB.QueryRow(`SELECT uid,state FROM calendar_mail WHERE message_id=?`, id).Scan(&got, &state); err != nil || got != wantUID || state != "done" {
+			t.Fatalf("index for message %d = %q, %q, %v", id, got, state, err)
+		}
+	}
+	wantIndex(cached.ID, "original-1")
+	wantIndex(uncached.ID, "")
+	history, err := s.MessageInvitationHistory(ctx, uncached)
+	if err != nil || history.Previous.Start.IsZero() {
+		t.Fatalf("on-demand history = %+v, %v", history, err)
+	}
+	wantIndex(uncached.ID, "original-1")
+}
+
 type calendarTestMail struct {
 	data      map[int64]string
+	cached    map[int64]string
 	sent      []capturedMeetingMail
 	sendError error
 }
 
 func (m *calendarTestMail) CalendarData(_ context.Context, msg *store.Message) ([]byte, error) {
 	return []byte(m.data[msg.ID]), nil
+}
+
+func (m *calendarTestMail) CachedCalendarData(id int64) []byte {
+	return []byte(m.cached[id])
 }
 
 func (m *calendarTestMail) SendCalendarScheduling(_ context.Context, account, from string, to []string, method, _ string, data []byte) error {

@@ -530,6 +530,15 @@ func (m *Manager) CalendarData(ctx context.Context, msg *store.Message) ([]byte,
 	return body.calendar, nil
 }
 
+// CachedCalendarData provides history for already fetched messages without
+// replaying old IMAP traffic when the calendar index is repaired.
+func (m *Manager) CachedCalendarData(id int64) []byte {
+	if body, ok := m.cachedBody(id); ok {
+		return body.calendar
+	}
+	return nil
+}
+
 func capitalize(s string) string {
 	if s == "" {
 		return s
