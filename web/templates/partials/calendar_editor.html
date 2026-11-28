@@ -5,18 +5,18 @@
   <input type="hidden" name="csrf_token" value="{{.CSRF}}">
   {{if $e.Editing}}<input type="hidden" name="revision" value="{{$e.Revision}}">{{end}}
   <div class="calendar-dialog-content calendar-editor-fields">
-    <label class="calendar-field">Title<input required name="title" value="{{$e.Title}}" placeholder="e.g. Team check-in" maxlength="512" data-calendar-autofocus></label>
+    <label class="calendar-field">Title<input class="workspace-field" required name="title" value="{{$e.Title}}" placeholder="e.g. Team check-in" maxlength="512" data-calendar-autofocus></label>
     <label class="calendar-check"><input type="checkbox" name="all_day" value="1" {{if $e.AllDay}}checked{{end}}> All day</label>
     <div class="calendar-time-fields">
       <fieldset class="calendar-form-row">
         <legend class="sr-only">Start</legend>
-        <label class="calendar-field">Start date<input required type="date" name="start_date" value="{{$e.StartDate}}"></label>
-        <label class="calendar-field" data-calendar-timed>Start time<input type="time" name="start_time" value="{{$e.StartTime}}"></label>
+        <label class="calendar-field">Start date<input class="workspace-field" required type="date" name="start_date" value="{{$e.StartDate}}"></label>
+        <label class="calendar-field" data-calendar-timed>Start time<input class="workspace-field" type="time" name="start_time" value="{{$e.StartTime}}"></label>
       </fieldset>
       <fieldset class="calendar-form-row">
         <legend class="sr-only">End</legend>
-        <label class="calendar-field"><span data-calendar-end-label>{{if $e.AllDay}}Last day{{else}}End date{{end}}</span><input required type="date" name="end_date" value="{{$e.EndDate}}"></label>
-        <label class="calendar-field" data-calendar-timed>End time<input type="time" name="end_time" value="{{$e.EndTime}}"></label>
+        <label class="calendar-field"><span data-calendar-end-label>{{if $e.AllDay}}Last day{{else}}End date{{end}}</span><input class="workspace-field" required type="date" name="end_date" value="{{$e.EndDate}}"></label>
+        <label class="calendar-field" data-calendar-timed>End time<input class="workspace-field" type="time" name="end_time" value="{{$e.EndTime}}"></label>
       </fieldset>
     </div>
     <div class="calendar-form-row calendar-location-row">
@@ -25,12 +25,12 @@
       </div>
       {{template "calendar_picker" $p}}
     </div>
-    <label class="calendar-field">Location<input name="location" value="{{$e.Location}}" placeholder="Add a place or meeting link"></label>
-    <label class="calendar-field">Description<textarea name="description" rows="3" placeholder="Add notes for this event">{{$e.Description}}</textarea></label>
+    <label class="calendar-field">Location<input class="workspace-field" name="location" value="{{$e.Location}}" placeholder="Add a place or meeting link"></label>
+    <label class="calendar-field">Description<textarea class="workspace-field" name="description" rows="3" placeholder="Add notes for this event">{{$e.Description}}</textarea></label>
     <div class="calendar-field">
       <label for="calendar-attendees">Guests</label>
       <div class="relative min-w-0">
-        <input id="calendar-attendees" name="attendees" value="{{$e.Attendees}}" placeholder="Add names or email addresses" inputmode="email" autocapitalize="off" spellcheck="false"
+        <input id="calendar-attendees" class="workspace-field" name="attendees" value="{{$e.Attendees}}" placeholder="Add names or email addresses" inputmode="email" autocapitalize="off" spellcheck="false"
                autocomplete="off" data-addr-input role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="attendees-suggest"
                hx-get="/compose/suggest" hx-trigger="input changed delay:180ms" hx-params="attendees" hx-target="#attendees-suggest" hx-swap="innerHTML" hx-push-url="false"
                aria-describedby="calendar-attendees-hint">
@@ -44,7 +44,7 @@
     <input type="hidden" name="identity" value="{{$e.Identity}}">
     {{else if $p.Identities}}
     <label class="calendar-field">Send invitations as
-      <select name="identity">
+      <select class="workspace-field" name="identity">
         <option value="">Choose a mail address</option>
         {{range $p.Identities}}<option value="{{.Address}}" {{if eq .Address $e.Identity}}selected{{end}}>{{.Address}}{{if .Label}} · {{.Label}}{{end}}</option>{{end}}
       </select>
@@ -60,8 +60,8 @@
     {{end}}
     {{if or $e.Editing $p.CanCreate}}
     <div class="calendar-actions calendar-save-actions">
-      {{if not (and $e.ProviderSchedules $e.HasExistingGuests)}}<button type="submit" name="notify" value="0" class="calendar-control calendar-primary">Save event</button>{{end}}
-      {{if $p.Identities}}<button type="submit" name="notify" value="1" class="calendar-control{{if and $e.ProviderSchedules $e.HasExistingGuests}} calendar-primary{{end}}">{{if $e.Editing}}Save and notify guests{{else}}Save and send invitations{{end}}</button>{{end}}
+      {{if not (and $e.ProviderSchedules $e.HasExistingGuests)}}<button type="submit" name="notify" value="0" class="calendar-control{{if not $p.Identities}} calendar-primary{{end}}">Save draft</button>{{end}}
+      {{if $p.Identities}}<button type="submit" name="notify" value="1" class="calendar-control calendar-primary">{{if $e.Editing}}Save and notify guests{{else}}Save and send invitations{{end}}</button>{{end}}
     </div>
     {{else}}
     <p role="status" class="text-zinc-400">Choose a writable calendar in Settings to create an event.</p>

@@ -12,10 +12,16 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/mattmezza/mimux/internal/calendar"
+	"github.com/mattmezza/mimux/internal/config"
+	"github.com/mattmezza/mimux/internal/store"
 )
 
 func TestCalendarFragments(t *testing.T) {
-	s := serverWith(t, nil, nil)
+	s := serverWith(t, nil, func(st *store.Store) {
+		if err := st.UpsertAccount(config.Account{Name: "Work", Email: "organizer@example.com", Provider: "gmail"}); err != nil {
+			t.Fatal(err)
+		}
+	})
 	router := chi.NewRouter()
 	s.mountCalendarRoutes(router)
 	const query = "?date=2026-11-27&density=15&secondary_timezone=Asia%2FTokyo&timezone=Europe%2FZurich&view=day"
@@ -50,7 +56,9 @@ func TestCalendarFragments(t *testing.T) {
 	request(http.MethodGet, "/calendar"+query, "calendar-body", false, nil, http.StatusOK, `id="calendar-body"`, `data-calendar-view="day"`)
 	request(http.MethodGet, "/calendar"+query, "calendar-body", true, nil, http.StatusOK, "<html", `id="calendar-body"`)
 	overlay := request(http.MethodGet, "/calendar/events/new"+query+"&start_time=13%3A15&end_time=14%3A45", "calendar-overlay", false, nil, http.StatusOK,
-		`id="calendar-overlay"`, `name="start_date" value="2026-11-27"`, `name="start_time" value="13:15"`, `name="end_time" value="14:45"`)
+		`id="calendar-overlay"`, `name="start_date" value="2026-11-27"`, `name="start_time" value="13:15"`, `name="end_time" value="14:45"`,
+		`name="notify" value="0" class="calendar-control">Save draft`,
+		`name="notify" value="1" class="calendar-control calendar-primary">Save and send invitations`)
 	if strings.Contains(overlay.Body.String(), `id="calendar-body"`) {
 		t.Error("the editor returned the calendar range instead of the overlay alone")
 	}
@@ -63,6 +71,10 @@ func TestCalendarFragments(t *testing.T) {
 	request(http.MethodPost, "/calendar/events"+query, "calendar-overlay", false, form, http.StatusUnprocessableEntity,
 		`id="calendar-overlay"`, `name="start_time" value="13:15"`, "Enter a title.")
 	form.Set("title", "Release review")
+	form.Set("notify", "1")
+	request(http.MethodPost, "/calendar/events"+query, "calendar-overlay", false, form, http.StatusUnprocessableEntity,
+		`name="title" value="Release review"`, "Choose a sending address and add at least one guest.")
+	form.Set("notify", "0")
 	saved := request(http.MethodPost, "/calendar/events"+query, "calendar-overlay", false, form, http.StatusOK,
 		`id="calendar-body"`, "Release review", "Event saved.")
 	if saved.Header().Get("HX-Retarget") != "#calendar-body" || saved.Header().Get("HX-Reswap") != "outerHTML" ||

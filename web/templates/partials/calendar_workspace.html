@@ -5,7 +5,7 @@
   <aside class="calendar-sources" id="calendar-sources" aria-label="Calendars">
     <div class="calendar-source-heading">
       <h2 class="font-semibold text-zinc-100">Calendars</h2>
-      <a href="/settings/calendar" hx-boost="false" class="calendar-source-settings" aria-label="Manage calendars" title="Manage calendars">
+      <a href="/settings/calendar" hx-boost="false" class="calendar-source-settings" data-settings-link aria-label="Manage calendars" title="Manage calendars">
         {{template "settings_icon" .}}
       </a>
     </div>
@@ -74,29 +74,29 @@
 <div class="calendar-toolbar">
   <div class="calendar-period">
     <details class="calendar-popover calendar-date-popover" data-calendar-menu>
-      <summary class="calendar-period-title" aria-label="Jump to date, {{$p.Title}}">
+      <summary class="calendar-period-title workspace-field" aria-label="Jump to date, {{$p.Title}}">
         <span class="calendar-desktop-only">{{$p.Title}}</span><span class="calendar-mobile-only">{{$p.CompactTitle}}</span>
         {{template "calendar_chevron_icon" .}}
       </summary>
       <form action="/calendar" method="get" class="calendar-popover-menu" hx-sync="#calendar-body:replace">
         {{template "calendar_query_fields" (dict "Query" $p.Query "Skip" "date")}}
-        <label class="calendar-field">Jump to date<input type="date" name="date" required value="{{$p.Query.Date.Format "2006-01-02"}}"></label>
+        <label class="calendar-field">Jump to date<input class="workspace-field" type="date" name="date" required value="{{$p.Query.Date.Format "2006-01-02"}}"></label>
         <button type="submit" class="calendar-control mt-2">Go to date</button>
       </form>
     </details>
     <div class="calendar-step" role="group" aria-label="Calendar navigation">
-      <a class="calendar-control calendar-icon" id="calendar-previous" href="{{$p.PreviousURL}}" hx-sync="#calendar-body:replace" aria-label="{{$p.PreviousLabel}}" aria-keyshortcuts="ArrowLeft" title="{{$p.PreviousLabel}}">
+      <a class="calendar-control calendar-icon workspace-field" id="calendar-previous" href="{{$p.PreviousURL}}" hx-sync="#calendar-body:replace" aria-label="{{$p.PreviousLabel}}" aria-keyshortcuts="ArrowLeft" title="{{$p.PreviousLabel}}">
         <svg class="size-4" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </a>
-      <a class="calendar-control calendar-icon" id="calendar-next" href="{{$p.NextURL}}" hx-sync="#calendar-body:replace" aria-label="{{$p.NextLabel}}" aria-keyshortcuts="ArrowRight" title="{{$p.NextLabel}}">
+      <a class="calendar-control calendar-icon workspace-field" id="calendar-next" href="{{$p.NextURL}}" hx-sync="#calendar-body:replace" aria-label="{{$p.NextLabel}}" aria-keyshortcuts="ArrowRight" title="{{$p.NextLabel}}">
         <svg class="size-4" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </a>
     </div>
   </div>
-  <a class="calendar-control calendar-today" href="{{$p.TodayURL}}" hx-sync="#calendar-body:replace">Today</a>
+  <a class="calendar-control calendar-today workspace-field" href="{{$p.TodayURL}}" hx-sync="#calendar-body:replace">Today</a>
   <div class="calendar-tools">
     <details class="calendar-popover" data-calendar-menu>
-      <summary class="calendar-control" aria-label="Calendar view">
+      <summary class="calendar-control workspace-field" aria-label="Calendar view">
         {{range $p.ViewOptions}}{{if .Selected}}{{.Label}}{{end}}{{end}}
         {{template "calendar_chevron_icon" .}}
       </summary>
@@ -107,7 +107,7 @@
       </nav>
     </details>
     <details class="calendar-popover" id="calendar-display" data-calendar-menu {{if $p.DisplayError}}open{{end}}>
-      <summary class="calendar-control calendar-display-control" aria-label="Calendar display" title="Calendar display">
+      <summary class="calendar-control calendar-display-control workspace-field" aria-label="Calendar display" title="Calendar display">
         <svg class="size-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 5h18M3 12h18M3 19h18M7 3v4m10 3v4m-7 3v4"/></svg>
         <span class="calendar-display-word">Display</span>
       </summary>
@@ -130,7 +130,7 @@
   <input type="hidden" name="csrf_token" value="{{.CSRF}}">
   {{if $p.DisplayError}}<p role="alert" tabindex="-1" class="calendar-error" data-calendar-display-error>{{$p.Error}}</p>{{end}}
   <label class="calendar-field">Time grid density
-    <select name="density">
+    <select class="workspace-field" name="density">
       <option value="5" {{if eq $display.Density 5}}selected{{end}}>5 minutes</option>
       <option value="10" {{if eq $display.Density 10}}selected{{end}}>10 minutes</option>
       <option value="15" {{if eq $display.Density 15}}selected{{end}}>15 minutes</option>
@@ -158,7 +158,7 @@
 {{define "calendar_timezone_field"}}
 <label class="calendar-field calendar-zone-field" data-calendar-zone>
   <span>{{.Label}}</span>
-  <input name="{{.Name}}" value="{{.Value}}" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false"
+  <input class="workspace-field" name="{{.Name}}" value="{{.Value}}" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false"
     placeholder="{{.Placeholder}}" autocomplete="off" autocapitalize="off" spellcheck="false">
   <span class="calendar-zone-options" role="listbox" hidden></span>
 </label>

@@ -10,6 +10,9 @@
   let lastScroll;
   let nextZoneListID = 0;
   let showMobileZones = false;
+  let editor;
+  let historyPosition = history.state?.calendarPosition ?? 0;
+  let interruptedHistoryPosition;
 
   const getBody = () => root.querySelector("#calendar-body");
   const isWorkspaceTarget = (target) => target?.id === "calendar-body" || target?.id === "calendar-overlay";
@@ -89,12 +92,58 @@
     }
   }
 
-  function prepareDialog() {
+  function editorValues(form) {
+    return JSON.stringify([...new FormData(form)]);
+  }
+
+  function editorIsDirty() {
+    return editor?.form.isConnected && editor.baseline !== editorValues(editor.form);
+  }
+
+  function mutationInProgress() {
+    return [...requests.values()].some(state => state.mutation);
+  }
+
+  function editorNeedsLeaveGuard() {
+    return editorIsDirty() || editor?.form.hasAttribute("aria-busy");
+  }
+
+  function confirmPageLeave(event) {
+    if (!editorNeedsLeaveGuard()) return;
+    event.preventDefault();
+    event.returnValue = "";
+  }
+
+  function syncPageLeaveGuard() {
+    if (editorNeedsLeaveGuard()) window.addEventListener("beforeunload", confirmPageLeave);
+    else window.removeEventListener("beforeunload", confirmPageLeave);
+  }
+
+  function confirmDiscard(leave) {
+    if (mutationInProgress()) return;
+    if (!editorIsDirty()) {
+      leave();
+      return;
+    }
+    const confirm = root.querySelector("[data-calendar-discard-dialog]");
+    if (confirm.open) return;
+    confirm.returnValue = "";
+    confirm.showModal();
+    confirm.addEventListener("close", () => {
+      if (confirm.returnValue === "discard") leave();
+    }, { once: true });
+  }
+
+  function prepareDialog(baseline) {
     const dialog = root.querySelector("[data-calendar-dialog]");
+    if (!editor?.form.isConnected) editor = null;
     if (!dialog || dialog.dataset.calendarReady) return;
     dialog.dataset.calendarReady = "1";
     const form = dialog.querySelector("[data-calendar-editor]");
-    if (form) setTimedFields(form);
+    if (form) {
+      setTimedFields(form);
+      editor = { form, baseline: baseline ?? editorValues(form) };
+    }
     if (typeof dialog.showModal === "function") {
       dialog.removeAttribute("open");
       dialog.showModal();
@@ -102,6 +151,17 @@
     dialog.addEventListener("cancel", (event) => {
       event.preventDefault();
       dialog.querySelector("[data-calendar-back]")?.click();
+    });
+    let backdropPressed = false;
+    function onBackdrop(event) {
+      if (!desktop.matches || event.target !== dialog) return false;
+      const { left, right, top, bottom } = dialog.getBoundingClientRect();
+      return event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom;
+    }
+    dialog.addEventListener("pointerdown", (event) => { backdropPressed = onBackdrop(event); });
+    dialog.addEventListener("click", (event) => {
+      if (backdropPressed && onBackdrop(event)) dialog.querySelector("[data-calendar-back]")?.click();
+      backdropPressed = false;
     });
     const error = dialog.querySelector("[role=alert]");
     if (error) error.focus({ preventScroll: true });
@@ -114,7 +174,7 @@
     if (form) form.querySelector("[data-calendar-add-zone]").disabled = container.children.length >= 3;
   }
 
-  function hydrate() {
+  function hydrate(editorBaseline) {
     for (const field of root.querySelectorAll("[data-calendar-zone]")) {
       const list = field.querySelector("[role=listbox]");
       if (list.id) continue;
@@ -125,7 +185,8 @@
     if (secondary) updateZoneButtons(secondary);
     syncZoneVisibility();
     prepareSchedule();
-    prepareDialog();
+    prepareDialog(editorBaseline);
+    syncPageLeaveGuard();
     syncSidebarToggle();
   }
 
@@ -168,7 +229,9 @@
     }
     if (message) resetSources(state.sourceForm);
     for (const button of state.buttons) button.disabled = false;
+    if (state.editorFields) state.editorFields.inert = false;
     if (![...requests.values()].some(req => req.busy === state.busy)) state.busy?.removeAttribute("aria-busy");
+    syncPageLeaveGuard();
     const active = [...requests.values()].some(req => req.indicator === state.indicator);
     if (!active && state.indicator) {
       if (message) renderActivity(state, message, true);
@@ -185,7 +248,7 @@
     const info = event.detail;
     if (!isWorkspaceTarget(info.target)) return;
     const sourceForm = info.elt?.closest("[data-calendar-source-form]");
-    if ([...requests.values()].some(state => state.mutation)) {
+    if (mutationInProgress()) {
       resetSources(sourceForm);
       event.preventDefault();
       return;
@@ -201,14 +264,17 @@
     const busy = form || info.target;
     const buttons = form ? [...form.querySelectorAll("button[type=submit]:enabled")] : [];
     const pin = form?.matches("[data-calendar-zone-pin]") ? form : null;
-    const state = { indicator, busy, buttons, mutation, pin, sourceForm };
+    const editorFields = form?.querySelector(".calendar-editor-fields");
+    const state = { indicator, busy, buttons, mutation, pin, sourceForm, editorFields };
     if (pin) {
       pin.closest("[data-calendar-timeline]").dataset.calendarZonesPending = pin.elements.pinned.value;
       syncZoneVisibility();
     }
     for (const button of buttons) button.disabled = true;
+    if (editorFields) editorFields.inert = true;
     busy?.setAttribute("aria-busy", "true");
     requests.set(info.xhr, state);
+    syncPageLeaveGuard();
     const action = mutation || (info.target.id === "calendar-overlay" ? "Opening event" : "Loading calendar");
     if (mutation) renderActivity(state, action + "…");
     else state.timer = setTimeout(() => renderActivity(state, action + "…"), 140);
@@ -242,15 +308,57 @@
   document.addEventListener("htmx:timeout", (event) => connectionError(event.detail, "The request timed out."));
   document.addEventListener("htmx:sendAbort", (event) => finish(event.detail));
   document.addEventListener("htmx:afterSwap", (event) => {
-    if (!isWorkspaceTarget(event.detail.target)) return;
-    if (!event.detail.requestConfig?.elt?.matches("[data-calendar-source-form]")) setSidebarAfterNavigation();
-    hydrate();
+    const { target, requestConfig, xhr } = event.detail;
+    if (!isWorkspaceTarget(target)) return;
+    if (!requestConfig?.elt?.matches("[data-calendar-source-form]")) setSidebarAfterNavigation();
+    // An unsuccessful edit returns a new form with the user's input. Keep
+    // comparing against the original values until a save succeeds.
+    const baseline = xhr.status >= 400 && requestConfig?.elt === editor?.form ? editor?.baseline : undefined;
+    hydrate(baseline);
     root.querySelector("[data-calendar-display-error]")?.focus({ preventScroll: true });
   });
   document.addEventListener("htmx:historyRestore", () => {
     lastScroll = null;
+    markHistoryPosition();
     hydrate();
   });
+
+  // HTMX writes its own state during a push or replace. Keep an index on each
+  // Calendar entry so a browser Back gesture can pause before restoring it.
+  function markHistoryPosition() {
+    history.replaceState({ ...history.state, calendarPosition: historyPosition }, "");
+  }
+  markHistoryPosition();
+  document.addEventListener("htmx:beforeHistoryUpdate", markHistoryPosition);
+  document.addEventListener("htmx:pushedIntoHistory", () => {
+    historyPosition++;
+    markHistoryPosition();
+  });
+  document.addEventListener("htmx:replacedIntoHistory", markHistoryPosition);
+  window.addEventListener("popstate", (event) => {
+    const position = event.state?.calendarPosition;
+    if (position === undefined) return;
+    if (interruptedHistoryPosition !== undefined) {
+      event.stopImmediatePropagation();
+      if (position !== historyPosition) {
+        history.go(historyPosition - position);
+        return;
+      }
+      const destination = interruptedHistoryPosition;
+      interruptedHistoryPosition = undefined;
+      confirmDiscard(() => {
+        if (editor) editor.baseline = editorValues(editor.form);
+        syncPageLeaveGuard();
+        history.go(destination - historyPosition);
+      });
+    } else if (position !== historyPosition && editorNeedsLeaveGuard()) {
+      event.stopImmediatePropagation();
+      interruptedHistoryPosition = position;
+      history.go(historyPosition - position);
+    } else {
+      historyPosition = position;
+    }
+  }, { capture: true });
   function setSidebarAfterNavigation() {
     if (root.dataset.calendarMobileSidebar === "open" && !desktop.matches) setSidebar(false);
   }
@@ -259,11 +367,12 @@
     if (!root.querySelector("[data-calendar-dialog]")) lastTrigger = trigger;
   }
   function closeDialog(link) {
-    if ([...requests.values()].some(state => state.mutation)) return;
     for (const xhr of requests.keys()) xhr.abort();
     const overlay = link.closest("#calendar-overlay");
     overlay.querySelector("dialog")?.close();
     overlay.replaceChildren();
+    editor = null;
+    syncPageLeaveGuard();
     history.replaceState(history.state, "", link.href);
     if (lastTrigger?.isConnected) lastTrigger.focus({ preventScroll: true });
     else root.querySelector(".calendar-toolbar a[aria-label]")?.focus({ preventScroll: true });
@@ -290,7 +399,7 @@
     if (back && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.button === 0) {
       event.preventDefault();
       event.stopPropagation();
-      closeDialog(back);
+      confirmDiscard(() => closeDialog(back));
       return;
     }
     const link = event.target.closest("[data-calendar-open]");
@@ -314,6 +423,16 @@
   root.addEventListener("change", (event) => {
     const form = event.target.closest("form");
     if (event.target.name === "all_day" && form?.matches("[data-calendar-editor]")) setTimedFields(form);
+    if (editor?.form === form) syncPageLeaveGuard();
+  });
+  root.addEventListener("input", (event) => {
+    if (editor?.form.contains(event.target)) syncPageLeaveGuard();
+  });
+  document.addEventListener("htmx:confirm", (event) => {
+    const { elt, issueRequest } = event.detail;
+    if (!elt.matches("[data-calendar-open]") || !editor?.form.contains(elt) || !editorIsDirty()) return;
+    event.preventDefault();
+    confirmDiscard(() => issueRequest(true));
   });
 
   function addSecondaryZone(button) {

@@ -5,11 +5,6 @@
   <dialog class="calendar-dialog" open aria-labelledby="calendar-pane-title" data-calendar-dialog>
     <div class="calendar-dialog-frame">
       <header class="calendar-dialog-header">
-        <a class="calendar-control calendar-icon" href="{{$p.BackURL}}" hx-get="{{$p.BackURL}}" hx-target="#calendar-body" data-calendar-back
-          aria-label="Back to calendar" title="Back to calendar">
-          <svg class="size-4 calendar-mobile-only" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m15 18-6-6 6-6"/></svg>
-          <span class="calendar-desktop-only">{{template "calendar_close_icon" .}}</span>
-        </a>
         {{if $p.Editor}}
           <h2 id="calendar-pane-title">{{if $p.Editor.Recurring}}Edit series{{else if $p.Editor.Editing}}Edit event{{else}}New event{{end}}</h2>
         {{else if $p.Event}}
@@ -17,6 +12,13 @@
         {{else}}
           <h2 id="calendar-pane-title">Calendar unavailable</h2>
         {{end}}
+        <a class="calendar-dialog-back" href="{{$p.BackURL}}" hx-get="{{$p.BackURL}}" hx-target="#calendar-body" data-calendar-back>
+          <span class="calendar-mobile-only">
+            <span class="sr-only">Back to calendar</span>
+            <svg class="size-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m15 18-6-6 6-6"/></svg>
+          </span>
+          <span class="calendar-desktop-only"><span class="sr-only">Close</span>{{template "calendar_close_icon" .}}</span>
+        </a>
       </header>
       {{if $p.Error}}<p role="alert" class="calendar-feedback calendar-error" tabindex="-1">{{$p.Error}}</p>{{end}}
       <div class="calendar-dialog-activity" data-calendar-modal-network hidden role="status" aria-live="polite">
@@ -29,6 +31,17 @@
       {{end}}
     </div>
   </dialog>
+  {{end}}
+  {{if $p.Editor}}
+    <dialog class="calendar-discard-dialog" aria-labelledby="calendar-discard-title" data-calendar-discard-dialog>
+      <form method="dialog">
+        <h2 id="calendar-discard-title">Discard unsaved changes?</h2>
+        <div class="calendar-actions">
+          <button class="calendar-control" type="submit" value="keep" autofocus>Keep editing</button>
+          <button class="calendar-control calendar-discard-action" type="submit" value="discard">Discard changes</button>
+        </div>
+      </form>
+    </dialog>
   {{end}}
 </div>
 {{end}}
