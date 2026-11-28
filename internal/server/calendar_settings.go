@@ -3,6 +3,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 )
 
 const calendarSettingsPath = "/settings/calendar"
+const calendarEventDefaultsSetting = "calendar_event_defaults"
 
 type calendarSetupTicket struct {
 	setup      calendar.Setup
@@ -32,14 +34,53 @@ type calendarMailboxDefault struct {
 type calendarSettingsView struct {
 	Calendars, Writable   []calendar.Calendar
 	Defaults              []calendarMailboxDefault
+	EventDefaults         calendarEventDefaults
+	Identities            []calendarIdentityView
 	Candidates            []calendar.DiscoveredCalendar
 	Ticket, Error, Notice string
+}
+
+type calendarEventDefaults struct {
+	CalendarID int64  `json:"calendar_id"`
+	Identity   string `json:"identity"`
+}
+
+func (s *Server) calendarIdentities() []calendarIdentityView {
+	var usable []calendarIdentityView
+	for _, id := range identities(s.accounts()) {
+		if id.Address != "" {
+			usable = append(usable, calendarIdentityView{Address: id.Address, Label: id.Name})
+		}
+	}
+	return usable
+}
+
+func (s *Server) calendarEventDefaults(cals []calendar.Calendar, senders []calendarIdentityView) calendarEventDefaults {
+	var saved, defaults calendarEventDefaults
+	if value, ok := s.store.Setting(calendarEventDefaultsSetting); ok {
+		_ = json.Unmarshal([]byte(value), &saved)
+	}
+	for _, source := range cals {
+		if !source.Writable {
+			continue
+		}
+		if defaults.CalendarID == 0 || source.ID == saved.CalendarID {
+			defaults.CalendarID = source.ID
+		}
+	}
+	for _, sender := range senders {
+		if defaults.Identity == "" || strings.EqualFold(sender.Address, saved.Identity) {
+			defaults.Identity = sender.Address
+		}
+	}
+	return defaults
 }
 
 func (s *Server) mountCalendarSettings(r chi.Router) {
 	r.Post(calendarSettingsPath+"/discover", s.handleCalendarDiscover)
 	r.Post(calendarSettingsPath+"/connect", s.handleCalendarConnect)
 	r.Post(calendarSettingsPath+"/defaults", s.handleCalendarDefaults)
+	r.Post(calendarSettingsPath+"/event-defaults", s.handleCalendarEventDefaults)
 	for _, action := range []string{"sync", "disconnect", "automation"} {
 		r.Post(calendarSettingsPath+"/{id}/"+action, s.handleCalendarSourceAction(action))
 	}
@@ -59,6 +100,8 @@ func (s *Server) calendarSettings(r *http.Request) calendarSettingsView {
 			v.Writable = append(v.Writable, src)
 		}
 	}
+	v.Identities = s.calendarIdentities()
+	v.EventDefaults = s.calendarEventDefaults(v.Calendars, v.Identities)
 	for _, account := range s.accounts() {
 		cal, err := s.calendar.DefaultCalendar(r.Context(), account.Name)
 		if err != nil {
@@ -202,6 +245,37 @@ func (s *Server) handleCalendarDefaults(w http.ResponseWriter, r *http.Request) 
 		err = s.calendar.SetDefault(r.Context(), r.PostFormValue("account"), id)
 	}
 	if err != nil {
+		redirectCalendarSettings(w, r, "error")
+		return
+	}
+	redirectCalendarSettings(w, r, "saved")
+}
+
+func (s *Server) handleCalendarEventDefaults(w http.ResponseWriter, r *http.Request) {
+	var defaults calendarEventDefaults
+	id := r.PostFormValue("calendar")
+	if id != "" {
+		value, err := strconv.ParseInt(id, 10, 64)
+		source, lookupErr := s.calendar.Calendar(r.Context(), value)
+		if err != nil || lookupErr != nil || !source.Writable {
+			redirectCalendarSettings(w, r, "error")
+			return
+		}
+		defaults.CalendarID = value
+	}
+	if address := r.PostFormValue("identity"); address != "" {
+		if _, ok := s.accountForAddress(address); !ok {
+			redirectCalendarSettings(w, r, "error")
+			return
+		}
+		defaults.Identity = address
+	}
+	encoded, err := json.Marshal(defaults)
+	if err == nil {
+		err = s.store.SetSetting(calendarEventDefaultsSetting, string(encoded))
+	}
+	if err != nil {
+		slog.Error("save calendar event defaults", "err", err)
 		redirectCalendarSettings(w, r, "error")
 		return
 	}

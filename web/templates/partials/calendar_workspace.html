@@ -231,25 +231,21 @@
 {{define "calendar_invitations"}}
 {{$p := .Calendar}}
 {{if $p.Invitations}}
-<details class="calendar-invitations">
-  <summary>Invitations <span class="calendar-count">{{len $p.Invitations}}{{if $p.MoreInvitations}}+{{end}}</span></summary>
-  <ul class="divide-y divide-zinc-800">
+<details class="calendar-invitations" {{if $p.OpenInvitations}}open{{end}}>
+  <summary>Invitations <span class="calendar-count">{{len $p.Invitations}}{{if $p.MoreInvitations}}+{{end}}</span>{{template "calendar_chevron_icon" .}}</summary>
+  <ul class="calendar-invitation-list">
     {{range $p.Invitations}}
     <li class="calendar-invitation">
-      <div class="min-w-0">
+      <div class="calendar-invitation-meta">
         <h2 class="font-medium text-zinc-100 [overflow-wrap:anywhere]">{{.Title}}</h2>
         <p>{{.When}}</p>
         <p class="text-xs text-zinc-400 [overflow-wrap:anywhere]">{{.Organizer}}</p>
       </div>
-      <div class="calendar-actions">
-        <form action="{{.RespondURL}}" method="post" hx-post="{{.RespondURL}}" hx-target="#calendar-body" class="calendar-actions" data-calendar-mutation="Saving response">
+        <form action="{{.RespondURL}}" method="post" hx-post="{{.RespondURL}}" hx-target="#calendar-body" class="calendar-rsvp" data-calendar-mutation="Saving response" aria-label="Respond to {{.Title}}">
           <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
-          <button class="calendar-control" type="submit" name="response" value="accepted">Accept</button>
-          <button class="calendar-control" type="submit" name="response" value="tentative">Maybe</button>
-          <button class="calendar-control" type="submit" name="response" value="declined">Decline</button>
+          {{template "calendar_rsvp_actions" (dict "Response" "" "ProviderSchedules" .ProviderSchedules "Note" .ResponseNote)}}
         </form>
-        <a class="calendar-control" href="{{.MailURL}}" hx-boost="false">View email</a>
-      </div>
+        <a class="calendar-invitation-email calendar-text-action" href="{{.MailURL}}" hx-boost="false">View invitation email</a>
     </li>
     {{end}}
   </ul>

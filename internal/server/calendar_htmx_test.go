@@ -57,8 +57,8 @@ func TestCalendarFragments(t *testing.T) {
 	request(http.MethodGet, "/calendar"+query, "calendar-body", true, nil, http.StatusOK, "<html", `id="calendar-body"`)
 	overlay := request(http.MethodGet, "/calendar/events/new"+query+"&start_time=13%3A15&end_time=14%3A45", "calendar-overlay", false, nil, http.StatusOK,
 		`id="calendar-overlay"`, `name="start_date" value="2026-11-27"`, `name="start_time" value="13:15"`, `name="end_time" value="14:45"`,
-		`name="notify" value="0" class="calendar-control">Save draft`,
-		`name="notify" value="1" class="calendar-control calendar-primary">Save and send invitations`)
+		`data-calendar-no-invitees`, `data-calendar-save-event>Save event`,
+		`data-calendar-notify>Save and send invitations`, `value="organizer@example.com" selected`)
 	if strings.Contains(overlay.Body.String(), `id="calendar-body"`) {
 		t.Error("the editor returned the calendar range instead of the overlay alone")
 	}
@@ -72,11 +72,17 @@ func TestCalendarFragments(t *testing.T) {
 		`id="calendar-overlay"`, `name="start_time" value="13:15"`, "Enter a title.")
 	form.Set("title", "Release review")
 	form.Set("notify", "1")
+	form.Set("attendees", "guest@example.net")
 	request(http.MethodPost, "/calendar/events"+query, "calendar-overlay", false, form, http.StatusUnprocessableEntity,
-		`name="title" value="Release review"`, "Choose a sending address and add at least one guest.")
-	form.Set("notify", "0")
+		`name="title" value="Release review"`, "Choose a sending address for your invitations.")
+	form.Del("attendees")
+	form.Set("identity", "organizer@example.com")
 	saved := request(http.MethodPost, "/calendar/events"+query, "calendar-overlay", false, form, http.StatusOK,
 		`id="calendar-body"`, "Release review", "Event saved.")
+	event, err := s.calendar.Event(t.Context(), 1)
+	if err != nil || event.Organizer != "" || event.MailAccount != "" {
+		t.Fatalf("personal event persisted an invitation sender: %+v (%v)", event, err)
+	}
 	if saved.Header().Get("HX-Retarget") != "#calendar-body" || saved.Header().Get("HX-Reswap") != "outerHTML" ||
 		saved.Header().Get("HX-Replace-Url") != "/calendar"+query {
 		t.Errorf("successful fragment response headers = %v", saved.Header())

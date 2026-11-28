@@ -151,9 +151,11 @@
               {{template "calendar_chevron_icon" .}}
             </summary>
             <div class="calendar-agenda-details">
-              {{if .Location}}<p class="[overflow-wrap:anywhere]">{{.Location}}</p>{{end}}
+              {{if .Location}}<p class="text-xs text-zinc-400 [overflow-wrap:anywhere]">{{.Location}}</p>{{end}}
               {{if .Description}}<p class="line-clamp-3 whitespace-pre-wrap [overflow-wrap:anywhere]">{{.Description}}</p>{{end}}
-              <a class="calendar-control" href="{{.DetailURL}}" hx-get="{{.DetailURL}}" hx-target="#calendar-overlay" data-calendar-open>Event details</a>
+              <a class="calendar-action-button workspace-field" href="{{.DetailURL}}" hx-get="{{.DetailURL}}" hx-target="#calendar-overlay" data-calendar-open>Event details
+                <svg class="size-4 text-zinc-400" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m9 18 6-6-6-6"/></svg>
+              </a>
             </div>
           </details>
           <a class="calendar-agenda-edit" href="{{.URL}}" hx-get="{{.URL}}" hx-target="#calendar-overlay" data-calendar-event data-calendar-open

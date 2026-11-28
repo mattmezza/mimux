@@ -1,12 +1,16 @@
 {{define "calendar_editor"}}
 {{$p := .Page}}
 {{$e := $p.Editor}}
-<form method="post" action="{{$e.Action}}" hx-post="{{$e.Action}}" class="calendar-form" data-calendar-editor data-calendar-mutation="Saving event">
+<form method="post" action="{{$e.Action}}" hx-post="{{$e.Action}}" class="calendar-form" data-calendar-editor data-calendar-mutation="Saving event"
+  {{if not $e.Attendees}}data-calendar-no-invitees{{end}} {{if $e.HasExistingGuests}}data-calendar-existing-invitees{{end}} {{if $p.Identities}}data-calendar-can-invite{{end}}>
   <input type="hidden" name="csrf_token" value="{{.CSRF}}">
   {{if $e.Editing}}<input type="hidden" name="revision" value="{{$e.Revision}}">{{end}}
   <div class="calendar-dialog-content calendar-editor-fields">
     <label class="calendar-field">Title<input class="workspace-field" required name="title" value="{{$e.Title}}" placeholder="e.g. Team check-in" maxlength="512" data-calendar-autofocus></label>
-    <label class="calendar-check"><input type="checkbox" name="all_day" value="1" {{if $e.AllDay}}checked{{end}}> All day</label>
+    <div class="calendar-editor-meta">
+      {{template "calendar_picker" $p}}
+      <label class="calendar-check"><input type="checkbox" name="all_day" value="1" {{if $e.AllDay}}checked{{end}}> All day</label>
+    </div>
     <div class="calendar-time-fields">
       <fieldset class="calendar-form-row">
         <legend class="sr-only">Start</legend>
@@ -19,31 +23,32 @@
         <label class="calendar-field" data-calendar-timed>End time<input class="workspace-field" type="time" name="end_time" value="{{$e.EndTime}}"></label>
       </fieldset>
     </div>
-    <div class="calendar-form-row calendar-location-row">
-      <div data-calendar-timed>
-        {{template "calendar_timezone_field" (dict "Name" "timezone" "Value" $e.TimeZone "Label" "Time zone" "Placeholder" $p.TimeZone)}}
-      </div>
-      {{template "calendar_picker" $p}}
-    </div>
-    <label class="calendar-field">Location<input class="workspace-field" name="location" value="{{$e.Location}}" placeholder="Add a place or meeting link"></label>
-    <label class="calendar-field">Description<textarea class="workspace-field" name="description" rows="3" placeholder="Add notes for this event">{{$e.Description}}</textarea></label>
+    <details class="calendar-editor-option" data-calendar-timed {{if $p.Error}}open{{end}}>
+      <summary><span class="text-zinc-400">Times in <strong data-calendar-editor-zone data-calendar-default-zone="{{$p.TimeZone}}">{{or $e.TimeZone $p.TimeZone}}</strong></span><span class="calendar-text-action">Change</span></summary>
+      {{template "calendar_timezone_field" (dict "Name" "timezone" "Value" $e.TimeZone "Label" "Time zone" "Placeholder" $p.TimeZone)}}
+    </details>
+    <label class="calendar-field">Description<textarea class="workspace-field" name="description" rows="2" placeholder="Add notes for this event" data-autogrow>{{$e.Description}}</textarea></label>
+    <details class="calendar-editor-option" {{if $e.Location}}open{{end}}>
+      <summary><span class="calendar-text-action">{{if $e.Location}}Location or link{{else}}Add a location or link{{end}}</span></summary>
+      <label class="calendar-field"><span class="sr-only">Location or link</span><input class="workspace-field" name="location" value="{{$e.Location}}" placeholder="Add a place or meeting link"></label>
+    </details>
     <div class="calendar-field">
-      <label for="calendar-attendees">Guests</label>
+      <label for="calendar-attendees">Invitees</label>
       <div class="relative min-w-0">
         <input id="calendar-attendees" class="workspace-field" name="attendees" value="{{$e.Attendees}}" placeholder="Add names or email addresses" inputmode="email" autocapitalize="off" spellcheck="false"
                autocomplete="off" data-addr-input role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="attendees-suggest"
                hx-get="/compose/suggest" hx-trigger="input changed delay:180ms" hx-params="attendees" hx-target="#attendees-suggest" hx-swap="innerHTML" hx-push-url="false"
                aria-describedby="calendar-attendees-hint">
-        <div id="attendees-suggest" role="listbox" aria-label="Guest address suggestions"
+        <div id="attendees-suggest" role="listbox" aria-label="Invitee address suggestions"
              class="empty:hidden absolute top-full left-0 right-0 mt-1 z-50 rounded-md bg-zinc-900 border border-zinc-700 shadow-xl max-h-56 overflow-y-auto"></div>
       </div>
       <span id="calendar-attendees-hint" class="text-xs font-normal text-zinc-500">Separate email addresses with commas.</span>
     </div>
-    {{if and $e.Editing $e.Identity}}
-    <p class="text-sm text-zinc-300 [overflow-wrap:anywhere]">Organizer · {{$e.Identity}}</p>
+    {{if $e.IdentityLocked}}
+    <p class="text-sm text-zinc-300 [overflow-wrap:anywhere]" data-calendar-when-inviting>Organizer · {{$e.Identity}}</p>
     <input type="hidden" name="identity" value="{{$e.Identity}}">
     {{else if $p.Identities}}
-    <label class="calendar-field">Send invitations as
+    <label class="calendar-field" data-calendar-when-inviting>Send invitations as
       <select class="workspace-field" name="identity">
         <option value="">Choose a mail address</option>
         {{range $p.Identities}}<option value="{{.Address}}" {{if eq .Address $e.Identity}}selected{{end}}>{{.Address}}{{if .Label}} · {{.Label}}{{end}}</option>{{end}}
@@ -54,8 +59,8 @@
   <footer class="calendar-dialog-footer calendar-editor-footer">
     {{if or $e.Editing $p.CanCreate}}
     <div class="calendar-actions calendar-save-actions">
-      {{if not (and $e.ProviderSchedules $e.HasExistingGuests)}}<button type="submit" name="notify" value="0" class="calendar-control{{if not $p.Identities}} calendar-primary{{end}}">Save draft</button>{{end}}
-      {{if $p.Identities}}<button type="submit" name="notify" value="1" class="calendar-control calendar-primary">{{if $e.Editing}}Save and notify guests{{else}}Save and send invitations{{end}}</button>{{end}}
+      {{if not (and $e.ProviderSchedules $e.HasExistingGuests)}}<button type="submit" name="notify" value="0" class="calendar-control calendar-save-quiet"><span data-calendar-save-event>Save event</span>{{if $p.Identities}}<span data-calendar-save-draft>Save draft</span>{{end}}</button>{{end}}
+      {{if $p.Identities}}<button type="submit" name="notify" value="1" class="calendar-control calendar-primary" data-calendar-notify>{{if $e.HasExistingGuests}}Save and notify invitees{{else}}Save and send invitations{{end}}</button>{{end}}
     </div>
     {{else}}
     <p role="status" class="text-zinc-400">Choose a writable calendar in Settings to create an event.</p>

@@ -1888,6 +1888,7 @@ function addrSelect(opts, i) {
 function addrAccept(input, opt) {
   const cut = input.value.lastIndexOf(",");
   input.value = (cut < 0 ? "" : input.value.slice(0, cut + 1) + " ") + opt.dataset.addr + ", ";
+  input.dispatchEvent(new Event("change", { bubbles: true }));
   addrClose(input);
   input.focus();
 }

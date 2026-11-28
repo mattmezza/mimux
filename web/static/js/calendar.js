@@ -55,6 +55,13 @@
     form.querySelector("[data-calendar-end-label]").textContent = allDay ? "Last day" : "End date";
   }
 
+  function updateEditorFields(form) {
+    const invitees = form.elements.attendees.value;
+    form.toggleAttribute("data-calendar-no-invitees", !invitees.split(",").some((item) => item.trim()));
+    const zone = form.querySelector("[data-calendar-editor-zone]");
+    zone.textContent = form.elements.timezone.value.trim() || zone.dataset.calendarDefaultZone;
+  }
+
   function captureScroll(navigation) {
     const body = getBody();
     const area = body?.querySelector("[data-calendar-scroll]");
@@ -156,6 +163,7 @@
     const form = dialog.querySelector("[data-calendar-editor]");
     if (form) {
       setTimedFields(form);
+      updateEditorFields(form);
       editor = { form, baseline: baseline ?? editorValues(form) };
     }
     if (typeof dialog.showModal === "function") {
@@ -482,10 +490,16 @@
   root.addEventListener("change", (event) => {
     const form = event.target.closest("form");
     if (event.target.name === "all_day" && form?.matches("[data-calendar-editor]")) setTimedFields(form);
-    if (editor?.form === form) syncPageLeaveGuard();
+    if (editor?.form === form) {
+      updateEditorFields(form);
+      syncPageLeaveGuard();
+    }
   });
   root.addEventListener("input", (event) => {
-    if (editor?.form.contains(event.target)) syncPageLeaveGuard();
+    if (editor?.form.contains(event.target)) {
+      updateEditorFields(editor.form);
+      syncPageLeaveGuard();
+    }
   });
   document.addEventListener("htmx:confirm", (event) => {
     const { elt, issueRequest } = event.detail;

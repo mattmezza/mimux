@@ -9,25 +9,31 @@
   <input type="hidden" name="csrf_token" value="{{.CSRF}}">
   <input type="hidden" name="revision" value="{{$e.Revision}}">
   {{if not (and $e.ProviderSchedules $e.Attendees)}}
-  <button type="submit" name="notify" value="0" class="calendar-control calendar-danger">{{if and $e.CanEdit $e.MailAccount $e.Attendees}}Remove without notifying{{else}}Remove{{end}}</button>
+  <button type="submit" name="notify" value="0" class="calendar-action-button calendar-danger workspace-field">{{if and $e.CanEdit $e.MailAccount $e.Attendees}}Remove without notifying{{else}}Remove{{end}}</button>
   {{end}}
-  {{if and $e.CanEdit $e.MailAccount $e.Attendees}}<button type="submit" name="notify" value="1" class="calendar-control calendar-danger">Remove and send cancellation</button>{{end}}
+  {{if and $e.CanEdit $e.MailAccount $e.Attendees}}<button type="submit" name="notify" value="1" class="calendar-action-button calendar-danger workspace-field">Remove and send cancellation</button>{{end}}
 </form>
 {{else}}
 <article class="calendar-event-detail">
-  <p class="text-xs text-zinc-400">{{$e.CalendarName}}{{if $e.ReadOnly}} · Read-only{{end}}{{if $e.Recurring}} · Recurring{{end}}</p>
-  <h3 class="text-lg font-semibold text-zinc-100 [overflow-wrap:anywhere]">{{$e.Title}}</h3>
-  <p class="text-sm text-zinc-300">{{$e.Time}}</p>
+  <header class="calendar-detail-heading" data-calendar-color="{{$e.Color}}">
+    <div class="calendar-detail-source text-xs text-zinc-400"><span class="calendar-source-dot" aria-hidden="true"></span>{{$e.CalendarName}}{{if $e.ReadOnly}} · Read-only{{end}}{{if $e.Recurring}} · Recurring{{end}}</div>
+    <h3 class="text-xl font-semibold text-zinc-100 [overflow-wrap:anywhere]">{{$e.Title}}</h3>
+    <p class="text-sm text-zinc-300">{{$e.Time}}</p>
+  </header>
   {{if $e.Status}}<p class="text-sm font-medium text-indigo-300">{{$e.Status}}</p>{{end}}
   {{if eq $e.ScheduleStatus "pending"}}<p class="text-xs text-zinc-400">Invitation delivery pending.</p>{{end}}
   {{if eq $e.ScheduleStatus "failed"}}<p class="text-xs text-amber-300">Invitation delivery incomplete.</p>{{end}}
   {{if eq $e.ScheduleStatus "uncertain"}}<p class="text-xs text-amber-300">The mail server may have accepted the invitation. Delivery could not be confirmed.</p>{{end}}
 
-  {{if $e.Location}}<p class="break-words">{{$e.Location}}</p>{{end}}
-  {{if $e.Description}}<p class="whitespace-pre-wrap break-words">{{$e.Description}}</p>{{end}}
+  {{if or $e.Location $e.Description}}
+  <div class="calendar-detail-notes">
+    {{if $e.Location}}<p class="[overflow-wrap:anywhere]"><span class="text-xs text-zinc-400">Location</span><br>{{$e.Location}}</p>{{end}}
+    {{if $e.Description}}<p class="whitespace-pre-wrap [overflow-wrap:anywhere]">{{$e.Description}}</p>{{end}}
+  </div>
+  {{end}}
   {{if or $e.Organizer $e.Attendees}}
-  <details>
-    <summary class="font-medium text-zinc-200">Guests{{if $e.Attendees}} · {{len $e.Attendees}}{{end}}</summary>
+  <details class="calendar-detail-invitees">
+    <summary class="font-medium text-zinc-200">Invitees{{if $e.Attendees}} · {{len $e.Attendees}}{{end}} {{template "calendar_chevron_icon" .}}</summary>
     {{if $e.Organizer}}<p class="break-words text-xs text-zinc-400">Organized by {{$e.Organizer}}</p>{{end}}
     {{if $e.Guests}}
     <ul class="divide-y divide-zinc-800 text-sm text-zinc-300">
@@ -43,30 +49,42 @@
   {{end}}
 
   {{if and $e.CanRespond (not $e.Cancelled)}}
-  <form method="post" action="{{$e.RespondURL}}" hx-post="{{$e.RespondURL}}" class="calendar-actions" data-calendar-mutation="Saving response" aria-label="Respond to invitation">
+  <form method="post" action="{{$e.RespondURL}}" hx-post="{{$e.RespondURL}}" class="calendar-rsvp" data-calendar-mutation="Saving response" aria-label="Respond to invitation">
     <input type="hidden" name="csrf_token" value="{{.CSRF}}">
     <input type="hidden" name="revision" value="{{$e.Revision}}">
     {{if $e.Recurring}}<p class="text-xs basis-full text-zinc-400">Respond to the series</p>{{end}}
-    <button type="submit" name="response" value="accepted" class="calendar-control" aria-pressed="{{eq $e.Response "accepted"}}">Accept</button>
-    <button type="submit" name="response" value="tentative" class="calendar-control" aria-pressed="{{eq $e.Response "tentative"}}">Maybe</button>
-    <button type="submit" name="response" value="declined" class="calendar-control" aria-pressed="{{eq $e.Response "declined"}}">Decline</button>
+    {{template "calendar_rsvp_actions" (dict "Response" $e.Response "ProviderSchedules" $e.ProviderSchedules "Note" $e.ResponseNote)}}
   </form>
   {{end}}
 
-  <div class="calendar-actions">
+  {{if or $e.CanEdit $e.CanDelete $e.MailURL}}<footer class="calendar-actions calendar-detail-actions">
     {{if $e.CanEdit}}
-    <a class="calendar-control" href="{{$e.EditURL}}" hx-get="{{$e.EditURL}}" data-calendar-open>{{if $e.Recurring}}Edit series{{else}}Edit{{end}}</a>
+    <a class="calendar-action-button calendar-action-accent workspace-field" href="{{$e.EditURL}}" hx-get="{{$e.EditURL}}" data-calendar-open>{{if $e.Recurring}}Edit series{{else}}Edit event{{end}}</a>
     {{if and $e.MailAccount $e.Attendees (not $e.Cancelled) (ne $e.ScheduleStatus "pending") (ne $e.ScheduleStatus "uncertain")}}
     <form method="post" action="{{$e.NotifyURL}}" hx-post="{{$e.NotifyURL}}" data-calendar-mutation="Submitting invitations">
       <input type="hidden" name="csrf_token" value="{{.CSRF}}">
       <input type="hidden" name="revision" value="{{$e.Revision}}">
-      <button class="calendar-control" type="submit">{{if eq $e.ScheduleStatus "failed"}}Retry invitations{{else if eq $e.ScheduleStatus "sent"}}Send update{{else}}Send invitations{{end}}</button>
+      <button class="calendar-action-button workspace-field" type="submit">{{if eq $e.ScheduleStatus "failed"}}Retry invitations{{else if eq $e.ScheduleStatus "sent"}}Send update{{else}}Send invitations{{end}}</button>
     </form>
     {{end}}
     {{end}}
-    {{if $e.CanDelete}}<a class="calendar-control calendar-danger" href="{{$e.RemoveURL}}" hx-get="{{$e.RemoveURL}}" data-calendar-open>Remove</a>{{end}}
-    {{if $e.MailURL}}<a class="calendar-control" href="{{$e.MailURL}}" hx-boost="false">View invitation email</a>{{end}}
-  </div>
+    {{if $e.MailURL}}<a class="calendar-action-button workspace-field" href="{{$e.MailURL}}" hx-boost="false">View invitation email</a>{{end}}
+    {{if $e.CanDelete}}<a class="calendar-action-button calendar-danger workspace-field" href="{{$e.RemoveURL}}" hx-get="{{$e.RemoveURL}}" data-calendar-open>Remove</a>{{end}}
+  </footer>{{end}}
 </article>
 {{end}}
+{{end}}
+
+{{define "calendar_rsvp_actions"}}
+{{if not .ProviderSchedules}}
+<details class="calendar-editor-option calendar-rsvp-note" {{if .Note}}open{{end}}>
+  <summary class="calendar-text-action">Add a message</summary>
+  <label class="calendar-field"><span class="sr-only">Message to the organizer</span><textarea class="workspace-field" name="note" rows="2" maxlength="2000" placeholder="Message to the organizer" data-autogrow>{{.Note}}</textarea></label>
+</details>
+{{end}}
+<div class="calendar-rsvp-buttons">
+  <button type="submit" name="response" value="accepted" class="calendar-action-button workspace-field" aria-pressed="{{eq .Response "accepted"}}">Accept</button>
+  <button type="submit" name="response" value="tentative" class="calendar-action-button workspace-field" aria-pressed="{{eq .Response "tentative"}}">Maybe</button>
+  <button type="submit" name="response" value="declined" class="calendar-action-button workspace-field" aria-pressed="{{eq .Response "declined"}}">Decline</button>
+</div>
 {{end}}

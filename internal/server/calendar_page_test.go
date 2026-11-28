@@ -13,6 +13,8 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/mattmezza/mimux/internal/calendar"
+	"github.com/mattmezza/mimux/internal/config"
+	"github.com/mattmezza/mimux/internal/store"
 )
 
 func TestCalendarWebCreateEditRemove(t *testing.T) {
@@ -96,4 +98,55 @@ func TestCalendarEditorAllDayDates(t *testing.T) {
 	if reopened.StartDate != editor.StartDate || reopened.EndDate != editor.EndDate {
 		t.Fatalf("editor dates = %s through %s", reopened.StartDate, reopened.EndDate)
 	}
+}
+
+func TestCalendarEventDefaultsUseAvailableCalendarAndIdentity(t *testing.T) {
+	accounts := []config.Account{
+		{Name: "Work", Email: "work@example.com", Provider: "gmail"},
+		{Name: "Home", Email: "home@example.com", Provider: "gmail"},
+	}
+	s := serverWith(t, nil, func(st *store.Store) {
+		for _, account := range accounts {
+			if err := st.UpsertAccount(account); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	if _, err := s.store.DB.Exec(`INSERT INTO calendar_sources (id, name, kind, endpoint, writable)
+		VALUES (2, 'Work', 'caldav', 'https://example.com', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	router := chi.NewRouter()
+	s.mountCalendarRoutes(router)
+	s.mountCalendarSettings(router)
+	checkNew := func(cal, color, sender string) {
+		t.Helper()
+		result := httptest.NewRecorder()
+		router.ServeHTTP(result, httptest.NewRequest(http.MethodGet, "/calendar/events/new", nil))
+		for _, selection := range []string{`value="` + cal + `" data-calendar-color="` + color + `" selected`, `value="` + sender + `" selected`} {
+			if !strings.Contains(result.Body.String(), selection) {
+				t.Fatalf("New event omitted default %q", selection)
+			}
+		}
+	}
+	post := func(cal, sender, want string) {
+		t.Helper()
+		form := url.Values{"calendar": {cal}, "identity": {sender}}
+		req := httptest.NewRequest(http.MethodPost, calendarSettingsPath+"/event-defaults", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		result := httptest.NewRecorder()
+		router.ServeHTTP(result, req)
+		if result.Code != http.StatusSeeOther || result.Header().Get("Location") != calendarSettingsPath+"?result="+want {
+			t.Fatalf("save event defaults: status %d, headers %v", result.Code, result.Header())
+		}
+	}
+	first := s.calendarIdentities()[0].Address
+	checkNew("1", "0", first)
+	post("2", "work@example.com", "saved")
+	checkNew("2", "1", "work@example.com")
+	post("2", "other@example.org", "error")
+	if _, err := s.store.DB.Exec("DELETE FROM calendar_sources WHERE id = 2"); err != nil {
+		t.Fatal(err)
+	}
+	checkNew("1", "0", "work@example.com")
 }
