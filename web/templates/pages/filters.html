@@ -8,7 +8,7 @@
 <div class="h-dvh flex flex-col min-h-0">
   <header class="h-12 shrink-0 flex items-center gap-3 px-4 border-b border-zinc-800 bg-zinc-900">
     <a href="/" class="p-1.5 -ml-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors duration-150" title="Back to inbox" aria-label="Back to inbox">
-      <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><use href="/static/icons/heroicons.svg#chevron-left"/></svg>
+      {{template "ui_icon" (dict "Name" "chevron-left" "Class" "w-5 h-5")}}
     </a>
     <h1 class="text-base font-semibold text-zinc-100">Filters</h1>
     <span class="text-sm text-zinc-500">· {{len .Rules}} rule{{if ne (len .Rules) 1}}s{{end}}</span>
@@ -92,7 +92,7 @@
               </select>
               <input name="cond_value" x-model="c.value" placeholder="value"
                      class="order-last w-full sm:order-none sm:w-auto sm:flex-1 min-w-0 rounded-md bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-zinc-100 text-xs focus:outline-none focus:border-indigo-500">
-              <button type="button" title="Remove condition" aria-label="Remove condition" @click="conditions.splice(i,1)" class="text-zinc-500 hover:text-red-400 text-xs px-1"><svg class="inline-block size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><use href="/static/icons/heroicons.svg#x-mark"/></svg></button>
+              <button type="button" title="Remove condition" aria-label="Remove condition" @click="conditions.splice(i,1)" class="text-zinc-500 hover:text-red-400 text-xs px-1">{{template "ui_icon" (dict "Name" "x-mark" "Class" "inline-block size-3.5")}}</button>
             </div>
           </template>
           <p class="text-[11px] text-zinc-600">
@@ -129,7 +129,7 @@
                      class="order-last w-full sm:order-none sm:w-auto sm:flex-1 min-w-0 rounded-md bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-zinc-100 text-xs focus:outline-none focus:border-indigo-500">
               <span x-show="!needsArg(a.type)" class="hidden sm:block flex-1 text-[11px] text-zinc-600"
                     x-text="a.type === 'notify' ? 'Uses your Notifications settings.' : ''"></span>
-              <button type="button" title="Remove action" aria-label="Remove action" @click="actions.splice(i,1)" class="text-zinc-500 hover:text-red-400 text-xs px-1"><svg class="inline-block size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><use href="/static/icons/heroicons.svg#x-mark"/></svg></button>
+              <button type="button" title="Remove action" aria-label="Remove action" @click="actions.splice(i,1)" class="text-zinc-500 hover:text-red-400 text-xs px-1">{{template "ui_icon" (dict "Name" "x-mark" "Class" "inline-block size-3.5")}}</button>
             </div>
           </template>
         </div>
@@ -182,12 +182,12 @@
             <form method="post" action="/filters/reorder">
               <input type="hidden" name="csrf_token" value="{{$csrf}}">
               <input type="hidden" name="ids" value="{{.UpIDs}}">
-              <button type="submit" title="Move up" aria-label="Move rule up" {{if not .UpIDs}}disabled{{end}} class="text-zinc-500 hover:text-zinc-200 disabled:opacity-30 leading-none text-xs"><svg class="inline-block size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><use href="/static/icons/heroicons.svg#chevron-up"/></svg></button>
+              <button type="submit" title="Move up" aria-label="Move rule up" {{if not .UpIDs}}disabled{{end}} class="text-zinc-500 hover:text-zinc-200 disabled:opacity-30 leading-none text-xs">{{template "ui_icon" (dict "Name" "chevron-up" "Class" "inline-block size-3.5")}}</button>
             </form>
             <form method="post" action="/filters/reorder">
               <input type="hidden" name="csrf_token" value="{{$csrf}}">
               <input type="hidden" name="ids" value="{{.DownIDs}}">
-              <button type="submit" title="Move down" aria-label="Move rule down" {{if not .DownIDs}}disabled{{end}} class="text-zinc-500 hover:text-zinc-200 disabled:opacity-30 leading-none text-xs"><svg class="inline-block size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><use href="/static/icons/heroicons.svg#chevron-down"/></svg></button>
+              <button type="submit" title="Move down" aria-label="Move rule down" {{if not .DownIDs}}disabled{{end}} class="text-zinc-500 hover:text-zinc-200 disabled:opacity-30 leading-none text-xs">{{template "ui_icon" (dict "Name" "chevron-down" "Class" "inline-block size-3.5")}}</button>
             </form>
           </div>
 
@@ -223,7 +223,7 @@
       </div>
       {{else if not .Form}}
       <div class="flex flex-col items-center justify-center gap-2 text-center py-16 text-zinc-500">
-        <svg class="size-8 text-zinc-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><use href="/static/icons/heroicons.svg#funnel"/></svg>
+        {{template "ui_icon" (dict "Name" "funnel" "Class" "size-8 text-zinc-500")}}
         <p>No rules yet. Automate the boring stuff.</p>
         <a href="/filters?new=1" class="text-xs px-3 py-1.5 rounded-md bg-indigo-500 hover:bg-indigo-400 text-white font-medium transition-colors duration-150">New rule</a>
       </div>

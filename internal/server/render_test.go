@@ -14,6 +14,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/mattmezza/mimux/internal/auth"
 	"github.com/mattmezza/mimux/internal/config"
 	"github.com/mattmezza/mimux/internal/mail"
 	"github.com/mattmezza/mimux/internal/store"
@@ -273,6 +274,36 @@ func TestOpenGraphFiltersUseRequestOrigin(t *testing.T) {
 	s.filtersPageData(httptest.NewRequest(http.MethodGet, "https://mail.example.test/filters?edit=73", nil), data)
 	if data["OGOrigin"] != "https://mail.example.test" {
 		t.Fatalf("origin = %v", data["OGOrigin"])
+	}
+}
+
+func TestFiltersRendersSharedIconsThroughMountedRoute(t *testing.T) {
+	s := serverWith(t, nil, nil)
+	if err := s.store.CreateUser("filters", "unused"); err != nil {
+		t.Fatal(err)
+	}
+	user, err := s.store.UserByName("filters")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const session = "filters-test-session"
+	if err := s.store.CreateSession(session, user.ID, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	handler := s.Handler()
+	for _, tc := range []struct{ path, icon string }{
+		{"/filters", "funnel"},
+		{"/filters?new=1", "x-mark"},
+	} {
+		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+		req.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: session})
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		body := rec.Body.String()
+		if rec.Code != http.StatusOK || !strings.Contains(body, "</html>") ||
+			!strings.Contains(body, "/static/icons/heroicons.svg#"+tc.icon) {
+			t.Errorf("%s status = %d, want a complete Filters page with the %s icon", tc.path, rec.Code, tc.icon)
+		}
 	}
 }
 

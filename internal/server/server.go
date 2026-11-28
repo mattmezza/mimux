@@ -163,9 +163,7 @@ func (s *Server) renderRequest(w http.ResponseWriter, r *http.Request, page stri
 	s.render(w, page, data)
 }
 
-// pageData is what base.html needs from every full page. Split out of render
-// because the filters router owns its own template set and used to render
-// without any of it — no custom accent, no app icon, no sync spinner.
+// pageData is what base.html needs from every full page, including Filters.
 func (s *Server) pageData(data map[string]any) {
 	data["Version"] = s.version
 	// The GitHub release tag has no flavour suffix: the pro build of v0.23.0
@@ -384,7 +382,7 @@ func (s *Server) Handler() http.Handler {
 		// /settings/* routes above for readability — chi's trie prefers a static
 		// segment over a wildcard whatever the registration order.
 		r.Get("/settings/{section}", s.handleSettingsSection)
-		r.Mount("/filters", filter.Routes(s.store, s.secure, templateFuncs, s.filtersPageData))
+		r.Mount("/filters", filter.Routes(s.store, s.secure, s.tmpl["filters"], s.filtersPageData))
 		// Clients are built per request so AI keys edited in Settings take
 		// effect without a restart (translate does the same, in handleMessageBody).
 		r.Mount("/ai", ai.Routes(s.aiClient))

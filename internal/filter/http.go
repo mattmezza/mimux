@@ -2,6 +2,7 @@
 package filter
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"html/template"
@@ -14,7 +15,6 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/mattmezza/mimux/internal/auth"
-	"github.com/mattmezza/mimux/web"
 )
 
 // RuleStore is the persistence dependency Routes needs. *store.Store
@@ -43,18 +43,13 @@ const dryRunShow = 15
 
 // Routes returns a chi router covering the filters management page:
 // list/create/edit/delete/reorder/toggle, plus the dry run. Mount it under
-// /filters behind the app's auth+CSRF middleware, e.g.:
-//
-//	r.Mount("/filters", filter.Routes(st, s.secure, templateFuncs, s.filtersPageData))
+// /filters behind the app's auth+CSRF middleware. tmpl is the application's
+// Filters template set, including its layout and shared partials.
 //
 // page fills in what the shared layout needs (version, appearance, sync
 // state) and the vocabulary the form offers (Accounts, Folders, Labels) —
 // none of which this package can know on its own.
-func Routes(rs RuleStore, secure bool, funcs template.FuncMap, page func(*http.Request, map[string]any)) chi.Router {
-	tmpl := template.Must(template.New("").Funcs(funcs).ParseFS(web.FS,
-		"templates/pages/filters.html",
-		"templates/layouts/base.html",
-	))
+func Routes(rs RuleStore, secure bool, tmpl *template.Template, page func(*http.Request, map[string]any)) chi.Router {
 	h := &handler{rs: rs, tmpl: tmpl, secure: secure, page: page}
 
 	r := chi.NewRouter()
@@ -274,10 +269,14 @@ func (h *handler) render(w http.ResponseWriter, r *http.Request, data map[string
 	if h.page != nil {
 		h.page(r, data)
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := h.tmpl.ExecuteTemplate(w, "base", data); err != nil {
+	var body bytes.Buffer
+	if err := h.tmpl.ExecuteTemplate(&body, "base", data); err != nil {
 		slog.Error("filters: render", "err", err)
+		http.Error(w, "Couldn't display Filters. Please try again.", http.StatusInternalServerError)
+		return
 	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = body.WriteTo(w)
 }
 
 func (h *handler) redirectError(w http.ResponseWriter, r *http.Request, path string, err error) {
