@@ -89,13 +89,14 @@
 <div class="calendar-scroll calendar-month-scroll" data-calendar-scroll>
   <div class="{{if $p.YearGrid}}calendar-year{{else}}calendar-months{{end}}" data-calendar-event-list>
     {{range $p.Months}}
-    <section class="calendar-month" aria-label="{{.Title}}">
+    <section class="calendar-month{{if $p.Display.WeekNumbers}} calendar-numbered-weeks{{end}}" aria-label="{{.Title}}">
       {{if $p.YearGrid}}<h2><a href="{{.URL}}" hx-sync="#calendar-body:replace" aria-label="{{.Title}}"><span class="calendar-desktop-only">{{.Title}}</span><span class="calendar-mobile-only">{{.CompactTitle}}</span></a></h2>{{end}}
       <div class="calendar-month-week calendar-month-days" aria-hidden="true">
-        <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+        {{if $p.Display.WeekNumbers}}<span>#</span>{{end}}{{range $p.Weekdays}}<span>{{.}}</span>{{end}}
       </div>
       {{range .Weeks}}
       <div class="calendar-month-week">
+        {{if $p.Display.WeekNumbers}}{{with index . 0}}<span class="calendar-month-week-number" title="Week {{.WeekNumber}}" aria-label="Week {{.WeekNumber}}">{{.WeekNumber}}</span>{{end}}{{end}}
         {{range .}}
         <div class="calendar-month-day{{if .OutsideMonth}} calendar-outside-month{{end}}"
           {{if not $p.YearGrid}}data-calendar-slot="day" data-calendar-slot-date="{{.DateKey}}" {{if $p.CanCreate}}data-calendar-new="{{.NewURL}}"{{end}}{{end}}>
@@ -136,7 +137,7 @@
   {{range $p.Days}}
     {{if .Agenda}}
     <section class="calendar-agenda-group">
-      <h2 class="calendar-agenda-day">{{if .Today}}Today · {{end}}<span class="calendar-desktop-only">{{.Label}}</span><span class="calendar-mobile-only">{{.CompactLabel}}</span></h2>
+      <h2 class="calendar-agenda-day">{{if .Today}}Today · {{end}}<span class="calendar-desktop-only">{{.Label}}</span><span class="calendar-mobile-only">{{.CompactLabel}}</span>{{if $p.Display.WeekNumbers}}<span class="calendar-week-number" title="Week {{.WeekNumber}}" aria-label="Week {{.WeekNumber}}">W{{.WeekNumber}}</span>{{end}}</h2>
       <ul>
         {{range .Agenda}}
         <li class="calendar-agenda-item" data-calendar-color="{{.Color}}">

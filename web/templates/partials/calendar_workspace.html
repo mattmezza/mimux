@@ -90,8 +90,9 @@
 <div class="calendar-toolbar">
   <div class="calendar-period">
     <details class="calendar-popover" data-calendar-menu data-calendar-command>
-      <summary class="calendar-period-title workspace-field" aria-label="Jump to date, {{$p.Title}}" aria-haspopup="dialog">
+      <summary class="calendar-period-title workspace-field" aria-label="Jump to date, {{$p.Title}}{{if $p.WeekNumber}}, week {{$p.WeekNumber}}{{end}}" aria-haspopup="dialog">
         <span class="calendar-desktop-only">{{$p.Title}}</span><span class="calendar-mobile-only">{{$p.CompactTitle}}</span>
+        {{if $p.WeekNumber}}<span class="calendar-week-number" title="Week {{$p.WeekNumber}}">W{{$p.WeekNumber}}</span>{{end}}
         {{template "calendar_chevron_icon" .}}
       </summary>
       <dialog class="calendar-command-panel" aria-labelledby="calendar-jump-title">
@@ -166,6 +167,20 @@
       <option value="120" {{if eq $display.Density 120}}selected{{end}}>2 hours</option>
     </select>
   </label>
+  <div class="calendar-form-row">
+    <label class="calendar-field">Start week on
+      <select class="workspace-field" name="week_start">
+        <option value="monday" {{if eq $display.WeekStart "monday"}}selected{{end}}>Monday</option>
+        <option value="sunday" {{if eq $display.WeekStart "sunday"}}selected{{end}}>Sunday</option>
+      </select>
+    </label>
+    <label class="calendar-field">Week numbers
+      <select class="workspace-field" name="week_numbers">
+        <option value="0" {{if not $display.WeekNumbers}}selected{{end}}>Hide</option>
+        <option value="1" {{if $display.WeekNumbers}}selected{{end}}>Show</option>
+      </select>
+    </label>
+  </div>
   {{template "calendar_timezone_field" (dict "Name" "timezone" "Value" $display.TimeZone "Label" "Primary time zone" "Placeholder" "Server time zone")}}
   <fieldset class="calendar-zone-fields">
     <legend>Additional time zones</legend>

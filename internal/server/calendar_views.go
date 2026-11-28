@@ -26,6 +26,8 @@ type calendarQuery struct {
 	SecondaryZones       []string
 	SecondaryZonesPinned bool
 	Density              int
+	WeekStart            time.Weekday
+	WeekNumbers          bool
 	Sources              []int64
 	Filtered             bool
 	DisplayOverride      bool
@@ -74,6 +76,7 @@ func calendarQueryFor(r *http.Request, display calendarDisplayPreferences) calen
 		SecondaryZonesPinned: display.SecondaryZonesPinned,
 	}
 	q.setDisplay(calendarDisplayFromValues(values, display))
+	q.setWeekPreferences(display)
 	date, ok := parseCalendarDate(values.Get("date"))
 	if !ok {
 		date = calendarCivil(time.Now().In(q.displayLocation()))
@@ -172,8 +175,31 @@ func calendarCivil(date time.Time) time.Time {
 	return time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, time.UTC)
 }
 
-func calendarWeek(date time.Time) time.Time {
-	return date.AddDate(0, 0, -(int(date.Weekday())+6)%7)
+func calendarWeek(date time.Time, start time.Weekday) time.Time {
+	return date.AddDate(0, 0, -(int(date.Weekday()-start)+7)%7)
+}
+
+func (q *calendarQuery) setWeekPreferences(display calendarDisplayPreferences) {
+	q.WeekStart, q.WeekNumbers = time.Monday, display.WeekNumbers
+	if display.WeekStart == "sunday" {
+		q.WeekStart = time.Sunday
+	}
+}
+
+func (q calendarQuery) weekStartName() string {
+	if q.WeekStart == time.Sunday {
+		return "sunday"
+	}
+	return "monday"
+}
+
+func (q calendarQuery) weekNumber(day time.Time) int {
+	monday := calendarWeek(day, q.WeekStart)
+	if q.WeekStart == time.Sunday {
+		monday = monday.AddDate(0, 0, 1)
+	}
+	_, number := monday.ISOWeek()
+	return number
 }
 
 func calendarMonth(date time.Time) time.Time {
@@ -204,20 +230,22 @@ type calendarRange struct {
 	Start, End time.Time // Civil dates, with an exclusive End.
 }
 
-func (layout calendarLayout) visible(date time.Time) calendarRange {
+func (layout calendarLayout) visible(date time.Time, weekStart time.Weekday) calendarRange {
 	date = calendarCivil(date)
 	switch layout.ID {
 	case "month":
 		first := calendarMonth(date)
 		last := first.AddDate(0, 1, -1)
-		return calendarRange{Start: calendarWeek(first), End: calendarWeek(last).AddDate(0, 0, 7)}
+		return calendarRange{Start: calendarWeek(first, weekStart), End: calendarWeek(last, weekStart).AddDate(0, 0, 7)}
 	case "year":
 		first := time.Date(date.Year(), time.January, 1, 0, 0, 0, 0, time.UTC)
 		return calendarRange{Start: first, End: first.AddDate(1, 0, 0)}
-	case "week", "workweek":
-		date = calendarWeek(date)
+	case "week":
+		date = calendarWeek(date, weekStart)
+	case "workweek":
+		date = calendarWeek(date, time.Monday)
 	case "weekend":
-		date = calendarWeek(date).AddDate(0, 0, 5)
+		date = calendarWeek(date, time.Monday).AddDate(0, 0, 5)
 	}
 	return calendarRange{Start: date, End: date.AddDate(0, 0, layout.Days)}
 }
@@ -321,6 +349,13 @@ func (q calendarQuery) applyView(view *calendarPageView, layout calendarLayout, 
 	_, view.ClockOffset = time.Now().In(loc).Zone()
 	view.Title = layout.title(q.Date, visible, false)
 	view.CompactTitle = layout.title(q.Date, visible, true)
+	if q.WeekNumbers && (layout.ID == "week" || layout.ID == "workweek" || layout.ID == "weekend") {
+		_, view.WeekNumber = calendarWeek(visible.Start.AddDate(0, 0, 1), time.Monday).ISOWeek()
+	}
+	for day := range 7 {
+		name := time.Weekday((int(q.WeekStart) + day) % 7).String()
+		view.Weekdays = append(view.Weekdays, name[:3])
+	}
 	view.TimeZone = loc.String()
 	view.PrimaryZoneLabel = calendarZoneShortLabel(view.TimeZone)
 	if loc == time.Local {
@@ -432,6 +467,7 @@ func calendarDayViewFor(q calendarQuery, day, today time.Time) calendarDayView {
 	return calendarDayView{
 		Date: day, DateKey: key, Label: day.Format("Monday, 2 January"),
 		CompactLabel: day.Format("Mon, 2 Jan"),
+		WeekNumber:   q.weekNumber(day),
 		Today:        day.Equal(today), DayURL: q.forDate(day).forLayout("day").path("/calendar"),
 		NewURL: q.path("/calendar/events/new", "start_date", key, "end_date", key, "all_day", "1"),
 	}
@@ -474,7 +510,7 @@ func calendarMonthViews(days []calendarDayView, q calendarQuery, layout calendar
 			URL: q.forDate(month).forLayout("month").path("/calendar"),
 		}
 		last := month.AddDate(0, 1, -1)
-		for week := calendarWeek(month); !week.After(last); week = week.AddDate(0, 0, 7) {
+		for week := calendarWeek(month, q.WeekStart); !week.After(last); week = week.AddDate(0, 0, 7) {
 			days := make([]calendarDayView, 0, 7)
 			for i := 0; i < 7; i++ {
 				day := week.AddDate(0, 0, i)

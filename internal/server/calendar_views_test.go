@@ -32,7 +32,7 @@ func TestCalendarViewRangesAndNavigation(t *testing.T) {
 			q := calendarQueryFor(httptest.NewRequest(http.MethodGet, "/calendar?date=2026-11-27&view="+tt.layout+
 				"&timezone=Pacific%2FAuckland&secondary_timezone=America%2FNew_York&secondary_timezone=America%2FNew_York&secondary_timezone=x&density=10&filter=1&source=3&source=3", nil), calendarDisplayPreferences{})
 			layout := calendarLayoutFor(q.Layout)
-			visible := layout.visible(q.Date)
+			visible := layout.visible(q.Date, q.WeekStart)
 			if got := visible.Start.Format(time.DateOnly); got != tt.start {
 				t.Errorf("start = %s, want %s", got, tt.start)
 			}
@@ -74,7 +74,7 @@ func TestCalendarViewRangesAndNavigation(t *testing.T) {
 		t.Fatalf("invalid query fell through to %+v", q)
 	}
 	var view calendarPageView
-	q.applyView(&view, calendarWeekLayout, calendarWeekLayout.visible(q.Date))
+	q.applyView(&view, calendarWeekLayout, calendarWeekLayout.visible(q.Date, q.WeekStart))
 	if view.ViewOptions[1].ID != "3-day" || view.ViewOptions[2].ID != "weekend" || view.ViewOptions[3].ID != "workweek" {
 		t.Errorf("calendar view order = %+v", view.ViewOptions)
 	}
@@ -92,7 +92,7 @@ func TestCalendarMonthAndYearRespectCivilDates(t *testing.T) {
 	}
 	_, byID := calendarSources([]calendar.Calendar{{ID: 1, Name: "Personal"}}, q)
 	layout := calendarLayoutFor("year")
-	days, hasEvents, hasAllDay := calendarDays(events, q, layout.visible(q.Date), byID, 2)
+	days, hasEvents, hasAllDay := calendarDays(events, q, layout.visible(q.Date, q.WeekStart), byID, 2)
 	if !hasEvents || !hasAllDay || len(days) != 366 {
 		t.Fatalf("year = %d days, events %t, all-day events %t", len(days), hasEvents, hasAllDay)
 	}
@@ -121,7 +121,7 @@ func TestCalendarMonthAndYearRespectCivilDates(t *testing.T) {
 func TestCalendarSelectionsAndTimeScalesAcrossDST(t *testing.T) {
 	q := calendarQueryFor(httptest.NewRequest(http.MethodGet, "/calendar?date=2026-03-29&view=day&timezone=Europe%2FZurich"+
 		"&secondary_timezone=Asia%2FKathmandu&density=15", nil), calendarDisplayPreferences{})
-	_, hours := calendarHours(calendarLayoutFor("day").visible(q.Date), q)
+	_, hours := calendarHours(calendarLayoutFor("day").visible(q.Date, q.WeekStart), q)
 	if got := hours[2].Secondary[0]; got != "" {
 		t.Errorf("secondary zone should have no converted time for the skipped hour, got %q", got)
 	}
@@ -176,6 +176,23 @@ func TestCalendarSelectionsAndTimeScalesAcrossDST(t *testing.T) {
 	start, end, err := calendarEditorTimes(calendarEditorFor(q, existing), q.displayLocation(), existing)
 	if err != nil || !start.Equal(eventStart) || !end.Equal(eventEnd) {
 		t.Errorf("editing during the repeated hour got %s through %s, error %v", start, end, err)
+	}
+}
+
+func TestCalendarSundayStartAndYearBoundaryNumbers(t *testing.T) {
+	q := calendarQueryFor(httptest.NewRequest(http.MethodGet, "/calendar?date=2021-01-03", nil),
+		calendarDisplayPreferences{WeekStart: "sunday", WeekNumbers: true})
+	visible := calendarWeekLayout.visible(q.Date, q.WeekStart)
+	var view calendarPageView
+	q.applyView(&view, calendarWeekLayout, visible)
+	if !visible.Start.Equal(q.Date) || view.WeekNumber != 1 || view.Weekdays[0] != "Sun" {
+		t.Fatalf("first Sunday week of the year = %v, %d, %v", visible, view.WeekNumber, view.Weekdays)
+	}
+	month := calendarLayoutFor("month")
+	days, _, _ := calendarDays(nil, q, month.visible(q.Date, q.WeekStart), nil, 0)
+	weeks := calendarMonthViews(days, q, month)[0].Weeks
+	if weeks[0][0].DateKey != "2020-12-27" || weeks[0][0].WeekNumber != 53 || weeks[1][0].WeekNumber != 1 {
+		t.Fatalf("January week numbers = %v, %v", weeks[0][0], weeks[1][0])
 	}
 }
 

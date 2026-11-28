@@ -50,6 +50,7 @@ func TestCalendarDisplayPreferencesRoundTrip(t *testing.T) {
 	}
 	form := url.Values{
 		"timezone": {"America/New_York"}, "secondary_timezone": {"Europe/Zurich", "America/Argentina/Buenos_Aires"}, "density": {"15"},
+		"week_start": {"sunday"}, "week_numbers": {"1"},
 	}
 	const displayPath = "/calendar/display" + query
 	if got := post(displayPath, form, session, false).Code; got != http.StatusForbidden {
@@ -88,6 +89,15 @@ func TestCalendarDisplayPreferencesRoundTrip(t *testing.T) {
 		saved.Header().Get("HX-Replace-Url") != "/calendar"+query || !strings.Contains(saved.Body.String(), "Display settings saved.") {
 		t.Fatalf("display save returned %d, %v", saved.Code, saved.Header())
 	}
+	density := url.Values{"density": {"10"}, auth.CSRFField: {csrf}}
+	if w := post(calendarDensityPath+query, density, otherSession, true); w.Code != http.StatusOK ||
+		!strings.Contains(w.Body.String(), `data-calendar-density="10"`) {
+		t.Fatalf("density gesture save returned %d, %v", w.Code, w.Header())
+	}
+	density.Set("density", "16")
+	if got := post(calendarDensityPath+query, density, otherSession, true).Code; got != http.StatusUnprocessableEntity {
+		t.Fatalf("invalid density gesture returned %d", got)
+	}
 	if q := s.calendarQueryFor(httptest.NewRequest(http.MethodGet, "/calendar?pinned=1", nil)); q.SecondaryZonesPinned {
 		t.Fatal("time zone scales should start unpinned")
 	}
@@ -119,13 +129,13 @@ func TestCalendarDisplayPreferencesRoundTrip(t *testing.T) {
 	assertPreferences := func(s *Server) {
 		t.Helper()
 		q := s.calendarQueryFor(httptest.NewRequest(http.MethodGet, "/calendar?date=2026-11-27&pinned=0", nil))
-		if q.TimeZone != "America/New_York" || q.Density != 15 || !q.SecondaryZonesPinned ||
+		if q.TimeZone != "America/New_York" || q.Density != 10 || !q.SecondaryZonesPinned || q.WeekStart != time.Sunday || !q.WeekNumbers ||
 			!slices.Equal(q.SecondaryZones, wantZones) || q.Layout != "day" || q.DisplayOverride {
 			t.Fatalf("plain calendar request loaded %+v", q)
 		}
 		layout := calendarLayoutFor(q.Layout)
 		var page calendarPageView
-		q.applyView(&page, layout, layout.visible(q.Date))
+		q.applyView(&page, layout, layout.visible(q.Date, q.WeekStart))
 		if page.TimeZone != "America/New_York" || page.PrimaryZoneLabel != "New York" ||
 			len(page.SecondaryZones) != 2 || page.SecondaryZones[0].ShortLabel != "Zurich" || page.SecondaryZones[1].ShortLabel != "Buenos Aires" {
 			t.Fatalf("timeline zones = %q (%q), %+v", page.PrimaryZoneLabel, page.TimeZone, page.SecondaryZones)

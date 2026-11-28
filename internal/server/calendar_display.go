@@ -16,6 +16,7 @@ import (
 const calendarDisplaySetting = "calendar_display"
 const calendarLayoutSetting = "calendar_preferred_layout"
 const calendarLayoutPath = "/calendar/display/layout"
+const calendarDensityPath = "/calendar/display/density"
 
 // Pinning is independent of edits to the display settings.
 const calendarZoneVisibilitySetting = "calendar_secondary_timezones_pinned"
@@ -26,20 +27,27 @@ type calendarDisplayPreferences struct {
 	TimeZone             string   `json:"timezone"`
 	SecondaryZones       []string `json:"secondary_timezones"`
 	Density              int      `json:"density"`
+	WeekStart            string   `json:"week_start,omitempty"`
+	WeekNumbers          bool     `json:"week_numbers,omitempty"`
 	SecondaryZonesPinned bool     `json:"-"`
 }
 
 func (s *Server) calendarQueryFor(r *http.Request) calendarQuery {
+	display := s.calendarDisplayPreferences()
+	pinned, _ := s.store.Setting(calendarZoneVisibilitySetting)
+	display.SecondaryZonesPinned = pinned == "1"
+	display.Layout, _ = s.store.Setting(calendarLayoutSetting)
+	return calendarQueryFor(r, display)
+}
+
+func (s *Server) calendarDisplayPreferences() calendarDisplayPreferences {
 	display := calendarDisplayPreferences{Density: calendarDefaultDensity}
 	if stored, ok := s.store.Setting(calendarDisplaySetting); ok {
 		if err := json.Unmarshal([]byte(stored), &display); err != nil {
 			display = calendarDisplayPreferences{Density: calendarDefaultDensity}
 		}
 	}
-	pinned, _ := s.store.Setting(calendarZoneVisibilitySetting)
-	display.SecondaryZonesPinned = pinned == "1"
-	display.Layout, _ = s.store.Setting(calendarLayoutSetting)
-	return calendarQueryFor(r, display)
+	return display
 }
 
 func (s *Server) handleCalendarLayout(w http.ResponseWriter, r *http.Request) {
@@ -68,6 +76,16 @@ func calendarDisplayFromValues(values url.Values, display calendarDisplayPrefere
 	}
 	if raw := strings.TrimSpace(values.Get("density")); raw != "" {
 		display.Density, _ = strconv.Atoi(raw)
+	}
+	return display
+}
+
+func calendarWeekPreferences(values url.Values, display calendarDisplayPreferences) calendarDisplayPreferences {
+	if values.Has("week_start") {
+		display.WeekStart = values.Get("week_start")
+	}
+	if values.Has("week_numbers") {
+		display.WeekNumbers = values.Get("week_numbers") == "1"
 	}
 	return display
 }
@@ -115,12 +133,18 @@ func (s *Server) handleCalendarDisplay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	updated := q
-	display := calendarDisplayFromValues(r.PostForm, calendarDisplayPreferences{})
-	if !updated.setDisplay(display) {
-		s.renderCalendarPage(w, r, q, nil, nil, false, http.StatusUnprocessableEntity, "Choose valid time zones and a supported time grid density.")
+	display := calendarWeekPreferences(r.PostForm, calendarDisplayFromValues(r.PostForm, calendarDisplayPreferences{
+		WeekStart: q.weekStartName(), WeekNumbers: q.WeekNumbers,
+	}))
+	if !updated.setDisplay(display) || display.WeekStart != "monday" && display.WeekStart != "sunday" {
+		s.renderCalendarPage(w, r, q, nil, nil, false, http.StatusUnprocessableEntity, "Choose valid time zones, a time grid density, and a first day of the week.")
 		return
 	}
-	encoded, err := json.Marshal(calendarDisplayPreferences{TimeZone: updated.TimeZone, SecondaryZones: updated.SecondaryZones, Density: updated.Density})
+	updated.setWeekPreferences(display)
+	encoded, err := json.Marshal(calendarDisplayPreferences{
+		TimeZone: updated.TimeZone, SecondaryZones: updated.SecondaryZones, Density: updated.Density,
+		WeekStart: updated.weekStartName(), WeekNumbers: updated.WeekNumbers,
+	})
 	if err == nil {
 		err = s.store.SetSetting(calendarDisplaySetting, string(encoded))
 	}
@@ -131,6 +155,30 @@ func (s *Server) handleCalendarDisplay(w http.ResponseWriter, r *http.Request) {
 	}
 	updated.DisplayOverride = false
 	s.finishCalendarPost(w, r, updated, "/calendar", "display-saved")
+}
+
+func (s *Server) handleCalendarDensity(w http.ResponseWriter, r *http.Request) {
+	q := s.calendarQueryFor(r)
+	density, err := strconv.Atoi(r.PostFormValue("density"))
+	if err != nil || validCalendarDensity(density) != density {
+		s.renderCalendarPage(w, r, q, nil, nil, false, http.StatusUnprocessableEntity, "Choose a supported time grid density.")
+		return
+	}
+	// Patch just density so a gesture cannot overwrite simultaneous edits to other preferences.
+	_, err = s.store.DB.ExecContext(r.Context(), `INSERT INTO app_settings (key, value) VALUES (?, json_object('density', ?))
+		ON CONFLICT(key) DO UPDATE SET value = json_patch(
+			CASE WHEN json_valid(app_settings.value) THEN app_settings.value ELSE '{}' END, excluded.value)`, calendarDisplaySetting, density)
+	if err != nil {
+		slog.Error("save calendar density", "err", err)
+		s.renderCalendarPage(w, r, q, nil, nil, false, http.StatusInternalServerError, "Couldn’t save calendar density. Try again.")
+		return
+	}
+	if calendarFragment(r) == calendarBodyTemplate {
+		q.Density = density
+		s.finishCalendarPost(w, r, q, "/calendar", "")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleCalendarZoneVisibility(w http.ResponseWriter, r *http.Request) {

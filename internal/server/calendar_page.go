@@ -22,6 +22,7 @@ func (s *Server) mountCalendarRoutes(r chi.Router) {
 	r.Get("/calendar/timezones", s.handleCalendarTimeZones)
 	r.Post("/calendar/display", s.handleCalendarDisplay)
 	r.Post(calendarLayoutPath, s.handleCalendarLayout)
+	r.Post(calendarDensityPath, s.handleCalendarDensity)
 	r.Post(calendarZoneVisibilityPath, s.handleCalendarZoneVisibility)
 	r.Get("/calendar/events/new", s.handleCalendarNew)
 	r.Post("/calendar/events", s.handleCalendarSave)
@@ -97,6 +98,7 @@ type calendarDayView struct {
 	Agenda, AllDay, Timed        []calendarCard
 	Preview                      []calendarCard
 	More, EventCount             int
+	WeekNumber                   int
 }
 
 type calendarIdentityView struct {
@@ -150,6 +152,8 @@ type calendarPageView struct {
 	Hours                                                       []string
 	HourRows                                                    []calendarHourView
 	WeekHeight, SlotMinutes, HourPixels, FirstHour, ColumnCount int
+	WeekNumber                                                  int
+	Weekdays                                                    []string
 	HasEvents, HasAllDay, CanCreate, MoreInvitations            bool
 	TimedGrid, MonthGrid, YearGrid, AgendaView                  bool
 	OverlayError, DisplayError                                  bool
@@ -242,14 +246,15 @@ func layoutCalendarDay(cards []calendarCard, firstHour, hourPixels int) {
 
 func (s *Server) renderCalendarPage(w http.ResponseWriter, r *http.Request, q calendarQuery, ev *calendar.Event, editor *calendarEditor, confirmRemove bool, status int, problem string) {
 	layout := calendarLayoutFor(q.Layout)
-	visible := layout.visible(q.Date)
+	visible := layout.visible(q.Date, q.WeekStart)
 	view := calendarPageView{Query: q, Editor: editor, Error: problem}
 	view.Display = calendarDisplayPreferences{
 		TimeZone: q.TimeZone, SecondaryZones: q.SecondaryZones, Density: q.Density,
 		SecondaryZonesPinned: q.SecondaryZonesPinned,
+		WeekStart:            q.weekStartName(), WeekNumbers: q.WeekNumbers,
 	}
 	if problem != "" && r.Method == http.MethodPost && r.URL.Path == "/calendar/display" {
-		view.Display = calendarDisplayFromValues(r.PostForm, view.Display)
+		view.Display = calendarWeekPreferences(r.PostForm, calendarDisplayFromValues(r.PostForm, view.Display))
 		view.Display.Density = validCalendarDensity(view.Display.Density)
 		view.Display.SecondaryZones = view.Display.SecondaryZones[:min(len(view.Display.SecondaryZones), calendarMaxSecondaryZones)]
 		view.DisplayError = true

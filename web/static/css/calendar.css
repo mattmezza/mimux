@@ -427,6 +427,10 @@
 .calendar-months { min-width: 35rem; min-height: 100%; }
 .calendar-months .calendar-month { display: grid; grid-template-rows: auto; grid-auto-rows: minmax(5.75rem, 1fr); min-height: inherit; }
 .calendar-month-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.calendar-numbered-weeks .calendar-month-week { grid-template-columns: 1.35rem repeat(7, minmax(0, 1fr)); }
+.calendar-month-week-number { padding-block: .35rem; color: var(--color-zinc-400); font-size: .6875rem; text-align: center; }
+.calendar-week-number { color: var(--color-zinc-400); font-size: .6875rem; font-weight: 500; white-space: nowrap; }
+.calendar-agenda-day .calendar-week-number { margin-inline-start: .625rem; }
 .calendar-month-days { min-height: 2rem; align-items: center; text-align: center; background: var(--color-zinc-950); color: var(--color-zinc-400); font-size: .75rem; }
 .calendar-month-day {
   position: relative;
