@@ -93,30 +93,33 @@ func calendarQueryFor(r *http.Request, display calendarDisplayPreferences) calen
 	return q
 }
 
-func validCalendarDensity(density int) int {
-	switch density {
-	case 5, 10, 15, 30, 60, 120:
-		return density
-	default:
-		return calendarDefaultDensity
-	}
+type calendarDensityOption struct {
+	Minutes, HourPixels int
+	Label               string
 }
 
-func calendarHourPixels(density int) int {
-	switch density {
-	case 5:
-		return 168
-	case 10:
-		return 108
-	case 15:
-		return 88
-	case 60:
-		return 56
-	case 120:
-		return 40
-	default:
-		return 64
+var defaultCalendarDensity = calendarDensityOption{calendarDefaultDensity, 64, "30 minutes"}
+
+var calendarDensityOptions = []calendarDensityOption{
+	{5, 168, "5 minutes"},
+	{10, 108, "10 minutes"},
+	{15, 88, "15 minutes"},
+	defaultCalendarDensity,
+	{60, 56, "1 hour"},
+	{120, 40, "2 hours"},
+}
+
+func calendarDensity(density int) calendarDensityOption {
+	for _, option := range calendarDensityOptions {
+		if option.Minutes == density {
+			return option
+		}
 	}
+	return defaultCalendarDensity
+}
+
+func validCalendarDensity(density int) int {
+	return calendarDensity(density).Minutes
 }
 
 func (q calendarQuery) displayLocation() *time.Location {
@@ -367,6 +370,7 @@ func (q calendarQuery) applyView(view *calendarPageView, layout calendarLayout, 
 	}
 	view.BackURL = q.path("/calendar")
 	view.DisplayURL = q.path("/calendar/display")
+	view.DensityURL = q.path(calendarDensityPath)
 	view.LayoutURL = q.path(calendarLayoutPath)
 	view.ZoneVisibilityURL = calendarZoneVisibilityPath
 	view.TodayURL = q.forDate(time.Now().In(loc)).path("/calendar")
@@ -378,7 +382,9 @@ func (q calendarQuery) applyView(view *calendarPageView, layout calendarLayout, 
 	view.NewURL = q.path("/calendar/events/new")
 	view.TimedGrid, view.MonthGrid, view.YearGrid, view.AgendaView = layout.Timed, layout.ID == "month", layout.ID == "year", layout.ID == "agenda"
 	view.ColumnCount = layout.Days
-	view.SlotMinutes, view.HourPixels = validCalendarDensity(q.Density), calendarHourPixels(q.Density)
+	density := calendarDensity(q.Density)
+	view.SlotMinutes, view.HourPixels = density.Minutes, density.HourPixels
+	view.DensityOptions = calendarDensityOptions
 	view.EmptyMessage = "No events in this range."
 	if layout.ID == "week" {
 		view.EmptyMessage = "No events this week."

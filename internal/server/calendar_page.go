@@ -132,31 +132,32 @@ type calendarPendingCard struct {
 }
 
 type calendarPageView struct {
-	Query                                                       calendarQuery
-	Display                                                     calendarDisplayPreferences
-	Days                                                        []calendarDayView
-	Months                                                      []calendarMonthView
-	ViewOptions                                                 []calendarViewOption
-	Sources                                                     []calendarSourceView
-	SecondaryZones                                              []calendarZoneChoice
-	Identities                                                  []calendarIdentityView
-	Invitations                                                 []calendarPendingCard
-	Event                                                       *calendarDetail
-	Editor                                                      *calendarEditor
-	Title, CompactTitle, TimeZone, Error, Notice, EmptyMessage  string
-	BackURL, TodayURL, PreviousURL, NextURL, WeekURL, AgendaURL string
-	PreviousLabel, NextLabel, NewURL                            string
-	DisplayURL, LayoutURL, ZoneVisibilityURL, PrimaryZoneLabel  string
-	ClockZone                                                   string
-	ClockOffset                                                 int
-	Hours                                                       []string
-	HourRows                                                    []calendarHourView
-	WeekHeight, SlotMinutes, HourPixels, FirstHour, ColumnCount int
-	WeekNumber                                                  int
-	Weekdays                                                    []string
-	HasEvents, HasAllDay, CanCreate, MoreInvitations            bool
-	TimedGrid, MonthGrid, YearGrid, AgendaView                  bool
-	OverlayError, DisplayError                                  bool
+	Query                                                                  calendarQuery
+	Display                                                                calendarDisplayPreferences
+	Days                                                                   []calendarDayView
+	Months                                                                 []calendarMonthView
+	ViewOptions                                                            []calendarViewOption
+	Sources                                                                []calendarSourceView
+	SecondaryZones                                                         []calendarZoneChoice
+	Identities                                                             []calendarIdentityView
+	Invitations                                                            []calendarPendingCard
+	Event                                                                  *calendarDetail
+	Editor                                                                 *calendarEditor
+	Title, CompactTitle, TimeZone, Error, Notice, EmptyMessage             string
+	BackURL, TodayURL, PreviousURL, NextURL, WeekURL, AgendaURL            string
+	PreviousLabel, NextLabel, NewURL                                       string
+	DisplayURL, DensityURL, LayoutURL, ZoneVisibilityURL, PrimaryZoneLabel string
+	DensityOptions                                                         []calendarDensityOption
+	ClockZone                                                              string
+	ClockOffset                                                            int
+	Hours                                                                  []string
+	HourRows                                                               []calendarHourView
+	WeekHeight, SlotMinutes, HourPixels, ColumnCount                       int
+	WeekNumber                                                             int
+	Weekdays                                                               []string
+	HasEvents, HasAllDay, CanCreate, MoreInvitations                       bool
+	TimedGrid, MonthGrid, YearGrid, AgendaView                             bool
+	OverlayError, DisplayError                                             bool
 }
 
 func calendarStatus(event calendar.Event) string {
@@ -212,7 +213,7 @@ func calendarSources(cals []calendar.Calendar, q calendarQuery) (views []calenda
 
 // Lay out each group of overlapping events independently. Adjacent events can
 // use the same column, and a busy morning never narrows the afternoon.
-func layoutCalendarDay(cards []calendarCard, firstHour, hourPixels int) {
+func layoutCalendarDay(cards []calendarCard) {
 	for first := 0; first < len(cards); {
 		lanes := []int{cards[first].DayEnd}
 		cardLanes := []int{0}
@@ -235,10 +236,10 @@ func layoutCalendarDay(cards []calendarCard, firstHour, hourPixels int) {
 		width := 100.0 / float64(len(lanes))
 		for i, lane := range cardLanes {
 			card := &cards[first+i]
-			top := float64((card.DayStart-firstHour*60)*hourPixels) / 60
-			height := float64((card.DayEnd-card.DayStart)*hourPixels) / 60
+			top := float64(card.DayStart) * 100 / (24 * 60)
+			height := float64(card.DayEnd-card.DayStart) * 100 / (24 * 60)
 			// All interpolated values are calculated numbers, never CSS from an event.
-			card.Style = template.CSS(fmt.Sprintf("--event-top:%.2fpx;--event-height:%.2fpx;--event-left:%.3f%%;--event-width:%.3f%%", top, height, float64(lane)*width, width)) //nolint:gosec
+			card.Style = template.CSS(fmt.Sprintf("--event-top:%.4f%%;--event-height:%.4f%%;--event-left:%.3f%%;--event-width:%.3f%%", top, height, float64(lane)*width, width)) //nolint:gosec
 		}
 		first = next
 	}
@@ -346,7 +347,7 @@ func (s *Server) renderCalendarPage(w http.ResponseWriter, r *http.Request, q ca
 			view.Hours, view.HourRows = calendarHours(visible, q)
 			view.WeekHeight = len(view.Hours) * view.HourPixels
 			for i := range view.Days {
-				layoutCalendarDay(view.Days[i].Timed, view.FirstHour, view.HourPixels)
+				layoutCalendarDay(view.Days[i].Timed)
 			}
 		}
 	}

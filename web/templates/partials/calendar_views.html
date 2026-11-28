@@ -1,9 +1,9 @@
 {{define "calendar_timeline"}}
 {{$p := .Calendar}}
 <div class="calendar-scroll" data-calendar-scroll data-calendar-columns="{{$p.ColumnCount}}">
-  <div class="calendar-timeline" style="--calendar-columns:{{$p.ColumnCount}};--calendar-secondary-count:{{len $p.SecondaryZones}};--calendar-grid-height:{{$p.WeekHeight}}px;--calendar-hour-height:{{$p.HourPixels}}px"
+  <div class="calendar-timeline" style="--calendar-columns:{{$p.ColumnCount}};--calendar-secondary-count:{{len $p.SecondaryZones}};--calendar-grid-height:{{$p.WeekHeight}}px;--calendar-hour-height:{{$p.HourPixels}}px;--calendar-slot-minutes:{{$p.SlotMinutes}}"
     {{if $p.Display.SecondaryZonesPinned}}data-calendar-zones-pinned{{end}}
-    data-calendar-timeline data-calendar-density="{{$p.SlotMinutes}}" data-calendar-first-hour="{{$p.FirstHour}}"
+    data-calendar-timeline data-calendar-density="{{$p.SlotMinutes}}"
     data-calendar-clock-zone="{{$p.ClockZone}}" data-calendar-clock-offset="{{$p.ClockOffset}}">
     <div class="calendar-timeline-header">
       <div class="calendar-timeline-row calendar-week-head">
@@ -48,7 +48,7 @@
       </div>
       {{range $p.Days}}
       <div class="calendar-time-column" aria-label="{{.Label}}" data-calendar-slot="time" data-calendar-slot-date="{{.DateKey}}"
-        {{if $p.CanCreate}}data-calendar-new="{{.NewURL}}"{{end}} style="--calendar-slot-minutes:{{$p.SlotMinutes}}">
+        {{if $p.CanCreate}}data-calendar-new="{{.NewURL}}"{{end}}>
         {{range .Timed}}{{template "calendar_card" (dict "Card" . "Kind" "time")}}{{end}}
       </div>
       {{end}}
@@ -137,7 +137,7 @@
   {{range $p.Days}}
     {{if .Agenda}}
     <section class="calendar-agenda-group">
-      <h2 class="calendar-agenda-day">{{if .Today}}Today · {{end}}<span class="calendar-desktop-only">{{.Label}}</span><span class="calendar-mobile-only">{{.CompactLabel}}</span>{{if $p.Display.WeekNumbers}}<span class="calendar-week-number" title="Week {{.WeekNumber}}" aria-label="Week {{.WeekNumber}}">W{{.WeekNumber}}</span>{{end}}</h2>
+      <h2 class="calendar-agenda-day" {{if .Today}}data-calendar-agenda-today{{end}}>{{if .Today}}Today · {{end}}<span class="calendar-desktop-only">{{.Label}}</span><span class="calendar-mobile-only">{{.CompactLabel}}</span>{{if $p.Display.WeekNumbers}}<span class="calendar-week-number" title="Week {{.WeekNumber}}" aria-label="Week {{.WeekNumber}}">W{{.WeekNumber}}</span>{{end}}</h2>
       <ul>
         {{range .Agenda}}
         <li class="calendar-agenda-item" data-calendar-color="{{.Color}}">

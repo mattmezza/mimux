@@ -55,13 +55,14 @@
     form.querySelector("[data-calendar-end-label]").textContent = allDay ? "Last day" : "End date";
   }
 
-  function captureScroll() {
+  function captureScroll(navigation) {
     const body = getBody();
     const area = body?.querySelector("[data-calendar-scroll]");
     if (area) lastScroll = {
       date: body.dataset.calendarDate, view: body.dataset.calendarView,
       top: area.scrollTop, left: area.scrollLeft, density: body.querySelector("[data-calendar-density]")?.dataset.calendarDensity,
       rowHeight: body.querySelector(".calendar-hour")?.getBoundingClientRect().height,
+      ...navigation,
     };
   }
 
@@ -74,7 +75,8 @@
     const sameRange = lastScroll?.date === body.dataset.calendarDate && lastScroll?.view === body.dataset.calendarView;
     const timeline = area.querySelector("[data-calendar-timeline]");
     const height = timeline?.querySelector(".calendar-hour")?.getBoundingClientRect().height;
-    if (sameRange) {
+    const today = lastScroll?.today;
+    if (sameRange && !today && !lastScroll.edge) {
       if (lastScroll.rowHeight && height && lastScroll.density !== timeline.dataset.calendarDensity) {
         area.scrollTop = lastScroll.top / lastScroll.rowHeight * height;
       } else {
@@ -83,16 +85,24 @@
       area.scrollLeft = lastScroll.left;
       return;
     }
-    if (!timeline) return;
+    if (!timeline) {
+      if (today) {
+        const current = area.querySelector(".calendar-month-day:not(.calendar-outside-month) [aria-current=date], [data-calendar-agenda-today]");
+        if (current) current.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+      return;
+    }
     const now = root.querySelector(".calendar-now");
     const focusedOnToday = now?.parentElement.dataset.calendarSlotDate === body.dataset.calendarDate;
     const hour = focusedOnToday ? Math.max(0, Number(now.dataset.calendarMinute) / 60 - 1) : 8;
     area.scrollTop = (height || 0) * hour;
     if (!desktop.matches) {
       const headings = [...timeline.querySelectorAll("[data-calendar-day-heading]")];
-      const day = headings.find(heading => heading.dataset.calendarDayHeading === body.dataset.calendarDate);
+      const day = lastScroll?.edge === "calendar-next" ? headings[0]
+        : lastScroll?.edge === "calendar-previous" ? headings.at(-1)
+        : headings.find(heading => heading.dataset.calendarDayHeading === body.dataset.calendarDate);
       const gutter = timeline.querySelector(".calendar-corner");
-      if (day && gutter) area.scrollLeft = day.offsetLeft - gutter.offsetWidth;
+      if (day && gutter) area.scrollLeft += day.getBoundingClientRect().left - area.getBoundingClientRect().left - gutter.offsetWidth;
     }
   }
 
@@ -297,7 +307,11 @@
     const buttons = form ? [...form.querySelectorAll("button[type=submit]:enabled")] : [];
     const pin = form?.matches("[data-calendar-zone-pin]") ? form : null;
     const editorFields = form?.querySelector(".calendar-editor-fields");
-    const state = { indicator, busy, buttons, mutation, pin, sourceForm, editorFields };
+    const navigation = {
+      today: info.elt?.hasAttribute("data-calendar-today"),
+      edge: info.elt?.hasAttribute("data-calendar-edge-navigation") ? info.elt.id : null,
+    };
+    const state = { indicator, busy, buttons, mutation, pin, sourceForm, editorFields, navigation };
     if (pin) {
       pin.closest("[data-calendar-timeline]").dataset.calendarZonesPending = pin.elements.pinned.value;
       syncZoneVisibility();
@@ -321,7 +335,7 @@
       info.isError = false;
     }
     if (info.target.id === "calendar-body" && info.shouldSwap) {
-      captureScroll();
+      captureScroll(requests.get(info.xhr)?.navigation);
       root.querySelector("[data-calendar-command] dialog[open]")?.close();
     }
   });

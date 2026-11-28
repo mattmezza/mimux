@@ -56,6 +56,7 @@
     stopDrag();
     updateClock();
   });
+  root.addEventListener("calendar:gesturestart", stopDrag);
   setInterval(updateClock, 15000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) updateClock(); });
 
