@@ -443,7 +443,25 @@ body.mimux-syncing #list-syncing { display: flex; }
   grid-column: 2;
   grid-row: 1;
   align-self: stretch;
+  display: flex;
+  min-width: 0;
 }
+
+.workspace-link {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  gap: .375rem;
+  padding-inline: .75rem;
+  white-space: nowrap;
+  font-size: .875rem;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.workspace-link[aria-current="page"] { box-shadow: inset 0 -2px var(--color-indigo-400); }
+.workspace-link:focus-visible { outline-offset: -3px; }
 
 .workspace-header-actions {
   grid-column: 3;
@@ -550,16 +568,15 @@ textarea[data-autogrow] {
   input, select, textarea { font-size: 16px; }
 
   .workspace-header {
-    padding-inline: max(.25rem, env(safe-area-inset-left), env(safe-area-inset-right));
+    grid-template-columns: 2.5rem minmax(0, 1fr);
+    padding-inline: max(.25rem, env(safe-area-inset-left)) env(safe-area-inset-right);
   }
 
+  .workspace-header > .workspace-links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
   .workspace-header .workspace-link {
-    justify-content: center;
-    height: 100%;
-    min-height: 0;
     gap: .25rem;
-    padding-inline: .5rem;
-    font-size: .875rem;
+    padding-inline: .125rem;
   }
 
   .workspace-header .workspace-link svg { width: 1em; height: 1em; }
@@ -659,10 +676,6 @@ textarea[data-autogrow] {
   .empty-state {
     padding-bottom: 15vh;
   }
-}
-
-@media (max-width: 360px) {
-  .workspace-header .workspace-link { padding-inline: .3125rem; }
 }
 
 /* Pull-to-refresh indicator (mobile, see app.js): a round chip that fades and
@@ -799,6 +812,9 @@ textarea[data-autogrow] {
 .compose-tool:focus-visible,
 .compose-tool:focus { outline: none; border-color: var(--color-indigo-500, #6366f1); }
 select.compose-tool { padding-right: 0.5rem; }
+@media (max-width: 767px) {
+  .compose-ai-tool { width: 2.5rem; justify-content: center; padding-inline: 0; }
+}
 
 /* Inline-editable attachment filename. field-sizing shrink-wraps the input to
    its text natively; the size="" attribute on the element is the fallback for

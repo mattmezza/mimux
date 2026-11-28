@@ -205,6 +205,8 @@ textarea.contacts-field[data-autogrow] {
   min-width: 0;
 }
 
+.no-clipboard .contacts-copy { display: none; }
+
 .contacts-progress,
 .contacts-request-error:empty {
   display: none;

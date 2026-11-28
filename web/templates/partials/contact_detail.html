@@ -4,7 +4,7 @@
     {{template "contacts_back_icon" .}}Contacts
   </a>
   <div class="ml-auto flex flex-wrap items-center gap-1">
-    <a href="{{.ExportURL}}" download hx-boost="false" hx-push-url="false" class="inline-flex min-h-11 items-center rounded-md px-2 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 md:min-h-9">Export vCard</a>
+    <a href="{{.ExportURL}}" download hx-boost="false" hx-push-url="false" class="inline-flex min-h-11 items-center rounded-md px-2 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 md:min-h-9">Export<span class="hidden md:inline">&nbsp;vCard</span></a>
     {{if .ContactBook.Writable}}
     <a href="{{.EditURL}}" data-contacts-pending="Opening editor…" class="inline-flex min-h-11 items-center rounded-md px-2 font-medium text-indigo-300 hover:bg-zinc-800 md:min-h-9">Edit</a>
     <a href="{{.DeleteURL}}" class="inline-flex min-h-11 items-center rounded-md px-2 text-zinc-400 hover:bg-zinc-800 hover:text-red-400 md:min-h-9">Delete</a>
@@ -30,8 +30,11 @@
       <dt>Email</dt>
       <dd><ul>
         {{range .}}
-        <li><a class="inline-flex min-h-11 items-center break-all text-indigo-300 hover:text-indigo-200" href="mailto:{{.}}" hx-boost="false" hx-push-url="false"
-          {{if $allowCompose}}hx-get="/compose?mailto={{urlquery (print "mailto:" .)}}" hx-target="#compose-root" hx-swap="innerHTML" hx-sync="this:drop"{{end}}>{{.}}</a></li>
+        <li class="flex items-center gap-1">
+          <a class="inline-flex min-h-11 min-w-0 items-center break-all text-indigo-300 hover:text-indigo-200" href="mailto:{{.}}" hx-boost="false" hx-push-url="false"
+            {{if $allowCompose}}hx-get="/compose?mailto={{urlquery (print "mailto:" .)}}" hx-target="#compose-root" hx-swap="innerHTML" hx-sync="this:drop"{{end}}>{{.}}</a>
+          {{template "contacts_copy" (dict "Value" . "Label" "email address")}}
+        </li>
         {{end}}
       </ul></dd>
     </div>
@@ -39,7 +42,12 @@
     {{with .Phones}}
     <div class="contacts-property">
       <dt>Phone</dt>
-      <dd><ul>{{range .}}<li><a href="tel:{{.}}" hx-boost="false" hx-push-url="false" class="inline-flex min-h-11 items-center break-all text-indigo-300 hover:text-indigo-200">{{.}}</a></li>{{end}}</ul></dd>
+      <dd><ul>{{range .}}
+        <li class="flex items-center gap-1">
+          <a href="tel:{{.}}" hx-boost="false" hx-push-url="false" class="inline-flex min-h-11 min-w-0 items-center break-all text-indigo-300 hover:text-indigo-200">{{.}}</a>
+          {{template "contacts_copy" (dict "Value" . "Label" "phone number")}}
+        </li>
+      {{end}}</ul></dd>
     </div>
     {{end}}
     {{with .GivenName}}{{template "contacts_detail_field" (dict "Label" "First name" "Value" .)}}{{end}}
@@ -52,6 +60,14 @@
   </dl>
   {{end}}
 </article>
+{{end}}
+
+{{define "contacts_copy"}}
+<button type="button" data-copy-addr="{{.Value}}" data-copy-label="{{.Label}}"
+  aria-label="Copy {{.Label}} {{.Value}}" title="Copy {{.Label}}"
+  class="contacts-copy grid size-11 shrink-0 place-items-center rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 md:size-8">
+  {{template "ui_icon" (dict "Name" "document-duplicate" "Class" "size-4")}}
+</button>
 {{end}}
 
 {{define "contacts_detail_field"}}

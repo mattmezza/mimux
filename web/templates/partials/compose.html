@@ -135,6 +135,11 @@
             <option value="markdown" {{if eq .Mode "markdown"}}selected{{end}}>Markdown</option>
             <option value="html" {{if eq .Mode "html"}}selected{{end}}>Rich text</option>
           </select>
+          <button type="button" @click="toggle()" :aria-expanded="open" title="Draft with AI" aria-label="Draft with AI"
+            class="compose-tool compose-ai-tool" :class="open && 'ring-1 ring-indigo-500/50'">
+            {{template "ui_icon" (dict "Name" "sparkles" "Class" "w-4 h-4 text-indigo-400")}}
+            <span class="hidden md:inline">Draft with AI</span>
+          </button>
           {{/* Template picker: each option carries its body, and picking one drops
                it above whatever's already written (same insertion path as an AI
                draft), then resets to the placeholder. Hidden when none exist. */}}
@@ -146,11 +151,6 @@
             {{range .Templates}}<option value="{{.Body}}">{{.Name}}</option>{{end}}
           </select>
           {{end}}
-          <button type="button" @click="toggle()" :aria-expanded="open" title="Draft with AI"
-            class="compose-tool" :class="open && 'ring-1 ring-indigo-500/50'">
-            {{template "ui_icon" (dict "Name" "sparkles" "Class" "w-4 h-4 text-indigo-400")}}
-            <span>Draft with AI</span>
-          </button>
           {{/* Include/skip the linked signature for this compose. Shown by app.js
                only when the current From identity has an applicable signature. */}}
           <label id="compose-sig-toggle-wrap" hidden class="inline-flex items-center gap-1.5 text-xs text-zinc-400 cursor-pointer">
@@ -482,13 +482,13 @@
       </div>
       <textarea name="body" placeholder="Write your message… (Markdown supported)" rows="12" data-md-write
         hx-on:keydown="if(event.ctrlKey&&event.key==='Enter'){event.preventDefault();submitCompose()}"
-        class="w-full flex-1 min-h-[16rem] font-mono text-[13px] leading-relaxed rounded-b-md rounded-tr-md border border-zinc-800 focus:border-indigo-500 px-3 py-2 bg-zinc-950 text-zinc-100 placeholder-zinc-500 focus:outline-none transition-colors duration-150">{{.Body}}</textarea>
+        class="workspace-field w-full flex-1 min-h-[16rem] font-mono text-[13px] leading-relaxed rounded-tl-none px-3 py-2">{{.Body}}</textarea>
       <div id="md-preview" data-md-preview class="hidden compose-wysiwyg flex-1 min-h-[16rem] rounded-b-md rounded-tr-md border border-zinc-800 px-3 py-2 overflow-y-auto"></div>
 
       {{else}}
       <textarea name="body" placeholder="Write your message…" rows="12"
         hx-on:keydown="if(event.ctrlKey&&event.key==='Enter'){event.preventDefault();submitCompose()}"
-        class="w-full flex-1 min-h-[16rem] font-mono text-[13px] leading-relaxed rounded-md bg-zinc-950 border border-zinc-800 focus:border-indigo-500 px-3 py-2 text-zinc-100 placeholder-zinc-500 focus:outline-none transition-colors duration-150">{{.Body}}</textarea>
+        class="workspace-field w-full flex-1 min-h-[16rem] font-mono text-[13px] leading-relaxed px-3 py-2">{{.Body}}</textarea>
       {{end}}
 {{end}}
 {{define "compose_send_progress"}}<span data-compose-send-progress hidden role="status">{{template "ui_icon" (dict "Name" "loader" "Class" "inline-block w-3.5 h-3.5 animate-spin mr-1")}}Sending…</span>{{end}}
