@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/mattmezza/mimux/internal/calendar"
+	"github.com/mattmezza/mimux/internal/mail"
 	"github.com/mattmezza/mimux/internal/store"
 )
 
@@ -138,5 +139,17 @@ func TestMailInvitationPreviewAndActivity(t *testing.T) {
 		out.Subject != "Fwd: Planning invitation" || !strings.HasPrefix(out.Body, "For your calendar.\n\nForwarded invitation: Planning session") ||
 		len(out.Attachments) != 1 || out.Attachments[0].Filename != "invitation.ics" || string(out.Attachments[0].Data) != ics {
 		t.Fatalf("unexpected queued forward: %+v", out)
+	}
+	account, _ := s.accountByName(out.Account)
+	raw, _, err := mail.BuildMessage(account, mail.ComposeInput{
+		To: mail.SplitAddrList(out.To), Subject: out.Subject, Body: out.Body, Mode: out.Mode, From: out.From,
+		Attachments: []mail.OutAttachment{{Filename: out.Attachments[0].Filename, ContentType: out.Attachments[0].ContentType, Data: out.Attachments[0].Data}},
+	}, time.Now())
+	if err != nil || !bytes.Contains(raw, []byte("Content-Type: text/calendar\r\n")) {
+		t.Fatalf("forward MIME calendar part missing: %v, %s", err, raw)
+	}
+	parsed := mail.ParseCalendar(raw)
+	if parsed == nil || len(parsed.Events) != 1 || parsed.Events[0].UID != "mail-invite-test" {
+		t.Fatalf("forward calendar payload is no longer readable: %+v", parsed)
 	}
 }

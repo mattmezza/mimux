@@ -100,7 +100,7 @@ func (s *Server) queueInviteForward(r *http.Request, msg *store.Message, view in
 		Subject: mail.PrefixSubject("forward", subject), Body: body, Mode: "plain",
 		// Send the source as an importable calendar attachment. Preserve its
 		// organizer and attendees without issuing a new scheduling request.
-		Attachments: []store.OutAttachment{{Filename: "invitation.ics", ContentType: "text/calendar; charset=UTF-8", Data: data}},
+		Attachments: []store.OutAttachment{{Filename: "invitation.ics", ContentType: "text/calendar", Data: data}},
 		SendAt:      time.Now().Add(time.Duration(s.store.GetPrefs().UndoSendDelay) * time.Second).UTC(),
 	}
 	if err := s.store.EnqueueOutbox(queued); err != nil {
