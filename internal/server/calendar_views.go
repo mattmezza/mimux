@@ -19,16 +19,17 @@ const calendarDefaultDensity = 30
 const calendarMaxSecondaryZones = 3
 
 type calendarQuery struct {
-	Date            time.Time // UTC midnight represents the selected civil date.
-	Layout          string
-	TimeZone        string
-	SecondaryZones  []string
-	Density         int
-	Sources         []int64
-	Filtered        bool
-	DisplayOverride bool
-	Occurrence      string
-	location        *time.Location
+	Date                 time.Time // UTC midnight represents the selected civil date.
+	Layout               string
+	TimeZone             string
+	SecondaryZones       []string
+	SecondaryZonesPinned bool
+	Density              int
+	Sources              []int64
+	Filtered             bool
+	DisplayOverride      bool
+	Occurrence           string
+	location             *time.Location
 }
 
 type calendarLayout struct {
@@ -42,9 +43,9 @@ var calendarWeekLayout = calendarLayout{ID: "week", Label: "Week", Span: "week",
 var calendarLayouts = []calendarLayout{
 	{ID: "day", Label: "Day", Span: "day", Days: 1, Timed: true},
 	{ID: "3-day", Label: "3 days", Span: "3 days", Days: 3, Timed: true},
+	{ID: "weekend", Label: "Weekend", Span: "weekend", Days: 2, Timed: true},
 	{ID: "workweek", Label: "Workweek", Span: "workweek", Days: 5, Timed: true},
 	calendarWeekLayout,
-	{ID: "weekend", Label: "Weekend", Span: "weekend", Days: 2, Timed: true},
 	{ID: "month", Label: "Month", Span: "month", Months: 1},
 	{ID: "year", Label: "Year", Span: "year", Months: 12},
 	{ID: "agenda", Label: "Agenda", Span: "30 days", Days: 30},
@@ -63,7 +64,8 @@ func calendarQueryFor(r *http.Request, display calendarDisplayPreferences) calen
 	values := r.URL.Query()
 	q := calendarQuery{
 		Layout: calendarLayoutFor(values.Get("view")).ID, Filtered: values.Get("filter") == "1",
-		DisplayOverride: values.Has("timezone") || values.Has("secondary_timezone") || values.Has("density"),
+		DisplayOverride:      values.Has("timezone") || values.Has("secondary_timezone") || values.Has("density"),
+		SecondaryZonesPinned: display.SecondaryZonesPinned,
 	}
 	q.setDisplay(calendarDisplayFromValues(values, display))
 	date, ok := parseCalendarDate(values.Get("date"))
@@ -227,27 +229,31 @@ func (layout calendarLayout) advance(date time.Time, direction int) time.Time {
 	return date.AddDate(0, 0, step*direction)
 }
 
-func (layout calendarLayout) title(date time.Time, visible calendarRange) string {
+func (layout calendarLayout) title(date time.Time, visible calendarRange, compact bool) string {
+	month, weekday := "January", "Monday"
+	if compact {
+		month, weekday = "Jan", "Mon"
+	}
 	switch layout.ID {
 	case "year":
 		return date.Format("2006")
 	case "month":
-		return date.Format("January 2006")
+		return date.Format(month + " 2006")
 	case "day":
-		return date.Format("Monday, 2 January 2006")
+		return date.Format(weekday + ", 2 " + month + " 2006")
 	default:
-		return calendarRangeTitle(visible.Start, visible.End.AddDate(0, 0, -1))
+		return calendarRangeTitle(visible.Start, visible.End.AddDate(0, 0, -1), month)
 	}
 }
 
-func calendarRangeTitle(start, end time.Time) string {
+func calendarRangeTitle(start, end time.Time, month string) string {
 	switch {
 	case start.Year() != end.Year():
 		return start.Format("2 Jan 2006") + " – " + end.Format("2 Jan 2006")
 	case start.Month() != end.Month():
 		return start.Format("2 Jan") + " – " + end.Format("2 Jan 2006")
 	default:
-		return start.Format("2") + "–" + end.Format("2 January 2006")
+		return start.Format("2") + "–" + end.Format("2 "+month+" 2006")
 	}
 }
 
@@ -257,9 +263,9 @@ type calendarViewOption struct {
 }
 
 type calendarMonthView struct {
-	Date       time.Time
-	Title, URL string
-	Weeks      [][]calendarDayView
+	Date                     time.Time
+	Title, CompactTitle, URL string
+	Weeks                    [][]calendarDayView
 }
 
 type calendarHourView struct {
@@ -302,7 +308,8 @@ func calendarHours(visible calendarRange, q calendarQuery) (hours []string, rows
 
 func (q calendarQuery) applyView(view *calendarPageView, layout calendarLayout, visible calendarRange) {
 	loc := q.displayLocation()
-	view.Title = layout.title(q.Date, visible)
+	view.Title = layout.title(q.Date, visible, false)
+	view.CompactTitle = layout.title(q.Date, visible, true)
 	view.TimeZone = loc.String()
 	view.PrimaryZoneLabel = calendarZoneShortLabel(view.TimeZone)
 	if loc == time.Local {
@@ -314,6 +321,7 @@ func (q calendarQuery) applyView(view *calendarPageView, layout calendarLayout, 
 	}
 	view.BackURL = q.path("/calendar")
 	view.DisplayURL = q.path("/calendar/display")
+	view.ZoneVisibilityURL = calendarZoneVisibilityPath
 	view.TodayURL = q.forDate(time.Now().In(loc)).path("/calendar")
 	view.PreviousURL = q.forDate(layout.advance(q.Date, -1)).path("/calendar")
 	view.NextURL = q.forDate(layout.advance(q.Date, 1)).path("/calendar")
@@ -403,7 +411,8 @@ func calendarDayViewFor(q calendarQuery, day, today time.Time) calendarDayView {
 	key := day.Format(calendarDateLayout)
 	return calendarDayView{
 		Date: day, DateKey: key, Label: day.Format("Monday, 2 January"),
-		Today: day.Equal(today), DayURL: q.forDate(day).forLayout("day").path("/calendar"),
+		CompactLabel: day.Format("Mon, 2 Jan"),
+		Today:        day.Equal(today), DayURL: q.forDate(day).forLayout("day").path("/calendar"),
 		NewURL: q.path("/calendar/events/new", "start_date", key, "end_date", key, "all_day", "1"),
 	}
 }
@@ -440,7 +449,10 @@ func calendarMonthViews(days []calendarDayView, q calendarQuery, layout calendar
 	}
 	months := make([]calendarMonthView, 0, count)
 	for i := 0; i < count; i++ {
-		view := calendarMonthView{Date: month, Title: month.Format("January"), URL: q.forDate(month).forLayout("month").path("/calendar")}
+		view := calendarMonthView{
+			Date: month, Title: month.Format("January"), CompactTitle: month.Format("Jan"),
+			URL: q.forDate(month).forLayout("month").path("/calendar"),
+		}
 		last := month.AddDate(0, 1, -1)
 		for week := calendarWeek(month); !week.After(last); week = week.AddDate(0, 0, 7) {
 			days := make([]calendarDayView, 0, 7)

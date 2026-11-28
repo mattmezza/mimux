@@ -16,16 +16,16 @@ import (
 
 func TestCalendarViewRangesAndNavigation(t *testing.T) {
 	tests := []struct {
-		layout, start, end, next, previous string
+		layout, start, end, next, previous, compactTitle string
 	}{
-		{"day", "2026-11-27", "2026-11-28", "2026-11-28", "2026-11-26"},
-		{"3-day", "2026-11-27", "2026-11-30", "2026-11-30", "2026-11-24"},
-		{"workweek", "2026-11-23", "2026-11-28", "2026-12-04", "2026-11-20"},
-		{"week", "2026-11-23", "2026-11-30", "2026-12-04", "2026-11-20"},
-		{"weekend", "2026-11-28", "2026-11-30", "2026-12-04", "2026-11-20"},
-		{"month", "2026-10-26", "2026-12-07", "2026-12-27", "2026-10-27"},
-		{"year", "2026-01-01", "2027-01-01", "2027-11-27", "2025-11-27"},
-		{"agenda", "2026-11-27", "2026-12-27", "2026-12-27", "2026-10-28"},
+		{"day", "2026-11-27", "2026-11-28", "2026-11-28", "2026-11-26", "Fri, 27 Nov 2026"},
+		{"3-day", "2026-11-27", "2026-11-30", "2026-11-30", "2026-11-24", "27–29 Nov 2026"},
+		{"workweek", "2026-11-23", "2026-11-28", "2026-12-04", "2026-11-20", "23–27 Nov 2026"},
+		{"week", "2026-11-23", "2026-11-30", "2026-12-04", "2026-11-20", "23–29 Nov 2026"},
+		{"weekend", "2026-11-28", "2026-11-30", "2026-12-04", "2026-11-20", "28–29 Nov 2026"},
+		{"month", "2026-10-26", "2026-12-07", "2026-12-27", "2026-10-27", "Nov 2026"},
+		{"year", "2026-01-01", "2027-01-01", "2027-11-27", "2025-11-27", "2026"},
+		{"agenda", "2026-11-27", "2026-12-27", "2026-12-27", "2026-10-28", "27 Nov – 26 Dec 2026"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.layout, func(t *testing.T) {
@@ -41,6 +41,9 @@ func TestCalendarViewRangesAndNavigation(t *testing.T) {
 			}
 			var view calendarPageView
 			q.applyView(&view, layout, visible)
+			if view.CompactTitle != tt.compactTitle {
+				t.Errorf("compact title = %q, want %q", view.CompactTitle, tt.compactTitle)
+			}
 			for _, link := range []struct{ target, date string }{{view.NextURL, tt.next}, {view.PreviousURL, tt.previous}} {
 				parsed, err := url.Parse(link.target)
 				if err != nil {
@@ -70,6 +73,11 @@ func TestCalendarViewRangesAndNavigation(t *testing.T) {
 	if q.Layout != "week" || q.Density != 30 {
 		t.Fatalf("invalid query fell through to %+v", q)
 	}
+	var view calendarPageView
+	q.applyView(&view, calendarWeekLayout, calendarWeekLayout.visible(q.Date))
+	if view.ViewOptions[1].ID != "3-day" || view.ViewOptions[2].ID != "weekend" || view.ViewOptions[3].ID != "workweek" {
+		t.Errorf("calendar view order = %+v", view.ViewOptions)
+	}
 }
 
 func TestCalendarMonthAndYearRespectCivilDates(t *testing.T) {
@@ -89,7 +97,7 @@ func TestCalendarMonthAndYearRespectCivilDates(t *testing.T) {
 		t.Fatalf("year = %d days, events %t, all-day events %t", len(days), hasEvents, hasAllDay)
 	}
 	feb29 := days[59]
-	if feb29.DateKey != "2024-02-29" || len(feb29.Preview) != 3 || feb29.More != 1 || len(feb29.Agenda) != 4 {
+	if feb29.DateKey != "2024-02-29" || feb29.CompactLabel != "Thu, 29 Feb" || len(feb29.Preview) != 3 || feb29.More != 1 || len(feb29.Agenda) != 4 {
 		t.Fatalf("leap day = %+v", feb29)
 	}
 	if day := days[60]; len(day.Agenda) != 0 || day.DateKey != "2024-03-01" {
@@ -104,7 +112,7 @@ func TestCalendarMonthAndYearRespectCivilDates(t *testing.T) {
 		t.Errorf("read-only event card = %+v", readOnly)
 	}
 	months := calendarMonthViews(days, q, layout)
-	if len(months) != 12 || len(months[1].Weeks[0]) != 7 || len(months[1].Weeks) != 5 ||
+	if len(months) != 12 || months[1].CompactTitle != "Feb" || len(months[1].Weeks[0]) != 7 || len(months[1].Weeks) != 5 ||
 		months[1].Weeks[0][0].DateKey != "2024-01-29" || !months[1].Weeks[0][0].OutsideMonth {
 		t.Fatalf("unexpected year month layout: %+v", months[1])
 	}

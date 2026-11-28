@@ -15,10 +15,15 @@ import (
 // One app_settings row keeps display changes atomic and in portable backups.
 const calendarDisplaySetting = "calendar_display"
 
+// Pinning is independent of edits to the display settings.
+const calendarZoneVisibilitySetting = "calendar_secondary_timezones_pinned"
+const calendarZoneVisibilityPath = "/calendar/display/zones"
+
 type calendarDisplayPreferences struct {
-	TimeZone       string   `json:"timezone"`
-	SecondaryZones []string `json:"secondary_timezones"`
-	Density        int      `json:"density"`
+	TimeZone             string   `json:"timezone"`
+	SecondaryZones       []string `json:"secondary_timezones"`
+	Density              int      `json:"density"`
+	SecondaryZonesPinned bool     `json:"-"`
 }
 
 func (s *Server) calendarQueryFor(r *http.Request) calendarQuery {
@@ -28,6 +33,8 @@ func (s *Server) calendarQueryFor(r *http.Request) calendarQuery {
 			display = calendarDisplayPreferences{Density: calendarDefaultDensity}
 		}
 	}
+	pinned, _ := s.store.Setting(calendarZoneVisibilitySetting)
+	display.SecondaryZonesPinned = pinned == "1"
 	return calendarQueryFor(r, display)
 }
 
@@ -103,4 +110,18 @@ func (s *Server) handleCalendarDisplay(w http.ResponseWriter, r *http.Request) {
 	}
 	updated.DisplayOverride = false
 	s.finishCalendarPost(w, r, updated, "/calendar", "display-saved")
+}
+
+func (s *Server) handleCalendarZoneVisibility(w http.ResponseWriter, r *http.Request) {
+	pinned := r.PostFormValue("pinned")
+	if pinned != "0" && pinned != "1" {
+		http.Error(w, "Choose whether to pin additional time zones.", http.StatusUnprocessableEntity)
+		return
+	}
+	if err := s.store.SetSetting(calendarZoneVisibilitySetting, pinned); err != nil {
+		slog.Error("save calendar time zone visibility", "err", err)
+		http.Error(w, "Couldn’t save time zone visibility.", http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

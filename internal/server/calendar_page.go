@@ -21,6 +21,7 @@ func (s *Server) mountCalendarRoutes(r chi.Router) {
 	r.Get("/calendar", s.handleCalendarPage)
 	r.Get("/calendar/timezones", s.handleCalendarTimeZones)
 	r.Post("/calendar/display", s.handleCalendarDisplay)
+	r.Post(calendarZoneVisibilityPath, s.handleCalendarZoneVisibility)
 	r.Get("/calendar/events/new", s.handleCalendarNew)
 	r.Post("/calendar/events", s.handleCalendarSave)
 	r.Get("/calendar/events/{id}", s.handleCalendarEvent)
@@ -82,13 +83,13 @@ type calendarCard struct {
 }
 
 type calendarDayView struct {
-	Date                  time.Time
-	DateKey, Label        string
-	DayURL, NewURL        string
-	Today, OutsideMonth   bool
-	Agenda, AllDay, Timed []calendarCard
-	Preview               []calendarCard
-	More, EventCount      int
+	Date                         time.Time
+	DateKey, Label, CompactLabel string
+	DayURL, NewURL               string
+	Today, OutsideMonth          bool
+	Agenda, AllDay, Timed        []calendarCard
+	Preview                      []calendarCard
+	More, EventCount             int
 }
 
 type calendarIdentityView struct {
@@ -133,10 +134,10 @@ type calendarPageView struct {
 	Invitations                                                 []calendarPendingCard
 	Event                                                       *calendarDetail
 	Editor                                                      *calendarEditor
-	Title, TimeZone, Error, Notice, EmptyMessage                string
+	Title, CompactTitle, TimeZone, Error, Notice, EmptyMessage  string
 	BackURL, TodayURL, PreviousURL, NextURL, WeekURL, AgendaURL string
 	PreviousLabel, NextLabel, NewURL                            string
-	DisplayURL, PrimaryZoneLabel                                string
+	DisplayURL, ZoneVisibilityURL, PrimaryZoneLabel             string
 	Hours                                                       []string
 	HourRows                                                    []calendarHourView
 	WeekHeight, SlotMinutes, HourPixels, FirstHour, ColumnCount int
@@ -234,7 +235,10 @@ func (s *Server) renderCalendarPage(w http.ResponseWriter, r *http.Request, q ca
 	layout := calendarLayoutFor(q.Layout)
 	visible := layout.visible(q.Date)
 	view := calendarPageView{Query: q, Editor: editor, Error: problem}
-	view.Display = calendarDisplayPreferences{TimeZone: q.TimeZone, SecondaryZones: q.SecondaryZones, Density: q.Density}
+	view.Display = calendarDisplayPreferences{
+		TimeZone: q.TimeZone, SecondaryZones: q.SecondaryZones, Density: q.Density,
+		SecondaryZonesPinned: q.SecondaryZonesPinned,
+	}
 	if problem != "" && r.Method == http.MethodPost && r.URL.Path == "/calendar/display" {
 		view.Display = calendarDisplayFromValues(r.PostForm, view.Display)
 		view.Display.Density = validCalendarDensity(view.Display.Density)

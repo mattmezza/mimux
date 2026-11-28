@@ -23,18 +23,21 @@ func TestCalendarDisplayPreferencesRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	const session = "calendar-test-session"
+	const otherSession = "calendar-other-session"
 	const csrf = "calendar-test-csrf"
-	if err := s.store.CreateSession(session, user.ID, time.Now().Add(time.Hour)); err != nil {
-		t.Fatal(err)
+	for _, token := range []string{session, otherSession} {
+		if err := s.store.CreateSession(token, user.ID, time.Now().Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	handler := s.Handler()
 	const query = "?date=2026-11-27&filter=1&source=1&view=workweek"
-	post := func(form url.Values, authenticated, ajax bool) *httptest.ResponseRecorder {
+	post := func(path string, form url.Values, token string, ajax bool) *httptest.ResponseRecorder {
 		t.Helper()
-		r := httptest.NewRequest(http.MethodPost, "/calendar/display"+query, strings.NewReader(form.Encode()))
+		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		if authenticated {
-			r.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: session})
+		if token != "" {
+			r.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: token})
 		}
 		if ajax {
 			r.Header.Set("HX-Request", "true")
@@ -48,32 +51,55 @@ func TestCalendarDisplayPreferencesRoundTrip(t *testing.T) {
 	form := url.Values{
 		"timezone": {"America/New_York"}, "secondary_timezone": {"Europe/Zurich", "America/Argentina/Buenos_Aires"}, "density": {"15"},
 	}
-	if got := post(form, true, false).Code; got != http.StatusForbidden {
+	const displayPath = "/calendar/display" + query
+	if got := post(displayPath, form, session, false).Code; got != http.StatusForbidden {
 		t.Fatalf("POST without CSRF returned %d", got)
 	}
 	form.Set(auth.CSRFField, csrf)
-	if w := post(form, false, false); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/login" {
+	if w := post(displayPath, form, "", false); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/login" {
 		t.Fatalf("POST without session returned %d and %q", w.Code, w.Header().Get("Location"))
 	}
 	if _, exists := s.store.Setting(calendarDisplaySetting); exists {
 		t.Fatal("an unauthorized request persisted settings")
 	}
-	saved := post(form, true, true)
+	saved := post(displayPath, form, session, true)
 	if saved.Code != http.StatusOK || saved.Header().Get("HX-Retarget") != "#calendar-body" ||
 		saved.Header().Get("HX-Replace-Url") != "/calendar"+query || !strings.Contains(saved.Body.String(), "Display settings saved.") {
 		t.Fatalf("display save returned %d, %v", saved.Code, saved.Header())
 	}
+	if q := s.calendarQueryFor(httptest.NewRequest(http.MethodGet, "/calendar?pinned=1", nil)); q.SecondaryZonesPinned {
+		t.Fatal("time zone scales should start unpinned")
+	}
+	pin := url.Values{"pinned": {"1"}}
+	if got := post(calendarZoneVisibilityPath, pin, session, false).Code; got != http.StatusForbidden {
+		t.Fatalf("pin without CSRF returned %d", got)
+	}
+	pin.Set(auth.CSRFField, csrf)
+	if got := post(calendarZoneVisibilityPath, pin, "", false).Code; got != http.StatusSeeOther {
+		t.Fatalf("pin without session returned %d", got)
+	}
+	if _, exists := s.store.Setting(calendarZoneVisibilitySetting); exists {
+		t.Fatal("an unauthorized request persisted time zone visibility")
+	}
+	if w := post(calendarZoneVisibilityPath, pin, otherSession, false); w.Code != http.StatusNoContent || w.Body.Len() != 0 {
+		t.Fatalf("pin returned %d and %q", w.Code, w.Body.String())
+	}
+	pin.Set("pinned", "true")
+	if got := post(calendarZoneVisibilityPath, pin, session, false).Code; got != http.StatusUnprocessableEntity {
+		t.Fatalf("pin with invalid value returned %d", got)
+	}
 	form.Set("density", "16")
 	form.Set("timezone", "Europe/London")
-	if invalid := post(form, true, true); invalid.Code != http.StatusUnprocessableEntity || invalid.Header().Get("X-Workspace-Swap") != "true" ||
+	if invalid := post(displayPath, form, session, true); invalid.Code != http.StatusUnprocessableEntity || invalid.Header().Get("X-Workspace-Swap") != "true" ||
 		!strings.Contains(invalid.Body.String(), `name="timezone" value="Europe/London"`) || !strings.Contains(invalid.Body.String(), "data-calendar-display-error") {
 		t.Fatalf("invalid display save returned %d and %v", invalid.Code, invalid.Header())
 	}
 	wantZones := []string{"Europe/Zurich", "America/Argentina/Buenos_Aires"}
 	assertPreferences := func(s *Server) {
 		t.Helper()
-		q := s.calendarQueryFor(httptest.NewRequest(http.MethodGet, "/calendar?date=2026-11-27", nil))
-		if q.TimeZone != "America/New_York" || q.Density != 15 || !slices.Equal(q.SecondaryZones, wantZones) || q.Layout != "week" || q.DisplayOverride {
+		q := s.calendarQueryFor(httptest.NewRequest(http.MethodGet, "/calendar?date=2026-11-27&pinned=0", nil))
+		if q.TimeZone != "America/New_York" || q.Density != 15 || !q.SecondaryZonesPinned ||
+			!slices.Equal(q.SecondaryZones, wantZones) || q.Layout != "week" || q.DisplayOverride {
 			t.Fatalf("plain calendar request loaded %+v", q)
 		}
 		layout := calendarLayoutFor(q.Layout)
@@ -100,12 +126,19 @@ func TestCalendarDisplayPreferencesRoundTrip(t *testing.T) {
 		t.Fatalf("temporary reset overrides = %+v", q)
 	}
 	assertPreferences(s)
-	reset := post(url.Values{auth.CSRFField: {csrf}, "timezone": {"Local"}, "density": {"30"}}, true, false)
+	reset := post(displayPath, url.Values{auth.CSRFField: {csrf}, "timezone": {"Local"}, "density": {"30"}}, session, false)
 	if reset.Code != http.StatusSeeOther || reset.Header().Get("Location") != "/calendar?date=2026-11-27&filter=1&notice=display-saved&source=1&view=workweek" {
 		t.Fatalf("no-script reset returned %d and %q", reset.Code, reset.Header().Get("Location"))
 	}
 	q = s.calendarQueryFor(httptest.NewRequest(http.MethodGet, "/calendar", nil))
-	if q.displayLocation() != time.Local || len(q.SecondaryZones) != 0 || q.Density != 30 || q.DisplayOverride {
+	if q.displayLocation() != time.Local || len(q.SecondaryZones) != 0 || q.Density != 30 || q.DisplayOverride || !q.SecondaryZonesPinned {
 		t.Fatalf("saved defaults = %+v", q)
+	}
+	pin.Set("pinned", "0")
+	if got := post(calendarZoneVisibilityPath, pin, session, false).Code; got != http.StatusNoContent {
+		t.Fatalf("unpin returned %d", got)
+	}
+	if q := s.calendarQueryFor(httptest.NewRequest(http.MethodGet, "/calendar", nil)); q.SecondaryZonesPinned {
+		t.Fatal("time zone scales remained pinned")
 	}
 }
