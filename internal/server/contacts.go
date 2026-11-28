@@ -19,7 +19,8 @@ import (
 	"github.com/mattmezza/mimux/internal/store"
 )
 
-const contactsPageSize = 50
+const contactsPageSize = 250
+const contactsNameFormatSetting = "contacts_name_format"
 
 func limitContactImport(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -52,6 +53,7 @@ func (s *Server) mountContactRoutes(r chi.Router) {
 	r.Get("/contacts/{contactID}/delete", s.contactPage("delete"))
 	r.Post("/contacts/{contactID}/delete", s.handleContactDelete)
 	r.Post("/settings/contacts/books/{bookID}/automation", s.handleContactsAutomation)
+	r.Post("/settings/contacts/display", s.handleContactsDisplay)
 	r.Post("/settings/contacts/connect", s.handleContactsConnect)
 	r.Post("/settings/contacts/connections/{connectionID}/sync", s.handleContactsSync)
 	r.Post("/settings/contacts/connections/{connectionID}/disconnect", s.handleContactsDisconnect)
@@ -63,10 +65,19 @@ type contactSettingsView struct {
 	ConnectError bool
 	Notice       string
 	Error        string
+	NameFormat   contacts.NameFormat
+}
+
+func (s *Server) contactsNameFormat() contacts.NameFormat {
+	value, _ := s.store.Setting(contactsNameFormatSetting)
+	if format := contacts.NameFormat(value); contacts.ValidNameFormat(format) {
+		return format
+	}
+	return contacts.NameAsSaved
 }
 
 func (s *Server) contactsSettings(r *http.Request) contactSettingsView {
-	var v contactSettingsView
+	v := contactSettingsView{NameFormat: s.contactsNameFormat()}
 	var err error
 	v.Books, err = s.contacts.Books(r.Context())
 	if err != nil {
@@ -81,6 +92,12 @@ func (s *Server) contactsSettings(r *http.Request) contactSettingsView {
 		return v
 	}
 	switch r.URL.Query().Get("result") {
+	case "display":
+		v.Notice = "Contacts display updated."
+	case "display-invalid":
+		v.Error = "Choose a contact name format."
+	case "display-failed":
+		v.Error = "Couldn't save Contacts display settings."
 	case "connected":
 		v.Notice = "Address book connected. Contacts will appear after the first sync."
 	case "synced":
@@ -107,6 +124,18 @@ func (s *Server) contactsSettings(r *http.Request) contactSettingsView {
 		v.Error = "Couldn't save address book settings."
 	}
 	return v
+}
+
+func (s *Server) handleContactsDisplay(w http.ResponseWriter, r *http.Request) {
+	format := contacts.NameFormat(r.PostFormValue("name_format"))
+	result := "display"
+	if !contacts.ValidNameFormat(format) {
+		result = "display-invalid"
+	} else if err := s.store.SetSetting(contactsNameFormatSetting, string(format)); err != nil {
+		slog.Error("contacts: save name format", "err", err)
+		result = "display-failed"
+	}
+	contactRedirect(w, r, "/settings/contacts", result)
 }
 
 func (s *Server) handleContactsAutomation(w http.ResponseWriter, r *http.Request) {
@@ -168,6 +197,7 @@ type contactDetailsView struct {
 	ContactBook                            contacts.Book
 	ListURL, EditURL, DeleteURL, ExportURL string
 	AvatarURL                              string
+	DisplayName                            string
 	AllowCompose                           bool
 }
 
@@ -180,14 +210,33 @@ type contactsPageView struct {
 	SelectedBook                      contacts.Book
 	Books, WritableBooks              []contacts.Book
 	BookNames                         map[int64]string
-	Rows                              []contactRow
+	Sections                          []contactSection
+	Letters                           []contactLetter
+	JumpLetter                        string
 	Backdrop                          *contactDetailsView
 	Page                              int
 }
 
 type contactRow struct {
-	contacts.Contact
+	contacts.DirectoryEntry
 	URL, AvatarURL string
+}
+
+type contactLetter struct {
+	ID, Label, URL string
+	OnPage         bool
+}
+
+type contactSection struct {
+	Letter contactLetter
+	Rows   []contactRow
+}
+
+func contactLetterFor(letter string) contactLetter {
+	if letter == "#" {
+		return contactLetter{ID: "other", Label: "#"}
+	}
+	return contactLetter{ID: letter, Label: letter}
 }
 
 func contactAvatarURL(c contacts.Contact) string {
@@ -208,9 +257,10 @@ type contactsScreen struct {
 }
 
 type contactLocation struct {
-	book  int64
-	query string
-	page  int
+	book   int64
+	query  string
+	page   int
+	letter string
 }
 
 func contactsLocation(r *http.Request) contactLocation {
@@ -233,6 +283,9 @@ func (l contactLocation) link(path string) string {
 	}
 	if l.page > 1 {
 		q.Set("page", strconv.Itoa(l.page))
+	}
+	if l.letter != "" {
+		q.Set("letter", l.letter)
 	}
 	if len(q) == 0 {
 		return path
@@ -300,7 +353,8 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 		s.handleContactsError(w, r, err)
 		return
 	}
-	list, err := s.contacts.ListPage(ctx, loc.book, loc.query, contactsPageSize+1, (loc.page-1)*contactsPageSize)
+	nameFormat := s.contactsNameFormat()
+	directory, err := s.contacts.Directory(ctx, loc.book, loc.query, nameFormat, (loc.page-1)*contactsPageSize, contactsPageSize)
 	if err != nil {
 		s.handleContactsError(w, r, err)
 		return
@@ -318,7 +372,8 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 		v.Backdrop = &contactDetailsView{
 			Contact: previous, AllowCompose: v.AllowCompose, ListURL: v.ListURL,
 			EditURL: loc.link(path + "/edit"), DeleteURL: loc.link(path + "/delete"), ExportURL: path + "/export",
-			AvatarURL: contactAvatarURL(previous),
+			AvatarURL:   contactAvatarURL(previous),
+			DisplayName: previous.DisplayName(nameFormat),
 		}
 		v.SelectedID = previous.ID
 		v.ListURL = loc.link(path)
@@ -345,6 +400,7 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 	}
 	if selected != nil {
 		v.Contact = *selected
+		v.DisplayName = selected.DisplayName(nameFormat)
 		if v.Contact.ID > 0 {
 			if screen.message == "" {
 				v.AvatarURL = contactAvatarURL(v.Contact)
@@ -374,19 +430,41 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 			v.Notice = contactsImportNotice(max(0, count), skipped)
 		}
 	}
-	if len(list) > contactsPageSize {
+	if directory.HasNext {
 		next := loc
 		next.page++
 		v.NextURL = next.link("/contacts")
-		list = list[:contactsPageSize]
 	}
 	if loc.page > 1 {
 		prev := loc
 		prev.page--
 		v.PrevURL = prev.link("/contacts")
 	}
-	for _, c := range list {
-		v.Rows = append(v.Rows, contactRow{Contact: c, URL: loc.link("/contacts/" + strconv.FormatInt(c.ID, 10)), AvatarURL: contactAvatarURL(c)})
+	for _, c := range directory.Entries {
+		letter := contactLetterFor(c.Letter)
+		if len(v.Sections) == 0 || v.Sections[len(v.Sections)-1].Letter.ID != letter.ID {
+			v.Sections = append(v.Sections, contactSection{Letter: letter})
+			if r.URL.Query().Get("letter") == letter.ID {
+				v.JumpLetter = letter.ID
+			}
+		}
+		section := &v.Sections[len(v.Sections)-1]
+		section.Rows = append(section.Rows, contactRow{
+			DirectoryEntry: c, URL: loc.link("/contacts/" + strconv.FormatInt(c.ID, 10)), AvatarURL: contactAvatarURL(c.Contact),
+		})
+	}
+	for _, key := range contacts.DirectoryLetters {
+		letter := contactLetterFor(string(key))
+		if index, ok := directory.LetterOffsets[string(key)]; ok {
+			page := index/contactsPageSize + 1
+			letter.OnPage = page == loc.page
+			letter.URL = "#contact-letter-" + letter.ID
+			if !letter.OnPage {
+				target := contactLocation{book: loc.book, query: loc.query, page: page, letter: letter.ID}
+				letter.URL = target.link("/contacts") + letter.URL
+			}
+		}
+		v.Letters = append(v.Letters, letter)
 	}
 	w.Header().Add("Vary", "HX-Request, HX-Target, HX-History-Restore-Request, X-Mimux-Contacts-Search")
 	w.Header().Set("Cache-Control", "private, no-store")

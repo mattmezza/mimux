@@ -15,7 +15,7 @@
   <header class="flex items-start gap-4 pb-5 border-b border-zinc-800">
     {{template "contacts_avatar" (dict "Contact" .Contact "URL" .AvatarURL "Size" "size-12 text-base")}}
     <div class="min-w-0 space-y-1">
-      <h2 tabindex="-1" data-contacts-focus class="break-words text-xl font-semibold text-zinc-100">{{.Contact.Name}}</h2>
+      <h2 tabindex="-1" data-contacts-focus class="break-words text-xl font-semibold text-zinc-100">{{.DisplayName}}</h2>
       {{if or .Contact.Title .Contact.Organization}}
       <p class="break-words text-sm text-zinc-400">{{.Contact.Title}}{{if and .Contact.Title .Contact.Organization}} · {{end}}{{.Contact.Organization}}</p>
       {{end}}
@@ -84,12 +84,12 @@
       {{template "contacts_text_field" (dict "Label" "Last name" "Name" "family_name" "Value" .Contact.FamilyName)}}
       <label class="contacts-field-label">
         <span>Email addresses</span>
-        <textarea rows="2" name="emails" inputmode="email" autocapitalize="none" maxlength="13000" placeholder="One address per line"
+        <textarea rows="1" data-autogrow name="emails" inputmode="email" autocapitalize="none" maxlength="13000" placeholder="One address per line"
           class="contacts-field workspace-field">{{range $i,$v := .Contact.Emails}}{{if $i}}{{"\n"}}{{end}}{{$v}}{{end}}</textarea>
       </label>
       <label class="contacts-field-label">
         <span>Phone numbers</span>
-        <textarea rows="2" name="phones" inputmode="tel" maxlength="13000" placeholder="One number per line"
+        <textarea rows="1" data-autogrow name="phones" inputmode="tel" maxlength="13000" placeholder="One number per line"
           class="contacts-field workspace-field">{{range $i,$v := .Contact.Phones}}{{if $i}}{{"\n"}}{{end}}{{$v}}{{end}}</textarea>
       </label>
       {{template "contacts_text_field" (dict "Label" "Organization" "Name" "organization" "Value" .Contact.Organization)}}
@@ -101,8 +101,8 @@
           {{template "contacts_text_field" (dict "Label" "Nickname" "Name" "nickname" "Value" .Contact.Nickname)}}
           <label class="contacts-field-label"><span>Birthday</span><input name="birthday" value="{{.Contact.Birthday}}" maxlength="40" placeholder="YYYY-MM-DD" class="contacts-field workspace-field"></label>
           <label class="contacts-field-label sm:col-span-2"><span>Website</span><input name="website" type="url" value="{{.Contact.Website}}" maxlength="2000" class="contacts-field workspace-field"></label>
-          <label class="contacts-field-label sm:col-span-2"><span>Address</span><textarea name="address" rows="2" maxlength="16000" class="contacts-field workspace-field">{{.Contact.Address}}</textarea></label>
-          <label class="contacts-field-label sm:col-span-2"><span>Notes</span><textarea name="note" rows="3" maxlength="16000" class="contacts-field workspace-field">{{.Contact.Note}}</textarea></label>
+          <label class="contacts-field-label sm:col-span-2"><span>Address</span><textarea name="address" rows="1" data-autogrow maxlength="16000" class="contacts-field workspace-field">{{.Contact.Address}}</textarea></label>
+          <label class="contacts-field-label sm:col-span-2"><span>Notes</span><textarea name="note" rows="1" data-autogrow maxlength="16000" class="contacts-field workspace-field">{{.Contact.Note}}</textarea></label>
         </div>
       </details>
     </div>

@@ -10,7 +10,7 @@
 
   <div class="flex flex-1 min-h-0 min-w-0">
     <section id="contacts-list" aria-label="Contact list"
-      class="{{if .Mode}}hidden md:flex{{else}}flex{{end}} w-full flex-col min-h-0 min-w-0 shrink-0 border-zinc-800 md:w-96 md:border-r lg:w-[26rem]">
+      class="flex w-full flex-col min-h-0 min-w-0 shrink-0 border-zinc-800 md:w-96 md:border-r lg:w-[26rem]">
       <header class="flex shrink-0 items-center gap-2 border-b border-zinc-800 bg-zinc-900 px-3 py-1">
         <h1 tabindex="-1" data-contacts-focus class="min-w-0 flex-1 truncate font-semibold text-zinc-100">Contacts</h1>
         <a href="{{.ImportURL}}" class="inline-flex min-h-11 items-center rounded-md px-2 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800">Import</a>
@@ -42,8 +42,12 @@
           </select>
         </label>
       </form>
-      <div id="contacts-results" class="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
-        {{if .Rows}}
+      <div class="contacts-directory">
+      <div id="contacts-results" data-jump-letter="{{.JumpLetter}}" class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain">
+        {{if .Sections}}
+        {{range .Sections}}
+        <section aria-labelledby="contact-letter-{{.Letter.ID}}" class="shrink-0">
+        <h2 id="contact-letter-{{.Letter.ID}}" data-contact-section="{{.Letter.ID}}" class="contacts-letter-heading" tabindex="-1">{{.Letter.Label}}</h2>
         <ul>
           {{range .Rows}}
           <li>
@@ -52,7 +56,7 @@
               class="flex min-h-14 items-center gap-3 px-3 py-2.5 border-b border-zinc-800/60 hover:bg-zinc-800/60 focus:bg-zinc-800 transition-colors {{if eq .ID $.SelectedID}}bg-indigo-500/10 border-l-2 border-l-indigo-500 !pl-2.5{{end}}">
               {{template "contacts_avatar" (dict "Contact" .Contact "URL" .AvatarURL "Size" "size-8 text-xs")}}
               <span class="min-w-0 flex-1">
-                <span class="block truncate font-medium text-zinc-100">{{.Name}}</span>
+                <span class="block truncate font-medium text-zinc-100">{{.DisplayName}}</span>
                 {{with .Emails}}<span class="block truncate text-xs text-zinc-500">{{index . 0}}</span>{{else}}{{with .Phones}}<span class="block truncate text-xs text-zinc-500">{{index . 0}}</span>{{else}}{{with .Organization}}<span class="block truncate text-xs text-zinc-500">{{.}}</span>{{end}}{{end}}{{end}}
               </span>
               {{if not $.BookID}}<span class="hidden sm:block max-w-24 truncate text-right text-xs text-zinc-500">{{index $.BookNames .BookID}}</span>{{end}}
@@ -60,6 +64,8 @@
           </li>
           {{end}}
         </ul>
+        </section>
+        {{end}}
         {{else}}
         <div class="empty-state flex flex-1 flex-col items-center justify-center gap-2 p-7 text-center">
           {{template "contacts_book_icon" .}}
@@ -92,10 +98,24 @@
         </nav>
         {{end}}
       </div>
+      {{if .Sections}}
+      <nav class="contacts-index" aria-label="Jump to contact letter" data-contacts-index>
+        {{range .Letters}}
+        {{if .URL}}
+        <a class="contacts-index-letter" data-contacts-index-letter="{{.ID}}" {{if .OnPage}}hx-boost="false"{{end}}
+          aria-label="{{if eq .ID "other"}}Jump to other contacts{{else}}Jump to {{.Label}}{{end}}" href="{{.URL}}">{{.Label}}</a>
+        {{else}}
+        <span class="contacts-index-empty" aria-hidden="true">·</span>
+        {{end}}
+        {{end}}
+        <span class="contacts-index-preview" data-contacts-index-preview aria-hidden="true" hidden></span>
+      </nav>
+      {{end}}
+      </div>
     </section>
 
     <section id="contacts-reading-pane" aria-label="Contact details"
-      class="{{if eq .Mode "detail"}}flex{{else}}hidden md:flex{{end}} min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain">
+      class="flex min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain">
       {{if gt .Contact.ID 0}}
       {{template "contact_detail" .}}
       {{else if .Backdrop}}
@@ -145,7 +165,7 @@
       {{template "contacts_back_icon" .}}
     </a>
     <h2 id="contacts-dialog-title" tabindex="-1" data-contacts-focus class="min-w-0 flex-1 py-2 break-words font-semibold text-zinc-100">
-      {{if eq .Mode "edit"}}Edit contact{{else if eq .Mode "import"}}Import vCards{{else if eq .Mode "delete"}}Delete {{.Contact.Name}}?{{else}}New contact{{end}}
+      {{if eq .Mode "edit"}}Edit contact{{else if eq .Mode "import"}}Import vCards{{else if eq .Mode "delete"}}Delete {{.DisplayName}}?{{else}}New contact{{end}}
     </h2>
     <a href="{{.ListURL}}" data-contacts-close hx-push-url="false" hx-replace-url="true" aria-label="Close"
       class="hidden size-9 shrink-0 place-items-center rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 md:grid">

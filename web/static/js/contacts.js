@@ -6,17 +6,115 @@
 
   const desktop = matchMedia("(min-width: 48rem)");
   const requestState = new WeakMap();
+  const indexSelection = new WeakMap();
   let pending = null;
   let editor;
   let searchTimer;
   let historyPosition = history.state?.contactsPosition ?? 0;
   let interruptedHistoryPosition;
   let backdropPressed = false;
+  let indexPointer;
+  let indexFrame;
   const root = () => document.getElementById("contacts-workspace");
 
   function inViewport(element) {
     return element && element.getClientRects().length !== 0;
   }
+
+  function markIndex(list, letter) {
+    const rail = list.parentElement.querySelector("[data-contacts-index]");
+    const next = letter && rail?.querySelector(`[data-contacts-index-letter="${letter}"]`);
+    const current = rail?.querySelector("[aria-current]");
+    if (current === next) return;
+    current?.removeAttribute("aria-current");
+    next?.setAttribute("aria-current", "true");
+  }
+
+  function markVisibleSection(list) {
+    const position = list.scrollTop;
+    if (indexSelection.get(list) === position) return;
+    indexSelection.delete(list);
+    let current;
+    for (const heading of list.querySelectorAll("[data-contact-section]")) {
+      if (current && heading.offsetTop > position + 2) break;
+      current = heading;
+    }
+    markIndex(list, current?.dataset.contactSection);
+  }
+
+  function jumpToLetter(list, letter, focus = false) {
+    const heading = list.querySelector(`[data-contact-section="${letter}"]`);
+    if (!heading) return false;
+    list.scrollTop = heading.offsetTop;
+    indexSelection.set(list, list.scrollTop);
+    markIndex(list, letter);
+    if (focus) heading.focus({ preventScroll: true });
+    return true;
+  }
+
+  function initIndex(workspace) {
+    const list = workspace?.querySelector("#contacts-results");
+    if (!list) return;
+    if (!list.dataset.jumpLetter || !jumpToLetter(list, list.dataset.jumpLetter)) markVisibleSection(list);
+  }
+
+  document.addEventListener("scroll", (event) => {
+    const list = event.target;
+    if (list.id !== "contacts-results" || indexFrame) return;
+    indexFrame = requestAnimationFrame(() => {
+      indexFrame = undefined;
+      if (list.isConnected && !indexPointer) markVisibleSection(list);
+    });
+  }, { capture: true, passive: true });
+
+  document.addEventListener("click", (event) => {
+    const link = event.target.closest?.('[data-contacts-index-letter][hx-boost="false"]');
+    if (!link || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const list = link.closest(".contacts-directory").querySelector("#contacts-results");
+    if (jumpToLetter(list, link.dataset.contactsIndexLetter, event.detail === 0)) event.preventDefault();
+  });
+
+  function trackIndexPointer(event) {
+    const drag = indexPointer;
+    if (!drag || drag.id !== event.pointerId) return;
+    const slot = drag.slots.find(({ top, bottom }) => event.clientY >= top && event.clientY < bottom);
+    if (!slot || drag.link === slot.link) return;
+    drag.link = slot.link;
+    drag.preview.hidden = false;
+    drag.preview.textContent = slot.link.textContent;
+    drag.preview.style.setProperty("--contacts-index-preview-top", `${slot.center}px`);
+    if (slot.link.getAttribute("hx-boost") === "false") jumpToLetter(drag.list, slot.link.dataset.contactsIndexLetter);
+  }
+
+  document.addEventListener("pointerdown", (event) => {
+    const rail = event.target.closest?.("[data-contacts-index]");
+    if (!rail || event.pointerType === "mouse" || indexPointer || !event.isPrimary) return;
+    event.preventDefault();
+    const railTop = rail.getBoundingClientRect().top;
+    indexPointer = {
+      id: event.pointerId,
+      list: rail.parentElement.querySelector("#contacts-results"),
+      preview: rail.querySelector("[data-contacts-index-preview]"),
+      slots: [...rail.querySelectorAll("[data-contacts-index-letter]")].map((link) => {
+        const { top, bottom } = link.getBoundingClientRect();
+        return { link, top, bottom, center: (top + bottom) / 2 - railTop };
+      }),
+    };
+    rail.setPointerCapture(event.pointerId);
+    trackIndexPointer(event);
+  });
+  document.addEventListener("pointermove", trackIndexPointer, { passive: true });
+
+  function finishIndexPointer(event) {
+    const drag = indexPointer;
+    if (!drag || drag.id !== event.pointerId) return;
+    indexPointer = null;
+    drag.preview.hidden = true;
+    if (event.type === "pointerup" && drag.link && drag.link.getAttribute("hx-boost") !== "false") drag.link.click();
+  }
+  document.addEventListener("pointerup", finishIndexPointer);
+  document.addEventListener("pointercancel", finishIndexPointer);
+  document.addEventListener("lostpointercapture", finishIndexPointer);
 
   function editorValues(form) {
     return JSON.stringify([...new FormData(form)]);
@@ -78,11 +176,13 @@
   window.addEventListener("DOMContentLoaded", () => {
     document.title = "Contacts — mimux";
     showDialog(root(), true);
+    initIndex(root());
   }, { once: true });
   desktop.addEventListener("change", () => showDialog(root(), false));
   document.addEventListener("htmx:historyRestore", () => {
     markHistoryPosition();
     showDialog(root(), true);
+    initIndex(root());
   });
 
   function dismiss(dialog) {
@@ -287,7 +387,10 @@
 
   document.addEventListener("htmx:afterSwap", (event) => {
     const state = requestState.get(event.detail.xhr);
-    if (state?.validFragment) showDialog(root(), true, state.editorBaseline);
+    if (!state?.validFragment) return;
+    const workspace = root();
+    showDialog(workspace, true, state.editorBaseline);
+    if (workspace?.querySelector("#contacts-results")?.dataset.jumpLetter) initIndex(workspace);
   });
 
   document.addEventListener("htmx:afterSettle", (event) => {
@@ -297,8 +400,14 @@
 
     const query = workspace.querySelector("#contacts-query");
     const book = workspace.querySelector("#contacts-book-filter");
-    if (state.scroll != null && state.book === book?.value && state.query === query?.value && state.page === workspace.dataset.page) {
-      workspace.querySelector("#contacts-results").scrollTop = state.scroll;
+    const list = workspace.querySelector("#contacts-results");
+    if (!list.dataset.jumpLetter && state.scroll != null && state.book === book?.value && state.query === query?.value && state.page === workspace.dataset.page) {
+      list.scrollTop = state.scroll;
+    }
+    initIndex(workspace);
+    if (list.dataset.jumpLetter) {
+      list.querySelector(`[data-contact-section="${list.dataset.jumpLetter}"]`)?.focus({ preventScroll: true });
+      return;
     }
     if (workspace.querySelector("#contacts-dialog")) return;
     if (state.searchFocus) {

@@ -1,4 +1,7 @@
 {{define "contacts_settings_forms"}}
+<form id="contacts-display-form" method="post" action="/settings/contacts/display" hidden>
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+</form>
 <form id="contacts-connect-form" method="post" action="/settings/contacts/connect" hidden>
   <input type="hidden" name="csrf_token" value="{{.CSRF}}">
 </form>
@@ -6,10 +9,27 @@
 
 {{define "contacts_settings"}}
 {{with .ContactSettings}}
-<section class="space-y-4" aria-labelledby="contacts-settings-heading">
-  <h2 class="text-sm font-semibold text-zinc-100" id="contacts-settings-heading">Address books</h2>
+<div class="space-y-4">
   {{with .Notice}}<p class="text-sm text-emerald-400" role="status">{{.}}</p>{{end}}
   {{with .Error}}<p class="text-sm text-red-400" role="alert">{{.}}</p>{{end}}
+  <section class="space-y-3" aria-labelledby="contacts-display-heading">
+    <h2 class="text-sm font-semibold text-zinc-100" id="contacts-display-heading">Display</h2>
+    <div class="flex flex-wrap items-end gap-2">
+      <label class="grid min-w-0 flex-1 gap-1 text-sm text-zinc-300">
+        <span>Contact name format</span>
+        <select name="name_format" form="contacts-display-form" class="workspace-field min-h-11 text-base">
+          <option value="saved" {{if eq .NameFormat "saved"}}selected{{end}}>Display name as saved</option>
+          <option value="first-last" {{if eq .NameFormat "first-last"}}selected{{end}}>First Last</option>
+          <option value="last-first" {{if eq .NameFormat "last-first"}}selected{{end}}>Last First</option>
+          <option value="last-comma-first" {{if eq .NameFormat "last-comma-first"}}selected{{end}}>Last, First</option>
+        </select>
+      </label>
+      <button type="submit" form="contacts-display-form" class="min-h-11 rounded-md bg-indigo-500 px-3 font-medium text-white hover:bg-indigo-400">Save display</button>
+    </div>
+    <p class="text-xs text-zinc-400">The contact list sorts by the displayed name.</p>
+  </section>
+  <section class="space-y-4 border-t border-zinc-800 pt-4" aria-labelledby="contacts-settings-heading">
+  <h2 class="text-sm font-semibold text-zinc-100" id="contacts-settings-heading">Address books</h2>
   <input type="hidden" name="csrf_token" value="{{$.CSRF}}" form="settings-subform">
   <ul class="space-y-2">
     {{range .Books}}
@@ -33,6 +53,7 @@
     {{end}}
   </ul>
   <a class="inline-flex min-h-11 items-center font-medium text-indigo-300 hover:text-indigo-200" href="/contacts">Open Contacts <span class="ml-1" aria-hidden="true">↗</span></a>
+  </section>
 
   <section class="space-y-3 border-t border-zinc-800 pt-4" aria-labelledby="carddav-heading">
     <h3 class="text-sm font-semibold text-zinc-100" id="carddav-heading">CardDAV connections</h3>
@@ -89,6 +110,6 @@
       </div>
     </details>
   </section>
-</section>
+</div>
 {{end}}
 {{end}}

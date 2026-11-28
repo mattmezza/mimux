@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/mattmezza/mimux/internal/auth"
+	"github.com/mattmezza/mimux/internal/contacts"
 )
 
 func TestContactsEditorPreservesSearchAndProvidesAddressSuggestions(t *testing.T) {
@@ -94,6 +95,49 @@ func TestContactsEditorPreservesSearchAndProvidesAddressSuggestions(t *testing.T
 	routes.ServeHTTP(suggest, httptest.NewRequest(http.MethodGet, "/compose/suggest?attendees=zoe", nil))
 	if !strings.Contains(strings.ToLower(suggest.Body.String()), "zoe@example.net") {
 		t.Fatalf("address suggestion missing contact: %s", suggest.Body.String())
+	}
+}
+
+func TestContactsDisplayPreferencesAndLetterLinks(t *testing.T) {
+	s := serverWith(t, nil, nil)
+	routes := chi.NewRouter()
+	routes.Use(auth.CSRF)
+	s.mountContactRoutes(routes)
+	routes.Get("/settings/{section}", s.handleSettingsSection)
+	for _, c := range []contacts.Contact{
+		{Name: "Saved as Zoe", GivenName: "Zoe", FamilyName: "Álvarez"},
+		{GivenName: "Abigail", FamilyName: "Ziemer"},
+	} {
+		if _, err := s.contacts.Save(t.Context(), c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	settings := httptest.NewRecorder()
+	routes.ServeHTTP(settings, httptest.NewRequest(http.MethodGet, "/settings/contacts", nil))
+	if settings.Code != http.StatusOK || !strings.Contains(settings.Body.String(), `value="saved" selected`) {
+		t.Fatalf("settings didn't default to display names as saved, status = %d", settings.Code)
+	}
+	cookies := settings.Result().Cookies()
+	if len(cookies) == 0 || cookies[0].Name != auth.CSRFCookie {
+		t.Fatal("settings did not include a CSRF token")
+	}
+	form := url.Values{"csrf_token": {cookies[0].Value}, "name_format": {"last-comma-first"}}
+	req := httptest.NewRequest(http.MethodPost, "/settings/contacts/display", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(cookies[0])
+	posted := httptest.NewRecorder()
+	routes.ServeHTTP(posted, req)
+	if posted.Code != http.StatusSeeOther || posted.Header().Get("Location") != "/settings/contacts?result=display" {
+		t.Fatalf("settings save status = %d, location = %q", posted.Code, posted.Header().Get("Location"))
+	}
+
+	list := httptest.NewRecorder()
+	routes.ServeHTTP(list, httptest.NewRequest(http.MethodGet, "/contacts?letter=Z", nil))
+	body := list.Body.String()
+	first, last := strings.Index(body, "Álvarez, Zoe"), strings.Index(body, "Ziemer, Abigail")
+	if list.Code != http.StatusOK || first < 0 || last < first || !strings.Contains(body, `data-jump-letter="Z"`) ||
+		!strings.Contains(body, `href="#contact-letter-A">A</a>`) || !strings.Contains(body, `href="#contact-letter-Z">Z</a>`) {
+		t.Fatalf("directory names, order or jump links missing from list, status = %d", list.Code)
 	}
 }
 
