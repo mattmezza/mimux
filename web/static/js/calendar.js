@@ -70,6 +70,7 @@
     const area = body?.querySelector("[data-calendar-scroll]");
     if (!area || area.dataset.calendarReady) return;
     area.dataset.calendarReady = "1";
+    root.dispatchEvent(new Event("calendar:layout"));
     const sameRange = lastScroll?.date === body.dataset.calendarDate && lastScroll?.view === body.dataset.calendarView;
     const timeline = area.querySelector("[data-calendar-timeline]");
     const height = timeline?.querySelector(".calendar-hour")?.getBoundingClientRect().height;
@@ -83,7 +84,9 @@
       return;
     }
     if (!timeline) return;
-    area.scrollTop = (height || 0) * 8;
+    const now = root.querySelector(".calendar-now");
+    const hour = now ? Math.max(0, Number(now.dataset.calendarMinute) / 60 - 1) : 8;
+    area.scrollTop = (height || 0) * hour;
     if (!desktop.matches) {
       const headings = [...timeline.querySelectorAll("[data-calendar-day-heading]")];
       const day = headings.find(heading => heading.dataset.calendarDayHeading === body.dataset.calendarDate);
@@ -225,6 +228,7 @@
     syncZoneVisibility();
     syncSidebarToggle();
   });
+  root.addEventListener("calendar:selectstart", () => rememberTrigger(document.activeElement));
   hydrate();
   if (location.hash === "#calendar-display") {
     const display = root.querySelector("#calendar-display");
@@ -633,114 +637,4 @@
     event.stopPropagation();
   }, { capture: true });
 
-  let drag;
-  const slotSelector = "[data-calendar-slot][data-calendar-new]";
-  const hhmm = (minute) => String(Math.floor(minute / 60)).padStart(2, "0") + ":" + String(minute % 60).padStart(2, "0");
-  const nextDay = (date) => {
-    const value = new Date(date + "T00:00:00Z");
-    value.setUTCDate(value.getUTCDate() + 1);
-    return value.toISOString().slice(0, 10);
-  };
-  function point(slot, y) {
-    const timeline = slot.closest("[data-calendar-timeline]");
-    const step = Number(timeline?.dataset.calendarDensity) || 30;
-    const rect = slot.getBoundingClientRect();
-    const minute = Math.max(0, Math.min(1440 - step, Math.floor((y - rect.top) / rect.height * 1440 / step) * step));
-    return { slot, type: slot.dataset.calendarSlot, day: slot.dataset.calendarSlotDate, minute, step };
-  }
-  function bounds(start, end) {
-    return start.day < end.day || (start.day === end.day && start.minute <= end.minute) ? [start, end] : [end, start];
-  }
-  function clearSelection() {
-    for (const slot of root.querySelectorAll("[data-calendar-selected]")) slot.removeAttribute("data-calendar-selected");
-    for (const block of root.querySelectorAll(".calendar-selection")) block.remove();
-  }
-  function paintSelection() {
-    clearSelection();
-    const [start, end] = bounds(drag.start, drag.end);
-    const region = start.slot.closest("[data-calendar-scroll]");
-    for (const slot of region.querySelectorAll(slotSelector)) {
-      if (slot.dataset.calendarSlot !== start.type) continue;
-      const day = slot.dataset.calendarSlotDate;
-      if (day < start.day || day > end.day) continue;
-      if (start.type === "day") {
-        slot.setAttribute("data-calendar-selected", "");
-        continue;
-      }
-      const from = day === start.day ? start.minute : 0;
-      const until = day === end.day ? end.minute + end.step : 1440;
-      const block = document.createElement("div");
-      block.className = "calendar-selection";
-      block.style.setProperty("--selection-top", from / 14.4 + "%");
-      block.style.setProperty("--selection-height", (until - from) / 14.4 + "%");
-      block.textContent = hhmm(from) + " – " + hhmm(until);
-      slot.append(block);
-    }
-  }
-  function openSelection(selection) {
-    const [start, end] = bounds(selection.start, selection.end);
-    const url = new URL(start.slot.dataset.calendarNew, location.origin);
-    url.searchParams.set("start_date", start.day);
-    url.searchParams.set("end_date", end.day);
-    if (start.type === "day") url.searchParams.set("all_day", "1");
-    else {
-      const until = end.minute + end.step;
-      url.searchParams.delete("all_day");
-      url.searchParams.set("start_time", hhmm(start.minute));
-      url.searchParams.set("end_time", hhmm(until % 1440));
-      if (until >= 1440) url.searchParams.set("end_date", nextDay(end.day));
-    }
-    rememberTrigger(document.activeElement);
-    if (window.htmx) window.htmx.ajax("GET", url.pathname + url.search, { source: start.slot, target: "#calendar-overlay", swap: "outerHTML" });
-    else location.assign(url);
-  }
-  function endDrag() {
-    if (!drag) return;
-    clearTimeout(drag.hold);
-    drag = null;
-    clearSelection();
-  }
-  root.addEventListener("pointerdown", (event) => {
-    if (!event.isPrimary || event.button !== 0 || event.target.closest("a, button, input") || root.querySelector("dialog[open]")) return;
-    const slot = event.target.closest(slotSelector);
-    if (!slot) return;
-    const start = point(slot, event.clientY);
-    drag = { id: event.pointerId, start, end: start, x: event.clientX, y: event.clientY, ready: event.pointerType !== "touch" };
-    if (drag.ready) {
-      event.preventDefault();
-      paintSelection();
-    } else {
-      drag.hold = setTimeout(() => {
-        if (drag?.id !== event.pointerId) return;
-        drag.ready = true;
-        paintSelection();
-      }, 350);
-    }
-  });
-  document.addEventListener("pointermove", (event) => {
-    if (drag?.id !== event.pointerId) return;
-    if (!drag.ready) {
-      if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > 10) endDrag();
-      return;
-    }
-    const slot = document.elementFromPoint(event.clientX, event.clientY)?.closest(slotSelector);
-    if (slot?.dataset.calendarSlot !== drag.start.type) return;
-    const target = point(slot, event.clientY);
-    if (drag.end.day !== target.day || drag.end.minute !== target.minute) {
-      drag.end = target;
-      paintSelection();
-    }
-  });
-  root.addEventListener("touchmove", (event) => {
-    if (drag?.ready && event.cancelable) event.preventDefault();
-  }, { passive: false });
-  document.addEventListener("pointerup", (event) => {
-    if (drag?.id !== event.pointerId) return;
-    const selection = drag;
-    endDrag();
-    const moved = Math.hypot(event.clientX - selection.x, event.clientY - selection.y) > 10;
-    if (selection.ready || !moved) openSelection(selection);
-  });
-  document.addEventListener("pointercancel", endDrag);
-  window.addEventListener("blur", endDrag);
 })();

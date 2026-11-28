@@ -3,7 +3,8 @@
 <div class="calendar-scroll" data-calendar-scroll data-calendar-columns="{{$p.ColumnCount}}">
   <div class="calendar-timeline" style="--calendar-columns:{{$p.ColumnCount}};--calendar-secondary-count:{{len $p.SecondaryZones}};--calendar-grid-height:{{$p.WeekHeight}}px;--calendar-hour-height:{{$p.HourPixels}}px"
     {{if $p.Display.SecondaryZonesPinned}}data-calendar-zones-pinned{{end}}
-    data-calendar-timeline data-calendar-density="{{$p.SlotMinutes}}" data-calendar-first-hour="{{$p.FirstHour}}">
+    data-calendar-timeline data-calendar-density="{{$p.SlotMinutes}}" data-calendar-first-hour="{{$p.FirstHour}}"
+    data-calendar-clock-zone="{{$p.ClockZone}}" data-calendar-clock-offset="{{$p.ClockOffset}}">
     <div class="calendar-timeline-header">
       <div class="calendar-timeline-row calendar-week-head">
         <div class="calendar-corner calendar-time-zone-columns">
@@ -60,10 +61,26 @@
 {{$c := .Card}}{{$kind := .Kind}}
 <a class="{{if eq $kind "time"}}calendar-time-event{{else if eq $kind "all-day"}}calendar-all-day-event{{else}}calendar-month-event{{end}}"
   {{if eq $kind "time"}}style="{{$c.Style}}"{{end}} data-calendar-event data-calendar-color="{{$c.Color}}" data-calendar-open
+  {{if $c.GridEditURL}}draggable="false" data-calendar-grid-edit="{{$c.GridEditURL}}" data-calendar-revision="{{$c.Revision}}"
+    data-calendar-start="{{$c.GridStart}}" data-calendar-end="{{$c.GridEnd}}" {{if $c.AllDay}}data-calendar-all-day{{end}}
+    {{if and $c.ProviderSchedules $c.Attendees}}data-calendar-notifies-guests{{end}}{{end}}
   href="{{$c.URL}}" hx-get="{{$c.URL}}" hx-target="#calendar-overlay"
   {{if $c.Selected}}aria-current="true"{{end}}
   aria-label="{{if $c.CanEdit}}Edit {{end}}{{$c.Title}}, {{$c.Time}}, {{$c.CalendarName}}" title="{{$c.Title}} · {{$c.Time}} · {{$c.CalendarName}}">
-  <strong>{{$c.Title}}</strong>{{if eq $kind "time"}}<span>{{$c.Time}}</span>{{end}}
+  <strong>{{$c.Title}}</strong>
+  {{if eq $kind "time"}}
+  <span class="calendar-card-time">{{$c.Time}}</span>
+  {{if or $c.Location $c.Description}}
+  <div class="calendar-card-extra">
+    {{if $c.Location}}<span class="calendar-card-location"><svg class="size-3 shrink-0" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 10c0 4.5-7 10-7 10s-7-5.5-7-10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2"/></svg>{{$c.Location}}</span>{{end}}
+    {{if $c.Description}}<p class="calendar-card-description">{{$c.Description}}</p>{{end}}
+  </div>
+  {{end}}
+  {{end}}
+  {{if and $c.GridEditURL (ne $kind "month")}}
+    {{if $c.ResizeStart}}<span class="calendar-resize-grip" data-calendar-resize="start" aria-hidden="true"></span>{{end}}
+    {{if $c.ResizeEnd}}<span class="calendar-resize-grip" data-calendar-resize="end" aria-hidden="true"></span>{{end}}
+  {{end}}
 </a>
 {{end}}
 

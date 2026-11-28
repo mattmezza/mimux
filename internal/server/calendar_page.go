@@ -27,6 +27,7 @@ func (s *Server) mountCalendarRoutes(r chi.Router) {
 	r.Post("/calendar/events", s.handleCalendarSave)
 	r.Get("/calendar/events/{id}", s.handleCalendarEvent)
 	r.Post("/calendar/events/{id}", s.handleCalendarSave)
+	r.Post("/calendar/events/{id}/time", s.handleCalendarGridEdit)
 	r.Get("/calendar/events/{id}/edit", s.handleCalendarEdit)
 	r.Get("/calendar/events/{id}/remove", s.handleCalendarRemove)
 	r.Post("/calendar/events/{id}/remove", s.handleCalendarDelete)
@@ -74,10 +75,15 @@ type calendarCard struct {
 	URL          string
 	DetailURL    string
 	EditURL      string
+	GridEditURL  string
+	GridStart    string
+	GridEnd      string
 	Time         string
 	Status       string
 	Color        int
 	Selected     bool
+	ResizeStart  bool
+	ResizeEnd    bool
 	DayStart     int
 	DayEnd       int
 	Style        template.CSS
@@ -139,6 +145,8 @@ type calendarPageView struct {
 	BackURL, TodayURL, PreviousURL, NextURL, WeekURL, AgendaURL string
 	PreviousLabel, NextLabel, NewURL                            string
 	DisplayURL, LayoutURL, ZoneVisibilityURL, PrimaryZoneLabel  string
+	ClockZone                                                   string
+	ClockOffset                                                 int
 	Hours                                                       []string
 	HourRows                                                    []calendarHourView
 	WeekHeight, SlotMinutes, HourPixels, FirstHour, ColumnCount int
@@ -368,6 +376,10 @@ func calendarNotice(notice string) string {
 		return "Display settings saved."
 	case "saved":
 		return "Event saved."
+	case "time-updated":
+		return "Event time updated."
+	case "time-updated-quietly":
+		return "Event time updated without notifying guests."
 	case "sent":
 		return "Event saved and invitations sent."
 	case "scheduled":

@@ -314,6 +314,11 @@ func calendarHours(visible calendarRange, q calendarQuery) (hours []string, rows
 
 func (q calendarQuery) applyView(view *calendarPageView, layout calendarLayout, visible calendarRange) {
 	loc := q.displayLocation()
+	view.ClockZone = q.TimeZone
+	if view.ClockZone == "" && loc.String() != "Local" {
+		view.ClockZone = loc.String()
+	}
+	_, view.ClockOffset = time.Now().In(loc).Zone()
 	view.Title = layout.title(q.Date, visible, false)
 	view.CompactTitle = layout.title(q.Date, visible, true)
 	view.TimeZone = loc.String()
@@ -388,16 +393,24 @@ func calendarDays(events []calendar.Event, q calendarQuery, visible calendarRang
 		if event.CanEdit {
 			card.EditURL = calendarEventAction(q, event, "/edit")
 			card.URL = card.EditURL
+			if !event.Recurring && end.After(start) {
+				card.GridEditURL = calendarEventAction(q, event, "/time")
+				card.GridStart = start.Format(calendarGridWallLayout)
+				card.GridEnd = end.Format(calendarGridWallLayout)
+			}
 		}
 		for day := first; day.Before(last); day = day.AddDate(0, 0, 1) {
 			index := int(day.Sub(visible.Start) / (24 * time.Hour))
 			view := &days[index]
+			segment := card
+			segment.ResizeStart = calendarCivil(start).Equal(day)
 			if event.AllDay {
-				view.AllDay = append(view.AllDay, card)
+				segment.ResizeEnd = calendarCivil(end).Equal(day.AddDate(0, 0, 1))
+				view.AllDay = append(view.AllDay, segment)
 			} else {
-				timed := card
-				timed.DayStart, timed.DayEnd = calendarEventMinutes(day, start, end)
-				view.Timed = append(view.Timed, timed)
+				segment.ResizeEnd = !end.After(calendarDateBoundary(day.AddDate(0, 0, 1), loc))
+				segment.DayStart, segment.DayEnd = calendarEventMinutes(day, start, end)
+				view.Timed = append(view.Timed, segment)
 			}
 		}
 		hasEvents, hasAllDay = true, hasAllDay || event.AllDay

@@ -43,6 +43,22 @@
         {{template "calendar_agenda" .}}
       {{end}}
     </section>
+    {{if or $p.TimedGrid $p.MonthGrid}}
+    <form hidden data-calendar-grid-form data-calendar-mutation="Updating event time" hx-push-url="false">
+      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+      <input type="hidden" name="zone" value="{{if $p.Query.TimeZone}}{{$p.Query.TimeZone}}{{else}}Local{{end}}">
+    </form>
+    <dialog class="calendar-command-panel" aria-labelledby="calendar-time-change-title" data-calendar-time-change>
+      {{template "calendar_command_header" (dict "ID" "calendar-time-change-title" "Title" "Update meeting time?")}}
+      <form method="dialog" hx-boost="false">
+        <p class="calendar-command-fields">Your calendar provider will notify guests about the new time.</p>
+        <footer class="calendar-dialog-footer">
+          <button class="calendar-control" type="submit" value="cancel">Cancel</button>
+          <button class="calendar-control calendar-primary" type="submit" value="notify">Update and notify</button>
+        </footer>
+      </form>
+    </dialog>
+    {{end}}
   </main>
   {{if $p.CanCreate}}
     <a class="workspace-fab" href="{{$p.NewURL}}" hx-get="{{$p.NewURL}}" hx-target="#calendar-overlay" data-calendar-open aria-label="New event" title="New event">
@@ -73,7 +89,7 @@
 {{$p := .Calendar}}
 <div class="calendar-toolbar">
   <div class="calendar-period">
-    <details class="calendar-popover calendar-date-popover" data-calendar-menu data-calendar-command>
+    <details class="calendar-popover" data-calendar-menu data-calendar-command>
       <summary class="calendar-period-title workspace-field" aria-label="Jump to date, {{$p.Title}}" aria-haspopup="dialog">
         <span class="calendar-desktop-only">{{$p.Title}}</span><span class="calendar-mobile-only">{{$p.CompactTitle}}</span>
         {{template "calendar_chevron_icon" .}}
