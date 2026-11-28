@@ -97,9 +97,9 @@
 <div class="calendar-toolbar">
   <div class="calendar-period">
     <details class="calendar-popover" data-calendar-menu data-calendar-command>
-      <summary class="calendar-period-title workspace-field" aria-label="Jump to date, {{$p.Title}}{{if $p.WeekNumber}}, week {{$p.WeekNumber}}{{end}}" aria-haspopup="dialog">
+      <summary class="calendar-period-title workspace-field" aria-label="Jump to date, {{$p.Title}}{{if and $p.TimedGrid $p.WeekNumber}}, {{template "calendar_week_range" $p}}{{end}}" aria-haspopup="dialog">
         <span class="calendar-desktop-only">{{$p.Title}}</span><span class="calendar-mobile-only">{{$p.CompactTitle}}</span>
-        {{if $p.WeekNumber}}<span class="calendar-week-number" title="Week {{$p.WeekNumber}}">W{{$p.WeekNumber}}</span>{{end}}
+        {{if and $p.TimedGrid $p.WeekNumber}}<span class="calendar-week-number" title="{{template "calendar_week_range" $p}}" aria-hidden="true">W{{$p.WeekNumber}}{{if ne $p.WeekNumber $p.EndWeekNumber}}–{{$p.EndWeekNumber}}{{end}}</span>{{end}}
         {{template "calendar_chevron_icon" .}}
       </summary>
       <dialog class="calendar-command-panel" aria-labelledby="calendar-jump-title">
@@ -155,6 +155,10 @@
     {{end}}
   </div>
 </div>
+{{end}}
+
+{{define "calendar_week_range" -}}
+{{if eq .WeekNumber .EndWeekNumber}}Week {{.WeekNumber}}{{else}}Weeks {{.WeekNumber}}–{{.EndWeekNumber}}{{end -}}
 {{end}}
 
 {{define "calendar_display"}}
@@ -214,7 +218,7 @@
 
 {{define "calendar_timezone_field"}}
 <label class="calendar-field calendar-zone-field" data-calendar-zone>
-  <span>{{.Label}}</span>
+  <span{{if .HiddenLabel}} class="sr-only"{{end}}>{{.Label}}</span>
   <input class="workspace-field" name="{{.Name}}" value="{{.Value}}" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false"
     placeholder="{{.Placeholder}}" autocomplete="off" autocapitalize="off" spellcheck="false">
   <span class="calendar-zone-options" role="listbox" hidden></span>
@@ -223,7 +227,7 @@
 
 {{define "calendar_secondary_zone"}}
 <div class="calendar-secondary-field" data-calendar-secondary-field>
-  {{template "calendar_timezone_field" (dict "Name" "secondary_timezone" "Value" . "Label" "Additional time zone" "Placeholder" "e.g. New York")}}
+  {{template "calendar_timezone_field" (dict "Name" "secondary_timezone" "Value" . "Label" "Additional time zone" "Placeholder" "e.g. New York" "HiddenLabel" true)}}
   <button type="button" class="calendar-control calendar-icon" data-calendar-remove-zone aria-label="Remove time zone" title="Remove time zone">{{template "calendar_close_icon" .}}</button>
 </div>
 {{end}}

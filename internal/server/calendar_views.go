@@ -361,8 +361,9 @@ func (q calendarQuery) applyView(view *calendarPageView, layout calendarLayout, 
 	_, view.ClockOffset = time.Now().In(loc).Zone()
 	view.Title = layout.title(q.Date, visible, false)
 	view.CompactTitle = layout.title(q.Date, visible, true)
-	if q.WeekNumbers && (layout.ID == "week" || layout.ID == "workweek" || layout.ID == "weekend") {
-		_, view.WeekNumber = calendarWeek(visible.Start.AddDate(0, 0, 1), time.Monday).ISOWeek()
+	if q.WeekNumbers && (layout.Timed || layout.ID == "agenda") {
+		view.WeekNumber = q.weekNumber(visible.Start)
+		view.EndWeekNumber = q.weekNumber(visible.End.AddDate(0, 0, -1))
 	}
 	for day := range 7 {
 		name := time.Weekday((int(q.WeekStart) + day) % 7).String()

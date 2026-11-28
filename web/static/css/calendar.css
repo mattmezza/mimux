@@ -155,7 +155,7 @@
 }
 .calendar-shell:not([data-calendar-enhanced]) [data-calendar-command-close] { display: none; }
 .calendar-zone-fields { min-width: 0; display: grid; justify-items: start; gap: .5rem; }
-.calendar-zone-fields > legend { color: var(--color-zinc-400); margin-bottom: .25rem; }
+.calendar-zone-fields > legend { color: var(--color-zinc-200); font-weight: 500; margin-block-end: .25rem; }
 .calendar-zone-fields [data-calendar-secondary] { display: grid; width: 100%; gap: .5rem; }
 .calendar-secondary-field { display: flex; align-items: end; gap: .375rem; width: 100%; }
 .calendar-secondary-field > .calendar-field { flex: 1; }
@@ -185,6 +185,10 @@
   color: var(--color-zinc-300);
   background: var(--color-zinc-900);
   box-shadow: 0 8px 20px #0004;
+}
+[data-calendar-display] .calendar-zone-options {
+  top: auto;
+  bottom: calc(100% + .2rem);
 }
 .calendar-zone-option, .calendar-zone-message {
   display: grid;

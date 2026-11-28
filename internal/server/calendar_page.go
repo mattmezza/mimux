@@ -158,7 +158,7 @@ type calendarPageView struct {
 	Hours                                                                  []string
 	HourRows                                                               []calendarHourView
 	WeekHeight, SlotMinutes, HourPixels, ColumnCount                       int
-	WeekNumber                                                             int
+	WeekNumber, EndWeekNumber                                              int
 	Weekdays                                                               []string
 	HasEvents, HasAllDay, CanCreate, MoreInvitations                       bool
 	OpenInvitations                                                        bool

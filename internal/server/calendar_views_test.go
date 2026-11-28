@@ -196,6 +196,43 @@ func TestCalendarSundayStartAndYearBoundaryNumbers(t *testing.T) {
 	}
 }
 
+func TestCalendarWeekNumbersAcrossLayouts(t *testing.T) {
+	s := serverWith(t, nil, nil)
+	tests := []struct {
+		layout string
+		label  string
+	}{
+		{"day", `>W53</span>`},
+		{"3-day", `>W53–1</span>`},
+		{"weekend", `>W53</span>`},
+		{"workweek", `>W53</span>`},
+		{"week", `>W53</span>`},
+		{"month", `aria-label="Week 53">53</span>`},
+		{"year", `aria-label="Week 53">53</span>`},
+		{"agenda", `class="calendar-week-number">Weeks 53–4</p>`},
+	}
+	for _, setting := range []struct {
+		value   string
+		enabled bool
+	}{
+		{`{"density":30}`, false},
+		{`{"density":30,"week_numbers":true}`, true},
+	} {
+		if err := s.store.SetSetting(calendarDisplaySetting, setting.value); err != nil {
+			t.Fatal(err)
+		}
+		for _, tt := range tests {
+			r := httptest.NewRequest(http.MethodGet, "/calendar?date=2021-01-02&view="+tt.layout, nil)
+			w := httptest.NewRecorder()
+			s.handleCalendarPage(w, r)
+			shown := strings.Contains(w.Body.String(), tt.label)
+			if w.Code != http.StatusOK || shown != setting.enabled {
+				t.Errorf("%s (%d) shows week number %q = %t, want %t", tt.layout, w.Code, tt.label, shown, setting.enabled)
+			}
+		}
+	}
+}
+
 func TestCalendarTodayShowsDateOutsideWorkweekWithoutChangingPreference(t *testing.T) {
 	q := calendarQueryFor(httptest.NewRequest(http.MethodGet, "/calendar?date=2026-11-27&timezone=Europe%2FZurich", nil),
 		calendarDisplayPreferences{Layout: "workweek"})

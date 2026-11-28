@@ -482,8 +482,9 @@
       updateZoneButtons(container);
       container.closest("form").querySelector("[data-calendar-add-zone]").focus();
     }
+    const path = event.composedPath();
     for (const menu of root.querySelectorAll("[data-calendar-menu][open]")) {
-      if (!menu.contains(event.target)) menu.open = false;
+      if (!path.includes(menu)) menu.open = false;
     }
   }, true);
 
