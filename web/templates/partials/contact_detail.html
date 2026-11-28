@@ -73,7 +73,7 @@
       {{if eq .Mode "new"}}
       <label class="contacts-field-label sm:col-span-2">
         <span>Address book</span>
-        <select name="book_id" class="contacts-field">
+        <select name="book_id" class="contacts-field workspace-field">
           {{range .WritableBooks}}<option value="{{.ID}}" {{if eq .ID $.Contact.BookID}}selected{{end}}>{{.Name}}</option>{{end}}
         </select>
       </label>
@@ -83,19 +83,19 @@
       {{end}}
       <label class="contacts-field-label sm:col-span-2">
         <span>Display name</span>
-        <input name="name" value="{{.Contact.Name}}" maxlength="240" data-contacts-editor-focus autocomplete="off" class="contacts-field">
+        <input name="name" value="{{.Contact.Name}}" maxlength="240" data-contacts-editor-focus autocomplete="off" class="contacts-field workspace-field">
       </label>
       {{template "contacts_text_field" (dict "Label" "First name" "Name" "given_name" "Value" .Contact.GivenName)}}
       {{template "contacts_text_field" (dict "Label" "Last name" "Name" "family_name" "Value" .Contact.FamilyName)}}
       <label class="contacts-field-label">
         <span>Email addresses</span>
         <textarea rows="2" name="emails" inputmode="email" autocapitalize="none" maxlength="13000" placeholder="One address per line"
-          class="contacts-field">{{range $i,$v := .Contact.Emails}}{{if $i}}{{"\n"}}{{end}}{{$v}}{{end}}</textarea>
+          class="contacts-field workspace-field">{{range $i,$v := .Contact.Emails}}{{if $i}}{{"\n"}}{{end}}{{$v}}{{end}}</textarea>
       </label>
       <label class="contacts-field-label">
         <span>Phone numbers</span>
         <textarea rows="2" name="phones" inputmode="tel" maxlength="13000" placeholder="One number per line"
-          class="contacts-field">{{range $i,$v := .Contact.Phones}}{{if $i}}{{"\n"}}{{end}}{{$v}}{{end}}</textarea>
+          class="contacts-field workspace-field">{{range $i,$v := .Contact.Phones}}{{if $i}}{{"\n"}}{{end}}{{$v}}{{end}}</textarea>
       </label>
       {{template "contacts_text_field" (dict "Label" "Organization" "Name" "organization" "Value" .Contact.Organization)}}
       {{template "contacts_text_field" (dict "Label" "Job title" "Name" "title" "Value" .Contact.Title)}}
@@ -103,10 +103,10 @@
         <summary class="min-h-11 content-center select-none text-sm font-medium text-zinc-300">More fields</summary>
         <div class="grid gap-3 pb-3 sm:grid-cols-2">
           {{template "contacts_text_field" (dict "Label" "Nickname" "Name" "nickname" "Value" .Contact.Nickname)}}
-          <label class="contacts-field-label"><span>Birthday</span><input name="birthday" value="{{.Contact.Birthday}}" maxlength="40" placeholder="YYYY-MM-DD" class="contacts-field"></label>
-          <label class="contacts-field-label sm:col-span-2"><span>Website</span><input name="website" type="url" value="{{.Contact.Website}}" maxlength="2000" class="contacts-field"></label>
-          <label class="contacts-field-label sm:col-span-2"><span>Address</span><textarea name="address" rows="2" maxlength="16000" class="contacts-field">{{.Contact.Address}}</textarea></label>
-          <label class="contacts-field-label sm:col-span-2"><span>Notes</span><textarea name="note" rows="3" maxlength="16000" class="contacts-field">{{.Contact.Note}}</textarea></label>
+          <label class="contacts-field-label"><span>Birthday</span><input name="birthday" value="{{.Contact.Birthday}}" maxlength="40" placeholder="YYYY-MM-DD" class="contacts-field workspace-field"></label>
+          <label class="contacts-field-label sm:col-span-2"><span>Website</span><input name="website" type="url" value="{{.Contact.Website}}" maxlength="2000" class="contacts-field workspace-field"></label>
+          <label class="contacts-field-label sm:col-span-2"><span>Address</span><textarea name="address" rows="2" maxlength="16000" class="contacts-field workspace-field">{{.Contact.Address}}</textarea></label>
+          <label class="contacts-field-label sm:col-span-2"><span>Notes</span><textarea name="note" rows="3" maxlength="16000" class="contacts-field workspace-field">{{.Contact.Note}}</textarea></label>
         </div>
       </details>
     </div>
@@ -124,6 +124,6 @@
 {{define "contacts_text_field"}}
 <label class="contacts-field-label">
   <span>{{.Label}}</span>
-  <input name="{{.Name}}" value="{{.Value}}" maxlength="240" autocomplete="off" class="contacts-field">
+  <input name="{{.Name}}" value="{{.Value}}" maxlength="240" autocomplete="off" class="contacts-field workspace-field">
 </label>
 {{end}}

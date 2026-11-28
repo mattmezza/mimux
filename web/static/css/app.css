@@ -454,17 +454,26 @@ body.mimux-syncing #list-syncing { display: flex; }
 
 .workspace-header-mail, .workspace-menu-toggle-mobile, .workspace-drawer-scrim, .workspace-fab { display: none; }
 
-.workspace-search-field {
+.workspace-search-field, .workspace-field {
   border: 1px solid transparent;
   border-radius: .375rem;
   background: var(--color-zinc-800);
   transition: background-color 150ms, border-color 150ms;
 }
 
-.workspace-search-field:focus-within {
+.workspace-search-field:focus-within, .workspace-field:focus {
   border-color: var(--color-indigo-500);
   background: var(--color-zinc-900);
 }
+
+.workspace-field {
+  min-width: 0;
+  padding: .375rem .5rem;
+  color: var(--color-zinc-100);
+}
+
+.workspace-field:focus { outline: none; }
+.workspace-field::placeholder { color: var(--color-zinc-500); }
 
 .workspace-search-input {
   flex: 1;

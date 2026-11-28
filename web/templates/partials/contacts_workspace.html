@@ -36,7 +36,7 @@
         </div>
         <label class="min-w-0">
           <span class="sr-only">Address book</span>
-          <select id="contacts-book-filter" name="book" class="contacts-field">
+          <select id="contacts-book-filter" name="book" class="contacts-field workspace-field">
             <option value="0">All address books</option>
             {{range .Books}}<option value="{{.ID}}" {{if eq .ID $.BookID}}selected{{end}}>{{.Name}}</option>{{end}}
           </select>
@@ -163,7 +163,7 @@
       <p class="text-zinc-400">Add contacts in a .vcf file to your Personal address book.</p>
       <label class="block min-w-0 space-y-1">
         <span class="block text-xs font-medium text-zinc-300">vCard file</span>
-        <input type="file" name="vcard" required accept=".vcf,text/vcard,text/x-vcard" class="contacts-field">
+        <input type="file" name="vcard" required accept=".vcf,text/vcard,text/x-vcard" class="contacts-field workspace-field">
       </label>
     </div>
     <footer class="contacts-form-footer">

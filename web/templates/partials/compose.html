@@ -78,7 +78,7 @@
       <div class="flex items-center gap-2">
         <label class="w-12 shrink-0 text-xs text-zinc-500">From</label>
         <select name="from"
-          class="flex-1 min-w-0 rounded-md bg-zinc-800 border border-transparent focus:border-indigo-500 px-2 py-1.5 text-zinc-100 focus:outline-none transition-colors duration-150">
+          class="workspace-field flex-1">
           {{$from := .From}}
           {{range $ids}}<option value="{{.Address}}" {{if eq .Address $from}}selected{{end}}>{{.Name}} &lt;{{.Address}}&gt;{{if .IsAlias}} · alias{{end}}</option>{{end}}
         </select>
@@ -101,7 +101,7 @@
       {{end}}
 
       <input name="subject" value="{{.Subject}}" placeholder="Subject"
-        class="w-full rounded-md bg-zinc-800 border border-transparent focus:border-indigo-500 px-2 py-1.5 text-zinc-100 placeholder-zinc-500 focus:outline-none transition-colors duration-150">
+        class="workspace-field w-full">
 
       {{/* The editor block is its own template so the format switcher can swap
            just this region (POST /compose/preview?convert=1), leaving the
