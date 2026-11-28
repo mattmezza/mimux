@@ -19,7 +19,7 @@
   });
   function visit(root, callback) {
     if (root.matches?.(selector)) callback(root);
-    for (const field of root.querySelectorAll(selector)) callback(field);
+    for (const field of root.querySelectorAll?.(selector) ?? []) callback(field);
   }
 
   document.addEventListener("input", (event) => {
