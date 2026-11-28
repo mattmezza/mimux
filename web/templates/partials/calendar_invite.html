@@ -1,94 +1,119 @@
-{{define "calendar_invite"}}
+{{define "calendar_invite_preview"}}
 {{if .HasCard}}
-<div class="message-invite-card shrink-0 border-b border-zinc-800 px-4 py-3">
-  <div class="rounded-lg border border-zinc-700 bg-zinc-800/40">
-    {{if .StatusStrip}}
-    <div class="rounded-t-lg px-3 py-1.5 text-xs font-medium {{if .Cancelled}}bg-red-500/10 text-red-400{{else}}bg-amber-500/10 text-amber-300{{end}}">
-      {{.StatusStrip}}
-      {{if .NewerURL}}
-      <a href="{{.NewerURL}}" hx-get="{{.NewerFragment}}" hx-target="#reading-pane" hx-swap="innerHTML settle:150ms" hx-push-url="{{.NewerURL}}"
-         class="ml-2 inline-flex min-h-8 items-center font-semibold underline">Open latest</a>
-      {{end}}
-    </div>
-    {{end}}
-    <div class="flex gap-3 p-3">
-      {{/* Calendar-glyph date block */}}
-      <div class="shrink-0 w-12 rounded-md overflow-hidden border border-zinc-700 bg-zinc-900 text-center self-start">
-        <div class="bg-indigo-600 text-white text-[10px] font-semibold uppercase tracking-wide py-0.5">{{if .DateMonth}}{{.DateMonth}}{{else}}—{{end}}</div>
-        <div class="text-zinc-100 text-lg font-semibold leading-none py-1.5">{{if .DateDay}}{{.DateDay}}{{else}}?{{end}}</div>
+<div class="mail-invite-preview" data-mail-invite-preview
+     hx-get="/messages/{{.MsgID}}/invite" hx-trigger="mimux:invite-{{.MsgID}} from:body" hx-target="this" hx-swap="outerHTML show:none">
+  <a href="{{.ActivityURL}}" class="mail-invite-preview-link" data-mail-invite-open aria-haspopup="dialog"
+     hx-get="{{.ActivityURL}}" hx-target="#mail-invite-root" hx-swap="innerHTML show:none" hx-sync="#mail-invite-root:replace" hx-push-url="false">
+    <span class="mail-invite-preview-icon">{{template "ui_icon" (dict "Name" "calendar-days" "Class" "size-4")}}</span>
+    <span class="mail-invite-preview-info">
+      <span class="mail-invite-preview-title">
+        <span class="truncate">{{.Title}}</span>
+        <span class="mail-invite-preview-status{{if .Cancelled}} is-cancelled{{end}}">{{.PreviewStatus}}</span>
+      </span>
+      {{if .When}}<span class="mail-invite-preview-time">{{.When}}</span>{{end}}
+    </span>
+    <span class="mail-invite-preview-cta">
+      <span class="sr-only">View invitation</span>
+      {{template "ui_icon" (dict "Name" "chevron-right" "Class" "size-4 shrink-0")}}
+      <span class="mail-invite-spinner" aria-hidden="true"></span>
+    </span>
+  </a>
+  <p class="mail-invite-preview-error" role="alert" data-mail-invite-error hidden></p>
+</div>
+{{end}}
+{{end}}
+
+{{define "calendar_invite_dialog"}}
+<dialog class="mail-invite-dialog mail-invite-surface" data-mail-invite-dialog aria-labelledby="mail-invite-heading">
+  {{template "calendar_invite_header" .}}
+  {{template "calendar_invite_activity" .}}
+</dialog>
+{{end}}
+
+{{define "calendar_invite_header"}}
+<header class="mail-invite-header">
+  <h1 id="mail-invite-heading">Invitation</h1>
+  <a href="{{.BackURL}}" data-mail-invite-close class="mail-invite-close" aria-label="Back to email">
+    <span class="mail-invite-back-icon">{{template "ui_icon" (dict "Name" "arrow-left" "Class" "size-5")}}</span>
+    <span class="mail-invite-x">{{template "ui_icon" (dict "Name" "x-mark" "Class" "size-5")}}</span>
+  </a>
+</header>
+{{end}}
+
+{{define "calendar_invite_activity"}}
+<div class="mail-invite-scroll" data-mail-invite-content>
+  {{template "calendar_invite_content" .}}
+</div>
+{{end}}
+
+{{define "calendar_invite_content"}}
+  <div class="mail-invite-activity">
+    <section class="mail-invite-event" aria-label="Event information">
+      {{if .StatusStrip}}
+      <div class="mail-invite-version{{if .Cancelled}} is-cancelled{{end}}">
+        <span>{{.StatusStrip}}</span>
+        {{if .NewerURL}}<a href="{{.NewerURL}}">View latest invitation</a>{{end}}
       </div>
-      <div class="min-w-0 flex-1">
-        <h3 class="text-zinc-100 font-semibold text-sm leading-snug break-words {{if .Cancelled}}line-through opacity-70{{end}}">{{.Title}}</h3>
-        <div class="mt-1 space-y-1 text-xs text-zinc-400">
+      {{end}}
+      <div class="mail-invite-event-title">
+        <span class="mail-invite-date" aria-hidden="true">
+          <span>{{if .DateMonth}}{{.DateMonth}}{{else}}—{{end}}</span>
+          <strong>{{if .DateDay}}{{.DateDay}}{{else}}?{{end}}</strong>
+        </span>
+        <div class="min-w-0">
+          <h2>{{.Title}}</h2>
           {{if .When}}
-          <div class="flex items-start gap-1.5">
-            <svg class="mt-0.5 w-3.5 h-3.5 shrink-0 text-zinc-500" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg>
-            <div class="min-w-0 space-y-0.5">
-              {{if .PreviousWhen}}
-              <p class="text-zinc-400"><span class="font-medium">Previous</span> <s>{{.PreviousWhen}}</s></p>
-              <p class="text-zinc-100"><span class="font-semibold text-indigo-300">New</span> {{.When}}</p>
-              {{else}}<p class="text-zinc-300">{{.When}}</p>{{end}}
-            </div>
-          </div>
-          {{end}}
-          {{if .OrigTZ}}<div class="pl-5 text-zinc-500">Event time zone: {{.OrigTZ}}</div>{{end}}
-          {{if .Recurrence}}
-          <div class="flex items-center gap-1.5">
-            <svg class="w-3.5 h-3.5 shrink-0 text-zinc-500" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99"/></svg>
-            <span>{{.Recurrence}}</span>
-          </div>
-          {{end}}
-          {{if .Location}}
-          <div class="flex items-center gap-1.5">
-            <svg class="w-3.5 h-3.5 shrink-0 text-zinc-500" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 10.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1 1 15 0Z"/></svg>
-            <span class="break-words">{{.Location}}</span>
-          </div>
-          {{end}}
-          {{if .OrganizerName}}
-          <div class="flex items-center gap-1.5">
-            <svg class="w-3.5 h-3.5 shrink-0 text-zinc-500" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z"/></svg>
-            <span class="truncate" title="{{.OrganizerEmail}}">{{.OrganizerName}}</span>
-          </div>
+          {{if .PreviousWhen}}
+          <p class="mail-invite-meta"><span class="font-medium">Previous</span> <s>{{.PreviousWhen}}</s></p>
+          <p class="mail-invite-time"><span class="font-semibold text-indigo-300">New</span> {{.When}}</p>
+          {{else}}<p class="mail-invite-time">{{.When}}</p>{{end}}
+          {{if .OrigTZ}}<p class="mail-invite-meta">Event time zone {{.OrigTZ}}</p>{{end}}
           {{end}}
         </div>
-
-        {{if .Attendees}}
-        <details class="mt-2 text-xs group">
-          <summary class="cursor-pointer text-zinc-400 hover:text-zinc-200 select-none list-none flex items-center gap-1">
-            <svg class="w-3 h-3 transition-transform group-open:rotate-90" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5"/></svg>
-            {{.AttendeeCount}} invitee{{if ne .AttendeeCount 1}}s{{end}}
-          </summary>
-          <ul class="mt-1.5 space-y-1 pl-4">
-            {{range .Attendees}}
-            <li class="flex items-center gap-2">
-              <span class="text-zinc-300 truncate" title="{{.Email}}">{{if .Name}}{{.Name}}{{else}}{{.Email}}{{end}}</span>
-              <span class="shrink-0 ml-auto
-                {{if eq .Status "Accepted"}}text-emerald-500{{else if eq .Status "Declined"}}text-red-400{{else if eq .Status "Tentative"}}text-amber-400{{else}}text-zinc-500{{end}}">{{.Status}}</span>
-            </li>
-            {{end}}
-          </ul>
-        </details>
-        {{end}}
-
-        {{if .MoreCount}}<div class="mt-1.5 text-[11px] text-zinc-500">+{{.MoreCount}} more event{{if ne .MoreCount 1}}s{{end}} in this invitation</div>{{end}}
       </div>
-    </div>
+      {{if or .OrganizerName .Location .Recurrence}}
+      <dl class="mail-invite-facts">
+        {{if .OrganizerName}}
+        <div><dt>Organizer</dt><dd>{{.OrganizerName}}{{if and .OrganizerEmail (ne .OrganizerName .OrganizerEmail)}}
+          <span class="mail-invite-meta block">{{.OrganizerEmail}}</span>
+        {{end}}</dd></div>
+        {{end}}
+        {{if .Location}}<div><dt>Location</dt><dd>{{.Location}}</dd></div>{{end}}
+        {{if .Recurrence}}<div><dt>Repeats</dt><dd>{{.Recurrence}}</dd></div>{{end}}
+      </dl>
+      {{end}}
+      {{if .Description}}<p class="mail-invite-description">{{.Description}}</p>{{end}}
+      {{if .Attendees}}
+      <details class="mail-invite-guests">
+        <summary class="mail-invite-disclosure">Invitees <span class="mail-invite-meta">· {{.AttendeeCount}}</span></summary>
+        <ul class="mail-invite-guests-list">
+          {{range .Attendees}}
+          <li>
+            <span class="min-w-0">{{if .Name}}{{.Name}}<span class="mail-invite-meta block">{{.Email}}</span>{{else}}{{.Email}}{{end}}</span>
+            <span class="shrink-0 {{if eq .Status "Accepted"}}text-emerald-500{{else if eq .Status "Declined"}}text-red-400{{else if eq .Status "Tentative"}}text-amber-400{{else}}mail-invite-meta{{end}}">{{.Status}}</span>
+          </li>
+          {{end}}
+        </ul>
+      </details>
+      {{end}}
+      {{if .MoreCount}}<p class="mail-invite-meta">+{{.MoreCount}} more event{{if ne .MoreCount 1}}s{{end}} in this invitation</p>{{end}}
+    </section>
 
-    {{if or .ShowButtons .OpenURL .CopyURL .Delivery .Copies .Notice .Error .Forward .Conflicts}}
-    <div class="space-y-3 px-3 pb-3 border-t border-zinc-800/80 pt-3">
+    {{if or .ShowButtons .OpenURL .CopyURL .Delivery .Copies .Notice .Error .Forward .Conflicts .MyStatus}}
+    <div class="mail-invite-actions">
       {{if .Conflicts}}
-      <details class="message-invite-conflicts">
-        <summary class="message-invite-disclosure text-amber-300">{{.Overlap}}</summary>
-        <ul class="message-invite-conflict-list" aria-label="Overlapping events">
+      <details class="mail-invite-conflicts">
+        <summary class="mail-invite-disclosure text-amber-300">{{.Overlap}}</summary>
+        <ul class="mail-invite-conflict-list" aria-label="Overlapping events">
           {{range .Conflicts}}
           <li>
-            <a class="message-invite-conflict" href="{{.URL}}">
+            <a class="mail-invite-conflict" href="{{.URL}}">
               <span class="calendar-picker-dot" data-calendar-color="{{.Color}}" aria-hidden="true"></span>
               <span class="min-w-0">
-                <span class="block break-words font-semibold text-zinc-100">{{.Title}}</span>
-                <span class="block break-words text-zinc-400">{{.When}}{{if .Calendar}} · {{.Calendar}}{{end}}{{if .Location}} · {{.Location}}{{end}}</span>
+                <strong>{{.Title}}</strong>
+                <span class="mail-invite-meta block">{{.When}}{{if .Calendar}} · {{.Calendar}}{{end}}{{if .Location}} · {{.Location}}{{end}}</span>
               </span>
-              <svg class="ml-auto w-4 h-4 shrink-0 text-zinc-400" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m8 6 6 6-6 6"/></svg>
+              {{template "ui_icon" (dict "Name" "chevron-right" "Class" "ml-auto size-4 shrink-0")}}
             </a>
           </li>
           {{end}}
@@ -96,68 +121,69 @@
       </details>
       {{end}}
       {{if .ShowButtons}}
-      <p class="text-xs text-zinc-400 break-words">Reply as {{.ReplyAs}}{{if .Calendar}} · Calendar <span class="inline-flex items-center gap-1"><span class="calendar-picker-dot" data-calendar-color="{{.CalendarColor}}" aria-hidden="true"></span>{{.Calendar}}</span>{{end}}</p>
-      <form method="post" action="/messages/{{.MsgID}}/rsvp" hx-post="/messages/{{.MsgID}}/rsvp"
-            hx-target="closest .message-invite-card" hx-swap="outerHTML" hx-disabled-elt="find fieldset" hx-sync="closest .message-invite-card:drop">
-        <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-        <fieldset class="min-w-0 space-y-2" aria-label="Respond to invitation">
-          {{if not .ProviderSchedules}}
-          <details {{if .ResponseNote}}open{{end}}>
-            <summary class="message-invite-disclosure text-zinc-300">Add a message to your response</summary>
-            <label class="sr-only" for="invite-note-{{.MsgID}}">Message to the organizer</label>
-            <textarea id="invite-note-{{.MsgID}}" name="note" rows="2" maxlength="2000" data-autogrow class="workspace-field w-full py-2"
-                      placeholder="Message to the organizer (optional)">{{.ResponseNote}}</textarea>
-          </details>
-          {{end}}
-          <div class="flex flex-wrap gap-1.5 sm:gap-2">
-            <button type="submit" name="response" value="accepted" aria-pressed="{{eq .MyStatus "accepted"}}" class="message-invite-action workspace-field">Accept</button>
-            <button type="submit" name="response" value="tentative" aria-pressed="{{eq .MyStatus "tentative"}}" class="message-invite-action workspace-field">Maybe</button>
-            <button type="submit" name="response" value="declined" aria-pressed="{{eq .MyStatus "declined"}}" class="message-invite-action workspace-field">Decline</button>
-          </div>
-        </fieldset>
-        <p data-invite-progress role="status" class="hidden mt-2 text-xs text-zinc-400">Saving your response…</p>
-      </form>
+      <section class="mail-invite-action-group" aria-labelledby="mail-invite-respond-title">
+        <h3 id="mail-invite-respond-title">Your response</h3>
+        <p class="mail-invite-meta">Reply as {{.ReplyAs}}{{if .Calendar}} · <span class="inline-flex items-center gap-1"><span class="calendar-picker-dot" data-calendar-color="{{.CalendarColor}}" aria-hidden="true"></span>{{.Calendar}}</span>{{end}}</p>
+        <form method="post" action="/messages/{{.MsgID}}/rsvp" hx-post="/messages/{{.MsgID}}/rsvp"
+              hx-target="closest [data-mail-invite-content]" hx-swap="innerHTML show:none"
+              hx-disabled-elt="find fieldset" hx-sync="closest [data-mail-invite-content]:drop">
+          <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+          <fieldset class="min-w-0 space-y-2" aria-label="Respond to invitation">
+            {{if not .ProviderSchedules}}
+            <details {{if .ResponseNote}}open{{end}}>
+              <summary class="mail-invite-disclosure">Add a message</summary>
+              <label class="sr-only" for="invite-note-{{.MsgID}}">Message to the organizer</label>
+              <textarea id="invite-note-{{.MsgID}}" name="note" rows="2" maxlength="2000" data-autogrow class="workspace-field w-full"
+                        placeholder="Message to the organizer (optional)">{{.ResponseNote}}</textarea>
+            </details>
+            {{end}}
+            <div class="mail-invite-response-buttons">
+              <button type="submit" name="response" value="accepted" aria-pressed="{{eq .MyStatus "accepted"}}" class="mail-invite-button workspace-field">Accept</button>
+              <button type="submit" name="response" value="tentative" aria-pressed="{{eq .MyStatus "tentative"}}" class="mail-invite-button workspace-field">Maybe</button>
+              <button type="submit" name="response" value="declined" aria-pressed="{{eq .MyStatus "declined"}}" class="mail-invite-button workspace-field">Decline</button>
+            </div>
+          </fieldset>
+          <p data-invite-progress role="status" class="mail-invite-meta hidden mt-2">Saving your response…</p>
+        </form>
+      </section>
       {{else if .MyStatus}}
-      <p class="text-xs text-zinc-400">You {{if eq .MyStatus "accepted"}}accepted{{else if eq .MyStatus "tentative"}}tentatively accepted{{else}}declined{{end}} this invitation.</p>
+      <p class="mail-invite-meta">You {{if eq .MyStatus "accepted"}}accepted{{else if eq .MyStatus "tentative"}}tentatively accepted{{else}}declined{{end}} this invitation.</p>
       {{end}}
-      {{if eq .Delivery "pending"}}<p class="text-xs text-zinc-400">Response delivery pending.</p>{{end}}
-      {{if eq .Delivery "failed"}}<p class="text-xs text-amber-300">Your response was saved, but delivery failed.{{if .ShowButtons}} Choose the same response again to retry.{{end}}</p>{{end}}
-      {{if eq .Delivery "uncertain"}}<p class="text-xs text-amber-300">The mail server may have accepted the response. Delivery could not be confirmed.</p>{{end}}
+      {{if eq .Delivery "pending"}}<p class="mail-invite-meta">Response delivery pending.</p>{{end}}
+      {{if eq .Delivery "failed"}}<p class="text-amber-300">Your response was saved, but delivery failed.{{if .ShowButtons}} Choose the same response again to retry.{{end}}</p>{{end}}
+      {{if eq .Delivery "uncertain"}}<p class="text-amber-300">The mail server may have accepted the response. Delivery could not be confirmed.</p>{{end}}
       {{if or .OpenURL .CopyURL .Forward .EmailOrganizerURL}}
-      <div class="flex flex-wrap items-center gap-x-4">
-        {{if .OpenURL}}<a href="{{.OpenURL}}" class="message-invite-link">Open in Calendar</a>{{end}}
-        {{if .CopyURL}}<a href="{{.CopyURL}}" class="message-invite-link">Open calendar copy</a>{{end}}
-        {{if .Forward}}<button type="button" class="message-invite-link"
+      <div class="mail-invite-links">
+        {{if .OpenURL}}<a href="{{.OpenURL}}" class="mail-invite-link">Open in Calendar</a>{{end}}
+        {{if .CopyURL}}<a href="{{.CopyURL}}" class="mail-invite-link">Open calendar copy</a>{{end}}
+        {{if .Forward}}<button type="button" class="mail-invite-link" data-mail-invite-compose
           hx-get="/compose?reply={{.MsgID}}&mode=forward-eml" hx-target="#compose-root" hx-swap="innerHTML">Forward invite</button>{{end}}
-        {{if .EmailOrganizerURL}}<button type="button" class="message-invite-link" title="Your calendar provider sends the response separately"
+        {{if .EmailOrganizerURL}}<button type="button" class="mail-invite-link" data-mail-invite-compose title="Your calendar provider sends the response separately"
           hx-get="{{.EmailOrganizerURL}}" hx-target="#compose-root" hx-swap="innerHTML">Email the organizer</button>{{end}}
       </div>
       {{end}}
       {{if .Copies}}
-      <details {{if .CopyOpen}}open{{end}}>
-        <summary class="message-invite-disclosure text-zinc-300">Save without replying</summary>
-        <p class="mb-2 text-xs text-zinc-400">Keep an independent copy as a reminder. The organizer won’t receive a response, and later changes to the invitation won’t update this copy.</p>
+      <details class="mail-invite-action-group" {{if .CopyOpen}}open{{end}}>
+        <summary class="mail-invite-disclosure">Save without replying</summary>
+        <p class="mail-invite-meta mb-2">Keep an independent copy as a reminder. The organizer won’t receive a response, and later changes to the invitation won’t update this copy.</p>
         <form method="post" action="/messages/{{.MsgID}}/calendar-copy"
-              hx-post="/messages/{{.MsgID}}/calendar-copy" hx-target="closest .message-invite-card"
-              hx-swap="outerHTML" hx-disabled-elt="find fieldset" hx-sync="closest .message-invite-card:drop">
+              hx-post="/messages/{{.MsgID}}/calendar-copy" hx-target="closest [data-mail-invite-content]"
+              hx-swap="innerHTML show:none" hx-disabled-elt="find fieldset" hx-sync="closest [data-mail-invite-content]:drop">
           <input type="hidden" name="csrf_token" value="{{.CSRF}}">
           <fieldset class="flex min-w-0 items-start gap-2">
             <div class="min-w-0 flex-1">
               {{template "calendar_select" (dict "Prefix" (printf "invite-calendar-%d" .MsgID) "Sources" .Copies "Selected" .CopyDefault "ShowLabel" false)}}
             </div>
-            <button type="submit" class="message-invite-action workspace-field shrink-0">Save copy</button>
+            <button type="submit" class="mail-invite-button workspace-field shrink-0">Save copy</button>
           </fieldset>
-          <p data-invite-progress role="status" class="hidden mt-2 text-xs text-zinc-400">Adding the event copy…</p>
+          <p data-invite-progress role="status" class="mail-invite-meta hidden mt-2">Saving a copy…</p>
         </form>
       </details>
       {{end}}
-      {{if .Notice}}<p role="status" class="text-xs text-zinc-200">{{.Notice}}</p>{{end}}
-      {{if .Error}}<p role="alert" class="text-xs text-red-400">{{.Error}}</p>{{end}}
+      {{if .Notice}}<p role="status" class="mail-invite-feedback" tabindex="-1">{{.Notice}}</p>{{end}}
+      {{if .Error}}<p role="alert" class="mail-invite-feedback is-error" tabindex="-1">{{.Error}}</p>{{end}}
+      <p role="alert" class="mail-invite-feedback is-error" tabindex="-1" data-mail-invite-error hidden></p>
     </div>
-    {{else if .MyStatus}}
-    <p class="px-3 pb-3 text-xs text-zinc-400">You {{if eq .MyStatus "accepted"}}accepted{{else if eq .MyStatus "tentative"}}tentatively accepted{{else}}declined{{end}} this invitation.</p>
     {{end}}
   </div>
-</div>
-{{end}}
 {{end}}

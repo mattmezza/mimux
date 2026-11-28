@@ -54,7 +54,7 @@
       toggle.setAttribute("aria-expanded", String(open));
       if (open) {
         const button = toggle.getBoundingClientRect();
-        const scroller = picker.closest(".calendar-dialog-content, #reading-pane");
+        const scroller = picker.closest(".calendar-dialog-content, .mail-invite-scroll, #reading-pane");
         const bounds = scroller?.getBoundingClientRect();
         const below = Math.min(window.innerHeight, bounds?.bottom ?? window.innerHeight) - button.bottom;
         const above = button.top - Math.max(0, bounds?.top ?? 0);

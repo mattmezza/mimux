@@ -59,7 +59,8 @@ type inviteView struct {
 	ProviderSchedules bool
 	Forward           bool
 	NewerURL          string
-	NewerFragment     string
+	ActivityURL       string
+	BackURL           string
 	OpenURL           string
 	CopyURL           string
 	ReplyAs           string
@@ -75,6 +76,31 @@ type inviteView struct {
 	CopyOpen          bool
 	ResponseNote      string
 	EmailOrganizerURL string
+}
+
+func invitationActivityPath(id int64) string {
+	return fmt.Sprintf("/messages/%d/invite/activity", id)
+}
+
+func (v inviteView) PreviewStatus() string {
+	switch {
+	case v.Cancelled:
+		return "Cancelled"
+	case v.NewerURL != "":
+		return "Newer version available"
+	case v.Delivery == "failed":
+		return "Reply delivery failed"
+	case v.Delivery == "pending":
+		return "Reply pending"
+	case v.Delivery == "uncertain":
+		return "Reply delivery unconfirmed"
+	case v.MyStatus != "":
+		return partStatHuman(v.MyStatus)
+	case v.StatusStrip != "":
+		return v.StatusStrip
+	default:
+		return "Calendar invitation"
+	}
 }
 
 // accountEmails returns an account's identity addresses: its primary plus every
@@ -108,8 +134,11 @@ func partStatHuman(ps string) string {
 
 // buildInviteView turns a parsed event into the card model, applying the local
 // account identities (for the user's own attendee entry) and any recorded RSVP.
-func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf string, inv *mail.Invite) inviteView {
-	v := inviteView{MsgID: msg.ID, CSRF: csrf}
+func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf string, inv *mail.Invite, preview bool) inviteView {
+	v := inviteView{
+		MsgID: msg.ID, CSRF: csrf, ActivityURL: invitationActivityPath(msg.ID),
+		BackURL: fmt.Sprintf("/?t=%d&src=%d", msg.ID, msg.FolderID),
+	}
 	if inv == nil || len(inv.Events) == 0 {
 		return v
 	}
@@ -156,11 +185,6 @@ func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf strin
 		}
 	}
 
-	for _, a := range ev.Attendees {
-		v.Attendees = append(v.Attendees, attendeeView{Name: a.Name, Email: a.Email, Status: partStatHuman(a.PartStat)})
-	}
-	v.AttendeeCount = len(v.Attendees)
-
 	// The user's own attendee entry + any recorded response.
 	attendee, matched := ev.MatchAttendee(addresses)
 	rsvp, hasRSVP, _ := s.store.GetRSVP(msg.Account, ev.UID)
@@ -173,8 +197,7 @@ func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf strin
 		v.StatusStrip = "This event was cancelled"
 	case history.NewerID != 0:
 		v.StatusStrip = "A newer invitation is available"
-		v.NewerURL = fmt.Sprintf("/?t=%d&src=%d", history.NewerID, history.NewerFolderID)
-		v.NewerFragment = fmt.Sprintf("/messages/%d", history.NewerID)
+		v.NewerURL = invitationActivityPath(history.NewerID)
 	case !history.Previous.Start.IsZero():
 		v.StatusStrip = "Updated invitation"
 	}
@@ -203,15 +226,22 @@ func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf strin
 			v.StatusStrip = "This event was cancelled"
 		}
 	}
+	if history.NewerID != 0 {
+		v.ShowButtons = false
+		v.MyStatus, v.Delivery = "", ""
+	}
+	if preview {
+		return v
+	}
+	for _, a := range ev.Attendees {
+		v.Attendees = append(v.Attendees, attendeeView{Name: a.Name, Email: a.Email, Status: partStatHuman(a.PartStat)})
+	}
+	v.AttendeeCount = len(v.Attendees)
 	if copy, err := s.calendar.MessageCopy(ctx, msg.ID); err == nil {
 		v.CopyURL = invitationCalendarURL(q, copy)
 	}
 	calendars, _ := s.calendar.Calendars(ctx)
 	sources, sourcesByID := calendarSources(calendars, calendarQuery{})
-	if history.NewerID != 0 {
-		v.ShowButtons = false
-		v.MyStatus, v.Delivery = "", ""
-	}
 	v.Forward = v.Forward && !v.Cancelled && history.NewerID == 0
 	if v.ShowButtons {
 		v.ReplyAs = attendee.Email
@@ -311,21 +341,30 @@ func (s *Server) handleInvite(w http.ResponseWriter, r *http.Request) {
 	if err != nil || inv == nil {
 		return
 	}
+	s.renderPartial(w, "calendar_invite_preview", s.buildInviteView(r, msg, "", inv, true))
+}
+
+func (s *Server) handleInviteActivity(w http.ResponseWriter, r *http.Request) {
+	msg := s.messageFromReq(w, r)
+	if msg == nil {
+		return
+	}
+	inv, err := s.mail.CalendarInvite(r.Context(), msg)
+	if err != nil || inv == nil || len(inv.Events) == 0 {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Add("Vary", "HX-Request, HX-History-Restore-Request")
 	s.renderInvite(w, r, msg, inv, "", "")
 }
 
 func (s *Server) renderInvite(w http.ResponseWriter, r *http.Request, msg *store.Message, inv *mail.Invite, notice, problem string) {
-	if r.Method == http.MethodPost && r.Header.Get("HX-Request") != "true" {
-		if notice != "" {
-			s.mail.Toast(notice)
-		}
-		if problem != "" {
-			s.mail.Toast(problem)
-		}
-		http.Redirect(w, r, fmt.Sprintf("/?t=%d&src=%d", msg.ID, msg.FolderID), http.StatusSeeOther)
+	hx := r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-History-Restore-Request") != "true"
+	if !hx && r.Method == http.MethodPost && problem == "" {
+		http.Redirect(w, r, invitationActivityPath(msg.ID), http.StatusSeeOther)
 		return
 	}
-	view := s.buildInviteView(r, msg, auth.EnsureCSRF(w, r, s.secure), inv)
+	view := s.buildInviteView(r, msg, auth.EnsureCSRF(w, r, s.secure), inv, false)
 	view.Notice = notice
 	view.Error = problem
 	if problem != "" && strings.HasSuffix(r.URL.Path, "/rsvp") {
@@ -341,7 +380,17 @@ func (s *Server) renderInvite(w http.ResponseWriter, r *http.Request, msg *store
 			}
 		}
 	}
-	s.renderPartial(w, "calendar_invite", view)
+	switch {
+	case !hx:
+		s.renderRequest(w, r, "invitation", map[string]any{"CSRF": view.CSRF, "Invitation": view})
+	case r.Method == http.MethodGet:
+		s.renderPartial(w, "calendar_invite_dialog", view)
+	default:
+		if notice != "" {
+			w.Header().Set("HX-Trigger-After-Swap", fmt.Sprintf("mimux:invite-%d", msg.ID))
+		}
+		s.renderPartial(w, "calendar_invite_content", view)
+	}
 }
 
 func (s *Server) handleRSVP(w http.ResponseWriter, r *http.Request) {
@@ -393,14 +442,10 @@ func (s *Server) handleCalendarCopy(w http.ResponseWriter, r *http.Request) {
 		s.renderInvite(w, r, msg, inv, "", "Choose a writable calendar.")
 		return
 	}
-	event, err := s.calendar.AddMessageCopy(r.Context(), msg, calendarID)
+	_, err = s.calendar.AddMessageCopy(r.Context(), msg, calendarID)
 	if err != nil {
 		_, problem := calendarError(err, "Couldn’t add a copy to the calendar.")
 		s.renderInvite(w, r, msg, inv, "", problem)
-		return
-	}
-	if r.Header.Get("HX-Request") != "true" {
-		http.Redirect(w, r, invitationCalendarURL(s.calendarQueryFor(r), event), http.StatusSeeOther)
 		return
 	}
 	s.renderInvite(w, r, msg, inv, "Saved to your calendar without sending a response.", "")
