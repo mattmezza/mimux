@@ -2,7 +2,8 @@
      content below (and message_list's #list-title), so a fresh page load and
      an htmx swap always agree on the tab title. app.js corrects this further
      once a message/thread/compose is open on top. */}}
-{{define "title"}}{{if .SearchView}}Search — mimux{{else if or .Unified .Folder}}{{if .Unified}}All inboxes{{else}}{{folderLabel .Folder}}{{end}} — mimux{{else}}Inbox — mimux{{end}}{{end}}
+{{define "title"}}{{if .InitialCompose}}New message — mimux{{else if .SearchView}}Search — mimux{{else if or .Unified .Folder}}{{if .Unified}}All inboxes{{else}}{{folderLabel .Folder}}{{end}} — mimux{{else}}Inbox — mimux{{end}}{{end}}
+{{define "compose_initial"}}{{with .InitialCompose}}{{template "compose" .}}{{end}}{{end}}
 {{define "content"}}
 <div class="h-full flex flex-col {{if not .Prefs.ShowAvatar}}hide-avatars {{end}}{{if .Prefs.HideAvatarMobile}}hide-avatars-mobile {{end}}{{if eq .Prefs.AvatarShape "rounded"}}avatar-rounded {{else if eq .Prefs.AvatarShape "square"}}avatar-square {{end}}{{if not .Prefs.PreviewDesktop}}preview-hide-desktop {{end}}{{if not .Prefs.PreviewMobile}}preview-hide-mobile {{end}}" x-data="mimuxUI" :data-filter="filter"
      {{/* Row gesture prefs and the preview vars live here (not on

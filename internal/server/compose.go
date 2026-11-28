@@ -135,6 +135,7 @@ func layoutForKind(p store.Prefs, kind string) string {
 // by the first explicit "Save draft" (handleComposeDraftSave), so merely
 // opening and closing compose leaves nothing behind.
 func (s *Server) handleComposeNew(w http.ResponseWriter, r *http.Request) {
+	w.Header().Add("Vary", "HX-Request, HX-History-Restore-Request")
 	prefs := s.store.GetPrefs()
 	view := composeView{
 		CSRF:          auth.EnsureCSRF(w, r, s.secure),
@@ -174,13 +175,20 @@ func (s *Server) handleComposeNew(w http.ResponseWriter, r *http.Request) {
 	}
 	// A mailto: link, handed over by the OS/browser (see protocol_handlers in
 	// the manifest). Still a plain new message, so it keeps Kind "new".
-	if m := r.URL.Query().Get("mailto"); m != "" {
-		mailtoPrefill(&view, m)
+	mailto := r.URL.Query().Get("mailto")
+	if mailto != "" {
+		mailtoPrefill(&view, mailto)
 	}
 	// Layout depends on the final Kind, so resolve it after the reply prefill.
 	view.Layout = layoutForKind(prefs, view.Kind)
 	// Fresh open (new/reply/forward): the client auto-inserts the linked signature.
 	view.AutoSignature = true
+	if mailto != "" && (r.Header.Get("HX-Request") == "" || r.Header.Get("HX-History-Restore-Request") != "") {
+		// Registered protocol handlers navigate to this URL as a full page.
+		view = s.composeData(view)
+		s.renderInbox(w, r, &view)
+		return
+	}
 	s.renderCompose(w, view)
 }
 

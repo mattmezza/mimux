@@ -516,10 +516,13 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) {
+	s.renderInbox(w, r, nil)
+}
+
+func (s *Server) renderInbox(w http.ResponseWriter, r *http.Request, initialCompose *composeView) {
 	prefs := s.store.GetPrefs()
 	totalUnread, _ := s.store.TotalInboxUnread()
 	data := map[string]any{
-		"CSRF":          auth.EnsureCSRF(w, r, s.secure),
 		"Accounts":      s.cfg.Accounts,
 		"Sidebar":       s.sidebarData(),
 		"Statuses":      s.mail.Status(),
@@ -528,6 +531,12 @@ func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) {
 		"Prefs":         prefs,
 		"AccountColors": prefs.AccountColors,
 		"TotalUnread":   totalUnread,
+	}
+	if initialCompose != nil {
+		data["CSRF"] = initialCompose.CSRF
+		data["InitialCompose"] = initialCompose
+	} else {
+		data["CSRF"] = auth.EnsureCSRF(w, r, s.secure)
 	}
 	// Deep link to a specific folder (?f=<id>) — used by the sidebar links when
 	// navigating in from another full page (filters/drafts), where there is no

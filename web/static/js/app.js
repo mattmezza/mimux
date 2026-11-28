@@ -1693,6 +1693,7 @@ function forceCloseCompose() {
   composeCloseAfterSave = false;
   clearComposeAutosaveTimer();
   composeSending = false;
+  if (location.pathname === "/compose") history.replaceState(history.state, "", "/");
   updateViewTitle();
 }
 window.forceCloseCompose = forceCloseCompose;
@@ -2222,26 +2223,24 @@ function focusComposeBody(root) {
 // typed in, on every single save; with autosave on, every three seconds.
 // Comparing the form node is what tells a real swap from that phantom one.
 let composeFormEl = null;
+function mountCompose(root) {
+  const form = root?.querySelector("#compose-form") ?? null;
+  if (form === composeFormEl) return;
+  composeFormEl = form;
+  clearComposeAutosaveTimer();
+  composeSending = false;
+  if (!form) return;
+  initComposeEditor();
+  snapshotComposeBaseline();
+  focusComposeBody(root);
+}
+function mountPageCompose() {
+  mountCompose(document.getElementById("compose-root"));
+}
+document.addEventListener("DOMContentLoaded", mountPageCompose);
+document.addEventListener("htmx:historyRestore", mountPageCompose);
 document.addEventListener("htmx:afterSwap", (e) => {
-  if (e.target && e.target.id === "compose-root") {
-    const form = e.target.querySelector("#compose-form");
-    if (form === composeFormEl) return; // nothing was replaced: a save, not a swap
-    composeFormEl = form;
-    // Every swap into compose-root (fresh open, reopened draft, undo-send
-    // restore, or a send-error re-render) means the old form is gone —
-    // a stray autosave timer must not fire into a dead/replaced form.
-    clearComposeAutosaveTimer();
-    composeSending = false;
-  }
-  if (e.target && e.target.id === "compose-root" && e.target.firstElementChild) {
-    initComposeEditor();
-    // Snapshot the initial state (after prefill + WYSIWYG normalization) so the
-    // close guard can tell real edits from a no-op open. Every entry point —
-    // new, reply prefill, reopened draft, undo-send — swaps here, so each gets
-    // its own clean baseline.
-    snapshotComposeBaseline();
-    focusComposeBody(e.target);
-  }
+  if (e.target?.id === "compose-root") mountCompose(e.target);
   // Format switch: only the editor block was replaced, so re-wire it and tell
   // the signature code which variant applies from now on.
   if (e.target && e.target.id === "compose-body-wrap") {
