@@ -1103,21 +1103,42 @@ function watchBodyScroll(frame) {
   }
 }
 
-// --- thread view: collapse/expand a message, lazy-loading its body iframe ---
+// --- thread view: collapse/expand a message, lazy-loading its content ---
 function toggleThreadMessage(header) {
   const item = header.closest("[data-thread-msg]");
   if (!item) return;
   const body = item.querySelector("[data-thread-body]");
   const expanded = item.classList.toggle("expanded");
+  header.setAttribute("aria-expanded", String(expanded));
   if (body) {
     body.hidden = !expanded;
     if (expanded) {
       const frame = body.querySelector("iframe[data-src]");
       if (frame && !frame.src) frame.src = frame.dataset.src;
+      for (const fragment of body.querySelectorAll("[data-thread-fragment]")) {
+        window.htmx?.trigger(fragment, "mimux:thread-expanded");
+      }
     }
   }
 }
 window.toggleThreadMessage = toggleThreadMessage;
+
+function scrollToLatestThreadMessage(detail) {
+  const messages = detail?.querySelector("[data-thread-messages]");
+  const latest = messages?.querySelector("[data-thread-latest]");
+  if (!latest?.previousElementSibling) return;
+
+  // On phones the whole pane scrolls and its header is sticky. On desktop
+  // only the messages scroll, with the header and summary outside that area.
+  const paneScrolls = getComputedStyle(messages).overflowY === "visible";
+  const scroller = paneScrolls ? detail : messages;
+  const inset = paneScrolls ? detail.firstElementChild.offsetHeight : 0;
+  const offset = latest.getBoundingClientRect().top - scroller.getBoundingClientRect().top - inset;
+  scroller.scrollTop += offset;
+  // Keep the back arrow visible on open. Subsequent user scrolls can hide it.
+  hdrFrom = scroller;
+  hdrLastY = scroller.scrollTop;
+}
 
 // --- resizable message-list column: drag #list-resizer to set --list-w on the
 // stable #main-content (so the width survives htmx list swaps), persisted. ---
@@ -2252,6 +2273,7 @@ document.addEventListener("htmx:afterSwap", (e) => {
   if (e.target && e.target.id === "reading-pane") {
     const detail = e.target.querySelector("#message-detail");
     detail?.focus({ preventScroll: true });
+    scrollToLatestThreadMessage(detail);
     if (detail && detail.dataset.markReadPending) {
       // Delay configured: flip the row once the timer fires.
       scheduleMarkRead(detail);

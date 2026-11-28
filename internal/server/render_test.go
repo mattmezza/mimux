@@ -108,7 +108,6 @@ func listRouter(s *Server) http.Handler {
 // accounts and verifies the unified list renders a thread row with a count
 // badge, and the thread detail renders every message without a template error.
 func TestRenderThreadedViews(t *testing.T) {
-	var latestID int64
 	accounts := []config.Account{{Name: "A"}, {Name: "B"}}
 	s := serverWith(t, accounts, func(st *store.Store) {
 		fa, _ := st.UpsertFolder("A", "INBOX", "inbox", 0)
@@ -117,7 +116,7 @@ func TestRenderThreadedViews(t *testing.T) {
 			_ = st.UpsertMessage(&store.Message{
 				Account: acc, FolderID: folder, UID: uid, MessageID: id,
 				InReplyTo: irt, Refs: refs, Subject: subj, FromName: id,
-				Date: time.Date(2026, 1, 1, 0, min, 0, 0, time.UTC), IsRead: true,
+				Date: time.Date(2026, 1, 1, 0, min, 0, 0, time.UTC),
 			})
 		}
 		mk("A", fa, 1, "a@x", "", "", "Deploy", 10)
@@ -125,12 +124,12 @@ func TestRenderThreadedViews(t *testing.T) {
 		mk("A", fa, 2, "c@x", "b@x", "<a@x> <b@x>", "Re: Deploy", 30)
 	})
 	// Latest message id is c@x (uid 2 in folder A).
+	messageIDs := make(map[string]int64)
 	msgs, _ := s.store.ListUnifiedInbox(100)
 	for _, m := range msgs {
-		if m.MessageID == "c@x" {
-			latestID = m.ID
-		}
+		messageIDs[m.MessageID] = m.ID
 	}
+	latestID := messageIDs["c@x"]
 
 	// Unified list must contain one thread row with a "3" count badge.
 	rec := httptest.NewRecorder()
@@ -145,7 +144,9 @@ func TestRenderThreadedViews(t *testing.T) {
 
 	// Thread detail must render all three senders.
 	rec = httptest.NewRecorder()
-	listRouter(s).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/t/"+strconv.FormatInt(latestID, 10)+"?src=u", nil))
+	req := httptest.NewRequest(http.MethodGet, "/t/"+strconv.FormatInt(latestID, 10)+"?src=u", nil)
+	req.Header.Set("X-Mimux-No-Auto-Read", "1")
+	listRouter(s).ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("/t status = %d", rec.Code)
 	}
@@ -153,6 +154,20 @@ func TestRenderThreadedViews(t *testing.T) {
 	for _, want := range []string{"a@x", "b@x", "c@x", "3 messages"} {
 		if !strings.Contains(det, want) {
 			t.Errorf("thread detail missing %q", want)
+		}
+	}
+	if strings.Count(det, `aria-expanded="true"`) != 1 || strings.Count(det, `aria-expanded="false"`) != 2 ||
+		!strings.Contains(det, `data-msg-id="`+strconv.FormatInt(latestID, 10)+`" data-thread-latest class="expanded"`) {
+		t.Fatal("the thread must only expand and anchor to its newest message, even when all three are unread")
+	}
+	for _, id := range messageIDs {
+		trigger := "mimux:thread-expanded"
+		if id == latestID {
+			trigger = "load, " + trigger
+		}
+		invite := `hx-get="/messages/` + strconv.FormatInt(id, 10) + `/invite" hx-trigger="` + trigger
+		if !strings.Contains(det, invite) {
+			t.Errorf("message %d must load its own invitation on expansion", id)
 		}
 	}
 }
