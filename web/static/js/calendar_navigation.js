@@ -114,7 +114,7 @@
       hint.textContent = `${direction === "previous" ? "←" : "→"} ${label}`;
     }
     hint.toggleAttribute("data-ready", ready);
-    hint.style.setProperty("--calendar-edge-accent", `${progress * 100}%`);
+    hint.style.setProperty("--calendar-edge-accent", `${progress * 70}%`);
     hint.style.setProperty("--calendar-edge-scale", String(.82 + .25 * progress));
   }
 

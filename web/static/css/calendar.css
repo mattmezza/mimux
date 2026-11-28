@@ -280,9 +280,24 @@
 }
 .calendar-edge-hint[data-direction="previous"] { inset-inline-start: .5rem; transform-origin: left center; }
 .calendar-edge-hint[data-direction="next"] { inset-inline-end: .5rem; transform-origin: right center; }
+.calendar-edge-hint[data-ready] {
+  background: var(--color-indigo-600);
+  border-color: var(--color-indigo-300);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-indigo-400) 65%, transparent), 0 4px 16px #0005;
+}
+.calendar-edge-hint[data-ready]:not([data-released]) {
+  scale: 1.06;
+  animation: calendar-edge-engage 180ms ease-out;
+}
+@keyframes calendar-edge-engage {
+  0% { scale: 1; }
+  42% { scale: 1.17; }
+  100% { scale: 1.06; }
+}
 .calendar-edge-hint[data-released] { transform: scale(1); }
 @media (prefers-reduced-motion: reduce) {
   .calendar-edge-hint, .calendar-edge-hint[data-released] { transform: none; transition: none; }
+  .calendar-edge-hint[data-ready]:not([data-released]) { scale: none; animation: none; }
 }
 
 .calendar-timeline {
