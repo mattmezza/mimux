@@ -34,9 +34,6 @@ func (m *Manager) Body(ctx context.Context, msg *store.Message, allowExternal, f
 func (m *Manager) parsedBody(ctx context.Context, msg *store.Message, force bool) (*messageBody, error) {
 	if !force {
 		if b, ok := m.cachedBody(msg.ID); ok {
-			if msg.Snippet == "" {
-				m.saveMissingPreview(msg, b)
-			}
 			return b, nil
 		}
 	}
