@@ -1,40 +1,46 @@
 {{define "compose"}}
-{{/* Three window layouts. Only these two container elements vary — the form
-     below is identical in all of them. The fullscreen class strings are also
-     handed to the client so the fullscreen toggle can swap layouts in place. */}}
+{{/* Pass the container classes to the client so layout changes keep the same form. */}}
 {{$fsOuter := "fixed inset-0 z-50 bg-zinc-900"}}
 {{$fsPanel := "w-full h-full bg-zinc-900 flex flex-col"}}
 {{$modalOuter := "fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-black/50 p-0 sm:p-4"}}
 {{$modalPanel := "w-full sm:max-w-2xl h-full sm:h-auto sm:max-h-[90vh] rounded-none sm:rounded-md bg-zinc-900 border border-zinc-800 shadow-xl flex flex-col"}}
-{{$canRestore := or (eq .Layout "modal") .FullscreenFromModal}}
+{{/* Popup leaves Mail clickable. On a narrow screen it fills the available space. */}}
+{{$popupOuter := "fixed inset-0 z-50 flex sm:inset-auto sm:bottom-0 sm:right-6 sm:block"}}
+{{$popupPanel := "w-full h-full bg-zinc-900 flex flex-col sm:w-[32rem] sm:h-auto sm:max-h-[min(70vh,44rem)] sm:rounded-t-lg sm:border sm:border-zinc-700 sm:shadow-2xl sm:shadow-black/60"}}
+{{$canChangeLayout := or (ne .Layout "fullscreen") .FullscreenFromModal}}
+{{$layoutButton := "hidden sm:block p-1.5 rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 transition-colors duration-150"}}
 {{$outer := $fsOuter}}
 {{$panel := $fsPanel}}
 {{if eq .Layout "modal"}}
   {{$outer = $modalOuter}}
   {{$panel = $modalPanel}}
 {{else if eq .Layout "popup"}}
-  {{/* No backdrop: the app stays visible and clickable behind it. Below sm:
-       there is no room for a corner popup, so it falls back to full screen. */}}
-  {{$outer = "fixed inset-0 z-50 flex sm:inset-auto sm:bottom-0 sm:right-6 sm:block"}}
-  {{$panel = "w-full h-full bg-zinc-900 flex flex-col sm:w-[32rem] sm:h-auto sm:max-h-[min(70vh,44rem)] sm:rounded-t-lg sm:border sm:border-zinc-700 sm:shadow-2xl sm:shadow-black/60"}}
+  {{$outer = $popupOuter}}
+  {{$panel = $popupPanel}}
 {{end}}
-<div id="compose-window" class="{{$outer}}" data-layout="{{.Layout}}" data-fs-outer="{{$fsOuter}}"{{if $canRestore}} data-modal-outer="{{$modalOuter}}"{{end}}>
-  <div id="compose-panel" class="{{$panel}}" data-fs-panel="{{$fsPanel}}"{{if $canRestore}} data-modal-panel="{{$modalPanel}}"{{end}}
+<div id="compose-window" class="{{$outer}}" data-layout="{{.Layout}}"{{if $canChangeLayout}} data-fullscreen="{{$fsOuter}}" data-modal="{{$modalOuter}}" data-popup="{{$popupOuter}}"{{end}}>
+  <div id="compose-panel" class="{{$panel}}"{{if $canChangeLayout}} data-fullscreen="{{$fsPanel}}" data-modal="{{$modalPanel}}" data-popup="{{$popupPanel}}"{{end}}
     role="dialog" {{if ne .Layout "popup"}}aria-modal="true" {{end}}aria-label="Compose message">
     <div class="shrink-0 flex items-center justify-between px-4 sm:px-6 py-3 border-b border-zinc-800">
       <h2 class="text-zinc-100 font-semibold text-sm">
         {{if eq .Kind "forward"}}Forward{{else if eq .Kind "reply_all"}}Reply all{{else if eq .Kind "reply"}}Reply{{else}}New message{{end}}
       </h2>
-      <div class="flex items-center gap-0.5">
-      {{if or (eq .Layout "popup") $canRestore}}
-      <button type="button" id="compose-expand" title="Full screen" aria-label="Full screen" onclick="toggleComposeFullscreen()" data-compose-send-control {{if eq .Layout "fullscreen"}}hidden{{end}}
-        class="hidden sm:block p-1.5 rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 transition-colors duration-150">
+      <div class="flex items-center gap-0.5" data-compose-window-actions>
+      {{if $canChangeLayout}}
+      <button type="button" title="Switch to popup" aria-label="Switch to popup" data-compose-layout="popup" data-compose-from="modal" data-compose-send-control {{if ne .Layout "modal"}}hidden{{end}}
+        class="{{$layoutButton}}">
+        {{template "ui_icon" (dict "Name" "square-2-stack" "Class" "w-4 h-4")}}
+      </button>
+      <button type="button" title="Switch to modal" aria-label="Switch to modal" data-compose-layout="modal" data-compose-from="popup" data-compose-send-control {{if ne .Layout "popup"}}hidden{{end}}
+        class="{{$layoutButton}}">
+        {{template "ui_icon" (dict "Name" "window" "Class" "w-4 h-4")}}
+      </button>
+      <button type="button" title="Full screen" aria-label="Full screen" data-compose-layout="fullscreen" data-compose-from="modal popup" data-compose-send-control {{if eq .Layout "fullscreen"}}hidden{{end}}
+        class="{{$layoutButton}}">
         {{template "ui_icon" (dict "Name" "arrows-pointing-out" "Class" "w-4 h-4")}}
       </button>
-      {{end}}
-      {{if $canRestore}}
-      <button type="button" id="compose-restore" title="Return to modal" aria-label="Return to modal" onclick="toggleComposeFullscreen()" data-compose-send-control {{if eq .Layout "modal"}}hidden{{end}}
-        class="hidden sm:block p-1.5 rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 transition-colors duration-150">
+      <button type="button" title="Return to modal" aria-label="Return to modal" data-compose-layout="modal" data-compose-from="fullscreen" data-compose-send-control {{if not .FullscreenFromModal}}hidden{{end}}
+        class="{{$layoutButton}}">
         {{template "ui_icon" (dict "Name" "arrows-pointing-in" "Class" "w-4 h-4")}}
       </button>
       {{end}}
@@ -64,7 +70,7 @@
       <input type="hidden" id="compose-forward-eml-id" name="forward_eml_id" value="{{.ForwardEMLID}}">
       <input type="hidden" name="kind" value="{{.Kind}}">
       <input type="hidden" name="layout" value="{{.Layout}}">
-      {{if $canRestore}}<input type="hidden" name="fullscreen_from_modal" value="{{if .FullscreenFromModal}}1{{end}}">{{end}}
+      {{if $canChangeLayout}}<input type="hidden" name="fullscreen_from_modal" value="{{if .FullscreenFromModal}}1{{end}}">{{end}}
       {{/* No hidden "mode": the format selector in the toolbar row carries it. */}}
       <input type="hidden" name="in_reply_to" value="{{.InReplyTo}}">
       <input type="hidden" name="references" value="{{.References}}">

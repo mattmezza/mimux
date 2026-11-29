@@ -1763,28 +1763,38 @@ function closeCompose() {
 }
 window.closeCompose = closeCompose;
 
-// Change the existing form in place so the editor and selected files survive.
-function toggleComposeFullscreen() {
+// Keep focus and the editor selection when a pointer clicks a layout button.
+document.addEventListener("mousedown", (e) => {
+  if (e.target.closest?.("[data-compose-layout]") && document.activeElement?.closest("#compose-form")) e.preventDefault();
+});
+
+// Change containers in place so the form, editor and selected files survive.
+document.addEventListener("click", (e) => {
+  const button = e.target.closest?.("[data-compose-layout]");
+  if (!button || button.hidden || composeSending) return;
   const outer = document.getElementById("compose-window");
   const panel = document.getElementById("compose-panel");
   const form = document.getElementById("compose-form");
-  const expand = document.getElementById("compose-expand");
-  const restore = document.getElementById("compose-restore");
-  if (!outer || !panel || !form || !expand || composeSending) return;
-  const fullscreen = outer.dataset.layout !== "fullscreen";
-  if (!fullscreen && !restore) return;
-  outer.className = fullscreen ? outer.dataset.fsOuter : outer.dataset.modalOuter;
-  panel.className = fullscreen ? panel.dataset.fsPanel : panel.dataset.modalPanel;
-  outer.dataset.layout = form.elements.layout.value = fullscreen ? "fullscreen" : "modal";
-  panel.setAttribute("aria-modal", "true");
-  expand.hidden = fullscreen;
-  if (restore) {
-    restore.hidden = !fullscreen;
-    form.elements.fullscreen_from_modal.value = fullscreen ? "1" : "";
+  const from = outer.dataset.layout;
+  const layout = button.dataset.composeLayout;
+  const returnToModal = layout === "fullscreen" && from === "modal";
+  outer.className = outer.dataset[layout];
+  panel.className = panel.dataset[layout];
+  outer.dataset.layout = form.elements.layout.value = layout;
+  form.elements.fullscreen_from_modal.value = returnToModal ? "1" : "";
+  if (layout === "popup") panel.removeAttribute("aria-modal");
+  else panel.setAttribute("aria-modal", "true");
+
+  const actions = button.closest("[data-compose-window-actions]");
+  actions.querySelectorAll("[data-compose-from]").forEach((action) => {
+    action.hidden = !action.dataset.composeFrom.split(" ").includes(layout) || (layout === "fullscreen" && !returnToModal);
+  });
+  if (!form.contains(document.activeElement)) {
+    const returnAction = actions.querySelector(`[data-compose-layout="${from}"]:not([hidden])`);
+    const close = actions.querySelector('[aria-label="Close"]');
+    (returnAction || close)?.focus({ preventScroll: true });
   }
-  (fullscreen ? restore || panel.querySelector('[aria-label="Close"]') : expand)?.focus({ preventScroll: true });
-}
-window.toggleComposeFullscreen = toggleComposeFullscreen;
+});
 
 // One compose window at a time. The popup layout leaves the app clickable
 // behind it, so hitting "c" or another message's Reply while writing is easy —
