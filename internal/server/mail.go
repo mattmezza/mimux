@@ -261,10 +261,14 @@ func (s *Server) fillList(data map[string]any, folder *store.Folder, unified boo
 	for i := range threads {
 		ids[i] = threads[i].RootID()
 	}
-	// Use the reader's count, including members outside the list window.
-	if sizes, err := s.mail.ConversationSizes(ids); err == nil {
+	// Use the reader's count and star state, including members outside the list window.
+	if summaries, err := s.mail.ConversationSummaries(ids); err == nil {
 		for i := range threads {
-			threads[i].Total = sizes[threads[i].RootID()]
+			summary := summaries[threads[i].RootID()]
+			threads[i].Total = summary.Size
+			if summary.Size > 1 {
+				threads[i].Starred, threads[i].AllStarred = summary.Starred, summary.AllStarred
+			}
 		}
 	}
 	data["Threads"] = threads
@@ -471,6 +475,7 @@ func (s *Server) handleThread(w http.ResponseWriter, r *http.Request) {
 	s.renderPartial(w, "thread_detail", map[string]any{
 		"CSRF":             auth.EnsureCSRF(w, r, s.secure),
 		"Thread":           thread,
+		"ThreadAnchor":     id,
 		"Ordered":          ordered,
 		"Latest":           latest,
 		"DraftLinks":       s.draftLinks(thread.Messages),
@@ -565,6 +570,7 @@ func (s *Server) handleRowMenu(w http.ResponseWriter, r *http.Request) {
 		if t := s.conversationOf(msg.ID); t != nil && t.Count > 1 {
 			latest := t.LatestMessage()
 			data["Thread"], data["Latest"] = t, latest
+			data["ThreadAnchor"] = msg.ID
 			// Move targets follow the message the actions act on.
 			data["Folders"], _ = s.store.ListFolders(latest.Account)
 			data["CurrentFolder"] = latest.FolderID
@@ -964,11 +970,72 @@ func (s *Server) handleStar(star bool) http.HandlerFunc {
 		if msg == nil {
 			return
 		}
-		_, _ = s.store.SetStarred(msg.ID, star)
+		if r.Header.Get("Accept") == "application/json" {
+			s.changeMailStars(w, msg, star, false)
+			return
+		}
+		if _, err := s.store.SetStarred(msg.ID, star); err != nil {
+			http.Error(w, "Could not change message star.", http.StatusInternalServerError)
+			return
+		}
 		msg.IsStarred = star
-		s.background(func(ctx context.Context) error { return s.mail.SetStarred(ctx, msg, star) })
+		s.pushMailStars(msg.Account)
 		s.renderRow(w, r, msg)
 	}
+}
+
+func (s *Server) handleThreadStar(star bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if msg := s.messageFromReq(w, r); msg != nil {
+			s.changeMailStars(w, msg, star, true)
+		}
+	}
+}
+
+type mailStarState struct {
+	Messages   map[string]bool `json:"messages"`
+	Starred    bool            `json:"starred"`
+	AllStarred bool            `json:"all_starred"`
+}
+
+// changeMailStars returns enough authoritative local state to update the list,
+// expanded rows and reader in place. The IMAP workers then push the same flags.
+func (s *Server) changeMailStars(w http.ResponseWriter, msg *store.Message, star, wholeThread bool) {
+	members, err := s.mail.ConversationMembers(msg.ID)
+	if err != nil {
+		http.Error(w, "Could not load message stars.", http.StatusInternalServerError)
+		return
+	}
+	if len(members) == 0 {
+		members = []store.Message{*msg}
+	}
+	ids := make([]int64, 0, len(members))
+	accounts := make(map[string]bool)
+	state := mailStarState{Messages: make(map[string]bool, len(members)), AllStarred: true}
+	for _, member := range members {
+		starred := member.IsStarred
+		if wholeThread || member.ID == msg.ID {
+			ids = append(ids, member.ID)
+			accounts[member.Account] = true
+			starred = star
+		}
+		state.Messages[strconv.FormatInt(member.ID, 10)] = starred
+		state.Starred = state.Starred || starred
+		state.AllStarred = state.AllStarred && starred
+	}
+	if err := s.store.SetThreadStarred(ids, star); err != nil {
+		http.Error(w, "Could not change message stars.", http.StatusInternalServerError)
+		return
+	}
+	for name := range accounts {
+		s.pushMailStars(name)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(state)
+}
+
+func (s *Server) pushMailStars(account string) {
+	s.background(func(ctx context.Context) error { return s.mail.PushStarred(ctx, account) })
 }
 
 // renderRow re-renders one list row after a star/read toggle — msg's own row

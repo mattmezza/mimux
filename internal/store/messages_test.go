@@ -346,3 +346,45 @@ func TestSettersReportNoOp(t *testing.T) {
 		}
 	}
 }
+
+func TestThreadStarPendingStateSurvivesOlderPushAndSync(t *testing.T) {
+	s := open(t)
+	folder, err := s.UpsertFolder("A", "INBOX", "inbox", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := Message{Account: "A", FolderID: folder, UID: 1, Date: time.Now().UTC()}
+	if err := s.UpsertMessage(&msg); err != nil {
+		t.Fatal(err)
+	}
+	row, err := s.MessageByFolderUID(folder, msg.UID)
+	if err != nil || row == nil {
+		t.Fatalf("message missing: %v", err)
+	}
+	ids := []int64{row.ID}
+	if err := s.SetThreadStarred(ids, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpsertMessage(&msg); err != nil {
+		t.Fatal(err)
+	}
+	if wrote, err := s.SetStarredFromServer(row.ID, false); err != nil || wrote {
+		t.Fatalf("sync changed a pending local flag: wrote=%t err=%v", wrote, err)
+	}
+	if err := s.SetThreadStarred(ids, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ClearStarDirty(row.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := s.DirtyStarred("A", 5)
+	if err != nil || len(pending) != 1 || pending[0].ID != row.ID || pending[0].IsStarred {
+		t.Fatalf("latest unstar should still be pending: %+v, %v", pending, err)
+	}
+	if err := s.ClearStarDirty(row.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if wrote, err := s.SetStarredFromServer(row.ID, true); err != nil || !wrote {
+		t.Fatalf("sync should apply an external flag after confirmation: wrote=%t err=%v", wrote, err)
+	}
+}

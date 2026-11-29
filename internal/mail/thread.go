@@ -20,6 +20,7 @@ type Thread struct {
 	Latest       time.Time
 	Unread       bool
 	Starred      bool
+	AllStarred   bool
 	// Total is the conversation's size across all folders,
 	// set by the list handler only; 0 means "not known here".
 	Total int
@@ -301,7 +302,7 @@ func makeThread(msgs []store.Message) Thread {
 		}
 		return msgs[i].Date.Before(msgs[j].Date)
 	})
-	t := Thread{Messages: msgs, Count: len(msgs), Subject: threadSubject(msgs)}
+	t := Thread{Messages: msgs, Count: len(msgs), Subject: threadSubject(msgs), AllStarred: true}
 	seen := map[string]bool{}
 	for _, m := range msgs {
 		if m.Date.After(t.Latest) {
@@ -312,6 +313,8 @@ func makeThread(msgs []store.Message) Thread {
 		}
 		if m.IsStarred {
 			t.Starred = true
+		} else {
+			t.AllStarred = false
 		}
 		name := m.FromName
 		if name == "" {
@@ -327,46 +330,97 @@ func makeThread(msgs []store.Message) Thread {
 
 // ConversationSizes counts the conversations the reader will open for ids.
 func (m *Manager) ConversationSizes(ids []int64) (map[int64]int, error) {
+	summaries, err := m.ConversationSummaries(ids)
+	if err != nil {
+		return nil, err
+	}
+	sizes := make(map[int64]int, len(summaries))
+	for id, summary := range summaries {
+		sizes[id] = summary.Size
+	}
+	return sizes, nil
+}
+
+type ConversationSummary struct {
+	Size                int
+	Starred, AllStarred bool
+}
+
+// ConversationSummaries reports counts and star state across the whole conversation.
+func (m *Manager) ConversationSummaries(ids []int64) (map[int64]ConversationSummary, error) {
 	bands, err := m.st.ConversationCandidates(ids)
 	if err != nil {
 		return nil, err
 	}
-	sizes := make(map[int64]int, len(ids))
+	summaries := make(map[int64]ConversationSummary, len(ids))
 	for _, band := range bands {
 		threads, members := resolveConversationBand(band)
 		for id, index := range members {
-			sizes[id] = len(threads[index])
+			summaries[id] = threads[index].summary()
 		}
 	}
-	return sizes, nil
+	return summaries, nil
 }
 
 // Conversation returns the whole conversation containing message id, including
 // Sent replies and older read members outside the list window. It returns nil
 // when the message can't be placed.
 func (m *Manager) Conversation(id int64) *Thread {
-	bands, err := m.st.ConversationCandidates([]int64{id})
-	if err != nil || len(bands) == 0 {
+	group, err := m.conversationGroup(id)
+	if err != nil || group == nil {
 		return nil
 	}
-	threads, members := resolveConversationBand(bands[0])
-	index, ok := members[id]
-	if !ok {
-		return nil
-	}
-	msgs, err := m.st.LoadConversationMessages(threads[index])
+	msgs, err := m.st.LoadConversationMessages(group.visible)
 	if err != nil || len(msgs) == 0 {
 		return nil
 	}
 	t := makeThread(msgs)
+	summary := group.summary()
+	t.Starred, t.AllStarred = summary.Starred, summary.AllStarred
 	return &t
+}
+
+// ConversationMembers returns every physical copy belonging to the same
+// conversation as the reader, including copies collapsed in the reading pane.
+func (m *Manager) ConversationMembers(id int64) ([]store.Message, error) {
+	group, err := m.conversationGroup(id)
+	if err != nil || group == nil {
+		return nil, err
+	}
+	return group.members, nil
+}
+
+func (m *Manager) conversationGroup(id int64) (*conversationGroup, error) {
+	bands, err := m.st.ConversationCandidates([]int64{id})
+	if err != nil || len(bands) == 0 {
+		return nil, err
+	}
+	threads, members := resolveConversationBand(bands[0])
+	index, ok := members[id]
+	if !ok {
+		return nil, nil
+	}
+	return &threads[index], nil
+}
+
+type conversationGroup struct {
+	visible, members []store.Message
+}
+
+func (g conversationGroup) summary() ConversationSummary {
+	summary := ConversationSummary{Size: len(g.visible), AllStarred: len(g.members) > 0}
+	for _, msg := range g.members {
+		summary.Starred = summary.Starred || msg.IsStarred
+		summary.AllStarred = summary.AllStarred && msg.IsStarred
+	}
+	return summary
 }
 
 // resolveConversationBand applies final threading once for both the badge and
 // reader. Keep separate mailbox deliveries in separate threads. If copies
 // belong to the same thread (e.g. a reply stored in Sent and received by another
 // connected account), show the preferred copy once.
-func resolveConversationBand(band store.ConversationBand) ([][]store.Message, map[int64]int) {
+func resolveConversationBand(band store.ConversationBand) ([]conversationGroup, map[int64]int) {
 	threads := BuildThreads(band.Messages)
 	indexes := make(map[int64]int, len(band.Messages))
 	for i, t := range threads {
@@ -379,19 +433,22 @@ func resolveConversationBand(band store.ConversationBand) ([][]store.Message, ma
 		messageID string
 	}
 	seen := make(map[copyKey]bool)
-	messages := make([][]store.Message, len(threads))
+	groups := make([]conversationGroup, len(threads))
 	for _, msg := range band.Messages {
 		i := indexes[msg.ID]
+		group := &groups[i]
+		group.members = append(group.members, msg)
+		group.members = append(group.members, band.Copies[msg.ID]...)
 		key := copyKey{i, msg.MessageID}
 		if msg.MessageID != "" && seen[key] {
 			continue
 		}
 		seen[key] = true
-		messages[i] = append(messages[i], msg)
+		group.visible = append(group.visible, msg)
 	}
 	members := make(map[int64]int, len(band.Members))
 	for id, representative := range band.Members {
 		members[id] = indexes[representative]
 	}
-	return messages, members
+	return groups, members
 }

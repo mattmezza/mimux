@@ -60,7 +60,12 @@ func TestUserActionsBroadcast(t *testing.T) {
 			}
 			return m.setRead(ctx, c, msg, true)
 		}},
-		{"star", func() error { return m.setStarred(ctx, c, msg, true) }},
+		{"star", func() error {
+			if _, err := st.SetStarred(msg.ID, true); err != nil {
+				return err
+			}
+			return a.pushStarredDirty(c)
+		}},
 		{"label", func() error { return m.SetLabel(msg, "work", true) }},
 		{"move", func() error { return m.moveTo(ctx, c, msg, archive) }},
 	}
@@ -137,6 +142,12 @@ func TestMutationsPublishMessageUpdated(t *testing.T) {
 	defer unsubscribe()
 	ctx := context.Background()
 	id := strconv.FormatInt(msg.ID, 10)
+	star := func(on bool) error {
+		if _, err := st.SetStarred(msg.ID, on); err != nil {
+			return err
+		}
+		return a.pushStarredDirty(c)
+	}
 
 	// Each runs on the sync's own connection, so nothing waits on a.cmds.
 	for _, step := range []struct {
@@ -144,8 +155,8 @@ func TestMutationsPublishMessageUpdated(t *testing.T) {
 		do   func() error
 		want string
 	}{
-		{"star", func() error { return m.setStarred(ctx, c, msg, true) }, id + " starred mimux"},
-		{"unstar", func() error { return m.setStarred(ctx, c, msg, false) }, id + " unstarred mimux"},
+		{"star", func() error { return star(true) }, id + " starred mimux"},
+		{"unstar", func() error { return star(false) }, id + " unstarred mimux"},
 		{"read", func() error { return m.setRead(ctx, c, msg, true) }, id + " read mimux"},
 		{"label", func() error { return m.SetLabel(msg, "work", true) }, id + " labeled mimux"},
 		{"unlabel", func() error { return m.SetLabel(msg, "work", false) }, id + " unlabeled mimux"},

@@ -30,12 +30,7 @@
     </div>
     <div class="msg-snippet text-zinc-500 text-xs truncate">{{$m.Snippet}}</div>
   </div>
-  <button title="{{if $m.IsStarred}}Unstar{{else}}Star{{end}} (s)" aria-label="{{if $m.IsStarred}}Unstar{{else}}Star{{end}}" onclick="event.stopPropagation()"
-    hx-post="/messages/{{$m.ID}}/{{if $m.IsStarred}}unstar{{else}}star{{end}}?sub=1"
-    hx-target="#msg-s{{$m.ID}}" hx-swap="outerHTML settle:120ms"
-    class="star-btn shrink-0 self-start {{if $m.IsStarred}}text-amber-400{{else}}text-zinc-600 hover:text-zinc-300{{end}} transition-colors duration-150">
-    {{template "ui_icon" (dict "Name" "star" "Class" "w-3.5 h-3.5" "Filled" $m.IsStarred)}}
-  </button>
+  {{template "mail_star_button" (dict "ID" $m.ID "All" $m.IsStarred "Any" $m.IsStarred "Row" true "Class" "shrink-0 self-start text-zinc-600 transition-colors duration-150" "Icon" "w-3.5 h-3.5")}}
 </li>
 {{end}}
 
@@ -64,11 +59,6 @@
     </div>
     <div class="msg-snippet text-zinc-500 text-xs">{{$m.Snippet}}</div>
   </div>
-  <button title="{{if $m.IsStarred}}Unstar{{else}}Star{{end}} (s)" aria-label="{{if $m.IsStarred}}Unstar{{else}}Star{{end}}" onclick="event.stopPropagation()"
-    hx-post="/messages/{{$m.ID}}/{{if $m.IsStarred}}unstar{{else}}star{{end}}"
-    hx-target="#msg-{{$m.ID}}" hx-swap="outerHTML settle:120ms"
-    class="star-btn shrink-0 self-start pt-0.5 {{if $m.IsStarred}}text-amber-400{{else}}text-zinc-600 hover:text-zinc-300{{end}} transition-colors duration-150">
-    {{template "ui_icon" (dict "Name" "star" "Class" "w-4 h-4" "Filled" $m.IsStarred)}}
-  </button>
+  {{template "mail_star_button" (dict "ID" $m.ID "All" $m.IsStarred "Any" $m.IsStarred "Row" true "Class" "shrink-0 self-start pt-0.5 text-zinc-600 transition-colors duration-150" "Icon" "w-4 h-4")}}
 </li>
 {{end}}

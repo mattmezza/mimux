@@ -153,11 +153,8 @@
      (Menu=true). Context: dict ID=<action id> D=<message_detail data> Menu=<bool>. */}}
 {{define "qa_btn"}}
 {{- $d := .D}}{{$m := $d.Msg}}{{$menu := .Menu -}}
-{{/* Row/Sub retarget the list-side updates when this menu is a row's right-click
-     menu instead of the pane header: a sub-row lives at msg-s<id> and needs the
-     ?sub=1 swap to come back indented. The pane passes neither. */}}
+{{/* Row retargets actions when this menu belongs to a row instead of the pane. */}}
 {{- $row := printf "%d" $m.ID}}{{if $d.Row}}{{$row = $d.Row}}{{end -}}
-{{- $sub := ""}}{{if $d.Sub}}{{$sub = "?sub=1"}}{{end -}}
 {{- $btn := "p-1.5 rounded-md text-zinc-400 hover:bg-zinc-800 transition-colors duration-150" -}}
 {{- $ic := "w-4 h-4" -}}
 {{- if $menu -}}
@@ -194,13 +191,7 @@
   {{if $menu}}<span>Archive</span>{{end}}
 </button>
 {{else if eq .ID "star"}}
-<button title="{{if $m.IsStarred}}Unstar{{else}}Star{{end}} (s)" aria-label="{{if $m.IsStarred}}Unstar{{else}}Star{{end}}"
-  hx-post="/messages/{{$m.ID}}/{{if $m.IsStarred}}unstar{{else}}star{{end}}{{$sub}}" hx-target="#msg-{{$row}}" hx-swap="outerHTML settle:120ms"
-  hx-on::after-request="if(event.detail.successful)toggleStarBtn(this)"
-  class="star-btn {{$btn}} hover:text-amber-400{{if $m.IsStarred}} text-amber-400{{end}}">
-  {{template "ui_icon" (dict "Name" "star" "Class" $ic "Filled" $m.IsStarred)}}
-  {{if $menu}}<span data-star-label>{{if $m.IsStarred}}Unstar{{else}}Star{{end}}</span>{{end}}
-</button>
+{{template "mail_star_button" (dict "ID" $m.ID "All" $m.IsStarred "Any" $m.IsStarred "Class" $btn "Icon" $ic "Menu" $menu)}}
 {{else if eq .ID "unread"}}
 {{/* State-aware: normally a message is read on open so this marks it unread;
      under the Unread filter it opens still-unread, so it offers Mark read. */}}

@@ -3,6 +3,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"sort"
 	"strconv"
 	"strings"
@@ -80,7 +81,7 @@ func (s *Store) UpsertMessage(m *Message) error {
 			-- server's flags: otherwise a re-fetch of this row (UIDVALIDITY reset,
 			-- backfill) reverts a message the user already marked read.
 			is_read = CASE WHEN seen_dirty = 1 THEN is_read ELSE excluded.is_read END,
-			is_starred = excluded.is_starred,
+			is_starred = CASE WHEN star_dirty = 1 THEN is_starred ELSE excluded.is_starred END,
 			has_attachment = CASE WHEN excluded.structure_known = 1 THEN excluded.has_attachment ELSE has_attachment END,
 			snippet = CASE WHEN excluded.structure_known = 1 AND excluded.snippet <> '' THEN excluded.snippet ELSE snippet END,
 			structure_known = CASE WHEN excluded.structure_known = 1 THEN 1 ELSE structure_known END,
@@ -412,7 +413,7 @@ type convRow struct {
 	sortDate                            string // stored UTC RFC3339, so it sorts as a plain string
 	GmThrID                             string
 	CalendarThread                      CalendarThreadKey
-	IsRead                              bool
+	IsRead, IsStarred                   bool
 	priority                            int
 	Conv                                string // the conversation band's union-find root
 }
@@ -428,7 +429,7 @@ type convRow struct {
 // stay invisible to the list and to the size count too.
 func (s *Store) conversationRows(where string, args ...any) ([]convRow, error) {
 	// #nosec G202 -- where is a fixed fragment from this package; every value is bound.
-	rows, err := s.DB.Query(`SELECT m.id, m.folder_id, m.account, m.date, m.is_read, m.message_id, m.refs, m.in_reply_to,
+	rows, err := s.DB.Query(`SELECT m.id, m.folder_id, m.account, m.date, m.is_read, m.is_starred, m.message_id, m.refs, m.in_reply_to,
 		m.gm_thrid, CASE f.special_use WHEN 'inbox' THEN 0 WHEN 'sent' THEN 1 ELSE 2 END, `+calendarThreadColumns+`
 		FROM messages m JOIN folders f ON f.id = m.folder_id `+calendarThreadJoin+` WHERE `+where, args...)
 	if err != nil {
@@ -464,7 +465,7 @@ func (s *Store) conversationRows(where string, args ...any) ([]convRow, error) {
 	for rows.Next() {
 		var r convRow
 		ct := &r.CalendarThread
-		if err := rows.Scan(&r.ID, &r.FolderID, &r.Account, &r.sortDate, &r.IsRead, &r.MessageID, &r.Refs, &r.InReplyTo, &r.GmThrID, &r.priority,
+		if err := rows.Scan(&r.ID, &r.FolderID, &r.Account, &r.sortDate, &r.IsRead, &r.IsStarred, &r.MessageID, &r.Refs, &r.InReplyTo, &r.GmThrID, &r.priority,
 			&ct.Account, &ct.Organizer, &ct.UID, &ct.RecurrenceID); err != nil {
 			return nil, err
 		}
@@ -515,6 +516,7 @@ func (s *Store) conversationRows(where string, args ...any) ([]convRow, error) {
 type ConversationBand struct {
 	Messages []Message
 	Members  map[int64]int64
+	Copies   map[int64][]Message // additional message rows keyed by representative ID
 }
 
 // ConversationCandidates finds the complete bands containing ids in one scan
@@ -558,7 +560,7 @@ func (s *Store) ConversationCandidates(ids []int64) ([]ConversationBand, error) 
 			}
 			return a.ID < b.ID
 		})
-		band := ConversationBand{Members: make(map[int64]int64)}
+		band := ConversationBand{Members: make(map[int64]int64), Copies: make(map[int64][]Message)}
 		copies := make(map[string]int64, len(rows))
 		for _, r := range rows {
 			key := r.Account + "\x00" + r.MessageID
@@ -568,10 +570,12 @@ func (s *Store) ConversationCandidates(ids []int64) ([]ConversationBand, error) 
 				copies[key] = r.ID
 				date, _ := time.Parse(time.RFC3339, r.sortDate)
 				band.Messages = append(band.Messages, Message{
-					ID: r.ID, FolderID: r.FolderID, Account: r.Account, Date: date, IsRead: r.IsRead,
+					ID: r.ID, FolderID: r.FolderID, Account: r.Account, Date: date, IsRead: r.IsRead, IsStarred: r.IsStarred,
 					MessageID: r.MessageID, Refs: r.Refs, InReplyTo: r.InReplyTo, GmThrID: r.GmThrID,
 					CalendarThread: r.CalendarThread,
 				})
+			} else {
+				band.Copies[representative] = append(band.Copies[representative], Message{ID: r.ID, FolderID: r.FolderID, Account: r.Account, IsStarred: r.IsStarred})
 			}
 			if requested[r.ID] {
 				band.Members[r.ID] = representative
@@ -811,11 +815,54 @@ func (s *Store) DirtySeen(account string, limit int) ([]Message, error) {
 	return out, rows.Err()
 }
 
-// SetStarred stores the \Flagged state, reporting whether the row actually
-// moved (see changed()).
+// SetStarred records a local \Flagged change and leaves it queued for IMAP.
 func (s *Store) SetStarred(id int64, starred bool) (bool, error) {
-	return changed(s.DB.Exec(`UPDATE messages SET is_starred = ? WHERE id = ? AND is_starred != ?`,
+	return changed(s.DB.Exec(`UPDATE messages SET is_starred = ?, star_dirty = 1 WHERE id = ? AND is_starred != ?`,
 		b2i(starred), id, b2i(starred)))
+}
+
+// SetThreadStarred writes the whole local \Flagged change in one statement.
+func (s *Store) SetThreadStarred(ids []int64, starred bool) error {
+	values, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.Exec(`UPDATE messages SET is_starred = ?, star_dirty = 1
+		WHERE id IN (SELECT value FROM json_each(?)) AND is_starred != ?`, b2i(starred), string(values), b2i(starred))
+	return err
+}
+
+// SetStarredFromServer ignores stale remote flags while a local write is owed.
+func (s *Store) SetStarredFromServer(id int64, starred bool) (bool, error) {
+	return changed(s.DB.Exec(`UPDATE messages SET is_starred = ? WHERE id = ? AND star_dirty = 0 AND is_starred != ?`,
+		b2i(starred), id, b2i(starred)))
+}
+
+// ClearStarDirty confirms the applied flag unless a newer local choice superseded it.
+func (s *Store) ClearStarDirty(id int64, starred bool) error {
+	_, err := s.DB.Exec(`UPDATE messages SET star_dirty = 0 WHERE id = ? AND is_starred = ?`, id, b2i(starred))
+	return err
+}
+
+// DirtyStarred skips messages in the middle of an optimistic move until their
+// stored folder and UID are valid again.
+func (s *Store) DirtyStarred(account string, limit int) ([]Message, error) {
+	rows, err := s.DB.Query(`SELECT `+messageCols+` FROM messages
+		WHERE account = ? AND star_dirty = 1 AND pending_move = 0 AND folder_id IN (SELECT id FROM folders WHERE account = ?)
+		ORDER BY folder_id, is_starred, id LIMIT ?`, account, account, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Message
+	for rows.Next() {
+		m, err := scanMessage(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *m)
+	}
+	return out, rows.Err()
 }
 
 // DeleteMessageByUID removes a single message row (used when the server

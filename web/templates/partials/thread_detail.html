@@ -1,6 +1,6 @@
 {{define "thread_detail"}}
 {{$t := .Thread}}{{$latest := .Latest}}
-<div class="h-full w-full flex flex-col" id="message-detail" data-message-id="{{$latest.ID}}" data-dark-default="{{if .DarkDefault}}1{{else}}0{{end}}" data-remember-theme="{{if .RememberTheme}}1{{else}}0{{end}}" data-mark-read-delay="{{.MarkReadDelay}}"{{if .MarkReadPending}} data-mark-read-pending="1"{{end}} tabindex="-1">
+<div class="h-full w-full flex flex-col" id="message-detail" data-message-id="{{$latest.ID}}" data-thread-id="{{.ThreadAnchor}}" data-dark-default="{{if .DarkDefault}}1{{else}}0{{end}}" data-remember-theme="{{if .RememberTheme}}1{{else}}0{{end}}" data-mark-read-delay="{{.MarkReadDelay}}"{{if .MarkReadPending}} data-mark-read-pending="1"{{end}} tabindex="-1">
   <div class="shrink-0 border-b border-zinc-800 p-4">
     {{/* Row 1: back (mobile) left, quick actions right; the subject gets its
          own full-width row below. Placement and order of the actions follow
@@ -54,7 +54,7 @@
             {{if not .IsRead}}<span class="thread-unread-dot w-1.5 h-1.5 rounded-full bg-indigo-500 shrink-0"></span>{{end}}
             <span class="thread-sender truncate {{if $edit}}text-zinc-500{{else if not .IsRead}}text-zinc-100 font-semibold{{else}}text-zinc-300{{end}}">{{if .FromName}}{{.FromName}}{{else}}{{.FromAddress}}{{end}}</span>
             {{if $edit}}<span class="shrink-0 text-[10px] font-medium rounded bg-amber-500/15 text-amber-300 px-1.5 py-0.5" title="Draft — not sent yet">Draft</span>{{end}}
-            {{if .IsStarred}}<span role="img" aria-label="Starred" class="text-amber-400 shrink-0">{{template "ui_icon" (dict "Name" "star" "Class" "size-3.5" "Filled" true)}}</span>{{end}}
+            <span data-thread-message-star role="img" aria-label="Starred" class="text-amber-400 shrink-0" {{if not .IsStarred}}hidden{{end}}>{{template "ui_icon" (dict "Name" "star" "Class" "size-3.5" "Filled" true)}}</span>
             <span class="ml-auto shrink-0 text-[11px] text-zinc-500" title="{{absTime .Date}}">{{.Date.Local.Format "Jan 2, 15:04"}}</span>
           </span>
           <span class="thread-snippet block truncate text-zinc-500 text-xs">{{.Snippet}}</span>
@@ -106,9 +106,9 @@
 </div>
 {{end}}
 
-{{/* qa_btn_t renders one quick action for a thread header. Mirrors qa_btn's
-     markup/styling exactly, but acts on the thread's LATEST message ($latest)
-     and targets the thread row (msg-{RootID}) for list-side updates. Context:
+{{/* qa_btn_t renders one quick action for a thread header. Compose and filing
+     actions use the latest message; read and star actions use the conversation.
+     Context:
      dict ID=<action id> D=<thread_detail data> Menu=<bool>. */}}
 {{define "qa_btn_t"}}
 {{- $d := .D}}{{$t := $d.Thread}}{{$latest := $d.Latest}}{{$menu := .Menu -}}
@@ -147,16 +147,7 @@
   {{if $menu}}<span>Archive</span>{{end}}
 </button>
 {{else if eq .ID "star"}}
-{{/* NOTE: swap="none" + toggleStarBtn — the /star endpoint returns a
-     single-message_row that would clobber the thread <li>; the header button
-     flips visually, the list row's star indicator refreshes on next list load. */}}
-<button title="{{if $latest.IsStarred}}Unstar{{else}}Star{{end}} (s)" aria-label="{{if $latest.IsStarred}}Unstar{{else}}Star{{end}}"
-  hx-post="/messages/{{$latest.ID}}/{{if $latest.IsStarred}}unstar{{else}}star{{end}}" hx-swap="none"
-  hx-on::after-request="if(event.detail.successful)toggleStarBtn(this)"
-  class="star-btn {{$btn}} hover:text-amber-400{{if $latest.IsStarred}} text-amber-400{{end}}">
-  {{template "ui_icon" (dict "Name" "star" "Class" $ic "Filled" $latest.IsStarred)}}
-  {{if $menu}}<span data-star-label>{{if $latest.IsStarred}}Unstar{{else}}Star{{end}}</span>{{end}}
-</button>
+{{template "mail_star_button" (dict "ID" $d.ThreadAnchor "Thread" true "All" $t.AllStarred "Any" $t.Starred "Class" $btn "Icon" $ic "Menu" $menu)}}
 {{else if eq .ID "unread"}}
 {{/* Thread-level: marks EVERY message in the thread and flips each in the pane
      (markThreadRead posts one /read|/unread per changed message + repaints the
@@ -240,16 +231,7 @@
 {{else if or (eq .ID "headers") (eq .ID "download-eml") (eq .ID "forward-eml")}}
 {{template "qa_source" (dict "ID" .ID "M" $m "Btn" $btn "Icon" $ic "Menu" $menu)}}
 {{else if eq .ID "star"}}
-{{/* NOTE: swap="none" + toggleStarBtn — starring a non-latest message
-     can't cleanly repaint the thread list row; the button flips locally, the
-     row's star indicator refreshes on next list load. */}}
-<button title="{{if $m.IsStarred}}Unstar{{else}}Star{{end}} (s)" aria-label="{{if $m.IsStarred}}Unstar{{else}}Star{{end}}"
-  hx-post="/messages/{{$m.ID}}/{{if $m.IsStarred}}unstar{{else}}star{{end}}" hx-swap="none"
-  hx-on::after-request="if(event.detail.successful)toggleStarBtn(this)"
-  class="star-btn {{$btn}} hover:text-amber-400{{if $m.IsStarred}} text-amber-400{{end}}">
-  {{template "ui_icon" (dict "Name" "star" "Class" $ic "Filled" $m.IsStarred)}}
-  {{if $menu}}<span data-star-label>{{if $m.IsStarred}}Unstar{{else}}Star{{end}}</span>{{end}}
-</button>
+{{template "mail_star_button" (dict "ID" $m.ID "All" $m.IsStarred "Any" $m.IsStarred "Class" $btn "Icon" $ic "Menu" $menu)}}
 {{else if eq .ID "unread"}}
 {{/* State-aware per message. Flips this message in the pane, then recomputes the
      thread row from the pane (unread iff any message still unread) — so marking

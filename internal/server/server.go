@@ -306,6 +306,8 @@ func (s *Server) Handler() http.Handler {
 		r.Get("/t/{id}", s.handleThread)
 		r.Get("/t/{id}/rows", s.handleThreadRows)
 		r.Get("/t/{id}/summary", s.handleThreadSummary)
+		r.Post("/t/{id}/star", s.handleThreadStar(true))
+		r.Post("/t/{id}/unstar", s.handleThreadStar(false))
 		r.Get("/rowmenu/{id}", s.handleRowMenu)
 		r.Get("/cli/auth", s.handleCLIAuthForm)
 		r.Post("/cli/auth", s.handleCLIAuthApprove)

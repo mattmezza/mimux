@@ -697,7 +697,7 @@ func (a *account) fetchFlagChanges(c *imapclient.Client, f *store.Folder) (bool,
 			a.m.updated(m, changeWord(read, "read", "unread"), originExternal)
 		}
 		starred := hasFlag(buf.Flags, imap.FlagFlagged)
-		if moved, _ := a.m.st.SetStarred(m.ID, starred); moved && announce {
+		if moved, _ := a.m.st.SetStarredFromServer(m.ID, starred); moved && announce {
 			a.m.updated(m, changeWord(starred, "starred", "unstarred"), originExternal)
 		}
 		if merged := MergeLabels(m.Labels, flagStrings(buf.Flags)); merged != m.Labels {

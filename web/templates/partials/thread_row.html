@@ -55,16 +55,9 @@
     {{if .ShowLabels}}{{with messageLabels $m.Labels}}<div class="mt-0.5 flex flex-wrap gap-1">{{range .}}<span class="text-[10px] rounded bg-zinc-800 px-1 text-zinc-400">{{.}}</span>{{end}}</div>{{end}}{{end}}
   </div>
   {{if eq $n 1}}
-  <button title="{{if $m.IsStarred}}Unstar{{else}}Star{{end}} (s)" aria-label="{{if $m.IsStarred}}Unstar{{else}}Star{{end}}" onclick="event.stopPropagation()"
-    hx-post="/messages/{{$m.ID}}/{{if $m.IsStarred}}unstar{{else}}star{{end}}"
-    hx-target="#msg-{{$t.RootID}}" hx-swap="outerHTML settle:120ms"
-    class="star-btn shrink-0 self-start pt-0.5 {{if $m.IsStarred}}text-amber-400{{else}}text-zinc-600 hover:text-zinc-300{{end}} transition-colors duration-150">
-    {{template "ui_icon" (dict "Name" "star" "Class" "w-4 h-4" "Filled" $m.IsStarred)}}
-  </button>
-  {{else if $t.Starred}}
-  <span class="shrink-0 self-start pt-0.5 text-amber-400" title="Starred">
-    {{template "ui_icon" (dict "Name" "star" "Class" "w-4 h-4" "Filled" true)}}
-  </span>
+  {{template "mail_star_button" (dict "ID" $m.ID "All" $m.IsStarred "Any" $m.IsStarred "Row" true "Class" "shrink-0 self-start pt-0.5 text-zinc-600 transition-colors duration-150" "Icon" "w-4 h-4")}}
+  {{else}}
+  {{template "mail_star_button" (dict "ID" $t.RootID "Thread" true "All" $t.AllStarred "Any" $t.Starred "Row" true "Class" "shrink-0 self-start pt-0.5 text-zinc-600 transition-colors duration-150" "Icon" "w-4 h-4")}}
   {{end}}
 </li>
 {{/* hx-preserve: the 60s resync swaps all of #message-list, which would collapse

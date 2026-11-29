@@ -1030,15 +1030,17 @@ function flagSelected(path) {
     // EVERY message in the thread. Swap nothing and flip the row in place —
     // swapping the single-message fragment in would clobber a multi-message
     // thread row.
-    markRead(id, path === "read", !sub);
+    markReadByUser(id, path === "read", !sub);
     return true;
   }
-  // Star/unstar: a real fragment swap, so keep htmx.ajax, but give it a
-  // source — without one it defaults to document.body and can sit on body's
-  // shared request lock behind another in-flight body-scoped request.
-  htmx.ajax("POST", `/messages/${id}/${path}${sub ? "?sub=1" : ""}`, {
-    source: row || `#msg-${id}`, target: row || `#msg-${id}`, swap: "outerHTML",
-  });
+  const button = row.querySelector(".star-btn");
+  if (button) button.click();
+  else {
+    // Search results don't render a star button but support the shortcut.
+    postAction(`/messages/${id}/${row.hasAttribute("data-starred") ? "unstar" : "star"}`, {
+      headers: { Accept: "application/json" },
+    }).then(response => response.json()).then(applyMailStars).catch(() => toast("Couldn't change the star."));
+  }
   return true;
 }
 function moveSelected(path, label) {
@@ -1774,23 +1776,52 @@ window.addEventListener("resize", () => {
     });
   }, 150);
 });
-// The detail-pane star button posts to /star or /unstar and syncs the
-// matching list row (hx-target/hx-swap above), but the button itself isn't
-// part of that swapped fragment — flip its own state here so the next click
-// posts the opposite action instead of repeating the same one forever.
-window.toggleStarBtn = function (btn) {
-  const nowStarred = btn.getAttribute("hx-post").endsWith("/star");
-  btn.setAttribute("hx-post", btn.getAttribute("hx-post").replace(/\/(star|unstar)$/, nowStarred ? "/unstar" : "/star"));
-  if (window.htmx) htmx.process(btn);
-  btn.classList.toggle("text-amber-400", nowStarred);
-  btn.classList.toggle("text-zinc-400", !nowStarred);
-  const svg = btn.querySelector("svg");
-  if (svg) svg.setAttribute("fill", nowStarred ? "currentColor" : "none");
-  const label = nowStarred ? "Unstar" : "Star";
+function paintMailStar(btn, any, all) {
+  const thread = btn.hasAttribute("data-star-thread");
+  const pressed = all ? "true" : any ? "mixed" : "false";
+  if (btn.getAttribute("aria-pressed") === pressed) return;
+  btn.setAttribute("aria-pressed", pressed);
+  btn.setAttribute("hx-post", btn.getAttribute("hx-post").replace(/\/(star|unstar)$/, all ? "/unstar" : "/star"));
+  btn.querySelector("[data-star-icon]").classList.toggle("text-amber-400", any);
+  btn.querySelector("svg").setAttribute("fill", all ? "currentColor" : "none");
+  const label = (all ? "Unstar" : "Star") + (thread ? " thread" : "");
   btn.title = label + " (s)";
   btn.setAttribute("aria-label", label);
   const text = btn.querySelector("[data-star-label]");
   if (text) text.textContent = label;
+  htmx.process(btn);
+}
+
+// Keep expanded rows and the currently open body intact when either kind of
+// star action changes the same conversation.
+function applyMailStars(state) {
+  for (const button of document.querySelectorAll("button[data-star-thread]")) {
+    const id = button.dataset.starThread;
+    if (!(id in state.messages)) continue;
+    paintMailStar(button, state.starred, state.all_starred);
+    button.closest("li[data-message-row]")?.toggleAttribute("data-starred", state.starred);
+  }
+  for (const button of document.querySelectorAll("button[data-star-message]")) {
+    const starred = state.messages[button.dataset.starMessage];
+    if (starred !== undefined) paintMailStar(button, starred, starred);
+  }
+  for (const id of Object.keys(state.messages)) {
+    const starred = state.messages[id];
+    const row = document.getElementById(`msg-${id}`);
+    if (row && !row.querySelector("[data-star-thread]")) row.toggleAttribute("data-starred", starred);
+    document.getElementById(`msg-s${id}`)?.toggleAttribute("data-starred", starred);
+    const message = document.querySelector(`[data-thread-msg][data-msg-id="${id}"] [data-thread-message-star]`);
+    if (message) message.hidden = !starred;
+  }
+}
+
+window.applyMailStarResponse = function (event) {
+  const { xhr, successful } = event.detail;
+  if (successful && xhr.getResponseHeader("Content-Type")?.includes("application/json")) {
+    applyMailStars(JSON.parse(xhr.responseText));
+  } else {
+    toast("Couldn't change the star.");
+  }
 };
 window.toggleBodyTheme = function (frame) {
   const doc = frame && frame.contentDocument;
@@ -2817,7 +2848,7 @@ const ROW_ACTIONS = {
     icon: "envelope",
   },
   star: {
-    label: (r) => (r.hasAttribute("data-starred") ? "Unstar" : "Star"),
+    label: (r) => r.querySelector(".star-btn")?.getAttribute("aria-label") || (r.hasAttribute("data-starred") ? "Unstar" : "Star"),
     icon: "star",
   },
   archive: {
@@ -2847,7 +2878,7 @@ function runRowAction(row, action) {
   if (action === "unread") return toggleRowRead(row);
   if (action === "open") return row.click();
   selectRow(row); // flagSelected/moveSelected act on the selected row
-  if (action === "star") flagSelected(row.querySelector('[hx-post*="unstar"]') ? "unstar" : "star");
+  if (action === "star") flagSelected("star");
   else if (action === "archive") moveSelected("archive", "Archived");
   else if (action === "delete") moveSelected("delete", "Deleted");
 }
@@ -3673,7 +3704,7 @@ const actionKeymap = {
   },
   mark_read: () => flagSelected("read"),
   mark_unread: () => flagSelected("unread"),
-  star: () => flagSelected(selectedRow()?.querySelector('[hx-post*="unstar"]') ? "unstar" : "star"),
+  star: () => flagSelected("star"),
   cycle_filter: () => cycleFilter(),
   archive: () => moveSelected("archive", "Archived"),
   delete: () => moveSelected("delete", "Deleted"),
