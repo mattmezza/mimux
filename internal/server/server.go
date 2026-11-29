@@ -55,6 +55,8 @@ type Server struct {
 
 	calendarSetupMu sync.Mutex
 	calendarSetups  map[string]calendarSetupTicket
+	contactSetupMu  sync.Mutex
+	contactSetups   map[string]contactSetupTicket
 }
 
 func New(cfg *config.Config, st *store.Store, mgr *mail.Manager, version string) (*Server, error) {
@@ -70,6 +72,7 @@ func New(cfg *config.Config, st *store.Store, mgr *mail.Manager, version string)
 		pending:        map[int64]*time.Timer{},
 		cliTickets:     map[string]cliTicket{},
 		calendarSetups: map[string]calendarSetupTicket{},
+		contactSetups:  map[string]contactSetupTicket{},
 	}
 	s.refreshAccounts()
 	if err := s.parseTemplates(); err != nil {

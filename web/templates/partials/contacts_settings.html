@@ -5,6 +5,12 @@
 <form id="contacts-connect-form" method="post" action="/settings/people/connect" hidden>
   <input type="hidden" name="csrf_token" value="{{.CSRF}}">
 </form>
+<form id="contacts-discover-mail-form" method="post" action="/settings/people/discover-mail" hidden>
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+</form>
+<form id="contacts-connect-mail-form" method="post" action="/settings/people/connect-mail" hidden>
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+</form>
 {{end}}
 
 {{define "contacts_settings"}}
@@ -59,10 +65,16 @@
     <h3 class="text-sm font-semibold text-zinc-100" id="carddav-heading">CardDAV connections</h3>
     {{if .Connections}}
     <ul class="space-y-2">
+      {{$labels := .MailAccountLabels}}
       {{range .Connections}}
       <li class="space-y-2 rounded-md border border-zinc-800 px-3 py-2">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <p class="min-w-0 break-words text-sm font-medium text-zinc-100">{{.Name}}{{if .ReadOnly}} <span class="text-xs text-zinc-400">· Read-only</span>{{end}}</p>
+          <div class="min-w-0">
+            <p class="break-words text-sm font-medium text-zinc-100">{{.Name}}{{if .ReadOnly}} <span class="text-xs text-zinc-400">· Read-only</span>{{end}}</p>
+            {{with .ConnectionAccount}}
+              <p class="break-words text-xs text-zinc-400">Uses Mail credentials · {{with index $labels .}}{{.}}{{else}}Mail account unavailable{{end}}</p>
+            {{end}}
+          </div>
           <button type="submit" form="settings-subform" formaction="/settings/people/connections/{{.ID}}/sync" formmethod="post"
             class="min-h-11 rounded-md border border-zinc-700 px-3 text-xs text-zinc-300 hover:bg-zinc-800">Refresh</button>
         </div>
@@ -76,28 +88,67 @@
       {{end}}
     </ul>
     {{end}}
+    {{if .Discovery}}
+      {{with .Discovery}}
+      <fieldset class="space-y-3 rounded-md border border-zinc-800 px-3 pb-3" aria-describedby="contacts-discovery-help">
+        <legend class="px-1 text-sm font-semibold text-zinc-100">Address books for {{.Name}}</legend>
+        <p class="text-sm text-zinc-400" id="contacts-discovery-help">Choose which address books to connect.</p>
+        <input type="hidden" name="setup" form="contacts-connect-mail-form" value="{{.Token}}">
+        <div class="space-y-1">
+          {{range .Books}}
+          <label class="flex min-h-11 items-center gap-2 rounded-md px-2 text-sm text-zinc-300 hover:bg-zinc-800">
+            <input type="checkbox" name="book" form="contacts-connect-mail-form" value="{{.Path}}"
+              class="size-4 shrink-0 rounded border-zinc-700 accent-indigo-500" checked>
+            <span class="min-w-0 break-words">{{.Name}}{{if not .Writable}} <span class="text-xs text-zinc-400">· Read-only</span>{{end}}</span>
+          </label>
+          {{end}}
+        </div>
+        <label class="flex min-h-11 items-center gap-2 px-2 text-sm text-zinc-300">
+          <input type="checkbox" name="read_only" form="contacts-connect-mail-form" value="1" class="size-4 rounded border-zinc-700 accent-indigo-500">
+          Sync as read-only
+        </label>
+        <div class="flex flex-wrap gap-2">
+          <button type="submit" form="contacts-connect-mail-form" class="min-h-11 rounded-md bg-indigo-500 px-3 text-sm font-medium text-white hover:bg-indigo-400">Connect selected</button>
+          <button type="submit" form="contacts-connect-mail-form" name="cancel" value="1" class="min-h-11 rounded-md border border-zinc-700 px-3 text-sm text-zinc-300 hover:bg-zinc-800">Cancel</button>
+        </div>
+      </fieldset>
+      {{end}}
+    {{else if .MailAccounts}}
+      <div class="space-y-2 rounded-md border border-zinc-800 p-3">
+        <h4 class="text-sm font-semibold text-zinc-100">Connect from Mail</h4>
+        <div class="flex flex-wrap items-end gap-2">
+          <label class="grid min-w-0 flex-1 gap-1 text-sm text-zinc-300">
+            <span>Mail account</span>
+            <select name="mail_account" form="contacts-discover-mail-form" class="workspace-field min-h-11 text-base" required>
+              {{range .MailAccounts}}<option value="{{.Name}}">{{.Label}} · {{.Address}}</option>{{end}}
+            </select>
+          </label>
+          <button type="submit" form="contacts-discover-mail-form" class="min-h-11 rounded-md bg-indigo-500 px-3 text-sm font-medium text-white hover:bg-indigo-400">Find address books</button>
+        </div>
+      </div>
+    {{end}}
     <details class="rounded-md border border-zinc-800 px-3" {{if .ConnectError}}open{{end}}>
-      <summary class="min-h-11 content-center text-sm font-medium text-indigo-300">Connect an address book</summary>
+      <summary class="min-h-11 content-center text-sm font-medium text-indigo-300">Connect manually</summary>
       <div class="grid gap-3 pb-3 sm:grid-cols-2">
         <label class="block min-w-0 space-y-1">
           <span class="block text-xs font-medium text-zinc-300">Connection name</span>
           <input name="connection_name" form="contacts-connect-form" autocomplete="off" required maxlength="120"
-            class="min-h-11 w-full rounded-md border border-zinc-700 bg-zinc-800 px-3 text-base text-zinc-100 focus:border-indigo-500 focus:outline-none">
+            class="workspace-field min-h-11 text-base">
         </label>
         <label class="block min-w-0 space-y-1 sm:col-span-2">
           <span class="block text-xs font-medium text-zinc-300">CardDAV URL</span>
           <input name="url" form="contacts-connect-form" type="url" inputmode="url" autocomplete="off" autocapitalize="none" placeholder="https://"
-            required maxlength="4096" class="min-h-11 w-full rounded-md border border-zinc-700 bg-zinc-800 px-3 text-base text-zinc-100 focus:border-indigo-500 focus:outline-none">
+            required maxlength="4096" class="workspace-field min-h-11 text-base">
         </label>
         <label class="block min-w-0 space-y-1">
           <span class="block text-xs font-medium text-zinc-300">Username</span>
           <input name="username" form="contacts-connect-form" autocomplete="username" autocapitalize="none" maxlength="512"
-            class="min-h-11 w-full rounded-md border border-zinc-700 bg-zinc-800 px-3 text-base text-zinc-100 focus:border-indigo-500 focus:outline-none">
+            class="workspace-field min-h-11 text-base">
         </label>
         <label class="block min-w-0 space-y-1">
           <span class="block text-xs font-medium text-zinc-300">Password or app password</span>
           <input name="password" form="contacts-connect-form" type="password" autocomplete="current-password" maxlength="1024"
-            class="min-h-11 w-full rounded-md border border-zinc-700 bg-zinc-800 px-3 text-base text-zinc-100 focus:border-indigo-500 focus:outline-none">
+            class="workspace-field min-h-11 text-base">
         </label>
         <label class="flex min-h-11 items-center gap-2 text-sm text-zinc-300 sm:col-span-2">
           <input name="read_only" form="contacts-connect-form" type="checkbox" value="1" class="size-4 rounded border-zinc-700 accent-indigo-500">

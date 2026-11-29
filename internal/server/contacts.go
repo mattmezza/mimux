@@ -77,17 +77,22 @@ func (s *Server) mountContactRoutes(r chi.Router) {
 	r.Post(peopleSettingsPath+"/books/{bookID}/automation", s.handleContactsAutomation)
 	r.Post(peopleSettingsPath+"/display", s.handleContactsDisplay)
 	r.Post(peopleSettingsPath+"/connect", s.handleContactsConnect)
+	r.Post(peopleSettingsPath+"/discover-mail", s.handleContactsMailDiscover)
+	r.Post(peopleSettingsPath+"/connect-mail", s.handleContactsMailConnect)
 	r.Post(peopleSettingsPath+"/connections/{connectionID}/sync", s.handleContactsSync)
 	r.Post(peopleSettingsPath+"/connections/{connectionID}/disconnect", s.handleContactsDisconnect)
 }
 
 type contactSettingsView struct {
-	Books        []contacts.Book
-	Connections  []contacts.Connection
-	ConnectError bool
-	Notice       string
-	Error        string
-	NameFormat   contacts.NameFormat
+	Books             []contacts.Book
+	Connections       []contacts.Connection
+	MailAccounts      []contactMailAccount
+	MailAccountLabels map[string]string
+	Discovery         *contactDiscoveryView
+	ConnectError      bool
+	Notice            string
+	Error             string
+	NameFormat        contacts.NameFormat
 }
 
 func (s *Server) contactsNameFormat() contacts.NameFormat {
@@ -113,6 +118,7 @@ func (s *Server) contactsSettings(r *http.Request) contactSettingsView {
 		v.Error = "Couldn't load CardDAV connections."
 		return v
 	}
+	s.contactDiscoverySettings(r, &v)
 	switch r.URL.Query().Get("result") {
 	case "display":
 		v.Notice = "Name display updated."
@@ -134,6 +140,8 @@ func (s *Server) contactsSettings(r *http.Request) contactSettingsView {
 		v.Error = "Couldn't connect. Check the CardDAV URL and credentials."
 	case "sync-failed":
 		v.Error = "Couldn't refresh every address book. Previously synced contacts are still available."
+	case "mail-credentials":
+		v.Error = contacts.MailCredentialsHelp
 	case "missing-connection":
 		v.Error = "That CardDAV connection is no longer available."
 	case "disconnect-failed":
@@ -196,8 +204,11 @@ func (s *Server) handleContactsSync(w http.ResponseWriter, r *http.Request) {
 	result := "synced"
 	if err := s.contacts.Sync(r.Context(), contactPathID(r, "connectionID")); err != nil {
 		result = "sync-failed"
-		if errors.Is(err, contacts.ErrNotFound) {
+		switch {
+		case errors.Is(err, contacts.ErrNotFound):
 			result = "missing-connection"
+		case errors.Is(err, contacts.ErrMailCredentials):
+			result = "mail-credentials"
 		}
 	}
 	contactRedirect(w, r, peopleSettingsPath, result)
@@ -655,6 +666,8 @@ func contactMutationError(err error) (string, int) {
 		return "This contact changed. Reopen it before trying again.", http.StatusConflict
 	case errors.Is(err, contacts.ErrNotFound):
 		return "This contact or address book is no longer available.", http.StatusNotFound
+	case errors.Is(err, contacts.ErrMailCredentials):
+		return contacts.MailCredentialsHelp, http.StatusBadGateway
 	default:
 		slog.Error("contacts: could not save change", "err", err)
 		return "Couldn't save the change. Try again or check the address book in Settings.", http.StatusBadGateway

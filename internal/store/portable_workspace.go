@@ -67,12 +67,13 @@ type calendarEntryExport struct {
 }
 
 type cardDAVLinkExport struct {
-	URL      string                  `json:"url"`
-	Username string                  `json:"username,omitempty"`
-	Password string                  `json:"password,omitempty"`
-	Name     string                  `json:"name"`
-	ReadOnly bool                    `json:"read_only"`
-	Books    []cardDAVBookLinkExport `json:"books,omitempty"`
+	URL               string                  `json:"url"`
+	Username          string                  `json:"username,omitempty"`
+	Password          string                  `json:"password,omitempty"`
+	Name              string                  `json:"name"`
+	ReadOnly          bool                    `json:"read_only"`
+	ConnectionAccount string                  `json:"connection_account,omitempty"`
+	Books             []cardDAVBookLinkExport `json:"books,omitempty"`
 }
 
 type cardDAVBookLinkExport struct {
@@ -155,10 +156,10 @@ func (s *Store) exportWorkspace() (*WorkspaceExport, error) {
 			return nil, err
 		}
 	}
-	out.AddressBooks, err = portableRows(tx, `SELECT url,username,password,name,read_only
+	out.AddressBooks, err = portableRows(tx, `SELECT url,username,CASE WHEN connection_account='' THEN password ELSE '' END,name,read_only,connection_account
 		FROM contact_connections ORDER BY url,username`,
 		func(rows *sql.Rows, c *cardDAVLinkExport) error {
-			return rows.Scan(&c.URL, &c.Username, &c.Password, &c.Name, &c.ReadOnly)
+			return rows.Scan(&c.URL, &c.Username, &c.Password, &c.Name, &c.ReadOnly, &c.ConnectionAccount)
 		})
 	if err != nil {
 		return nil, err
@@ -337,6 +338,9 @@ func importCalendarObject(tx *sql.Tx, o calendarItemExport) error {
 }
 
 func importCardDAVLink(tx *sql.Tx, c cardDAVLinkExport) error {
+	if c.ConnectionAccount != "" {
+		c.Password = ""
+	}
 	if _, err := dav.NewClient(c.URL, c.Username, c.Password); err != nil {
 		return fmt.Errorf("import: invalid CardDAV connection: %w", err)
 	}
@@ -344,9 +348,10 @@ func importCardDAVLink(tx *sql.Tx, c cardDAVLinkExport) error {
 		return errors.New("import: invalid CardDAV connection name")
 	}
 	var id int64
-	if err := tx.QueryRow(`INSERT INTO contact_connections (url,username,password,name,read_only)
-		VALUES(?,?,?,?,?) ON CONFLICT(url,username) DO UPDATE SET password=excluded.password,name=excluded.name,
-			read_only=excluded.read_only RETURNING id`, c.URL, c.Username, c.Password, c.Name, c.ReadOnly).Scan(&id); err != nil {
+	if err := tx.QueryRow(`INSERT INTO contact_connections (url,username,password,name,read_only,connection_account)
+		VALUES(?,?,?,?,?,?) ON CONFLICT(url,username) DO UPDATE SET password=excluded.password,name=excluded.name,
+			read_only=excluded.read_only,connection_account=excluded.connection_account RETURNING id`,
+		c.URL, c.Username, c.Password, c.Name, c.ReadOnly, c.ConnectionAccount).Scan(&id); err != nil {
 		return err
 	}
 	if c.ReadOnly {

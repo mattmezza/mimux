@@ -60,6 +60,7 @@ type Contact struct {
 
 type Service struct {
 	db      *sql.DB
+	store   *store.Store
 	start   sync.Once
 	refresh chan struct{}
 
@@ -69,7 +70,9 @@ type Service struct {
 	syncing   dav.SyncActivity
 }
 
-func New(st *store.Store) *Service { return &Service{db: st.DB, refresh: make(chan struct{}, 1)} }
+func New(st *store.Store) *Service {
+	return &Service{db: st.DB, store: st, refresh: make(chan struct{}, 1)}
+}
 
 type bookRecord struct {
 	Book

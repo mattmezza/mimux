@@ -22,14 +22,16 @@ import (
 const contactRefreshInterval = 5 * time.Minute
 
 type Connection struct {
-	ID       int64
-	Name     string
-	ReadOnly bool
+	ID                int64
+	Name              string
+	ReadOnly          bool
+	ConnectionAccount string
 }
 
 type ConnectionConfig struct {
 	Name, URL, Username, Password string
 	ReadOnly                      bool
+	mailAccount                   string
 }
 
 type connectionRecord struct {
@@ -38,7 +40,7 @@ type connectionRecord struct {
 }
 
 func (s *Service) Connections(ctx context.Context) ([]Connection, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,name,read_only FROM contact_connections ORDER BY name COLLATE NOCASE, id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id,name,read_only,connection_account FROM contact_connections ORDER BY name COLLATE NOCASE, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -46,7 +48,7 @@ func (s *Service) Connections(ctx context.Context) ([]Connection, error) {
 	result := []Connection{}
 	for rows.Next() {
 		var v Connection
-		if err := rows.Scan(&v.ID, &v.Name, &v.ReadOnly); err != nil {
+		if err := rows.Scan(&v.ID, &v.Name, &v.ReadOnly, &v.ConnectionAccount); err != nil {
 			return nil, err
 		}
 		result = append(result, v)
@@ -56,8 +58,8 @@ func (s *Service) Connections(ctx context.Context) ([]Connection, error) {
 
 func (s *Service) connection(ctx context.Context, id int64) (connectionRecord, error) {
 	v := connectionRecord{id: id}
-	err := s.db.QueryRowContext(ctx, `SELECT name,url,username,password,read_only FROM contact_connections WHERE id=?`, id).
-		Scan(&v.Name, &v.URL, &v.Username, &v.Password, &v.ReadOnly)
+	err := s.db.QueryRowContext(ctx, `SELECT name,url,username,password,read_only,connection_account FROM contact_connections WHERE id=?`, id).
+		Scan(&v.Name, &v.URL, &v.Username, &v.Password, &v.ReadOnly, &v.mailAccount)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}
@@ -91,12 +93,16 @@ func (r remoteBookClient) discover(ctx context.Context) ([]carddav.AddressBook, 
 			return []carddav.AddressBook{book}, nil
 		}
 	}
-	principal, err := r.carddav.FindCurrentUserPrincipal(ctx)
-	if err == nil {
-		if home, err := r.carddav.FindAddressBookHomeSet(ctx, principal); err == nil && home != "" {
-			books, err := r.carddav.FindAddressBooks(ctx, home)
-			if err == nil && len(books) > 0 {
-				return books, nil
+	if books := r.discoverHome(ctx, r.carddav); len(books) > 0 {
+		return books, nil
+	}
+	const wellKnown = "/.well-known/carddav"
+	if endpoint.Path != wellKnown && len(direct) == 0 {
+		if discoveryURL, err := r.transport.Resolve(wellKnown); err == nil {
+			if client, err := carddav.NewClient(r.transport, discoveryURL); err == nil {
+				if books := r.discoverHome(ctx, client); len(books) > 0 {
+					return books, nil
+				}
 			}
 		}
 	}
@@ -106,14 +112,38 @@ func (r remoteBookClient) discover(ctx context.Context) ([]carddav.AddressBook, 
 	return nil, errors.New("couldn't find an address book at that CardDAV URL. Check the URL and credentials")
 }
 
+func (r remoteBookClient) discoverHome(ctx context.Context, client *carddav.Client) []carddav.AddressBook {
+	principal, err := client.FindCurrentUserPrincipal(ctx)
+	if err != nil || !validAddressBookPath(principal) {
+		return nil
+	}
+	home, err := client.FindAddressBookHomeSet(ctx, principal)
+	if err != nil || !validAddressBookPath(home) {
+		return nil
+	}
+	books, err := client.FindAddressBooks(ctx, home)
+	if err != nil {
+		return nil
+	}
+	return books
+}
+
+func validAddressBookPath(value string) bool {
+	return strings.HasPrefix(value, "/") && !strings.HasPrefix(value, "//")
+}
+
 func (s *Service) Connect(ctx context.Context, cfg ConnectionConfig) (Connection, error) {
+	return s.connect(ctx, cfg, nil)
+}
+
+func (s *Service) connect(ctx context.Context, cfg ConnectionConfig, selected []string) (Connection, error) {
 	cfg.Name = strings.TrimSpace(cfg.Name)
 	cfg.URL = strings.TrimSpace(cfg.URL)
 	cfg.Username = strings.TrimSpace(cfg.Username)
 	if cfg.Name == "" || len(cfg.Name) > 120 || len(cfg.URL) > 4096 || len(cfg.Username) > 512 || len(cfg.Password) > 1024 {
 		return Connection{}, fmt.Errorf("%w: enter a name and valid CardDAV connection details", ErrInvalid)
 	}
-	remote, err := newRemoteBook(cfg)
+	remote, err := s.remoteConnection(cfg)
 	if err != nil {
 		return Connection{}, err
 	}
@@ -123,6 +153,12 @@ func (s *Service) Connect(ctx context.Context, cfg ConnectionConfig) (Connection
 	if err != nil {
 		return Connection{}, err
 	}
+	if cfg.mailAccount != "" {
+		if !booksAvailable(books, selected) {
+			return Connection{}, fmt.Errorf("%w: choose available address books", ErrInvalid)
+		}
+		cfg.Password = ""
+	}
 	s.mutations.Lock()
 	defer s.mutations.Unlock()
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -131,29 +167,36 @@ func (s *Service) Connect(ctx context.Context, cfg ConnectionConfig) (Connection
 	}
 	defer func() { _ = tx.Rollback() }()
 	var id int64
-	err = tx.QueryRowContext(ctx, `INSERT INTO contact_connections (name,url,username,password,read_only) VALUES (?,?,?,?,?)
-		ON CONFLICT(url,username) DO UPDATE SET name=excluded.name,password=excluded.password,read_only=excluded.read_only
-		RETURNING id`, cfg.Name, cfg.URL, cfg.Username, cfg.Password, cfg.ReadOnly).Scan(&id)
+	err = tx.QueryRowContext(ctx, `INSERT INTO contact_connections (name,url,username,password,read_only,connection_account) VALUES (?,?,?,?,?,?)
+		ON CONFLICT(url,username) DO UPDATE SET name=excluded.name,password=excluded.password,read_only=excluded.read_only,
+		connection_account=excluded.connection_account RETURNING id`, cfg.Name, cfg.URL, cfg.Username, cfg.Password, cfg.ReadOnly, cfg.mailAccount).Scan(&id)
 	if err != nil {
 		return Connection{}, err
 	}
-	if err := registerBooks(ctx, tx, connectionRecord{id: id, ConnectionConfig: cfg}, books); err != nil {
+	if _, err := registerBooks(ctx, tx, connectionRecord{id: id, ConnectionConfig: cfg}, books, selected); err != nil {
 		return Connection{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return Connection{}, err
 	}
 	s.ScheduleRefresh()
-	return Connection{ID: id, Name: cfg.Name, ReadOnly: cfg.ReadOnly}, nil
+	return Connection{ID: id, Name: cfg.Name, ReadOnly: cfg.ReadOnly, ConnectionAccount: cfg.mailAccount}, nil
 }
 
-func registerBooks(ctx context.Context, tx *sql.Tx, connection connectionRecord, books []carddav.AddressBook) error {
+func registerBooks(ctx context.Context, tx *sql.Tx, connection connectionRecord, books []carddav.AddressBook, selected []string) ([]carddav.AddressBook, error) {
+	if connection.mailAccount != "" {
+		var err error
+		books, err = linkedBooks(ctx, tx, connection.id, books, selected)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE contact_books SET writable=0 WHERE connection_id=?`, connection.id); err != nil {
-		return err
+		return nil, err
 	}
 	for _, b := range books {
-		if b.Path == "" || !strings.HasPrefix(b.Path, "/") {
-			return errors.New("CardDAV returned an invalid address book path")
+		if !validAddressBookPath(b.Path) {
+			return nil, errors.New("CardDAV returned an invalid address book path")
 		}
 		name := strings.TrimSpace(b.Name)
 		if name == "" {
@@ -170,10 +213,10 @@ func registerBooks(ctx context.Context, tx *sql.Tx, connection connectionRecord,
 			(connection_id,name,kind,writable,remote_path,vcard_version) VALUES (?,?,'carddav',?,?,?)
 			ON CONFLICT(connection_id,remote_path) DO UPDATE SET name=excluded.name,writable=excluded.writable,vcard_version=excluded.vcard_version`,
 			connection.id, name, !connection.ReadOnly && !b.ReadOnly, b.Path, version); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return books, nil
 }
 
 func (s *Service) Disconnect(ctx context.Context, id int64) error {
@@ -234,21 +277,22 @@ func (s *Service) Sync(ctx context.Context, id int64) error {
 		return err
 	}
 	defer s.syncing.Begin(id)()
-	remote, err := newRemoteBook(connection.ConnectionConfig)
+	remote, err := s.remoteConnection(connection.ConnectionConfig)
 	if err != nil {
-		return err
+		return s.recordConnectionSyncError(ctx, id, err)
 	}
 	remoteCtx, cancel := context.WithTimeout(ctx, 75*time.Second)
 	defer cancel()
 	books, err := remote.discover(remoteCtx)
 	if err != nil {
-		if _, statusErr := s.db.ExecContext(ctx, `UPDATE contact_books SET sync_error=? WHERE connection_id=?`, "Couldn't reach the address book. Check the CardDAV connection.", id); statusErr != nil {
-			return statusErr
-		}
+		return s.recordConnectionSyncError(ctx, id, err)
+	}
+	books, err = s.updateBooks(ctx, connection, books)
+	if err != nil {
 		return err
 	}
-	if err := s.updateBooks(ctx, connection, books); err != nil {
-		return err
+	if len(books) == 0 {
+		return s.recordConnectionSyncError(ctx, id, errors.New("the provider no longer lists the linked address books"))
 	}
 	var syncErr error
 	for _, book := range books {
@@ -267,16 +311,28 @@ func (s *Service) Sync(ctx context.Context, id int64) error {
 	return syncErr
 }
 
-func (s *Service) updateBooks(ctx context.Context, c connectionRecord, books []carddav.AddressBook) error {
+func (s *Service) recordConnectionSyncError(ctx context.Context, id int64, err error) error {
+	message := "Couldn't reach the address book. Check the CardDAV connection."
+	if errors.Is(err, ErrMailCredentials) {
+		message = MailCredentialsHelp
+	}
+	if _, statusErr := s.db.ExecContext(ctx, `UPDATE contact_books SET sync_error=? WHERE connection_id=?`, message, id); statusErr != nil {
+		return statusErr
+	}
+	return err
+}
+
+func (s *Service) updateBooks(ctx context.Context, c connectionRecord, books []carddav.AddressBook) ([]carddav.AddressBook, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := registerBooks(ctx, tx, c, books); err != nil {
-		return err
+	books, err = registerBooks(ctx, tx, c, books, nil)
+	if err != nil {
+		return nil, err
 	}
-	return tx.Commit()
+	return books, tx.Commit()
 }
 
 func (s *Service) bookRecords(ctx context.Context, bookID int64) ([]contactRecord, error) {
@@ -535,7 +591,7 @@ func (s *Service) saveRemote(ctx context.Context, b bookRecord, r contactRecord)
 	if err != nil {
 		return Contact{}, err
 	}
-	remote, err := newRemoteBook(connection.ConnectionConfig)
+	remote, err := s.remoteConnection(connection.ConnectionConfig)
 	if err != nil {
 		return Contact{}, err
 	}
@@ -568,7 +624,7 @@ func (s *Service) deleteRemote(ctx context.Context, b bookRecord, r contactRecor
 	if err != nil {
 		return err
 	}
-	remote, err := newRemoteBook(connection.ConnectionConfig)
+	remote, err := s.remoteConnection(connection.ConnectionConfig)
 	if err != nil {
 		return err
 	}
