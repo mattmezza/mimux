@@ -2,7 +2,7 @@
 <nav aria-label="Workspaces" class="workspace-links">
   {{template "workspace_link" (dict "ID" "mail" "Label" "Mail" "URL" "/" "Current" .Workspace)}}
   {{template "workspace_link" (dict "ID" "calendar" "Label" "Calendar" "URL" "/calendar" "Current" .Workspace)}}
-  {{template "workspace_link" (dict "ID" "contacts" "Label" "Contacts" "URL" "/contacts" "Current" .Workspace)}}
+  {{template "workspace_link" (dict "ID" "people" "Label" "People" "URL" "/people" "Current" .Workspace)}}
 </nav>
 {{end}}
 
@@ -55,7 +55,7 @@
 {{end}}
 
 {{define "workspace_app_icon"}}
-{{- $name := index (dict "mail" "envelope" "calendar" "calendar-days" "contacts" "address-book") . -}}
+{{- $name := index (dict "mail" "envelope" "calendar" "calendar-days" "people" "address-book") . -}}
 {{template "ui_icon" (dict "Name" $name "Class" "size-4 shrink-0")}}
 {{end}}
 

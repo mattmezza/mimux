@@ -21,10 +21,14 @@ import (
 
 const contactsPageSize = 250
 const contactsNameFormatSetting = "contacts_name_format"
+const peoplePath = "/people"
+const peopleSettingsPath = "/settings/people"
+const legacyContactsPath = "/contacts"
+const legacyContactsSettingsPath = "/settings/contacts"
 
 func limitContactImport(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost && r.URL.Path == "/contacts/import" {
+		if r.Method == http.MethodPost && (r.URL.Path == peoplePath+"/import" || r.URL.Path == legacyContactsPath+"/import") {
 			const limit = contacts.MaxVCardImportBytes + (64 << 10)
 			if r.ContentLength > limit {
 				http.Error(w, "Choose a vCard file up to 4 MB.", http.StatusRequestEntityTooLarge)
@@ -36,27 +40,45 @@ func limitContactImport(next http.Handler) http.Handler {
 	})
 }
 
+func mountPeopleRedirects(r chi.Router, legacy, canonical string) {
+	redirect := func(w http.ResponseWriter, r *http.Request) {
+		suffix := strings.TrimPrefix(r.URL.EscapedPath(), legacy)
+		if suffix == "/" {
+			suffix = ""
+		}
+		target := canonical + suffix
+		if r.URL.ForceQuery || r.URL.RawQuery != "" {
+			target += "?" + r.URL.RawQuery
+		}
+		http.Redirect(w, r, target, http.StatusPermanentRedirect) // #nosec G710 -- target starts with a constant same-origin People route
+	}
+	r.HandleFunc(legacy, redirect)
+	r.HandleFunc(legacy+"/*", redirect)
+}
+
 func (s *Server) mountContactRoutes(r chi.Router) {
-	r.Get("/contacts", s.handleContactsPage)
-	r.Get("/contacts/new", func(w http.ResponseWriter, r *http.Request) {
+	mountPeopleRedirects(r, legacyContactsPath, peoplePath)
+	mountPeopleRedirects(r, legacyContactsSettingsPath, peopleSettingsPath)
+	r.Get(peoplePath, s.handleContactsPage)
+	r.Get(peoplePath+"/new", func(w http.ResponseWriter, r *http.Request) {
 		s.renderContactsPage(w, r, contactsScreen{mode: "new"})
 	})
-	r.Post("/contacts", s.handleContactSave)
-	r.Get("/contacts/import", func(w http.ResponseWriter, r *http.Request) {
+	r.Post(peoplePath, s.handleContactSave)
+	r.Get(peoplePath+"/import", func(w http.ResponseWriter, r *http.Request) {
 		s.renderContactsPage(w, r, contactsScreen{mode: "import"})
 	})
-	r.Post("/contacts/import", s.handleContactsImport)
-	r.Get("/contacts/{contactID}/export", s.handleContactExport)
-	r.Get("/contacts/{contactID}", s.contactPage("detail"))
-	r.Get("/contacts/{contactID}/edit", s.contactPage("edit"))
-	r.Post("/contacts/{contactID}/edit", s.handleContactSave)
-	r.Get("/contacts/{contactID}/delete", s.contactPage("delete"))
-	r.Post("/contacts/{contactID}/delete", s.handleContactDelete)
-	r.Post("/settings/contacts/books/{bookID}/automation", s.handleContactsAutomation)
-	r.Post("/settings/contacts/display", s.handleContactsDisplay)
-	r.Post("/settings/contacts/connect", s.handleContactsConnect)
-	r.Post("/settings/contacts/connections/{connectionID}/sync", s.handleContactsSync)
-	r.Post("/settings/contacts/connections/{connectionID}/disconnect", s.handleContactsDisconnect)
+	r.Post(peoplePath+"/import", s.handleContactsImport)
+	r.Get(peoplePath+"/{contactID}/export", s.handleContactExport)
+	r.Get(peoplePath+"/{contactID}", s.contactPage("detail"))
+	r.Get(peoplePath+"/{contactID}/edit", s.contactPage("edit"))
+	r.Post(peoplePath+"/{contactID}/edit", s.handleContactSave)
+	r.Get(peoplePath+"/{contactID}/delete", s.contactPage("delete"))
+	r.Post(peoplePath+"/{contactID}/delete", s.handleContactDelete)
+	r.Post(peopleSettingsPath+"/books/{bookID}/automation", s.handleContactsAutomation)
+	r.Post(peopleSettingsPath+"/display", s.handleContactsDisplay)
+	r.Post(peopleSettingsPath+"/connect", s.handleContactsConnect)
+	r.Post(peopleSettingsPath+"/connections/{connectionID}/sync", s.handleContactsSync)
+	r.Post(peopleSettingsPath+"/connections/{connectionID}/disconnect", s.handleContactsDisconnect)
 }
 
 type contactSettingsView struct {
@@ -93,11 +115,11 @@ func (s *Server) contactsSettings(r *http.Request) contactSettingsView {
 	}
 	switch r.URL.Query().Get("result") {
 	case "display":
-		v.Notice = "Contacts display updated."
+		v.Notice = "Name display updated."
 	case "display-invalid":
 		v.Error = "Choose a contact name format."
 	case "display-failed":
-		v.Error = "Couldn't save Contacts display settings."
+		v.Error = "Couldn't save name display settings."
 	case "connected":
 		v.Notice = "Address book connected. Contacts will appear after the first sync."
 	case "synced":
@@ -135,7 +157,7 @@ func (s *Server) handleContactsDisplay(w http.ResponseWriter, r *http.Request) {
 		slog.Error("contacts: save name format", "err", err)
 		result = "display-failed"
 	}
-	contactRedirect(w, r, "/settings/contacts", result)
+	contactRedirect(w, r, peopleSettingsPath, result)
 }
 
 func (s *Server) handleContactsAutomation(w http.ResponseWriter, r *http.Request) {
@@ -151,7 +173,7 @@ func (s *Server) handleContactsAutomation(w http.ResponseWriter, r *http.Request
 			slog.Error("contacts: save address book access", "err", err)
 		}
 	}
-	http.Redirect(w, r, "/settings/contacts?result="+result, http.StatusSeeOther)
+	http.Redirect(w, r, peopleSettingsPath+"?result="+result, http.StatusSeeOther)
 }
 
 func (s *Server) handleContactsConnect(w http.ResponseWriter, r *http.Request) {
@@ -167,7 +189,7 @@ func (s *Server) handleContactsConnect(w http.ResponseWriter, r *http.Request) {
 			result = "invalid-url"
 		}
 	}
-	contactRedirect(w, r, "/settings/contacts", result)
+	contactRedirect(w, r, peopleSettingsPath, result)
 }
 
 func (s *Server) handleContactsSync(w http.ResponseWriter, r *http.Request) {
@@ -178,7 +200,7 @@ func (s *Server) handleContactsSync(w http.ResponseWriter, r *http.Request) {
 			result = "missing-connection"
 		}
 	}
-	contactRedirect(w, r, "/settings/contacts", result)
+	contactRedirect(w, r, peopleSettingsPath, result)
 }
 
 func (s *Server) handleContactsDisconnect(w http.ResponseWriter, r *http.Request) {
@@ -189,7 +211,7 @@ func (s *Server) handleContactsDisconnect(w http.ResponseWriter, r *http.Request
 			result = "missing-connection"
 		}
 	}
-	contactRedirect(w, r, "/settings/contacts", result)
+	contactRedirect(w, r, peopleSettingsPath, result)
 }
 
 type contactDetailsView struct {
@@ -309,7 +331,7 @@ func contactPathID(r *http.Request, name string) int64 {
 func (s *Server) handleContactsPage(w http.ResponseWriter, r *http.Request) {
 	loc := contactsLocation(r)
 	if isContactsFragment(r) && r.Header.Get("X-Mimux-Contacts-Search") == "replace" {
-		w.Header().Set("HX-Replace-Url", loc.link("/contacts"))
+		w.Header().Set("HX-Replace-Url", loc.link(peoplePath))
 	}
 	s.renderContactsView(w, r, loc, contactsScreen{})
 }
@@ -362,13 +384,13 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 	v := contactsPageView{
 		CSRF: auth.EnsureCSRF(w, r, s.secure), Mode: mode, Query: loc.query, Error: screen.message, Notice: screen.notice,
 		BookID: loc.book, Books: books, BookNames: make(map[int64]string, len(books)), Page: loc.page,
-		contactDetailsView: contactDetailsView{ListURL: loc.link("/contacts"), AllowCompose: len(s.accounts()) > 0},
-		NewURL:             loc.link("/contacts/new"), SaveURL: loc.link("/contacts"),
-		ImportURL: loc.link("/contacts/import"),
-		ClearURL:  (contactLocation{book: loc.book, page: 1}).link("/contacts"),
+		contactDetailsView: contactDetailsView{ListURL: loc.link(peoplePath), AllowCompose: len(s.accounts()) > 0},
+		NewURL:             loc.link(peoplePath + "/new"), SaveURL: loc.link(peoplePath),
+		ImportURL: loc.link(peoplePath + "/import"),
+		ClearURL:  (contactLocation{book: loc.book, page: 1}).link(peoplePath),
 	}
 	if previous.ID > 0 {
-		path := "/contacts/" + strconv.FormatInt(previous.ID, 10)
+		path := peoplePath + "/" + strconv.FormatInt(previous.ID, 10)
 		v.Backdrop = &contactDetailsView{
 			Contact: previous, AllowCompose: v.AllowCompose, ListURL: v.ListURL,
 			EditURL: loc.link(path + "/edit"), DeleteURL: loc.link(path + "/delete"), ExportURL: path + "/export",
@@ -406,7 +428,7 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 				v.AvatarURL = contactAvatarURL(v.Contact)
 			}
 			v.SelectedID = v.Contact.ID
-			path := "/contacts/" + strconv.FormatInt(v.Contact.ID, 10)
+			path := peoplePath + "/" + strconv.FormatInt(v.Contact.ID, 10)
 			if mode == "edit" || mode == "delete" {
 				v.ListURL = loc.link(path)
 			}
@@ -433,12 +455,12 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 	if directory.HasNext {
 		next := loc
 		next.page++
-		v.NextURL = next.link("/contacts")
+		v.NextURL = next.link(peoplePath)
 	}
 	if loc.page > 1 {
 		prev := loc
 		prev.page--
-		v.PrevURL = prev.link("/contacts")
+		v.PrevURL = prev.link(peoplePath)
 	}
 	for _, c := range directory.Entries {
 		letter := contactLetterFor(c.Letter)
@@ -450,7 +472,7 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 		}
 		section := &v.Sections[len(v.Sections)-1]
 		section.Rows = append(section.Rows, contactRow{
-			DirectoryEntry: c, URL: loc.link("/contacts/" + strconv.FormatInt(c.ID, 10)), AvatarURL: contactAvatarURL(c.Contact),
+			DirectoryEntry: c, URL: loc.link(peoplePath + "/" + strconv.FormatInt(c.ID, 10)), AvatarURL: contactAvatarURL(c.Contact),
 		})
 	}
 	for _, key := range contacts.DirectoryLetters {
@@ -461,7 +483,7 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 			letter.URL = "#contact-letter-" + letter.ID
 			if !letter.OnPage {
 				target := contactLocation{book: loc.book, query: loc.query, page: page, letter: letter.ID}
-				letter.URL = target.link("/contacts") + letter.URL
+				letter.URL = target.link(peoplePath) + letter.URL
 			}
 		}
 		v.Letters = append(v.Letters, letter)
@@ -480,9 +502,9 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 		s.renderPartial(w, "contacts_workspace", v)
 		return
 	}
-	s.renderRequest(w, r, "contacts", map[string]any{
-		"CSRF": v.CSRF, "Workspace": "contacts", "Contacts": v,
-		"WorkspaceSync": s.workspaceSyncStatus(r.Context(), "contacts"),
+	s.renderRequest(w, r, "people", map[string]any{
+		"CSRF": v.CSRF, "Workspace": "people", "Contacts": v,
+		"WorkspaceSync": s.workspaceSyncStatus(r.Context(), "people"),
 	})
 }
 
@@ -516,7 +538,7 @@ func (s *Server) handleContactsImport(w http.ResponseWriter, r *http.Request) {
 	}
 	if isContactsFragment(r) {
 		loc := contactLocation{book: contacts.LocalBookID, page: 1}
-		w.Header().Set("HX-Replace-Url", loc.link("/contacts"))
+		w.Header().Set("HX-Replace-Url", loc.link(peoplePath))
 		s.renderContactsView(w, r, loc, contactsScreen{notice: contactsImportNotice(count, skipped)})
 		return
 	}
@@ -524,7 +546,7 @@ func (s *Server) handleContactsImport(w http.ResponseWriter, r *http.Request) {
 		"book": {strconv.FormatInt(contacts.LocalBookID, 10)}, "result": {"imported"},
 		"count": {strconv.Itoa(count)}, "skipped": {strconv.Itoa(skipped)},
 	}
-	http.Redirect(w, r, "/contacts?"+params.Encode(), http.StatusSeeOther)
+	http.Redirect(w, r, peoplePath+"?"+params.Encode(), http.StatusSeeOther)
 }
 
 func (s *Server) handleContactExport(w http.ResponseWriter, r *http.Request) {
@@ -585,7 +607,7 @@ func (s *Server) handleContactSave(w http.ResponseWriter, r *http.Request) {
 		s.renderContactsPage(w, r, contactsScreen{mode: mode, selected: &form, message: message, status: status})
 		return
 	}
-	target := contactsLocation(r).link("/contacts/" + strconv.FormatInt(saved.ID, 10))
+	target := contactsLocation(r).link(peoplePath + "/" + strconv.FormatInt(saved.ID, 10))
 	if isContactsFragment(r) {
 		w.Header().Set("HX-Replace-Url", target)
 		s.renderContactsPage(w, r, contactsScreen{mode: "detail", selected: &saved, notice: "Contact saved."})
@@ -614,7 +636,7 @@ func (s *Server) handleContactDelete(w http.ResponseWriter, r *http.Request) {
 		s.renderContactsPage(w, r, contactsScreen{mode: "delete", selected: &c, message: message, status: status})
 		return
 	}
-	target := contactsLocation(r).link("/contacts")
+	target := contactsLocation(r).link(peoplePath)
 	if isContactsFragment(r) {
 		w.Header().Set("HX-Replace-Url", target)
 		s.renderContactsPage(w, r, contactsScreen{notice: "Contact deleted."})

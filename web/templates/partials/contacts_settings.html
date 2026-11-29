@@ -1,8 +1,8 @@
 {{define "contacts_settings_forms"}}
-<form id="contacts-display-form" method="post" action="/settings/contacts/display" hidden>
+<form id="contacts-display-form" method="post" action="/settings/people/display" hidden>
   <input type="hidden" name="csrf_token" value="{{.CSRF}}">
 </form>
-<form id="contacts-connect-form" method="post" action="/settings/contacts/connect" hidden>
+<form id="contacts-connect-form" method="post" action="/settings/people/connect" hidden>
   <input type="hidden" name="csrf_token" value="{{.CSRF}}">
 </form>
 {{end}}
@@ -44,7 +44,7 @@
           {{else}}<p class="mt-1 text-xs text-zinc-400">Synced {{.LastSynced.Format "2006-01-02 15:04 UTC"}}</p>{{end}}
         {{end}}
       </div>
-      <button type="submit" form="settings-subform" formaction="/settings/contacts/books/{{.ID}}/automation" formmethod="post"
+      <button type="submit" form="settings-subform" formaction="/settings/people/books/{{.ID}}/automation" formmethod="post"
         name="automation" value="{{if .Automation}}0{{else}}1{{end}}"
         class="min-h-11 rounded-md border border-zinc-700 px-3 text-xs text-zinc-300 hover:bg-zinc-800">
         {{if .Automation}}Turn off Pro access{{else}}Allow Pro access{{end}}
@@ -52,7 +52,7 @@
     </li>
     {{end}}
   </ul>
-  <a class="inline-flex min-h-11 items-center font-medium text-indigo-300 hover:text-indigo-200" href="/contacts">Open Contacts <span class="ml-1" aria-hidden="true">↗</span></a>
+  <a class="inline-flex min-h-11 items-center font-medium text-indigo-300 hover:text-indigo-200" href="/people">Open People <span class="ml-1" aria-hidden="true">↗</span></a>
   </section>
 
   <section class="space-y-3 border-t border-zinc-800 pt-4" aria-labelledby="carddav-heading">
@@ -63,13 +63,13 @@
       <li class="space-y-2 rounded-md border border-zinc-800 px-3 py-2">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <p class="min-w-0 break-words text-sm font-medium text-zinc-100">{{.Name}}{{if .ReadOnly}} <span class="text-xs text-zinc-400">· Read-only</span>{{end}}</p>
-          <button type="submit" form="settings-subform" formaction="/settings/contacts/connections/{{.ID}}/sync" formmethod="post"
+          <button type="submit" form="settings-subform" formaction="/settings/people/connections/{{.ID}}/sync" formmethod="post"
             class="min-h-11 rounded-md border border-zinc-700 px-3 text-xs text-zinc-300 hover:bg-zinc-800">Refresh</button>
         </div>
         <details>
           <summary class="min-h-11 content-center text-sm text-zinc-400">Disconnect</summary>
           <p class="mt-1 text-xs text-zinc-400">Remove this connection and its synced contacts from mimux. You can reconnect it later.</p>
-          <button type="submit" form="settings-subform" formaction="/settings/contacts/connections/{{.ID}}/disconnect" formmethod="post"
+          <button type="submit" form="settings-subform" formaction="/settings/people/connections/{{.ID}}/disconnect" formmethod="post"
             class="mt-2 min-h-11 rounded-md border border-red-700 px-3 text-xs font-medium text-red-300 hover:bg-red-950">Disconnect {{.Name}}</button>
         </details>
       </li>

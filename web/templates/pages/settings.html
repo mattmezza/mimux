@@ -21,7 +21,7 @@
        the settings form: nested forms are illegal and the parser drops them. */}}
   <form id="settings-subform" hidden></form>
   {{if eq .Section "calendar"}}{{template "calendar_settings_forms" .}}{{end}}
-  {{if eq .Section "contacts"}}{{template "contacts_settings_forms" .}}{{end}}
+  {{if eq .Section "people"}}{{template "contacts_settings_forms" .}}{{end}}
 
   <form method="post" action="/settings" hx-post="/settings" hx-swap="none"
         hx-on::after-request="if (event.detail.successful) { toast('Settings saved'); } else { toast((event.detail.xhr.responseText || &quot;Couldn't save settings — please try again.&quot;).trim()); }"
@@ -838,7 +838,7 @@
           {{end}}
 
           {{if eq .Section "calendar"}}{{template "calendar_settings" .}}{{end}}
-          {{if eq .Section "contacts"}}{{template "contacts_settings" .}}{{end}}
+          {{if eq .Section "people"}}{{template "contacts_settings" .}}{{end}}
 
           {{if eq .Section "signatures"}}
           <section class="space-y-4">

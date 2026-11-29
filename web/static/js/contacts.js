@@ -174,7 +174,6 @@
   }
 
   window.addEventListener("DOMContentLoaded", () => {
-    document.title = "Contacts — mimux";
     showDialog(root(), true);
     initIndex(root());
   }, { once: true });
@@ -380,8 +379,8 @@
       state.error.textContent = "Your session could not be verified. Sign in again to continue.";
     } else {
       state.error.textContent = state.mutation
-        ? "Couldn't confirm this change. Check Contacts before trying again."
-        : "Couldn't load Contacts. Check your connection and try again.";
+        ? "Couldn't confirm this change. Check People before trying again."
+        : "Couldn't load People. Check your connection and try again.";
     }
   });
 

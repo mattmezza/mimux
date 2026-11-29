@@ -29,7 +29,7 @@ type workspaceSyncView struct {
 }
 
 func (s *Server) mountWorkspaceSync(r chi.Router) {
-	for _, area := range []string{"calendar", "contacts"} {
+	for _, area := range []string{"calendar", "people"} {
 		base := "/" + area + "/sync"
 		r.Get(base+"/status", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "private, no-store")
@@ -43,7 +43,7 @@ func (s *Server) mountWorkspaceSync(r chi.Router) {
 func (s *Server) workspaceSyncStatus(ctx context.Context, area string) workspaceSyncView {
 	view := workspaceSyncView{Path: "/" + area + "/sync"}
 	load := s.calendar.SyncAccounts
-	if area == "contacts" {
+	if area == "people" {
 		load = s.contacts.SyncAccounts
 	}
 	accounts, err := load(ctx)
@@ -128,7 +128,7 @@ func (s *Server) syncWorkspaceAccount(ctx context.Context, area string, account 
 	// The user can dismiss the details while the requested sync finishes.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 	defer cancel()
-	if area == "contacts" {
+	if area == "people" {
 		return s.contacts.Sync(ctx, account.ID)
 	}
 	var err error

@@ -45,7 +45,7 @@
 {{define "workspace_sync_dialog"}}
 <dialog id="workspace-sync-dialog" aria-labelledby="workspace-sync-title" class="workspace-sync-dialog">
   <header class="flex items-center justify-between gap-3 border-b border-zinc-800 px-4 py-2">
-    <h2 id="workspace-sync-title" class="font-semibold text-zinc-100">{{if eq .Workspace "calendar"}}Calendar sync{{else}}Contacts sync{{end}}</h2>
+    <h2 id="workspace-sync-title" class="font-semibold text-zinc-100">{{if eq .Workspace "calendar"}}Calendar sync{{else}}People sync{{end}}</h2>
     <button type="button" data-workspace-sync-close aria-label="Close" title="Close" autofocus
       class="grid size-11 shrink-0 place-items-center rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 md:size-9">
       {{template "ui_icon" (dict "Name" "x-mark" "Class" "size-5")}}

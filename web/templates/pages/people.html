@@ -1,4 +1,4 @@
-{{define "title"}}Contacts — mimux{{end}}
+{{define "title"}}People — mimux{{end}}
 {{define "content"}}
 <link rel="stylesheet" href="/static/css/contacts.css">
 <link rel="stylesheet" href="/static/css/workspace_sync.css">
@@ -8,10 +8,10 @@
   {{template "workspace_nav" .}}
   <div x-show="sidebarOpen" x-cloak x-transition.opacity.duration.200ms
     class="workspace-drawer-scrim" @click="sidebarOpen = false" aria-hidden="true"></div>
-  <nav id="contacts-drawer" aria-label="Contacts menu" x-show="sidebarOpen" x-cloak
+  <nav id="contacts-drawer" aria-label="People menu" x-show="sidebarOpen" x-cloak
     @keydown.escape.window="if (sidebarOpen) { sidebarOpen = false; $refs.sidebarToggle.focus() }"
     class="contacts-drawer">
-    <a href="/settings/contacts" data-settings-link class="flex min-h-11 items-center gap-2 rounded-md px-2 hover:bg-zinc-800 hover:text-zinc-100">
+    <a href="/settings/people" data-settings-link class="flex min-h-11 items-center gap-2 rounded-md px-2 hover:bg-zinc-800 hover:text-zinc-100">
       {{template "settings_icon" .}} Settings
     </a>
     {{template "workspace_sync_mobile" (dict "View" .WorkspaceSync)}}

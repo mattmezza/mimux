@@ -1,7 +1,7 @@
 {{define "contact_detail"}}
 <div class="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-zinc-800 px-2 py-1 md:px-4">
-  <a href="{{.ListURL}}" aria-label="Back to contacts" class="inline-flex min-h-11 items-center gap-1 rounded-md pl-1 pr-2 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 md:hidden">
-    {{template "contacts_back_icon" .}}Contacts
+  <a href="{{.ListURL}}" aria-label="Back to People" class="inline-flex min-h-11 items-center gap-1 rounded-md pl-1 pr-2 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 md:hidden">
+    {{template "contacts_back_icon" .}}People
   </a>
   <div class="ml-auto flex flex-wrap items-center gap-1">
     <a href="{{.ExportURL}}" download hx-boost="false" hx-push-url="false" class="inline-flex min-h-11 items-center rounded-md px-2 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 md:min-h-9"><span>Export<span class="hidden md:inline">&nbsp;vCard</span></span></a>

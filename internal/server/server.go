@@ -118,7 +118,8 @@ func (s *Server) parseTemplates() error {
 	}
 	for _, page := range pages {
 		name := strings.TrimSuffix(page[strings.LastIndex(page, "/")+1:], ".html")
-		t, err := template.New("").Funcs(templateFuncs).ParseFS(web.FS, append([]string{page}, shared...)...)
+		// The page's title overrides the default title defined by the layout.
+		t, err := template.New("").Funcs(templateFuncs).ParseFS(web.FS, append(shared, page)...)
 		if err != nil {
 			return fmt.Errorf("template %s: %w", name, err)
 		}

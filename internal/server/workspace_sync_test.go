@@ -81,7 +81,7 @@ func TestWorkspaceSyncStatusAndManualRefresh(t *testing.T) {
 		return body
 	}
 	assertBody(request(http.MethodGet, "/calendar", false), `id="workspace-sync-status"`, `id="workspace-sync-mobile"`, "Fixture feed")
-	assertBody(request(http.MethodGet, "/contacts", false), `id="workspace-sync-status"`, `id="workspace-sync-mobile"`, "Office contacts")
+	assertBody(request(http.MethodGet, "/people", false), `id="workspace-sync-status"`, `id="workspace-sync-mobile"`, "People sync", "Office contacts")
 	assertBody(request(http.MethodGet, "/calendar/sync/status", false), `hx-swap-oob="outerHTML"`, `data-workspace-sync-state="waiting"`, "First sync pending", `data-workspace-sync-state="ok"`)
 	assertBody(request(http.MethodGet, "/calendar/sync/account/11", false), "Work", "Shared", "Last synced", "Sync now")
 	if got := request(http.MethodGet, "/calendar/sync/account/12", false).Code; got != http.StatusNotFound {
@@ -108,8 +108,8 @@ func TestWorkspaceSyncStatusAndManualRefresh(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("sync did not settle")
 	}
-	assertBody(request(http.MethodPost, "/contacts/sync/account/13", true), `data-workspace-sync-state="error"`, "Some data couldn’t be refreshed", "Coworkers", "Last synced")
-	assertBody(request(http.MethodGet, "/contacts/sync/status", false), `data-workspace-sync-state="error"`, "Sync issue", "Office contacts")
+	assertBody(request(http.MethodPost, "/people/sync/account/13", true), `data-workspace-sync-state="error"`, "Some data couldn’t be refreshed", "Coworkers", "Last synced")
+	assertBody(request(http.MethodGet, "/people/sync/status", false), `data-workspace-sync-state="error"`, "Sync issue", "Office contacts")
 }
 
 func TestCalendarLocationLinks(t *testing.T) {

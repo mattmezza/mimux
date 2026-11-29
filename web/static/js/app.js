@@ -421,7 +421,8 @@ document.addEventListener("alpine:init", () => {
     try { url = new URL(value); } catch { return null; }
     if (url.origin !== location.origin) return null;
     if (/^\/calendar(?:\/|$)/.test(url.pathname)) return { url, name: "Calendar" };
-    if (/^\/contacts(?:\/|$)/.test(url.pathname)) return { url, name: "Contacts" };
+    url.pathname = url.pathname.replace(/^\/contacts(?=\/|$)/, "/people");
+    if (/^\/people(?:\/|$)/.test(url.pathname)) return { url, name: "People" };
     if (/^\/(?:search|drafts|outgoing|u)?$/.test(url.pathname) || /^\/(?:f|t|messages)\/\d+$/.test(url.pathname)) {
       return { url, name: "Mail" };
     }
@@ -649,6 +650,7 @@ document.body.addEventListener("htmx:afterSwap", (e) => {
 // window. Reads text already rendered for the human (h1, #list-title, the
 // compose header) rather than fetching or tracking anything new; fires off
 // the same htmx:afterSettle hooks the rest of the app already uses.
+const pageTitle = document.title;
 function updateViewTitle() {
   const composeH2 = document.querySelector("#compose-window h2");
   if (composeH2) { document.title = `${composeH2.textContent.trim()} — mimux`; return; }
@@ -664,7 +666,7 @@ function updateViewTitle() {
   // this fires on every list swap, refreshUnreadTitle doesn't, and a bare
   // overwrite here would drop the badge until the next unread fetch.
   const badge = (document.title.match(/^\(\d+\)\s+/) || [""])[0];
-  document.title = `${badge}${list ? list.textContent.trim() : "Inbox"} — mimux`;
+  document.title = badge + (list ? `${list.textContent.trim()} — mimux` : pageTitle);
 }
 document.addEventListener("htmx:afterSettle", (e) => {
   if (!e.target || !["message-list", "reading-pane", "compose-root"].includes(e.target.id)) return;
@@ -3545,7 +3547,7 @@ const actionKeymap = {
   goto_starred: () => { starredSearch(); return true; },
   goto_drafts: () => { window.location.href = "/drafts"; return true; },
   goto_calendar: () => { window.location.href = "/calendar"; return true; },
-  goto_contacts: () => { window.location.href = "/contacts"; return true; },
+  goto_contacts: () => { window.location.href = "/people"; return true; },
   goto_unified: () => jumpUnified(),
 };
 for (let n = 1; n <= 9; n++) {

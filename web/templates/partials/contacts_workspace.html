@@ -12,18 +12,18 @@
     <section id="contacts-list" aria-label="Contact list"
       class="flex w-full flex-col min-h-0 min-w-0 shrink-0 border-zinc-800 md:w-96 md:border-r lg:w-[26rem]">
       <header class="flex shrink-0 items-center gap-2 border-b border-zinc-800 bg-zinc-900 px-3 py-1">
-        <h1 tabindex="-1" data-contacts-focus class="min-w-0 flex-1 truncate font-semibold text-zinc-100">Contacts</h1>
+        <h1 tabindex="-1" data-contacts-focus class="min-w-0 flex-1 truncate font-semibold text-zinc-100">People</h1>
         <a href="{{.ImportURL}}" class="inline-flex min-h-11 items-center rounded-md px-2 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800">Import</a>
         <a href="{{.NewURL}}" id="contacts-new" data-contacts-pending="Opening editor…"
           class="hidden min-h-9 items-center gap-1.5 px-2.5 rounded-md bg-indigo-500 hover:bg-indigo-400 text-white font-medium md:inline-flex">
           <svg aria-hidden="true" class="size-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>New contact
         </a>
-        <a href="/settings/contacts" data-settings-link hx-boost="false" aria-label="Contacts settings" title="Contacts settings"
+        <a href="/settings/people" data-settings-link hx-boost="false" aria-label="People settings" title="People settings"
           class="hidden size-9 shrink-0 place-items-center rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 md:grid">
           {{template "settings_icon" .}}
         </a>
       </header>
-      <form id="contacts-search" role="search" method="get" action="/contacts" data-contacts-pending="Searching contacts…"
+      <form id="contacts-search" role="search" method="get" action="/people" data-contacts-pending="Searching contacts…"
         hx-trigger="submit, change from:#contacts-book-filter, contacts:search" hx-disabled-elt="find button[type=submit]"
         class="shrink-0 grid gap-2 border-b border-zinc-800 px-3 py-2">
         <div class="workspace-search-field flex min-w-0 items-stretch">
@@ -80,10 +80,10 @@
           <p class="font-medium text-zinc-200">No contacts yet</p>
           {{if .SelectedBook.SyncError}}
           <p class="text-sm text-zinc-400">{{.SelectedBook.SyncError}}</p>
-          <a href="/settings/contacts" data-settings-link hx-boost="false" hx-push-url="false" class="inline-flex min-h-11 items-center rounded-md px-2 text-indigo-300 hover:text-indigo-200">Address book settings</a>
+          <a href="/settings/people" data-settings-link hx-boost="false" hx-push-url="false" class="inline-flex min-h-11 items-center rounded-md px-2 text-indigo-300 hover:text-indigo-200">Address book settings</a>
           {{else if and (eq .SelectedBook.Kind "carddav") .SelectedBook.LastSynced.IsZero}}
           <p class="text-sm text-zinc-400">Contacts will appear after the first sync.</p>
-          <a href="/settings/contacts" data-settings-link hx-boost="false" hx-push-url="false" class="inline-flex min-h-11 items-center rounded-md px-2 text-indigo-300 hover:text-indigo-200">Address book settings</a>
+          <a href="/settings/people" data-settings-link hx-boost="false" hx-push-url="false" class="inline-flex min-h-11 items-center rounded-md px-2 text-indigo-300 hover:text-indigo-200">Address book settings</a>
           {{else if or (not .SelectedBook.ID) .SelectedBook.Writable}}
           <p class="text-sm text-zinc-400">Add a contact or import a vCard to get started.</p>
           {{else}}<p class="text-sm text-zinc-400">This address book is read-only.</p>{{end}}
@@ -160,7 +160,7 @@
   class="contacts-dialog text-zinc-300 {{if eq .Mode "delete"}}contacts-dialog-compact{{end}}">
   <header class="flex shrink-0 items-center gap-2 border-b border-zinc-800 px-3 py-1.5 md:px-5">
     <a href="{{.ListURL}}" data-contacts-close hx-push-url="false" hx-replace-url="true"
-      aria-label="{{if or .Backdrop (eq .Mode "edit") (eq .Mode "delete")}}Back to contact{{else}}Back to contacts{{end}}"
+      aria-label="{{if or .Backdrop (eq .Mode "edit") (eq .Mode "delete")}}Back to contact{{else}}Back to People{{end}}"
       class="grid size-11 shrink-0 place-items-center rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 md:hidden">
       {{template "contacts_back_icon" .}}
     </a>
