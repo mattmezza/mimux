@@ -17,8 +17,12 @@ type WorkspaceChange struct {
 }
 
 func RecordWorkspaceChange(ctx context.Context, tx *sql.Tx, event string, sourceID, resourceID int64, origin string) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO workspace_changes(event, source_id, resource_id, origin) VALUES (?, ?, ?, ?)`,
-		event, sourceID, resourceID, origin)
+	return RecordScopedWorkspaceChange(ctx, tx, event, sourceID, resourceID, origin, 0, "")
+}
+
+func RecordScopedWorkspaceChange(ctx context.Context, tx *sql.Tx, event string, sourceID, resourceID int64, origin string, seriesID int64, occurrence string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO workspace_changes(event, source_id, resource_id, origin, series_id, occurrence) VALUES (?, ?, ?, ?, ?, ?)`,
+		event, sourceID, resourceID, origin, seriesID, occurrence)
 	return err
 }
 

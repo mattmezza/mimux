@@ -396,7 +396,7 @@ func (s *Service) indexCalendarMail(ctx context.Context, inv invitation, organiz
 			return err
 		}
 		if count == 1 {
-			if err := store.RecordWorkspaceChange(ctx, tx, "calendar.invitation.received", dst.ID, inv.messageID, "mail"); err != nil {
+			if err := store.RecordScopedWorkspaceChange(ctx, tx, "calendar.invitation.received", dst.ID, inv.messageID, "mail", 0, inv.key.recurrence); err != nil {
 				return err
 			}
 		}

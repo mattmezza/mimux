@@ -192,12 +192,12 @@ func removeObsoleteInstances(cal *ical.Calendar, master *ical.Component, previou
 	cal.Children = children
 }
 
-func validateRecurrence(event Event) error {
+func normalizeRecurrence(event *Event) error {
 	if event.RecurrenceRule == "" {
 		return nil
 	}
 	rule := event.RecurrenceRule
-	if len(rule) > 2048 || strings.ContainsAny(rule, "\r\n") || event.ClearRecurrence {
+	if len(rule) > 2048 || strings.ContainsAny(rule, "\r\n") {
 		return fmt.Errorf("%w: invalid recurrence rule", ErrInvalid)
 	}
 	parts := make(map[string]string)
@@ -229,13 +229,27 @@ func validateRecurrence(event Event) error {
 			return fmt.Errorf("%w: the recurrence end must be on or after the first occurrence", ErrInvalid)
 		}
 	}
-	option, err := rrule.StrToROptionInLocation(rule, event.Start.Location())
-	if err == nil {
-		option.Dtstart = event.Start
-		_, err = rrule.NewRRule(*option)
+	start := event.Start.UTC().Truncate(time.Second)
+	if !event.AllDay && event.TimeZone != "" {
+		loc, _ := time.LoadLocation(event.TimeZone) // normalizeEvent already validated this.
+		start = start.In(loc)
 	}
+	option, err := rrule.StrToROptionInLocation(rule, start.Location())
 	if err != nil {
 		return fmt.Errorf("%w: invalid recurrence rule", ErrInvalid)
+	}
+	option.Dtstart = start
+	recurrence, err := rrule.NewRRule(*option)
+	if err != nil {
+		return fmt.Errorf("%w: invalid recurrence rule", ErrInvalid)
+	}
+	first, ok := recurrence.Iterator()()
+	if !ok {
+		return fmt.Errorf("%w: the recurrence has no dates before its end", ErrInvalid)
+	}
+	if !first.Equal(start) {
+		duration := event.End.Sub(event.Start)
+		event.Start, event.End = first, first.Add(duration)
 	}
 	return nil
 }

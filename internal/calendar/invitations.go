@@ -88,18 +88,18 @@ func (inv invitation) canReply() bool {
 // previously saved invitation. UID alone is insufficient for a shared calendar.
 func (s *Service) locateInvitation(ctx context.Context, inv invitation) (entry, error) {
 	r, err := s.findInvitation(ctx, inv.key, inv.account, inv.attendee, inviter(inv.component), inv.method == "CANCEL")
-	if errors.Is(err, ErrNotFound) && inv.key.recurrence == "" && eventView(inv.component).Recurring {
+	if errors.Is(err, ErrNotFound) && inv.key.recurrence == "" && (inv.method == "CANCEL" || inv.attendee != "" && eventView(inv.component).Recurring) {
 		return s.findSeriesMember(ctx, inv.key.uid, inv.account, inv.attendee, inviter(inv.component))
 	}
 	return r, err
 }
 
 func (s *Service) findSeriesMember(ctx context.Context, uid, account, attendee, organizer string) (entry, error) {
-	if organizer == "" || attendee == "" {
+	if organizer == "" {
 		return entry{}, ErrNotFound
 	}
-	rows, err := s.entries(ctx, ` WHERE e.uid=? AND e.recurrence_id<>'' AND e.mail_account=? AND e.attendee=? ORDER BY e.id`,
-		uid, account, attendee)
+	rows, err := s.entries(ctx, ` WHERE e.uid=? AND e.recurrence_id<>'' AND e.mail_account=? AND e.attendee<>''
+		AND (e.attendee=? OR ?='') ORDER BY e.id`, uid, account, attendee, attendee)
 	if err != nil {
 		return entry{}, err
 	}
@@ -286,7 +286,7 @@ func mergeInvitationSeries(cal *ical.Calendar, inv invitation, links map[entryKe
 			continue
 		}
 		prior := eventComponent(cal, key.uid, key.recurrence)
-		if prior != nil {
+		if prior != nil && (inv.key.recurrence != "" || !newerInvitation(c, prior)) {
 			continue
 		}
 		clone := ical.NewComponent(ical.CompEvent)
@@ -294,7 +294,7 @@ func mergeInvitationSeries(cal *ical.Calendar, inv invitation, links map[entryKe
 		if clientScheduling {
 			disableProviderScheduling(clone)
 		}
-		cal.Children = append(cal.Children, clone)
+		cal.Children = replaceComponent(cal.Children, prior, clone)
 		links[key] = entryLink{account: inv.account, attendee: inv.attendee, messageID: inv.messageID}
 	}
 }
