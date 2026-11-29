@@ -2,9 +2,39 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"time"
 )
+
+// CachedBodiesWithoutPreview returns IDs only so a batch never holds multiple
+// full message bodies in memory.
+func (s *Store) CachedBodiesWithoutPreview(ctx context.Context, afterID int64, limit int) ([]int64, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT b.message_id FROM message_bodies b JOIN messages m ON m.id=b.message_id
+		WHERE b.message_id>? AND m.snippet='' ORDER BY b.message_id LIMIT ?`, afterID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+func (s *Store) FillMessagePreview(id int64, snippet string) (bool, error) {
+	result, err := s.DB.Exec(`UPDATE messages SET snippet=?, preview_checked=1 WHERE id=? AND snippet=''`, snippet, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	return n > 0, err
+}
 
 // GetMessageBody returns the cached gob-encoded parsed body for a message, and
 // whether one was present.

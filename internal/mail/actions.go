@@ -34,6 +34,9 @@ func (m *Manager) Body(ctx context.Context, msg *store.Message, allowExternal, f
 func (m *Manager) parsedBody(ctx context.Context, msg *store.Message, force bool) (*messageBody, error) {
 	if !force {
 		if b, ok := m.cachedBody(msg.ID); ok {
+			if msg.Snippet == "" {
+				m.saveMissingPreview(msg.ID, b)
+			}
 			return b, nil
 		}
 	}
@@ -44,6 +47,9 @@ func (m *Manager) parsedBody(ctx context.Context, msg *store.Message, force bool
 	body := parseBody(raw)
 	if blob, err := encodeBody(body); err == nil {
 		_ = m.st.SaveMessageBody(msg.ID, blob) // best-effort cache
+	}
+	if msg.Snippet == "" {
+		m.saveMissingPreview(msg.ID, body)
 	}
 	m.bodies.put(msg.ID, body)
 	return body, nil

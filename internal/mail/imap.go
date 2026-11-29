@@ -68,6 +68,7 @@ func (m *Manager) Start(ctx context.Context) {
 	m.Reload()
 	go m.runScheduler(ctx)
 	go m.runNotifier(ctx)
+	go m.repairCachedPreviews(ctx)
 }
 
 // Reload reconciles the running workers with the accounts in the DB: it starts

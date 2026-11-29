@@ -16,7 +16,7 @@
     <div class="truncate {{if $m.IsRead}}text-zinc-400{{else}}text-zinc-100 font-medium{{end}}">
       {{if $m.StructureUnknown}}<span role="img" aria-label="Attachment status unknown" title="Attachment status unknown" class="inline-flex align-[-.125em] mr-1 text-zinc-500">{{template "ui_icon" (dict "Name" "question-mark-circle" "Class" "size-3.5")}}</span>{{else if $m.HasAttachment}}<span role="img" aria-label="Has attachment" title="Has attachment" class="inline-flex align-[-.125em] mr-1 text-zinc-500">{{template "ui_icon" (dict "Name" "paper-clip" "Class" "size-3.5")}}</span>{{end}}{{if $m.Subject}}{{highlight $m.Subject .Terms}}{{else}}(no subject){{end}}
     </div>
-    <div class="truncate text-zinc-500 text-xs">{{highlight $m.Snippet .Terms}}</div>
+    <div class="msg-snippet text-zinc-500 text-xs">{{highlight $m.Snippet .Terms}}</div>
     <div class="mt-0.5 flex flex-wrap items-center gap-1">
       <span class="text-[10px] rounded px-1 text-white/90" style="background-color:{{avatarColor $m.Account}}">{{acctLabel $m.Account}}</span>
     </div>

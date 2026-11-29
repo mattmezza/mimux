@@ -82,7 +82,7 @@ func (s *Store) UpsertMessage(m *Message) error {
 			is_read = CASE WHEN seen_dirty = 1 THEN is_read ELSE excluded.is_read END,
 			is_starred = excluded.is_starred,
 			has_attachment = CASE WHEN excluded.structure_known = 1 THEN excluded.has_attachment ELSE has_attachment END,
-			snippet = CASE WHEN excluded.structure_known = 1 THEN excluded.snippet ELSE snippet END,
+			snippet = CASE WHEN excluded.structure_known = 1 AND excluded.snippet <> '' THEN excluded.snippet ELSE snippet END,
 			structure_known = CASE WHEN excluded.structure_known = 1 THEN 1 ELSE structure_known END,
 			labels = CASE WHEN excluded.labels = '' THEN labels ELSE excluded.labels END`,
 		m.Account, m.FolderID, m.UID, m.MessageID, m.InReplyTo, m.Refs, m.FromName, m.FromAddress,
@@ -119,16 +119,18 @@ const messageCols = `id, account, folder_id, uid, message_id, in_reply_to, refs,
 
 // StructureRetryDue limits malformed messages to one structure request per day.
 func (s *Store) StructureRetryDue(folderID int64, uid uint32, now time.Time) bool {
-	var known int
+	var needed bool
 	var retry string
-	if err := s.DB.QueryRow(`SELECT structure_known, structure_retry FROM messages WHERE folder_id=? AND uid=?`, folderID, uid).Scan(&known, &retry); err != nil {
+	if err := s.DB.QueryRow(`SELECT `+needsMessageStructure+`, structure_retry FROM messages WHERE folder_id=? AND uid=?`, folderID, uid).Scan(&needed, &retry); err != nil {
 		return false
 	}
-	return known == 0 && (retry == "" || retry <= now.UTC().Format(time.RFC3339))
+	return needed && (retry == "" || retry <= now.UTC().Format(time.RFC3339))
 }
 
+const needsMessageStructure = `(structure_known=0 OR (snippet='' AND preview_checked=0))`
+
 func (s *Store) DueStructures(folderID int64, now time.Time, limit int) ([]uint32, error) {
-	rows, err := s.DB.Query(`SELECT uid FROM messages WHERE folder_id=? AND structure_known=0 AND structure_retry <= ? ORDER BY uid LIMIT ?`, folderID, now.UTC().Format(time.RFC3339), limit)
+	rows, err := s.DB.Query(`SELECT uid FROM messages WHERE folder_id=? AND `+needsMessageStructure+` AND structure_retry <= ? ORDER BY structure_known, id DESC LIMIT ?`, folderID, now.UTC().Format(time.RFC3339), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -145,12 +147,12 @@ func (s *Store) DueStructures(folderID int64, now time.Time, limit int) ([]uint3
 }
 
 func (s *Store) SetStructureRetry(folderID int64, uid uint32, next time.Time) error {
-	_, err := s.DB.Exec(`UPDATE messages SET structure_retry=? WHERE folder_id=? AND uid=?`, next.UTC().Format(time.RFC3339), folderID, uid)
+	_, err := s.DB.Exec(`UPDATE messages SET structure_retry=?, preview_checked=0 WHERE folder_id=? AND uid=?`, next.UTC().Format(time.RFC3339), folderID, uid)
 	return err
 }
 
 func (s *Store) SetMessageStructure(folderID int64, uid uint32, attachment bool, snippet string, calendarCandidate bool) error {
-	const update = `UPDATE messages SET structure_known=1, structure_retry='', has_attachment=?, snippet=CASE WHEN ?='' THEN snippet ELSE ? END WHERE folder_id=? AND uid=?`
+	const update = `UPDATE messages SET structure_known=1, structure_retry='', preview_checked=1, has_attachment=?, snippet=CASE WHEN ?='' THEN snippet ELSE ? END WHERE folder_id=? AND uid=?`
 	if !calendarCandidate {
 		_, err := s.DB.Exec(update, b2i(attachment), snippet, snippet, folderID, uid)
 		return err
