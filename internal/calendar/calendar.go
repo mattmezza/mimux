@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mattmezza/mimux/internal/config"
+	mimuxmail "github.com/mattmezza/mimux/internal/mail"
 	"github.com/mattmezza/mimux/internal/store"
 )
 
@@ -66,7 +67,9 @@ type Event struct {
 	Attendees         []string        `json:"attendees,omitempty"`
 	GuestResponses    []GuestResponse `json:"guest_responses,omitempty"`
 
-	InvitationAttendee string `json:"-"`
+	InvitationAttendee  string    `json:"-"`
+	ScheduleSentAt      time.Time `json:"-"`
+	ProviderRespondedAt time.Time `json:"-"`
 }
 
 type GuestResponse struct {
@@ -78,7 +81,7 @@ type GuestResponse struct {
 type mailer interface {
 	CalendarData(context.Context, *store.Message) ([]byte, error)
 	CachedCalendarData(int64) []byte
-	SendCalendarScheduling(context.Context, string, string, []string, string, string, []byte) error
+	SendCalendarScheduling(context.Context, string, string, []string, mimuxmail.CalendarSchedulingMessage) error
 }
 
 type Service struct {

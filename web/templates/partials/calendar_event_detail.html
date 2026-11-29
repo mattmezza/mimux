@@ -14,16 +14,18 @@
   {{if and $e.CanEdit $e.MailAccount $e.Attendees}}<button type="submit" name="notify" value="1" class="calendar-action-button calendar-danger workspace-field">Remove and send cancellation</button>{{end}}
 </form>
 {{else}}
-<article class="calendar-event-detail">
+<article class="calendar-event-detail" data-invite-reply-scope>
   <header class="calendar-detail-heading" data-calendar-color="{{$e.Color}}">
     <div class="calendar-detail-source text-xs text-zinc-400"><span class="calendar-source-dot" aria-hidden="true"></span>{{$e.CalendarName}}{{if $e.ReadOnly}} · Read-only{{end}}{{if $e.Recurring}} · Recurring{{end}}</div>
     <h3 class="text-xl font-semibold text-zinc-100 [overflow-wrap:anywhere]">{{$e.Title}}</h3>
     <p class="text-sm text-zinc-300">{{$e.Time}}</p>
   </header>
-  {{if $e.Status}}<p class="calendar-status-pill" data-calendar-rsvp="{{$e.StatusKey}}">{{template "calendar_status_icon" $e.StatusKey}} {{$e.Status}}</p>{{end}}
-  {{if eq $e.ScheduleStatus "pending"}}<p class="text-xs text-zinc-400">{{if $e.InvitationAttendee}}Reply queued.{{else}}Invitation delivery pending.{{end}}</p>{{end}}
-  {{if eq $e.ScheduleStatus "failed"}}<p class="text-xs text-amber-300">{{if $e.InvitationAttendee}}Reply delivery failed.{{else}}Invitation delivery incomplete.{{end}}</p>{{end}}
-  {{if eq $e.ScheduleStatus "uncertain"}}<p class="text-xs text-amber-300">The mail server may have accepted the {{if $e.InvitationAttendee}}reply{{else}}invitation{{end}}. Delivery could not be confirmed.</p>{{end}}
+  {{if and $e.Status (not $e.ReplyDelivery.State)}}<p class="calendar-status-pill" data-calendar-rsvp="{{$e.StatusKey}}">{{template "calendar_status_icon" $e.StatusKey}} {{$e.Status}}</p>{{end}}
+  {{if not $e.ReplyDelivery.State}}
+    {{if eq $e.ScheduleStatus "pending"}}<p class="text-xs text-zinc-400">Invitation delivery pending.</p>{{end}}
+    {{if eq $e.ScheduleStatus "failed"}}<p class="text-xs text-amber-300">Invitation delivery incomplete.</p>{{end}}
+    {{if eq $e.ScheduleStatus "uncertain"}}<p class="text-xs text-amber-300">The mail server may have accepted the invitation. Delivery could not be confirmed.</p>{{end}}
+  {{end}}
 
   {{if or $e.Location $e.Description}}
   <div class="calendar-detail-notes">
@@ -49,13 +51,14 @@
   {{end}}
 
   {{if and $e.CanRespond (not $e.Cancelled)}}
-  <form method="post" action="{{$e.RespondURL}}" hx-post="{{$e.RespondURL}}" class="calendar-rsvp" data-calendar-mutation="Saving response" aria-label="Respond to invitation">
+  <form method="post" action="{{$e.RespondURL}}" hx-post="{{$e.RespondURL}}" class="calendar-rsvp" hx-sync="closest [data-invite-reply-scope]:drop" data-calendar-mutation="{{if $e.ProviderSchedules}}Submitting response{{else}}Sending response{{end}}" aria-label="Respond to invitation">
     <input type="hidden" name="csrf_token" value="{{.CSRF}}">
     <input type="hidden" name="revision" value="{{$e.Revision}}">
     {{if $e.Recurring}}<p class="text-xs basis-full text-zinc-400">Respond to the series</p>{{end}}
     {{template "calendar_rsvp_actions" (dict "Response" $e.Response "ProviderSchedules" $e.ProviderSchedules "Note" $e.ResponseNote)}}
   </form>
   {{end}}
+  {{if $e.ReplyDelivery.State}}<div class="calendar-reply-live" role="status">{{template "calendar_invite_reply_state" $e.ReplyDelivery}}</div>{{end}}
 
   {{if or $e.CanEdit $e.CanDelete $e.MailURL}}<footer class="calendar-actions calendar-detail-actions">
     {{if $e.CanEdit}}
@@ -83,8 +86,8 @@
 </details>
 {{end}}
 <div class="calendar-rsvp-buttons">
-  <button type="submit" name="response" value="accepted" class="calendar-action-button workspace-field" aria-pressed="{{eq .Response "accepted"}}">Accept</button>
-  <button type="submit" name="response" value="tentative" class="calendar-action-button workspace-field" aria-pressed="{{eq .Response "tentative"}}">Maybe</button>
-  <button type="submit" name="response" value="declined" class="calendar-action-button workspace-field" aria-pressed="{{eq .Response "declined"}}">Decline</button>
+  <button type="submit" name="response" value="accepted" data-rsvp-action="accepted" class="calendar-action-button workspace-field" aria-pressed="{{eq .Response "accepted"}}">{{template "ui_icon" (dict "Name" "check" "Class" "size-4 shrink-0")}} Accept</button>
+  <button type="submit" name="response" value="tentative" data-rsvp-action="tentative" class="calendar-action-button workspace-field" aria-pressed="{{eq .Response "tentative"}}">{{template "ui_icon" (dict "Name" "question-mark-circle" "Class" "size-4 shrink-0")}} Maybe</button>
+  <button type="submit" name="response" value="declined" data-rsvp-action="declined" class="calendar-action-button workspace-field" aria-pressed="{{eq .Response "declined"}}">{{template "ui_icon" (dict "Name" "x-mark" "Class" "size-4 shrink-0")}} Decline</button>
 </div>
 {{end}}

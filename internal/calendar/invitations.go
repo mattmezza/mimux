@@ -13,6 +13,7 @@ import (
 	"github.com/emersion/go-ical"
 	"github.com/google/uuid"
 
+	"github.com/mattmezza/mimux/internal/mail"
 	"github.com/mattmezza/mimux/internal/store"
 )
 
@@ -24,6 +25,7 @@ type invitation struct {
 	account   string
 	attendee  string
 	messageID int64
+	message   *store.Message
 }
 
 func (s *Service) readInvitation(ctx context.Context, msg *store.Message) (invitation, error) {
@@ -49,7 +51,7 @@ func (s *Service) parseInvitation(msg *store.Message, data []byte) (invitation, 
 	if err != nil {
 		return invitation{}, err
 	}
-	inv := invitation{cal: cal, method: strings.ToUpper(field(cal.Props, ical.PropMethod)), account: msg.Account, messageID: msg.ID}
+	inv := invitation{cal: cal, method: strings.ToUpper(field(cal.Props, ical.PropMethod)), account: msg.Account, messageID: msg.ID, message: msg}
 	for _, c := range cal.Children {
 		if c.Name != ical.CompEvent || field(c.Props, ical.PropUID) == "" {
 			continue
@@ -319,6 +321,9 @@ func (s *Service) RespondWithNote(ctx context.Context, id int64, response, note 
 		r.attendee = matchedAttendee(c, account)
 	}
 	inv := invitation{cal: cal, component: c, key: r.entryKey, account: view.MailAccount, attendee: r.attendee, messageID: r.messageID}
+	if inv.messageID != 0 {
+		inv.message, _ = s.store.MessageByID(inv.messageID)
+	}
 	return s.respondInvitation(ctx, inv, r, response, note)
 }
 
@@ -437,6 +442,9 @@ func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry
 	}
 	id := ids[inv.key]
 	if native {
+		if _, err := tx.ExecContext(ctx, `UPDATE calendar_entries SET provider_responded_at=unixepoch() WHERE id=?`, id); err != nil {
+			return Event{}, err
+		}
 		if err := recordChange(ctx, tx, src, "calendar.invitation.responded", id, "mimux"); err != nil {
 			return Event{}, err
 		}
@@ -449,6 +457,13 @@ func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry
 		event.MailAccount, event.Organizer = inv.account, inv.attendee
 		organizer := inviter(component)
 		job := meetingJob(id, src, event, "REPLY", []string{organizer})
+		if inv.message != nil {
+			job.replySubject = inv.message.Subject
+			job.inReplyTo = inv.message.MessageID
+			if job.inReplyTo != "" {
+				job.references = mail.ComputeReferences(inv.message.Refs, job.inReplyTo)
+			}
+		}
 		job.operation = fmt.Sprintf("reply:%d:%d:%d:%s", id, r.revision, sequence(component), response)
 		// If the legacy mail handler already delivered this identical reply,
 		// save the event without sending it again.

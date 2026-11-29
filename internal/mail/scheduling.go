@@ -19,9 +19,14 @@ import (
 
 var ErrCalendarDeliveryUncertain = errors.New("the SMTP server may have accepted the calendar message")
 
+type CalendarSchedulingMessage struct {
+	Method, Title, ReplySubject, InReplyTo, References string
+	Data                                               []byte
+}
+
 // SendCalendarScheduling delivers a calendar operation through the selected
 // mailbox. The calendar service determines the method, identity and recipients.
-func (m *Manager) SendCalendarScheduling(ctx context.Context, accountName, sender string, recipients []string, method, title string, data []byte) error {
+func (m *Manager) SendCalendarScheduling(ctx context.Context, accountName, sender string, recipients []string, message CalendarSchedulingMessage) error {
 	a := m.account(accountName)
 	if a == nil {
 		return fmt.Errorf("unknown account %q", accountName)
@@ -33,21 +38,10 @@ func (m *Manager) SendCalendarScheduling(ctx context.Context, accountName, sende
 	if !identity || len(recipients) == 0 {
 		return fmt.Errorf("missing calendar mail identity or recipients")
 	}
-	var prefix string
-	switch method {
-	case "REQUEST":
-		prefix = "Invitation"
-	case "CANCEL":
-		prefix = "Cancelled"
-	case "REPLY":
-		prefix = "Response"
-	default:
+	subject := calendarSchedulingSubject(message)
+	if subject == "" {
 		return fmt.Errorf("invalid calendar mail method")
 	}
-	if title == "" {
-		title = "(no title)"
-	}
-	subject := prefix + ": " + strings.NewReplacer("\r", " ", "\n", " ").Replace(title)
 	var h emmail.Header
 	h.SetAddressList("From", []*emmail.Address{{Name: a.cfg.DisplayNameFor(sender), Address: sender}})
 	to := make([]*emmail.Address, 0, len(recipients))
@@ -57,10 +51,16 @@ func (m *Manager) SendCalendarScheduling(ctx context.Context, accountName, sende
 	h.SetAddressList("To", to)
 	h.SetDate(time.Now())
 	h.SetSubject(subject)
+	if message.Method == "REPLY" && message.InReplyTo != "" {
+		h.SetMsgIDList("In-Reply-To", []string{strings.Trim(message.InReplyTo, "<> ")})
+		if message.References != "" {
+			h.Set("References", message.References)
+		}
+	}
 	if err := h.GenerateMessageIDWithHostname(msgIDHost(sender)); err != nil {
 		return err
 	}
-	raw, err := schedulingMessage(h, method, subject, data)
+	raw, err := schedulingMessage(h, message.Method, subject, message.Data)
 	if err != nil {
 		return err
 	}
@@ -81,6 +81,30 @@ func (m *Manager) SendCalendarScheduling(ctx context.Context, accountName, sende
 		_ = m.appendSent(ctx, a, raw)
 	}
 	return nil
+}
+
+func calendarSchedulingSubject(message CalendarSchedulingMessage) string {
+	clean := strings.NewReplacer("\r", " ", "\n", " ")
+	title := strings.TrimSpace(clean.Replace(message.Title))
+	if title == "" {
+		title = "(no title)"
+	}
+	switch message.Method {
+	case "REQUEST":
+		return "Invitation: " + title
+	case "CANCEL":
+		return "Cancelled: " + title
+	case "REPLY":
+		subject := strings.TrimSpace(clean.Replace(message.ReplySubject))
+		if subject == "" {
+			subject = title
+		}
+		if strings.HasPrefix(strings.ToLower(subject), "re:") {
+			return subject
+		}
+		return "Re: " + subject
+	}
+	return ""
 }
 
 func sendCalendarSMTP(cfg config.Account, token, from string, to []string, raw []byte) error {
@@ -137,26 +161,14 @@ func schedulingMessage(h emmail.Header, method, subject string, data []byte) ([]
 	var text, calendar emmail.InlineHeader
 	text.SetContentType("text/plain", map[string]string{"charset": "utf-8"})
 	calendar.SetContentType("text/calendar", map[string]string{"charset": "utf-8", "method": method, "component": "VEVENT"})
+	body := subject
 	if method == "REPLY" {
-		// The same queued iTIP payload supplies the plain-text body so the
-		// organizer can read the note in a client without calendar support.
-		if cal, err := ical.NewDecoder(bytes.NewReader(data)).Decode(); err == nil {
-			for _, c := range cal.Children {
-				if c.Name == ical.CompEvent {
-					if p := c.Props.Get(ical.PropComment); p != nil {
-						if note, err := p.Text(); err == nil && note != "" {
-							subject += "\n\n" + note
-						}
-					}
-					break
-				}
-			}
-		}
+		body = schedulingReplyText(data)
 	}
 	for _, part := range []struct {
 		header emmail.InlineHeader
 		body   []byte
-	}{{text, []byte(toCRLF(subject))}, {calendar, data}} {
+	}{{text, []byte(toCRLF(body))}, {calendar, data}} {
 		w, err := writer.CreatePart(part.header)
 		if err != nil {
 			return nil, err
@@ -174,4 +186,25 @@ func schedulingMessage(h emmail.Header, method, subject string, data []byte) ([]
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+func schedulingReplyText(data []byte) string {
+	// Keep the optional organizer note readable in clients without calendar support.
+	if cal, err := ical.NewDecoder(bytes.NewReader(data)).Decode(); err == nil {
+		for _, event := range cal.Children {
+			if event.Name != ical.CompEvent {
+				continue
+			}
+			if comment := event.Props.Get(ical.PropComment); comment != nil {
+				if note, err := comment.Text(); err == nil && note != "" {
+					return note
+				}
+			}
+			if attendee := event.Props.Get(ical.PropAttendee); attendee != nil {
+				return "I " + partStatVerb(attendee.Params.Get(ical.ParamParticipationStatus)) + " the invitation."
+			}
+			break
+		}
+	}
+	return "I responded to the invitation."
 }

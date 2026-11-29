@@ -19,6 +19,7 @@ import (
 type scheduleJob struct {
 	id, eventID, calendarID                                       int64
 	operation, account, sender, recipients, method, subject, data string
+	replySubject, inReplyTo, references                           string
 }
 
 func meetingJob(id int64, src source, event Event, method string, to []string) scheduleJob {
@@ -44,9 +45,9 @@ func prepareJob(ctx context.Context, tx *sql.Tx, job scheduleJob, cal *ical.Cale
 	}
 	job.data = data
 	_, err = tx.ExecContext(ctx, `INSERT INTO calendar_scheduling
-		(operation,event_id,calendar_id,account,sender,recipients,method,subject,data)
-		VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(operation) DO NOTHING`, job.operation, job.eventID, job.calendarID,
-		job.account, job.sender, job.recipients, job.method, job.subject, job.data)
+		(operation,event_id,calendar_id,account,sender,recipients,method,subject,data,reply_subject,in_reply_to,mail_references)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(operation) DO NOTHING`, job.operation, job.eventID, job.calendarID,
+		job.account, job.sender, job.recipients, job.method, job.subject, job.data, job.replySubject, job.inReplyTo, job.references)
 	return err
 }
 
@@ -166,8 +167,9 @@ func (s *Service) dispatch(ctx context.Context) (bool, error) {
 	var job scheduleJob
 	err := s.store.DB.QueryRowContext(ctx, `UPDATE calendar_scheduling SET state='sending'
 		WHERE id=(SELECT id FROM calendar_scheduling WHERE state='pending' ORDER BY id LIMIT 1)
-		RETURNING id,event_id,calendar_id,account,sender,recipients,method,subject,data`).
-		Scan(&job.id, &job.eventID, &job.calendarID, &job.account, &job.sender, &job.recipients, &job.method, &job.subject, &job.data)
+		RETURNING id,event_id,calendar_id,account,sender,recipients,method,subject,data,reply_subject,in_reply_to,mail_references`).
+		Scan(&job.id, &job.eventID, &job.calendarID, &job.account, &job.sender, &job.recipients, &job.method,
+			&job.subject, &job.data, &job.replySubject, &job.inReplyTo, &job.references)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -177,13 +179,19 @@ func (s *Service) dispatch(ctx context.Context) (bool, error) {
 	var to []string
 	err = json.Unmarshal([]byte(job.recipients), &to)
 	if err == nil {
-		err = s.mail.SendCalendarScheduling(ctx, job.account, job.sender, to, job.method, job.subject, []byte(job.data))
+		err = s.mail.SendCalendarScheduling(ctx, job.account, job.sender, to, mail.CalendarSchedulingMessage{
+			Method: job.method, Title: job.subject, Data: []byte(job.data), ReplySubject: job.replySubject,
+			InReplyTo: job.inReplyTo, References: job.references,
+		})
 	}
 	state, lastError := "sent", ""
+	var sentAt int64
 	if errors.Is(err, mail.ErrCalendarDeliveryUncertain) {
 		state, lastError = "uncertain", "Mail delivery could not be confirmed"
 	} else if err != nil {
 		state, lastError = "failed", "Mail delivery failed"
+	} else {
+		sentAt = time.Now().Unix()
 	}
 	finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
@@ -192,8 +200,8 @@ func (s *Service) dispatch(ctx context.Context) (bool, error) {
 		return true, dbErr
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, dbErr := tx.ExecContext(finishCtx, `UPDATE calendar_scheduling SET state=?,last_error=? WHERE id=?`,
-		state, lastError, job.id); dbErr != nil {
+	if _, dbErr := tx.ExecContext(finishCtx, `UPDATE calendar_scheduling SET state=?,last_error=?,sent_at=? WHERE id=?`,
+		state, lastError, sentAt, job.id); dbErr != nil {
 		return true, dbErr
 	}
 	if state == "sent" {

@@ -28,6 +28,45 @@ type inviteConflict struct {
 	Color                                                        int
 }
 
+type calendarReplyDelivery struct {
+	State, Text, PollURL, DateTime, Time string
+}
+
+func calendarReplyState(q calendarQuery, ev calendar.Event) calendarReplyDelivery {
+	state := calendarReplyDelivery{}
+	response := calendarResponse(ev.Response)
+	if response == "" || ev.Cancelled {
+		return state
+	}
+	var timestamp time.Time
+	switch {
+	case !ev.ProviderRespondedAt.IsZero():
+		state.State, state.Text = "sent", "Response submitted to your calendar provider"
+		timestamp = ev.ProviderRespondedAt
+	case ev.ScheduleStatus == "sent":
+		state.State = "sent"
+		state.Text = map[string]string{"accepted": "Acceptance sent", "tentative": "Tentative reply sent", "declined": "Decline sent"}[response]
+		timestamp = ev.ScheduleSentAt
+	case ev.ScheduleStatus == "pending":
+		state.State, state.Text = "pending", "Sending response…"
+		state.PollURL = q.path(calendarEventPath(ev.ID) + "/reply-delivery")
+	case ev.ScheduleStatus == "failed":
+		state.State, state.Text = "failed", "Couldn’t send your response."
+		if ev.CanRespond {
+			state.Text += " Choose it again to retry."
+		}
+	case ev.ScheduleStatus == "uncertain":
+		state.State, state.Text = "uncertain", "The mail server may have accepted your response. Delivery is unconfirmed."
+	default:
+		state.State, state.Text = "recorded", "Response recorded"
+	}
+	if !timestamp.IsZero() {
+		state.DateTime = timestamp.UTC().Format(time.RFC3339)
+		state.Time = timestamp.In(q.displayLocation()).Format("2 Jan 2006, 15:04 MST")
+	}
+	return state
+}
+
 // inviteView is the fully-formatted event card model — all date/time/timezone
 // formatting is done server-side so the template stays declarative.
 type inviteView struct {
@@ -76,6 +115,8 @@ type inviteView struct {
 	CalendarColor     int
 	Conflicts         []inviteConflict
 	Delivery          string
+	ReplyDelivery     calendarReplyDelivery
+	IncomingReply     string
 	Notice            string
 	Error             string
 	Copies            []calendarSourceView
@@ -102,10 +143,12 @@ func (v inviteView) PreviewStatus() string {
 		return "Cancelled"
 	case v.NewerURL != "":
 		return "Newer version available"
+	case v.IncomingReply != "":
+		return v.IncomingReply
 	case v.Delivery == "failed":
 		return "Reply delivery failed"
 	case v.Delivery == "pending":
-		return "Reply pending"
+		return "Sending response…"
 	case v.Delivery == "uncertain":
 		return "Reply delivery unconfirmed"
 	case v.MyStatus != "":
@@ -197,6 +240,12 @@ func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf strin
 	if v.OrganizerName == "" {
 		v.OrganizerName = v.OrganizerEmail
 	}
+	if inv.Method == "REPLY" {
+		v.IncomingReply = "Invitation response"
+		if len(ev.Attendees) == 1 && calendarResponse(ev.Attendees[0].PartStat) != "" {
+			v.IncomingReply = partStatHuman(ev.Attendees[0].PartStat)
+		}
+	}
 
 	loc := q.displayLocation()
 	schedule := calendar.Event{Start: ev.Start, End: ev.End, AllDay: ev.AllDay}
@@ -234,15 +283,18 @@ func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf strin
 
 	// Show the recorded response only when it applies to this (or a newer)
 	// version of the event; an older response is stale after an update.
-	if hasRSVP && rsvp.Sequence >= ev.Sequence {
+	if inv.Method == "REQUEST" && hasRSVP && rsvp.Sequence >= ev.Sequence {
 		v.MyStatus = strings.ToLower(rsvp.PartStat)
 	}
 	v.ShowButtons = inv.Method == "REQUEST" && ev.UID != "" && matched && ev.Organizer.Email != "" && !v.Cancelled
 	matching, _ := s.calendar.InviteEvent(ctx, msg)
 	if matching.ID != 0 {
 		v.OpenURL = invitationCalendarURL(q, matching)
-		v.MyStatus = calendarResponse(matching.Response)
-		v.Delivery = matching.ScheduleStatus
+		if inv.Method == "REQUEST" {
+			v.MyStatus = calendarResponse(matching.Response)
+			v.Delivery = matching.ScheduleStatus
+			v.ReplyDelivery = calendarReplyState(q, matching)
+		}
 		v.ProviderSchedules = matching.ProviderSchedules
 		v.ShowButtons = v.ShowButtons && matching.CanRespond
 		if matching.Cancelled {
@@ -253,6 +305,7 @@ func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf strin
 	if history.NewerID != 0 {
 		v.ShowButtons = false
 		v.MyStatus, v.Delivery = "", ""
+		v.ReplyDelivery = calendarReplyDelivery{}
 	}
 	if preview {
 		return v
@@ -260,6 +313,9 @@ func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf strin
 	const visibleInvitees = 3
 	for i, a := range ev.Attendees {
 		entry := attendeeView{Name: a.Name, Email: a.Email, Status: partStatHuman(a.PartStat)}
+		if matched && v.MyStatus != "" && strings.EqualFold(a.Email, attendee.Email) {
+			entry.Status = partStatHuman(v.MyStatus)
+		}
 		if i < visibleInvitees {
 			v.Attendees = append(v.Attendees, entry)
 		} else {
@@ -418,10 +474,12 @@ func (s *Server) renderInvite(w http.ResponseWriter, r *http.Request, msg *store
 	case !hx:
 		s.renderRequest(w, r, "invitation", map[string]any{"CSRF": view.CSRF, "Invitation": view})
 	case r.Method == http.MethodGet:
+		w.Header().Set("HX-Push-Url", "false")
 		s.renderPartial(w, "calendar_invite_dialog", view)
 	default:
-		if notice != "" {
+		if notice != "" || problem == "" && strings.HasSuffix(r.URL.Path, "/rsvp") {
 			w.Header().Set("HX-Trigger-After-Swap", fmt.Sprintf("mimux:invite-%d", msg.ID))
+			w.Header().Set("X-Invite-Updated", "true")
 		}
 		s.renderPartial(w, "calendar_invite_content", view)
 	}
@@ -445,7 +503,7 @@ func (s *Server) handleRSVP(w http.ResponseWriter, r *http.Request) {
 	event, err := s.calendar.RespondToMessageWithNote(r.Context(), msg, response, r.PostFormValue("note"))
 	if err != nil {
 		if event.ID != 0 && event.Response == response {
-			s.renderInvite(w, r, msg, inv, "Response saved on the calendar.", "Delivery is incomplete.")
+			s.renderInvite(w, r, msg, inv, "", "")
 			return
 		}
 		status, problem := calendarError(err, "Couldn’t save your response to the calendar. Try again.")
@@ -458,7 +516,26 @@ func (s *Server) handleRSVP(w http.ResponseWriter, r *http.Request) {
 		s.renderInvite(w, r, msg, inv, "", problem)
 		return
 	}
-	s.renderInvite(w, r, msg, inv, "Response saved.", "")
+	s.renderInvite(w, r, msg, inv, "", "")
+}
+
+func (s *Server) handleCalendarReplyDelivery(w http.ResponseWriter, r *http.Request) {
+	ev, err := s.calendarEventFor(r)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	state := calendarReplyState(s.calendarQueryFor(r), ev)
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("HX-Push-Url", "false")
+	if state.State == "pending" {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if ev.MessageID != 0 {
+		w.Header().Set("HX-Trigger-After-Swap", fmt.Sprintf("mimux:invite-%d", ev.MessageID))
+	}
+	s.renderPartial(w, "calendar_invite_reply_state", state)
 }
 
 func (s *Server) handleCalendarCopy(w http.ResponseWriter, r *http.Request) {

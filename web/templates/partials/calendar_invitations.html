@@ -51,7 +51,7 @@
   {{range .}}
   <li>
     <a class="calendar-invitation-row" href="{{.URL}}"
-       {{if .MailActivity}}hx-boost="false"{{else}}hx-get="{{.URL}}" hx-target="#calendar-overlay" data-calendar-open{{end}}>
+       {{if .MailActivity}}hx-boost="false" data-mail-invite-calendar-open{{else}}hx-get="{{.URL}}" hx-target="#calendar-overlay" data-calendar-open{{end}}>
       <span class="calendar-invitation-date" aria-hidden="true"><span>{{.Month}}</span><strong>{{.Day}}</strong></span>
       <span class="calendar-invitation-info">
         <strong>{{.Title}}</strong>

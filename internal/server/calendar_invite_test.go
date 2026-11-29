@@ -26,7 +26,8 @@ func TestMailInvitationPreviewAndActivity(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = s.store.UpsertMessage(&store.Message{Account: "Personal", FolderID: folder, UID: 1,
-		Subject: "Planning invitation", FromAddress: "host@example.com", Date: time.Now()})
+		Subject: "Planning invitation", MessageID: "planning@example.com", Refs: "<previous@example.com>",
+		FromAddress: "host@example.com", Date: time.Now()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,6 +88,10 @@ func TestMailInvitationPreviewAndActivity(t *testing.T) {
 			t.Errorf("activity dialog missing %q: %s", expected, modal)
 		}
 	}
+	calendarModal := request(http.MethodGet, "/messages/1/invite/activity?from="+calendarInvitationSource, true, nil).Body.String()
+	if !strings.Contains(calendarModal, "data-mail-invite-dialog") || !strings.Contains(calendarModal, "Back to invitations") {
+		t.Fatalf("incorrect activity dialog from Calendar: %s", calendarModal)
+	}
 	page := request(http.MethodGet, "/messages/1/invite/activity", false, nil).Body.String()
 	if !strings.Contains(page, "<!DOCTYPE html>") || !strings.Contains(page, "Back to email") {
 		t.Fatalf("incorrect standalone activity: %s", page)
@@ -102,9 +107,35 @@ func TestMailInvitationPreviewAndActivity(t *testing.T) {
 		t.Fatalf("save-copy did not update the activity or counted itself as a conflict: %s", copied)
 	}
 	rec := request(http.MethodPost, "/messages/1/rsvp", true, url.Values{"response": {"tentative"}, "note": {"I will try to join."}})
-	if !strings.Contains(rec.Body.String(), "Response saved.") || strings.Contains(rec.Body.String(), "data-mail-invite-dialog") ||
-		rec.Header().Get("HX-Trigger-After-Swap") != "mimux:invite-1" {
+	if !strings.Contains(rec.Body.String(), `data-mail-invite-reply-state="pending"`) ||
+		!strings.Contains(rec.Body.String(), "Sending response…") || strings.Contains(rec.Body.String(), "Response saved.") ||
+		strings.Contains(rec.Body.String(), "data-mail-invite-dialog") || rec.Header().Get("HX-Trigger-After-Swap") != "mimux:invite-1" {
 		t.Fatalf("incorrect activity update: %s, headers = %v", rec.Body, rec.Header())
+	}
+	var eventID int64
+	var replySubject, inReplyTo, references string
+	if err := s.store.DB.QueryRow(`SELECT event_id, reply_subject, in_reply_to, mail_references FROM calendar_scheduling WHERE method='REPLY'`).
+		Scan(&eventID, &replySubject, &inReplyTo, &references); err != nil {
+		t.Fatal(err)
+	}
+	if replySubject != "Planning invitation" || inReplyTo != "planning@example.com" || references != "<previous@example.com> <planning@example.com>" {
+		t.Fatalf("reply metadata = %q, %q, %q", replySubject, inReplyTo, references)
+	}
+	replyPath := "/calendar/events/" + strconv.FormatInt(eventID, 10) + "/reply-delivery"
+	stillSending := httptest.NewRecorder()
+	r.ServeHTTP(stillSending, httptest.NewRequest(http.MethodGet, replyPath, nil))
+	if stillSending.Code != http.StatusNoContent {
+		t.Fatalf("pending status = %d, %s", stillSending.Code, stillSending.Body)
+	}
+	sentAt := time.Date(2026, 11, 28, 14, 12, 0, 0, time.UTC)
+	if _, err := s.store.DB.Exec(`UPDATE calendar_scheduling SET state='sent', sent_at=? WHERE event_id=?`, sentAt.Unix(), eventID); err != nil {
+		t.Fatal(err)
+	}
+	delivery := request(http.MethodGet, replyPath, true, nil)
+	if body := delivery.Body.String(); !strings.Contains(body, "Tentative reply sent") ||
+		!strings.Contains(body, `datetime="2026-11-28T14:12:00Z"`) || strings.Contains(body, "hx-get") ||
+		delivery.Header().Get("HX-Trigger-After-Swap") != "mimux:invite-1" {
+		t.Fatalf("settled reply status = %s, %v", body, delivery.Header())
 	}
 
 	const forwardPath = "/messages/1/invite/forward"

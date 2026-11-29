@@ -34,6 +34,7 @@ func (s *Server) mountCalendarRoutes(r chi.Router) {
 	r.Get("/calendar/events/{id}/remove", s.handleCalendarRemove)
 	r.Post("/calendar/events/{id}/remove", s.handleCalendarDelete)
 	r.Post("/calendar/events/{id}/respond", s.handleCalendarRespond)
+	r.Get("/calendar/events/{id}/reply-delivery", s.handleCalendarReplyDelivery)
 	r.Post("/calendar/events/{id}/notify", s.handleCalendarNotify)
 	r.Post("/calendar/invitations/{id}/respond", s.handleCalendarPendingResponse)
 	r.Get("/messages/{id}/invite", s.handleInvite)
@@ -132,6 +133,7 @@ type calendarDetail struct {
 	Guests                                []attendeeView
 	Color                                 int
 	ResponseNote                          string
+	ReplyDelivery                         calendarReplyDelivery
 	ConfirmRemove                         bool
 	ReadOnly                              bool
 }
@@ -381,7 +383,8 @@ func (s *Server) renderCalendarPage(w http.ResponseWriter, r *http.Request, q ca
 			Event: detail, CalendarName: byID[ev.CalendarID].Name, ConfirmRemove: confirmRemove,
 			ReadOnly: !byID[ev.CalendarID].Writable, Color: byID[ev.CalendarID].Color,
 			Time: calendarEventTime(detail, q.displayLocation(), true), Status: calendarStatus(detail), StatusKey: calendarStatusKey(detail),
-			EditURL: q.path(path+"/edit", "occurrence", q.Occurrence, "from", origin), RemoveURL: q.path(path+"/remove", "occurrence", q.Occurrence, "from", origin),
+			ReplyDelivery: calendarReplyState(q, detail),
+			EditURL:       q.path(path+"/edit", "occurrence", q.Occurrence, "from", origin), RemoveURL: q.path(path+"/remove", "occurrence", q.Occurrence, "from", origin),
 			RespondURL: q.path(path+"/respond", "occurrence", q.Occurrence, "from", origin),
 			NotifyURL:  q.path(path+"/notify", "from", origin),
 		}
@@ -452,13 +455,13 @@ func calendarNotice(notice string) string {
 	case "cancelled":
 		return "Event removed. Cancellation requested."
 	case "accepted", "tentative", "declined":
-		return "Response saved."
+		return "Response recorded."
 	case "response-pending":
-		return "Response saved. Delivery is pending."
+		return "Sending response…"
 	case "schedule-failed":
 		return "Event saved. Guests could not be notified."
 	case "response-failed":
-		return "The response is saved on the calendar. Delivery is incomplete."
+		return "Couldn’t send your response."
 	case "schedule-uncertain", "response-uncertain":
 		return "The mail server may have accepted the message. Delivery could not be confirmed."
 	}
@@ -842,16 +845,17 @@ func (s *Server) handleCalendarRespond(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	saved, err := s.calendar.RespondWithNote(r.Context(), ev.ID, response, r.PostFormValue("note"))
-	if err != nil {
-		if saved.ID != 0 && saved.Response == response {
-			s.redirectCalendarEvent(w, r, q, saved, "response-failed")
-			return
-		}
+	if err != nil && (saved.ID == 0 || saved.Response != response) {
 		status, problem := calendarError(err, "Couldn’t send this response.")
 		s.renderCalendarPage(w, r, q, &ev, nil, false, status, problem)
 		return
 	}
-	s.redirectCalendarEvent(w, r, q, saved, calendarResponseNotice(saved, response))
+	if calendarFragment(r) == calendarOverlayTemplate {
+		w.Header().Set("HX-Push-Url", "false")
+		s.renderCalendarPage(w, r, q, &saved, nil, false, http.StatusOK, "")
+		return
+	}
+	http.Redirect(w, r, q.path(calendarEventPath(saved.ID), "occurrence", q.Occurrence, "from", r.URL.Query().Get("from")), http.StatusSeeOther)
 }
 
 func (s *Server) handleCalendarPendingResponse(w http.ResponseWriter, r *http.Request) {

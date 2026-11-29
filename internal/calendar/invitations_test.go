@@ -34,6 +34,10 @@ func TestRSVPIncludesNoteWithoutChangingCalendarDescription(t *testing.T) {
 	if work, err := s.dispatch(ctx); !work || err != nil {
 		t.Fatalf("dispatch = %t, %v", work, err)
 	}
+	settled, err := s.Event(ctx, ev.ID)
+	if err != nil || settled.ScheduleStatus != "sent" || settled.ScheduleSentAt.IsZero() {
+		t.Fatalf("saved delivery receipt = %+v, %v", settled, err)
+	}
 	if _, err := s.RespondToMessageWithNote(ctx, msg, "declined", note); err != nil {
 		t.Fatal(err)
 	}
@@ -158,8 +162,8 @@ func (m *calendarTestMail) CachedCalendarData(id int64) []byte {
 	return []byte(m.cached[id])
 }
 
-func (m *calendarTestMail) SendCalendarScheduling(_ context.Context, account, from string, to []string, method, _ string, data []byte) error {
-	m.sent = append(m.sent, capturedMeetingMail{account, from, method, string(data), to})
+func (m *calendarTestMail) SendCalendarScheduling(_ context.Context, account, from string, to []string, message mail.CalendarSchedulingMessage) error {
+	m.sent = append(m.sent, capturedMeetingMail{account, from, message.Method, string(message.Data), to})
 	return m.sendError
 }
 

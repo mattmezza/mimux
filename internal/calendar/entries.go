@@ -31,6 +31,7 @@ type entry struct {
 	href, etag, data, scheduleStatus string
 	kind, schedulingAddresses        string
 	writable, autoSchedule           bool
+	scheduleSentAt, providerReplyAt  int64
 }
 
 const entrySelectHead = `SELECT e.id, o.calendar_id, e.uid, e.recurrence_id, e.mail_account,
@@ -38,7 +39,9 @@ const entrySelectHead = `SELECT e.id, o.calendar_id, e.uid, e.recurrence_id, e.m
 const entrySelectTail = `, s.kind, s.writable,
 	s.auto_schedule, s.scheduling_addresses,
 	COALESCE((SELECT CASE state WHEN 'sending' THEN 'pending' ELSE state END
-		FROM calendar_scheduling j WHERE j.event_id = e.id ORDER BY j.id DESC LIMIT 1), '')
+		FROM calendar_scheduling j WHERE j.event_id = e.id ORDER BY j.id DESC LIMIT 1), ''),
+	COALESCE((SELECT sent_at FROM calendar_scheduling j WHERE j.event_id = e.id ORDER BY j.id DESC LIMIT 1), 0),
+	e.provider_responded_at
 	FROM calendar_entries e JOIN calendar_objects o ON o.id = e.object_id
 	JOIN calendar_sources s ON s.id = o.calendar_id `
 const entrySelect = entrySelectHead + "o.data" + entrySelectTail
@@ -49,7 +52,7 @@ func scanEntry(row scanner) (entry, error) {
 	var r entry
 	err := row.Scan(&r.id, &r.calendarID, &r.uid, &r.recurrence, &r.account, &r.attendee,
 		&r.messageID, &r.response, &r.revision, &r.href, &r.etag, &r.data, &r.kind, &r.writable,
-		&r.autoSchedule, &r.schedulingAddresses, &r.scheduleStatus)
+		&r.autoSchedule, &r.schedulingAddresses, &r.scheduleStatus, &r.scheduleSentAt, &r.providerReplyAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}
@@ -116,6 +119,12 @@ func (r entry) view(c *ical.Component, accounts []config.Account) Event {
 	item.ID, item.CalendarID, item.Revision = r.id, r.calendarID, r.revision
 	item.MessageID, item.MailAccount = r.messageID, r.account
 	item.Response, item.ScheduleStatus = r.response, r.scheduleStatus
+	if r.scheduleSentAt > 0 {
+		item.ScheduleSentAt = time.Unix(r.scheduleSentAt, 0).UTC()
+	}
+	if r.providerReplyAt > 0 {
+		item.ProviderRespondedAt = time.Unix(r.providerReplyAt, 0).UTC()
+	}
 	item.InvitationAttendee = r.attendee
 	item.CanEdit = r.writable && r.attendee == "" && item.Organizer == ""
 	item.CanRespond = r.writable && !item.Cancelled && r.attendee != "" && item.Organizer != ""
@@ -361,7 +370,7 @@ func persistObject(ctx context.Context, tx *sql.Tx, src source, href, etag, raw 
 			change = "created"
 		} else if updateLink {
 			if _, err := tx.ExecContext(ctx, `UPDATE calendar_entries SET mail_account=?, attendee=?, message_id=?, response=?,
-				revision=revision+1 WHERE id=?`, link.account, link.attendee, link.messageID, link.response, id); err != nil {
+				provider_responded_at=0, revision=revision+1 WHERE id=?`, link.account, link.attendee, link.messageID, link.response, id); err != nil {
 				return nil, err
 			}
 			change = "updated"
