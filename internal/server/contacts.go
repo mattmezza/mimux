@@ -431,7 +431,8 @@ func contactAvatarURL(c contacts.Contact) string {
 	if email == "" {
 		return ""
 	}
-	return fmt.Sprintf("https://gravatar.com/avatar/%x?s=96&d=404", sha256.Sum256([]byte(email)))
+	// A transparent fallback lets the initials underneath show through.
+	return fmt.Sprintf("https://gravatar.com/avatar/%x?s=96&d=blank", sha256.Sum256([]byte(email)))
 }
 
 type contactsScreen struct {

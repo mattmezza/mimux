@@ -236,7 +236,7 @@ func TestContactsEditorPreservesSearchAndProvidesAddressSuggestions(t *testing.T
 	if !strings.Contains(detail.Body.String(), `<noscript data-contacts-notice="Contact saved.">`) {
 		t.Fatal("redirected save should include the success toast message and no-script fallback")
 	}
-	const primaryAvatar = `src="https://gravatar.com/avatar/e81c76cb385b65d78536b57bfb3fe908d7c0634c40ca36ed78396905f71d5dc8?s=96&amp;d=404"`
+	const primaryAvatar = `src="https://gravatar.com/avatar/e81c76cb385b65d78536b57bfb3fe908d7c0634c40ca36ed78396905f71d5dc8?s=96&amp;d=blank"`
 	if strings.Count(detail.Body.String(), primaryAvatar) != 2 || strings.Count(detail.Body.String(), `src="https://gravatar.com/avatar/`) != 2 {
 		t.Fatalf("contact list and detail should use the same normalized primary email avatar")
 	}
