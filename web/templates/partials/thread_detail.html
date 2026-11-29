@@ -78,7 +78,8 @@
         <div data-thread-fragment hx-get="/messages/{{.ID}}/invite" hx-trigger="{{$fragmentTrigger}}" hx-swap="outerHTML show:none"></div>
         <iframe {{if $expanded}}src="/messages/{{.ID}}/body"{{else}}data-src="/messages/{{.ID}}/body"{{end}}
                 onload="applyBodyTheme(this)" sandbox="allow-popups allow-popups-to-escape-sandbox allow-same-origin" class="w-full h-96 border-0 bg-white rounded" title="Message body"></iframe>
-        <div class="mt-2 flex items-center gap-1 flex-wrap">
+        {{if or $edit $.MsgQABar $.MsgQAMenu}}
+        <div data-thread-message-actions class="relative mt-2 flex items-center gap-1 flex-wrap">
           {{if $edit}}
           <a href="#" hx-get="{{$edit}}" hx-target="#compose-root" hx-swap="innerHTML"
              class="flex items-center gap-1.5 rounded-md bg-amber-500/15 px-2.5 py-1.5 text-[13px] font-medium text-amber-300 hover:bg-amber-500/25 transition-colors duration-150">
@@ -86,8 +87,19 @@
             Edit draft
           </a>
           {{end}}
-          {{range $.QAMsg}}{{template "qa_btn_m" (dict "ID" . "M" $msg "D" $)}}{{end}}
+          {{range $.MsgQABar}}{{template "qa_btn_m" (dict "ID" . "M" $msg "D" $ "Menu" false)}}{{end}}
+          {{if $.MsgQAMenu}}
+          <details class="msg-actions-more thread-message-more">
+            <summary class="list-none p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer transition-colors duration-150" aria-label="More message actions" title="More message actions">
+              {{template "ui_icon" (dict "Name" "ellipsis-horizontal" "Class" "w-4 h-4")}}
+            </summary>
+            <div class="msg-actions-more-menu">
+              {{range $.MsgQAMenu}}{{template "qa_btn_m" (dict "ID" . "M" $msg "D" $ "Menu" true)}}{{end}}
+            </div>
+          </details>
+          {{end}}
         </div>
+        {{end}}
       </div>
     </div>
     {{end}}
@@ -144,7 +156,7 @@
   hx-on::after-request="if(event.detail.successful)toggleStarBtn(this)"
   class="star-btn {{$btn}} hover:text-amber-400{{if $latest.IsStarred}} text-amber-400{{end}}">
   {{template "ui_icon" (dict "Name" "star" "Class" $ic "Filled" $latest.IsStarred)}}
-  {{if $menu}}<span>{{if $latest.IsStarred}}Unstar{{else}}Star{{end}}</span>{{end}}
+  {{if $menu}}<span data-star-label>{{if $latest.IsStarred}}Unstar{{else}}Star{{end}}</span>{{end}}
 </button>
 {{else if eq .ID "unread"}}
 {{/* Thread-level: marks EVERY message in the thread and flips each in the pane
@@ -201,30 +213,33 @@
 {{end}}
 {{end}}
 
-{{/* qa_btn_m renders one quiet icon button for a SPECIFIC message inside a
-     thread (the expanded-message footer row). Same markup/accents as qa_btn's
-     bar buttons, but everything acts on $m (this message). dark/refetch/
-     translate use this.closest('[data-thread-body]') so they hit their own
-     iframe. spam/delete drop this message's block (undo toast) — the thread
-     list row stays. Context: dict ID=<action id> M=<message> D=<thread data>. */}}
+{{/* qa_btn_m renders an action for one expanded message in a thread.
+     Context: dict ID=<action id> M=<message> D=<thread data> Menu=<bool>. */}}
 {{define "qa_btn_m"}}
-{{- $m := .M}}{{$d := .D}}{{$t := $d.Thread -}}
+{{- $m := .M}}{{$d := .D}}{{$menu := .Menu -}}
 {{- $btn := "p-1.5 rounded-md text-zinc-400 hover:bg-zinc-800 transition-colors duration-150" -}}
 {{- $ic := "w-4 h-4" -}}
+{{- if $menu -}}
+  {{- $btn = "qa-menu-item w-full flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] text-zinc-300 hover:bg-zinc-700/60 transition-colors duration-150 text-left whitespace-nowrap" -}}
+  {{- $ic = "w-4 h-4 shrink-0" -}}
+{{- end -}}
 {{if eq .ID "reply"}}
 <button title="Reply (R)" aria-label="Reply" hx-get="/compose?reply={{$m.ID}}&mode=reply" hx-target="#compose-root" hx-swap="innerHTML" class="{{$btn}} hover:text-zinc-100">
   {{template "ui_icon" (dict "Name" "arrow-uturn-left" "Class" $ic)}}
+  {{if $menu}}<span>Reply</span>{{end}}
 </button>
 {{else if eq .ID "replyall"}}
 <button title="Reply all (A)" aria-label="Reply all" hx-get="/compose?reply={{$m.ID}}&mode=all" hx-target="#compose-root" hx-swap="innerHTML" class="{{$btn}} hover:text-zinc-100">
   {{template "ui_icon" (dict "Name" "reply-all" "Class" $ic)}}
+  {{if $menu}}<span>Reply all</span>{{end}}
 </button>
 {{else if eq .ID "forward"}}
 <button title="Forward (F)" aria-label="Forward" hx-get="/compose?reply={{$m.ID}}&mode=forward" hx-target="#compose-root" hx-swap="innerHTML" class="{{$btn}} hover:text-zinc-100">
   {{template "ui_icon" (dict "Name" "arrow-uturn-right" "Class" $ic)}}
+  {{if $menu}}<span>Forward</span>{{end}}
 </button>
 {{else if or (eq .ID "headers") (eq .ID "download-eml") (eq .ID "forward-eml")}}
-{{template "qa_source" (dict "ID" .ID "M" $m "Btn" $btn "Icon" $ic "Menu" false)}}
+{{template "qa_source" (dict "ID" .ID "M" $m "Btn" $btn "Icon" $ic "Menu" $menu)}}
 {{else if eq .ID "star"}}
 {{/* NOTE: swap="none" + toggleStarBtn — starring a non-latest message
      can't cleanly repaint the thread list row; the button flips locally, the
@@ -234,6 +249,7 @@
   hx-on::after-request="if(event.detail.successful)toggleStarBtn(this)"
   class="star-btn {{$btn}} hover:text-amber-400{{if $m.IsStarred}} text-amber-400{{end}}">
   {{template "ui_icon" (dict "Name" "star" "Class" $ic "Filled" $m.IsStarred)}}
+  {{if $menu}}<span data-star-label>{{if $m.IsStarred}}Unstar{{else}}Star{{end}}</span>{{end}}
 </button>
 {{else if eq .ID "unread"}}
 {{/* State-aware per message. Flips this message in the pane, then recomputes the
@@ -242,46 +258,55 @@
 <button title="Mark {{if $m.IsRead}}unread{{else}}read{{end}} (u)" aria-label="Mark {{if $m.IsRead}}unread{{else}}read{{end}}"
   data-read-toggle onclick="toggleMessageRead(this, '{{$m.ID}}')" class="{{$btn}} hover:text-indigo-300">
   {{template "ui_icon" (dict "Name" "envelope" "Class" $ic)}}
+  {{if $menu}}<span data-read-label>Mark {{if $m.IsRead}}unread{{else}}read{{end}}</span>{{end}}
 </button>
 {{else if eq .ID "dark"}}
 <button type="button" title="Toggle dark/light message" aria-label="Toggle dark or light message background"
   onclick="toggleBodyTheme(this.closest('[data-thread-body]').querySelector('iframe'))"
   class="{{$btn}} hover:text-zinc-100">
   {{template "ui_icon" (dict "Name" "moon" "Class" $ic)}}
+  {{if $menu}}<span>Dark / light message</span>{{end}}
 </button>
 {{else if eq .ID "translate"}}
 <button type="button" title="Translate" aria-label="Translate"
   onclick="var b=this.closest('[data-thread-body]');smTranslate(b.querySelector('iframe'), b.querySelector('[data-translate-bar]'))"
   class="{{$btn}} hover:text-indigo-300">
   {{template "ui_icon" (dict "Name" "language" "Class" $ic)}}
+  {{if $menu}}<span>Translate</span>{{end}}
 </button>
 {{else if eq .ID "summarize"}}
 <button type="button" title="Summarize" aria-label="Summarize"
   onclick="smSummarize(this.closest('[data-thread-body]').querySelector('[data-summary-bar]'), {{$m.ID}}, '')"
   class="{{$btn}} hover:text-indigo-300">
   {{template "ui_icon" (dict "Name" "queue-list" "Class" $ic)}}
+  {{if $menu}}<span>Summarize</span>{{end}}
 </button>
 {{else if eq .ID "refetch"}}
 <button type="button" title="Re-fetch from server" aria-label="Re-fetch message from server"
   onclick="var f=this.closest('[data-thread-body]').querySelector('iframe');loadBody(f,'/messages/{{$m.ID}}/body?refresh=1'+(f.src.indexOf('ext=1')>-1?'&ext=1':''))"
   class="{{$btn}} hover:text-sky-300">
   {{template "ui_icon" (dict "Name" "arrow-path" "Class" $ic)}}
+  {{if $menu}}<span>Re-fetch from server</span>{{end}}
 </button>
-{{else if eq .ID "spam"}}
-<button title="Spam (!)" aria-label="Mark as spam" hx-post="/messages/{{$m.ID}}/spam" hx-swap="none"
-  hx-on::after-request="if(event.detail.successful){removeRowAnimated(this.closest('[data-thread-msg]'));toastUndo('Marked as spam','{{$m.ID}}','{{$m.FolderID}}')}else{toast()}"
-  class="{{$btn}} hover:text-orange-400">
-  {{template "ui_icon" (dict "Name" "exclamation-circle" "Class" $ic)}}
-</button>
-{{else if eq .ID "delete"}}
-{{/* Deleting the thread's LATEST message invalidates the list row — its root id
-     is gone from the folder — so behave like the header delete: remove the row
-     and close the pane. Deleting an older member only drops that message's
-     block; the thread row survives. */}}
-<button title="Delete (d)" aria-label="Delete" hx-post="/messages/{{$m.ID}}/delete" hx-swap="none"
-  hx-on::after-request="if(event.detail.successful){ {{if eq $m.ID $d.Latest.ID}}closeReadingPane();removeRowAnimated(document.getElementById('msg-{{$t.RootID}}'));{{end}}removeRowAnimated(this.closest('[data-thread-msg]'));toastUndo('Deleted','{{$m.ID}}','{{$m.FolderID}}') }else{toast()}"
-  class="{{$btn}} hover:text-red-400">
-  {{template "ui_icon" (dict "Name" "trash" "Class" $ic)}}
-</button>
+{{else if or (eq .ID "archive") (eq .ID "spam") (eq .ID "delete")}}
+{{template "qa_move_thread_message" (dict "ID" .ID "M" $m "D" $d "Btn" $btn "Icon" $ic "Menu" $menu)}}
 {{end}}
+{{end}}
+
+{{define "qa_move_thread_message"}}
+{{$m := .M}}{{$d := .D}}
+{{$label := "Delete"}}{{$title := "Delete (d)"}}{{$icon := "trash"}}{{$hover := "hover:text-red-400"}}{{$status := "Deleted"}}
+{{if eq .ID "archive"}}
+  {{$label = "Archive"}}{{$title = "Archive (e)"}}{{$icon = "archive-box-arrow-down"}}{{$hover = "hover:text-zinc-100"}}{{$status = "Archived"}}
+{{else if eq .ID "spam"}}
+  {{$label = "Mark as spam"}}{{$title = "Spam (!)"}}{{$icon = "exclamation-circle"}}{{$hover = "hover:text-orange-400"}}{{$status = "Marked as spam"}}
+{{end}}
+{{/* Moving the latest message invalidates the list row. Moving an older
+     message only removes its own block, leaving the conversation open. */}}
+<button type="button" title="{{$title}}" aria-label="{{$label}}" hx-post="/messages/{{$m.ID}}/{{.ID}}" hx-swap="none"
+  hx-on::after-request="if(event.detail.successful){ {{if eq $m.ID $d.Latest.ID}}closeReadingPane();removeRowAnimated(document.getElementById('msg-{{$d.Thread.RootID}}'));{{else}}removeRowAnimated(this.closest('[data-thread-msg]'));{{end}}toastUndo('{{$status}}','{{$m.ID}}','{{$m.FolderID}}') }else{toast()}"
+  class="{{.Btn}} {{$hover}}">
+  {{template "ui_icon" (dict "Name" $icon "Class" .Icon)}}
+  {{if .Menu}}<span>{{$label}}</span>{{end}}
+</button>
 {{end}}

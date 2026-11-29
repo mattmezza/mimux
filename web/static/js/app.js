@@ -1095,6 +1095,15 @@ document.addEventListener("htmx:historyRestore", () => {
 // gesture entirely), and on desktop the thread's own message list (the pane
 // itself doesn't scroll there — only its children do).
 let hdrLastY = 0, hdrFrom = null, hdrGuardUntil = 0;
+function setReadingHeaderAway(pane, away, reclaim = false) {
+  const header = pane.firstElementChild;
+  if (!header || pane.classList.contains("hdr-away") === away) return;
+  pane.classList.toggle("hdr-away", away);
+  // An iframe or sibling scroller can use the freed space. Keep the header's
+  // space when the pane itself scrolls so its scroll position stays stable.
+  if (reclaim || header.style.marginBottom) hdrGuardUntil = performance.now() + 240;
+  header.style.marginBottom = reclaim && away ? -header.offsetHeight + "px" : "";
+}
 function hdrScroll(pane, scroller, y, reclaim) {
   // A different scroller (htmx swapped the message, or the gesture moved
   // between the pane and the body iframe) means a different coordinate space:
@@ -1111,16 +1120,7 @@ function hdrScroll(pane, scroller, y, reclaim) {
   if (reclaim && performance.now() < hdrGuardUntil) { hdrLastY = y; return; }
   const away = y > hdrLastY && y > 64;
   hdrLastY = y;
-  const hdr = pane.firstElementChild;
-  if (!hdr || pane.classList.contains("hdr-away") === away) return;
-  pane.classList.toggle("hdr-away", away);
-  // When the iframe scrolls, the pane stays put, so hiding the (sticky, still
-  // in-flow) header would leave a dead strip — pull the body up by its height.
-  // Never when the pane itself scrolls: that would shrink the very
-  // scrollHeight this function measures, and the clamped scrollTop reads back
-  // as an upward scroll, flip-flopping the header forever.
-  hdr.style.marginBottom = reclaim && away ? -hdr.offsetHeight + "px" : "";
-  if (reclaim) hdrGuardUntil = performance.now() + 240;
+  setReadingHeaderAway(pane, away, reclaim);
 }
 // Capture phase: scroll doesn't bubble, and #message-detail is swapped in by
 // htmx. Thread view scrolls the pane itself on mobile.
@@ -1135,13 +1135,44 @@ document.addEventListener("scroll", (e) => {
     hdrScroll(p.parentElement, p, p.scrollTop, true);
   }
 }, true);
-// A single message's body iframe is 100dvh and scrolls its own document, so
-// the gesture never reaches the pane — read it from inside instead.
+
+// An upward gesture can begin at the scroll boundary, or in a short body that
+// fits once the header is hidden. Those gestures never fire a scroll event.
+function watchHeaderReveal(target, getPane) {
+  const reveal = (event) => {
+    const pane = getPane(event);
+    if (pane) setReadingHeaderAway(pane, false);
+  };
+  target.addEventListener("wheel", (e) => {
+    if (!e.ctrlKey && !e.metaKey && !e.shiftKey && -e.deltaY > Math.abs(e.deltaX)) reveal(e);
+  }, { passive: true });
+
+  let start = null;
+  target.addEventListener("touchstart", (e) => {
+    start = e.touches.length === 1 ? e.touches[0] : null;
+  }, { passive: true });
+  target.addEventListener("touchmove", (e) => {
+    if (!start || e.touches.length !== 1) return;
+    const dx = e.touches[0].clientX - start.clientX;
+    const dy = e.touches[0].clientY - start.clientY;
+    if (Math.abs(dy) < 10 && Math.abs(dx) < 10) return;
+    if (dy > Math.abs(dx)) reveal(e);
+    start = null;
+  }, { passive: true });
+}
+watchHeaderReveal(document, (e) => e.target.closest?.("#message-detail"));
+document.addEventListener("focusin", (e) => {
+  const pane = e.target.closest?.("#message-detail.hdr-away");
+  if (pane?.firstElementChild.contains(e.target)) setReadingHeaderAway(pane, false);
+});
+
+// Gestures in the same-origin body iframe never bubble up to the pane.
 function watchBodyScroll(frame) {
   const doc = frame.contentDocument;
   const pane = frame.closest("#message-detail");
   if (doc && pane) {
     doc.addEventListener("scroll", () => hdrScroll(pane, doc, doc.scrollingElement.scrollTop, true), { passive: true });
+    watchHeaderReveal(doc, () => pane);
   }
 }
 
@@ -1715,8 +1746,11 @@ window.toggleStarBtn = function (btn) {
   btn.classList.toggle("text-zinc-400", !nowStarred);
   const svg = btn.querySelector("svg");
   if (svg) svg.setAttribute("fill", nowStarred ? "currentColor" : "none");
-  btn.title = (nowStarred ? "Unstar" : "Star") + " (s)";
-  btn.setAttribute("aria-label", nowStarred ? "Unstar" : "Star");
+  const label = nowStarred ? "Unstar" : "Star";
+  btn.title = label + " (s)";
+  btn.setAttribute("aria-label", label);
+  const text = btn.querySelector("[data-star-label]");
+  if (text) text.textContent = label;
 };
 window.toggleBodyTheme = function (frame) {
   const doc = frame && frame.contentDocument;

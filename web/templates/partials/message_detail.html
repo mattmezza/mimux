@@ -200,7 +200,7 @@
   hx-on::after-request="if(event.detail.successful)toggleStarBtn(this)"
   class="star-btn {{$btn}} hover:text-amber-400{{if $m.IsStarred}} text-amber-400{{end}}">
   {{template "ui_icon" (dict "Name" "star" "Class" $ic "Filled" $m.IsStarred)}}
-  {{if $menu}}<span>{{if $m.IsStarred}}Unstar{{else}}Star{{end}}</span>{{end}}
+  {{if $menu}}<span data-star-label>{{if $m.IsStarred}}Unstar{{else}}Star{{end}}</span>{{end}}
 </button>
 {{else if eq .ID "unread"}}
 {{/* State-aware: normally a message is read on open so this marks it unread;

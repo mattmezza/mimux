@@ -117,35 +117,6 @@ func (s *Server) quickActionLists(pref string, supported map[string]bool) (bar, 
 	return keep(bar), keep(menu)
 }
 
-// threadMsgActions builds the per-message action row shown in each expanded
-// thread message: the configured-visible actions (bar then menu order) except
-// archive, with dark, refetch and translate(when enabled) always included —
-// they replace the old per-message text-link footer, so they show even if the
-// user placed them Hidden. NOTE: bar∪menu order, not a separate pref.
-func threadMsgActions(bar, menu []string, translate bool) []string {
-	seen := map[string]bool{"archive": true}
-	var out []string
-	add := func(id string) {
-		if seen[id] {
-			return
-		}
-		seen[id] = true
-		out = append(out, id)
-	}
-	for _, id := range bar {
-		add(id)
-	}
-	for _, id := range menu {
-		add(id)
-	}
-	add("dark")
-	add("refetch")
-	if translate {
-		add("translate")
-	}
-	return out
-}
-
 // accountAliases maps account name -> its configured alias addresses, set once
 // at server construction (setAccountAliases). Lets the pure receivedAlias
 // template func flag "received via <alias>" without per-request plumbing.
@@ -512,7 +483,8 @@ func (s *Server) handleThread(w http.ResponseWriter, r *http.Request) {
 		"RememberTheme":    prefs.RememberMsgTheme,
 		"QABar":            qaBar,
 		"QAMenu":           qaMenu,
-		"QAMsg":            threadMsgActions(msgQABar, msgQAMenu, translateOn),
+		"MsgQABar":         msgQABar,
+		"MsgQAMenu":        msgQAMenu,
 		"Known":            s.knownLabels(),
 	})
 }
