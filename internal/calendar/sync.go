@@ -399,61 +399,46 @@ func pullSnapshot(ctx context.Context, src source) (snapshot, error) {
 	if err != nil {
 		return snapshot{}, err
 	}
-	comp := caldav.CalendarCompRequest{Name: "VCALENDAR", AllProps: true, AllComps: true}
-	delta, syncErr := c.SyncCollection(ctx, collection, &caldav.SyncQuery{SyncToken: src.syncToken, CompRequest: comp})
+	resources, token, syncErr := readCalendarReport(ctx, client, collection, collectionSyncReport(src.syncToken), "")
 	full := src.syncToken == ""
 	if syncErr != nil && !full && ctx.Err() == nil {
-		delta, syncErr = c.SyncCollection(ctx, collection, &caldav.SyncQuery{CompRequest: comp})
+		resources, token, syncErr = readCalendarReport(ctx, client, collection, collectionSyncReport(""), "")
 		full = true
 	}
-	var updates []caldav.CalendarObject
-	snap := snapshot{full: full, writable: info.writable, autoSchedule: src.autoSchedule, addresses: src.schedulingAddresses}
-	if syncErr == nil && delta.SyncToken != "" {
-		snap.token = delta.SyncToken
-		updates = delta.Updated
-		for _, href := range delta.Deleted {
-			path, err := calendarChildPath(collection, href)
-			if err != nil {
-				return snapshot{}, err
-			}
-			snap.deleted = append(snap.deleted, path)
-		}
-	} else {
-		updates, err = c.QueryCalendar(ctx, collection, &caldav.CalendarQuery{
-			CompRequest: comp,
-			CompFilter:  caldav.CompFilter{Name: "VCALENDAR", Comps: []caldav.CompFilter{{Name: "VEVENT"}}},
-		})
+	if syncErr != nil || token == "" {
+		resources, _, err = readCalendarReport(ctx, client, collection, calendarQueryReport, "1")
 		if err != nil {
-			return snapshot{}, fmt.Errorf("could not download calendar changes")
+			return snapshot{}, fmt.Errorf("could not download calendar changes: %w", err)
 		}
-		snap.full = true
+		token, full = "", true
 	}
 
-	for _, update := range updates {
-		href, err := calendarChildPath(collection, update.Path)
-		if err != nil {
-			return snapshot{}, err
-		}
-		if update.Data == nil {
-			loaded, err := c.GetCalendarObject(ctx, update.Path)
-			if err != nil || loaded.Data == nil {
-				return snapshot{}, fmt.Errorf("could not load a changed calendar event")
-			}
-			update = *loaded
-		}
-		if len(update.Data.Events()) == 0 {
-			snap.deleted = append(snap.deleted, href)
+	if err := fillCalendarData(ctx, client, collection, resources); err != nil {
+		return snapshot{}, fmt.Errorf("could not download a changed calendar event: %w", err)
+	}
+	snap := snapshot{full: full, token: token, writable: info.writable, autoSchedule: src.autoSchedule, addresses: src.schedulingAddresses}
+	for _, resource := range resources {
+		if resource.deleted {
+			snap.deleted = append(snap.deleted, resource.href)
 			continue
 		}
-		etag, err := calendarETag(update.ETag)
+		cal, err := parseCalendar([]byte(resource.data))
+		if err != nil {
+			return snapshot{}, errors.New("calendar server returned an invalid event")
+		}
+		if len(cal.Events()) == 0 {
+			snap.deleted = append(snap.deleted, resource.href)
+			continue
+		}
+		etag, err := calendarETag(resource.etag)
 		if err != nil {
 			return snapshot{}, err
 		}
-		data, err := encodeCalendar(update.Data)
+		data, err := encodeCalendar(cal)
 		if err != nil {
 			return snapshot{}, err
 		}
-		snap.items = append(snap.items, syncedItem{href, etag, data, update.Data})
+		snap.items = append(snap.items, syncedItem{resource.href, etag, data, cal})
 	}
 	// A restored source has no trusted scheduling claims. Discover them from
 	// the provider before enabling server-side invitation delivery.
