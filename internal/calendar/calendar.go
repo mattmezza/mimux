@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/mail"
+	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -38,6 +39,8 @@ type Calendar struct {
 	SyncError  string    `json:"sync_error,omitempty"`
 
 	ConnectionAccount string `json:"-"`
+	ConnectionHost    string `json:"-"`
+	ConnectionLogin   string `json:"-"`
 }
 
 type Event struct {
@@ -179,6 +182,12 @@ func (s *Service) Calendars(ctx context.Context) ([]Calendar, error) {
 	}
 	result := make([]Calendar, 0, len(sources))
 	for _, item := range sources {
+		if item.Kind == "caldav" && item.ConnectionAccount == "" {
+			if endpoint, err := url.Parse(item.endpoint); err == nil {
+				item.ConnectionHost = strings.ToLower(endpoint.Host)
+			}
+			item.ConnectionLogin = item.username
+		}
 		result = append(result, item.Calendar)
 	}
 	return result, nil

@@ -28,6 +28,12 @@
 }
 .calendar-source-settings:hover { background: var(--color-zinc-800); color: var(--color-zinc-100); }
 .calendar-sidebar-backdrop, .calendar-shell .calendar-mobile-only { display: none; }
+.calendar-source-group { min-width: 0; margin-block: .375rem .75rem; }
+.calendar-source-group-title, .calendar-source-group-detail {
+  max-width: 100%; padding-inline: .375rem; overflow-wrap: anywhere; font-size: .75rem;
+}
+.calendar-source-group-title { color: var(--color-zinc-400); font-weight: 600; }
+.calendar-source-group-detail { color: var(--color-zinc-500); }
 .calendar-source {
   display: flex;
   align-items: center;

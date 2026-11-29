@@ -145,6 +145,7 @@ type calendarPageView struct {
 	Months                                                                 []calendarMonthView
 	ViewOptions                                                            []calendarViewOption
 	Sources                                                                []calendarSourceView
+	SourceGroups                                                           []calendarSourceGroup
 	SecondaryZones                                                         []calendarZoneChoice
 	Identities                                                             []calendarIdentityView
 	Event                                                                  *calendarDetail
@@ -349,6 +350,9 @@ func (s *Server) renderCalendarWorkspace(w http.ResponseWriter, r *http.Request,
 	}
 	var byID map[int64]calendarSourceView
 	view.Sources, byID = calendarSources(cals, q)
+	if !overlay {
+		view.SourceGroups = calendarSourceGroups(view.Sources, s.accounts())
+	}
 	for _, source := range view.Sources {
 		view.CanCreate = view.CanCreate || source.Writable
 	}

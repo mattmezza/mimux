@@ -4,28 +4,34 @@
   hx-boost="true" hx-push-url="true" hx-target="#calendar-body" hx-swap="outerHTML show:none">
   <aside class="calendar-sources" id="calendar-sources" aria-label="Calendars">
     <div class="calendar-source-list">
-    <div class="calendar-source-heading">
-      <h2 class="font-semibold text-zinc-100">Calendars</h2>
-      <a href="/settings/calendar" hx-boost="false" class="calendar-source-settings" data-settings-link aria-label="Manage calendars" title="Manage calendars">
-        {{template "settings_icon" .}}
-      </a>
-    </div>
-    <form action="/calendar" method="get" hx-sync="#calendar-body:replace" hx-trigger="submit, change" data-calendar-source-form>
-      {{template "calendar_query_fields" (dict "Query" $p.Query "Skip" "source")}}
-      <input type="hidden" name="filter" value="1">
-      {{range $p.Sources}}
-      <label class="calendar-source">
-        <input type="checkbox" id="calendar-source-{{.ID}}" name="source" value="{{.ID}}" {{if .Checked}}checked{{end}}>
-        <span class="calendar-source-dot" data-calendar-color="{{.Color}}" aria-hidden="true"></span>
-        <span class="min-w-0 [overflow-wrap:anywhere]">
-          {{.Name}}
-          {{if not .Writable}}<span class="block text-xs text-zinc-500">Read-only</span>{{end}}
-          {{if .SyncError}}<span class="block text-xs text-amber-300" {{if not .LastSynced.IsZero}}title="Last synced {{absTime .LastSynced}}"{{end}}>Sync unavailable</span>{{end}}
-        </span>
-      </label>
-      {{end}}
-      {{if $p.Sources}}<noscript><button type="submit" class="calendar-control">Apply</button></noscript>{{end}}
-    </form>
+      <div class="calendar-source-heading">
+        <h2 class="font-semibold text-zinc-100">Calendars</h2>
+        <a href="/settings/calendar" hx-boost="false" class="calendar-source-settings" data-settings-link aria-label="Manage calendars" title="Manage calendars">
+          {{template "settings_icon" .}}
+        </a>
+      </div>
+      <form action="/calendar" method="get" hx-sync="#calendar-body:replace" hx-trigger="submit, change" data-calendar-source-form>
+        {{template "calendar_query_fields" (dict "Query" $p.Query "Skip" "source")}}
+        <input type="hidden" name="filter" value="1">
+        {{range $p.SourceGroups}}
+        <fieldset class="calendar-source-group">
+          <legend class="{{if .HideLabel}}sr-only{{else}}calendar-source-group-title{{end}}">{{.Label}}</legend>
+          {{with .Detail}}<p class="calendar-source-group-detail">{{.}}</p>{{end}}
+          {{range .Sources}}
+          <label class="calendar-source">
+            <input type="checkbox" id="calendar-source-{{.ID}}" name="source" value="{{.ID}}" {{if .Checked}}checked{{end}}>
+            <span class="calendar-source-dot" data-calendar-color="{{.Color}}" aria-hidden="true"></span>
+            <span class="min-w-0 [overflow-wrap:anywhere]">
+              {{.Name}}
+              {{if not .Writable}}<span class="block text-xs text-zinc-500">Read-only</span>{{end}}
+              {{if .SyncError}}<span class="block text-xs text-amber-300" {{if not .LastSynced.IsZero}}title="Last synced {{absTime .LastSynced}}"{{end}}>Sync unavailable</span>{{end}}
+            </span>
+          </label>
+          {{end}}
+        </fieldset>
+        {{end}}
+        {{if $p.Sources}}<noscript><button type="submit" class="calendar-control">Apply</button></noscript>{{end}}
+      </form>
     </div>
     {{template "workspace_sync_mobile" (dict "View" .WorkspaceSync)}}
   </aside>
