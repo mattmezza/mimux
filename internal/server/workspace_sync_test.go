@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/mattmezza/mimux/internal/auth"
+	"github.com/mattmezza/mimux/internal/config"
+	"github.com/mattmezza/mimux/internal/store"
 )
 
 func TestWorkspaceSyncStatusAndManualRefresh(t *testing.T) {
@@ -29,7 +31,13 @@ func TestWorkspaceSyncStatusAndManualRefresh(t *testing.T) {
 	}))
 	defer remote.Close()
 	defer finish()
-	s := serverWith(t, nil, nil)
+	s := serverWith(t, nil, func(st *store.Store) {
+		if err := st.UpsertAccount(config.Account{
+			Name: "office", Label: "Office Mail", Email: "office@example.test", Provider: "purelymail",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
 	if err := s.store.CreateUser("sync", "unused"); err != nil {
 		t.Fatal(err)
 	}
@@ -52,6 +60,8 @@ func TestWorkspaceSyncStatusAndManualRefresh(t *testing.T) {
 		(12,'Shared','caldav',?,'/shared/','fixture',unixepoch())`, remote.URL+"/calendar.ics?key=secret-feed-token", remote.URL, remote.URL)
 	seed(`INSERT INTO contact_connections (id,name,url,password) VALUES (13,'Office contacts',?,'secret-contacts-password')`, remote.URL)
 	seed(`INSERT INTO contact_books (name,kind,connection_id,remote_path,last_synced) VALUES ('Coworkers','carddav',13,'/coworkers/',?)`, time.Now().UTC().Format(time.RFC3339))
+	seed(`INSERT INTO contact_connections (id,name,url,username,connection_account) VALUES (14,'Office previous label',?,'office@example.test','office')`, remote.URL)
+	seed(`INSERT INTO contact_books (name,kind,connection_id,remote_path) VALUES ('Team','carddav',14,'/team/')`)
 	handler := s.Handler()
 	request := func(method, path string, csrf bool) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, nil)
@@ -82,6 +92,7 @@ func TestWorkspaceSyncStatusAndManualRefresh(t *testing.T) {
 	}
 	assertBody(request(http.MethodGet, "/calendar", false), `id="workspace-sync-status"`, `id="workspace-sync-mobile"`, "Fixture feed")
 	assertBody(request(http.MethodGet, "/people", false), `id="workspace-sync-status"`, `id="workspace-sync-mobile"`, "People sync", "Office contacts")
+	assertBody(request(http.MethodGet, "/people/sync/account/14", false), "Office Mail", "Team", "Awaiting first sync")
 	assertBody(request(http.MethodGet, "/calendar/sync/status", false), `hx-swap-oob="outerHTML"`, `data-workspace-sync-state="waiting"`, "First sync pending", `data-workspace-sync-state="ok"`)
 	assertBody(request(http.MethodGet, "/calendar/sync/account/11", false), "Work", "Shared", "Last synced", "Sync now")
 	if got := request(http.MethodGet, "/calendar/sync/account/12", false).Code; got != http.StatusNotFound {
