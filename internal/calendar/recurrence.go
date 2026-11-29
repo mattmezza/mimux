@@ -105,8 +105,6 @@ func occurrenceView(series Event, at time.Time, periods map[string]time.Time) Ev
 	if end, ok := periods[occurrence.Occurrence]; ok {
 		occurrence.End = end
 	}
-	occurrence.RecurrenceRule = ""
-	occurrence.CustomRecurrence = false
 	return occurrence
 }
 

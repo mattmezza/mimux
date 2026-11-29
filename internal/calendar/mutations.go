@@ -111,8 +111,13 @@ func (s *Service) SaveEvent(ctx context.Context, event Event, notify bool) (Even
 		}
 		event.Recurring = previous.Recurring
 	}
-	if event.RecurrenceID != "" && (event.RecurrenceRule != "" || event.ClearRecurrence) {
-		return Event{}, fmt.Errorf("%w: edit the whole series to change its recurrence", ErrInvalid)
+	if event.RecurrenceID != "" {
+		master := eventComponent(cal, event.UID, "")
+		if event.ClearRecurrence || event.RecurrenceRule != "" &&
+			(master == nil || event.RecurrenceRule != propValue(master.Props, ical.PropRecurrenceRule)) {
+			return Event{}, fmt.Errorf("%w: edit the whole series to change its recurrence", ErrInvalid)
+		}
+		event.RecurrenceRule = ""
 	}
 	if event.ClearRecurrence && event.RecurrenceRule != "" {
 		return Event{}, fmt.Errorf("%w: choose either a recurrence rule or a single event", ErrInvalid)
