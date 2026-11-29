@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -14,8 +15,74 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/mattmezza/mimux/internal/auth"
+	"github.com/mattmezza/mimux/internal/config"
 	"github.com/mattmezza/mimux/internal/contacts"
+	"github.com/mattmezza/mimux/internal/store"
 )
+
+func TestPeopleSidebarGroupsAddressBooksAndKeepsSearch(t *testing.T) {
+	s := serverWith(t, nil, func(st *store.Store) {
+		for _, account := range []config.Account{
+			{Name: "work", Label: "Work Mail", Provider: "purelymail", Email: "work@example.test"},
+			{Name: "empty-account", Provider: "purelymail", Email: "empty@example.test"},
+		} {
+			if err := st.UpsertAccount(account); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	_, err := s.store.DB.Exec(`INSERT INTO contact_connections (id,name,url,username,password,connection_account) VALUES
+		(10,'Former Work label','https://carddav.example.test/','work@example.test','','work'),
+		(11,'Work shared link','https://shared.example.test/','work@example.test','','work'),
+		(12,'Family provider','https://family.example.test/?key=private-token','api-admin','private-secret','')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.store.DB.Exec(`INSERT INTO contact_books (id,name,kind,connection_id,remote_path,writable,sync_error) VALUES
+		(2,'Former Work label · Coworkers','carddav',10,'/coworkers/',1,''),
+		(3,'Directory','carddav',11,'/directory/',0,'Provider unavailable'),
+		(4,'Family provider · Relatives','carddav',12,'/family/',1,'')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, fragment := range []bool{false, true} {
+		req := httptest.NewRequest(http.MethodGet, "/people?book=3&q=Bo%2BYang", nil)
+		if fragment {
+			req.Header.Set("HX-Request", "true")
+			req.Header.Set("HX-Target", "contacts-workspace")
+			req.Header.Set("X-Mimux-Contacts-Search", "book")
+		}
+		rec := httptest.NewRecorder()
+		s.handleContactsPage(rec, req)
+		if rec.Code != http.StatusOK || (fragment && rec.Header().Get("HX-Push-Url") != "/people?book=3&q=Bo%2BYang") {
+			t.Fatalf("People (fragment %t) returned %d, HX-Push-Url %q", fragment, rec.Code, rec.Header().Get("HX-Push-Url"))
+		}
+		body := rec.Body.String()
+		sidebar := regexp.MustCompile(`(?s)<nav aria-label="Filter by address book".*?</nav>`).FindString(body)
+		for _, want := range []string{
+			`href="/people?q=Bo%2BYang" hx-get="/people"`, "All address books", `>Local</h3>`, "Personal",
+			`>Work Mail</h3>`, "Coworkers", `data-contacts-book="3" data-contacts-pending="Loading address book…" aria-current="page"`,
+			"Directory", "Read-only", "Sync issue", `>Family provider</h3>`, "Relatives",
+			`href="/people?book=4&amp;q=Bo%2BYang" hx-get="/people?book=4"`,
+		} {
+			if !strings.Contains(sidebar, want) {
+				t.Errorf("sidebar missing %q (fragment %t)", want, fragment)
+			}
+		}
+		if strings.Count(sidebar, `>Work Mail</h3>`) != 1 || strings.Count(sidebar, `aria-current="page"`) != 1 {
+			t.Errorf("sidebar should group linked collections together and mark one selection (fragment %t)", fragment)
+		}
+		if !strings.Contains(body, `name="book" value="3"`) || !strings.Contains(body, `id="workspace-sync-mobile"`) {
+			t.Errorf("People should keep the search scope and mobile sync controls (fragment %t)", fragment)
+		}
+		for _, hidden := range []string{"Former Work label", "Work shared link", "empty-account", "Family provider · ", "private-token", "api-admin", "private-secret"} {
+			if strings.Contains(sidebar, hidden) {
+				t.Errorf("sidebar exposed %q (fragment %t)", hidden, fragment)
+			}
+		}
+	}
+}
 
 func TestLegacyContactRoutesRedirectToPeople(t *testing.T) {
 	s := serverWith(t, nil, nil)

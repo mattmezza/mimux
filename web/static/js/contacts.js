@@ -356,7 +356,7 @@
         };
       }
     }
-    state.book = state.target.querySelector("#contacts-book-filter")?.value;
+    state.book = state.target.dataset.book;
     state.query = state.target.querySelector("#contacts-query")?.defaultValue;
     state.page = state.target.dataset.page;
   });
@@ -398,9 +398,8 @@
     if (!state?.validFragment || !workspace || event.detail.target?.id !== "contacts-workspace") return;
 
     const query = workspace.querySelector("#contacts-query");
-    const book = workspace.querySelector("#contacts-book-filter");
     const list = workspace.querySelector("#contacts-results");
-    if (!list.dataset.jumpLetter && state.scroll != null && state.book === book?.value && state.query === query?.value && state.page === workspace.dataset.page) {
+    if (!list.dataset.jumpLetter && state.scroll != null && state.book === workspace.dataset.book && state.query === query?.value && state.page === workspace.dataset.page) {
       list.scrollTop = state.scroll;
     }
     initIndex(workspace);
@@ -409,6 +408,13 @@
       return;
     }
     if (workspace.querySelector("#contacts-dialog")) return;
+    if (state.elt.hasAttribute("data-contacts-book")) {
+      const activeBook = workspace.querySelector(".contacts-book-link[aria-current]");
+      if (inViewport(activeBook)) {
+        activeBook.focus({ preventScroll: true });
+        return;
+      }
+    }
     if (state.searchFocus) {
       const control = document.getElementById(state.searchFocus);
       if (inViewport(control)) {

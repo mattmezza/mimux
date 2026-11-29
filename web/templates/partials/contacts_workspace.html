@@ -1,5 +1,5 @@
 {{define "contacts_workspace"}}
-<div id="contacts-workspace" data-mode="{{.Mode}}" data-page="{{.Page}}" hx-boost="true" hx-target="#contacts-workspace"
+<div id="contacts-workspace" data-mode="{{.Mode}}" data-page="{{.Page}}" data-book="{{.BookID}}" hx-boost="true" hx-target="#contacts-workspace"
   hx-swap="outerHTML" hx-push-url="true" hx-sync="#contacts-workspace:drop"
   class="relative flex flex-1 flex-col min-h-0 min-w-0">
   {{template "contacts_request_status" .}}
@@ -9,23 +9,21 @@
   {{end}}
 
   <div class="flex flex-1 min-h-0 min-w-0">
+    {{template "contacts_book_sidebar" .}}
     <section id="contacts-list" aria-label="Contact list"
-      class="flex w-full flex-col min-h-0 min-w-0 shrink-0 border-zinc-800 md:w-96 md:border-r lg:w-[26rem]">
+      class="flex w-full flex-col min-h-0 min-w-0 shrink-0 border-zinc-800 md:border-r">
       <header class="flex shrink-0 items-center gap-2 border-b border-zinc-800 bg-zinc-900 px-3 py-1">
-        <h1 tabindex="-1" data-contacts-focus class="min-w-0 flex-1 truncate font-semibold text-zinc-100">People</h1>
+        <h1 tabindex="-1" data-contacts-focus class="min-w-0 flex-1 truncate font-semibold text-zinc-100">{{if .SelectedBook.ID}}{{.SelectedBook.Name}}{{else}}People{{end}}</h1>
         <a href="{{.ImportURL}}" class="inline-flex min-h-11 items-center rounded-md px-2 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800">Import</a>
         <a href="{{.NewURL}}" id="contacts-new" data-contacts-pending="Opening editor…"
           class="hidden min-h-9 items-center gap-1.5 px-2.5 rounded-md bg-indigo-500 hover:bg-indigo-400 text-white font-medium md:inline-flex">
           <svg aria-hidden="true" class="size-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>New contact
         </a>
-        <a href="/settings/people" data-settings-link hx-boost="false" aria-label="People settings" title="People settings"
-          class="hidden size-9 shrink-0 place-items-center rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 md:grid">
-          {{template "settings_icon" .}}
-        </a>
       </header>
       <form id="contacts-search" role="search" method="get" action="/people" data-contacts-pending="Searching contacts…"
-        hx-trigger="submit, change from:#contacts-book-filter, contacts:search" hx-disabled-elt="find button[type=submit]"
+        hx-trigger="submit, contacts:search" hx-disabled-elt="find button[type=submit]"
         class="shrink-0 grid gap-2 border-b border-zinc-800 px-3 py-2">
+        <input type="hidden" name="book" value="{{.BookID}}">
         <div class="workspace-search-field flex min-w-0 items-stretch">
           <button type="submit" id="contacts-search-submit" aria-label="Search contacts" title="Search contacts"
             class="grid min-h-11 w-10 shrink-0 place-items-center rounded-l-md text-zinc-500 hover:bg-zinc-700 hover:text-zinc-100 disabled:opacity-60 md:min-h-8 md:w-8">
@@ -34,13 +32,6 @@
           <input type="search" id="contacts-query" name="q" value="{{.Query}}" maxlength="200" aria-label="Search contacts" placeholder="Search contacts" autocomplete="off"
             class="workspace-search-input">
         </div>
-        <label class="min-w-0">
-          <span class="sr-only">Address book</span>
-          <select id="contacts-book-filter" name="book" class="contacts-field workspace-field">
-            <option value="0">All address books</option>
-            {{range .Books}}<option value="{{.ID}}" {{if eq .ID $.BookID}}selected{{end}}>{{.Name}}</option>{{end}}
-          </select>
-        </label>
       </form>
       <div class="contacts-directory">
       <div id="contacts-results" data-jump-letter="{{.JumpLetter}}" class="relative flex min-h-0 min-w-0 flex-col overflow-y-auto overscroll-contain">
@@ -137,6 +128,45 @@
   </a>
   {{end}}
 </div>
+{{end}}
+
+{{define "contacts_book_sidebar"}}
+<aside id="contacts-drawer" aria-labelledby="contacts-books-title" class="contacts-drawer"
+  :data-mobile-open="sidebarOpen" @keydown.escape.window="if (sidebarOpen) { sidebarOpen = false; $refs.sidebarToggle.focus() }">
+  <div class="flex shrink-0 items-center justify-between gap-2 pl-2">
+    <h2 id="contacts-books-title" class="font-semibold text-zinc-100">Address books</h2>
+    <a href="/settings/people" data-settings-link hx-boost="false" aria-label="Manage address books" title="Manage address books"
+      class="grid size-11 shrink-0 place-items-center rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 md:size-9">
+      {{template "settings_icon" .}}
+    </a>
+  </div>
+  <nav aria-label="Filter by address book" class="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-1"
+    hx-include="#contacts-query" hx-headers='{"X-Mimux-Contacts-Search":"book"}'>
+    {{template "contacts_book_link" .AllBooks}}
+    {{range .BookGroups}}
+    <div>
+      <h3 class="px-2 pb-1 text-xs font-semibold text-zinc-500 [overflow-wrap:anywhere]">{{.Name}}</h3>
+      <ul class="space-y-0.5">
+        {{range .Books}}<li>{{template "contacts_book_link" .}}</li>{{end}}
+      </ul>
+    </div>
+    {{end}}
+  </nav>
+  {{template "workspace_sync_mobile" (dict "View" .WorkspaceSync)}}
+</aside>
+{{end}}
+
+{{define "contacts_book_link"}}
+<a href="{{.URL}}" hx-get="{{.RequestURL}}" @click="sidebarOpen = false"
+  data-contacts-book="{{.ID}}" data-contacts-pending="Loading address book…" {{if .Active}}aria-current="page"{{end}}
+  class="contacts-book-link flex min-h-11 items-center gap-2 rounded-md px-2 py-1.5 text-sm md:min-h-8">
+  {{template "workspace_app_icon" "people"}}
+  <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">
+    {{.Name}}
+    {{if and .ID (not .Writable)}}<span class="block text-xs text-zinc-500">Read-only</span>{{end}}
+    {{if .SyncError}}<span class="block text-xs text-amber-300">Sync issue</span>{{end}}
+  </span>
+</a>
 {{end}}
 
 {{define "contacts_request_status"}}

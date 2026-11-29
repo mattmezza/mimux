@@ -9,12 +9,14 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/mattmezza/mimux/internal/auth"
+	"github.com/mattmezza/mimux/internal/config"
 	"github.com/mattmezza/mimux/internal/contacts"
 	"github.com/mattmezza/mimux/internal/store"
 )
@@ -241,13 +243,87 @@ type contactsPageView struct {
 	ImportURL, ClearURL               string
 	BookID, SelectedID                int64
 	SelectedBook                      contacts.Book
-	Books, WritableBooks              []contacts.Book
+	WritableBooks                     []contacts.Book
 	BookNames                         map[int64]string
+	BookGroups                        []contactBookGroup
+	AllBooks                          contactBookLink
+	WorkspaceSync                     workspaceSyncView
 	Sections                          []contactSection
 	Letters                           []contactLetter
 	JumpLetter                        string
 	Backdrop                          *contactDetailsView
 	Page                              int
+}
+
+type contactBookGroup struct {
+	Name  string
+	Books []contactBookLink
+}
+
+type contactBookLink struct {
+	contacts.Book
+	URL, RequestURL string
+	Active          bool
+}
+
+func (l contactLocation) bookLink(book contacts.Book) contactBookLink {
+	return contactBookLink{
+		Book: book, Active: l.book == book.ID,
+		URL:        (contactLocation{book: book.ID, query: l.query}).link(peoplePath),
+		RequestURL: (contactLocation{book: book.ID}).link(peoplePath),
+	}
+}
+
+func contactBookGroups(books []contacts.Book, connections []workspaceSyncAccount, accounts []config.Account, loc contactLocation) []contactBookGroup {
+	byBook := make(map[int64]workspaceSyncAccount, len(books))
+	for _, connection := range connections {
+		for _, book := range connection.Collections {
+			byBook[book.ID] = connection
+		}
+	}
+	groups := []contactBookGroup{{Name: "Local"}}
+	linked := make(map[string]int, len(accounts))
+	for _, account := range accounts {
+		linked[account.Name] = len(groups)
+		groups = append(groups, contactBookGroup{Name: account.DisplayLabel()})
+	}
+	standalone := make(map[int64]int)
+	for _, book := range books {
+		connection := byBook[book.ID]
+		var index int
+		switch {
+		case book.Kind == "local":
+			index = 0
+		case connection.MailAccount != "":
+			var exists bool
+			index, exists = linked[connection.MailAccount]
+			if !exists {
+				index = len(groups)
+				linked[connection.MailAccount] = index
+				groups = append(groups, contactBookGroup{Name: connection.Name})
+			}
+		default:
+			var exists bool
+			index, exists = standalone[connection.ID]
+			if !exists {
+				name := connection.Name
+				if name == "" {
+					name = "CardDAV"
+				}
+				index = len(groups)
+				standalone[connection.ID] = index
+				groups = append(groups, contactBookGroup{Name: name})
+			}
+		}
+		link := loc.bookLink(book)
+		if connection.ConnectionName != "" {
+			if name := strings.TrimPrefix(book.Name, connection.ConnectionName+" · "); name != "" {
+				link.Name = name
+			}
+		}
+		groups[index].Books = append(groups[index].Books, link)
+	}
+	return slices.DeleteFunc(groups, func(group contactBookGroup) bool { return len(group.Books) == 0 })
 }
 
 type contactRow struct {
@@ -341,8 +417,13 @@ func contactPathID(r *http.Request, name string) int64 {
 
 func (s *Server) handleContactsPage(w http.ResponseWriter, r *http.Request) {
 	loc := contactsLocation(r)
-	if isContactsFragment(r) && r.Header.Get("X-Mimux-Contacts-Search") == "replace" {
-		w.Header().Set("HX-Replace-Url", loc.link(peoplePath))
+	if isContactsFragment(r) {
+		switch r.Header.Get("X-Mimux-Contacts-Search") {
+		case "replace":
+			w.Header().Set("HX-Replace-Url", loc.link(peoplePath))
+		case "book":
+			w.Header().Set("HX-Push-Url", loc.link(peoplePath))
+		}
 	}
 	s.renderContactsView(w, r, loc, contactsScreen{})
 }
@@ -394,12 +475,15 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 	}
 	v := contactsPageView{
 		CSRF: auth.EnsureCSRF(w, r, s.secure), Mode: mode, Query: loc.query, Error: screen.message, Notice: screen.notice,
-		BookID: loc.book, Books: books, BookNames: make(map[int64]string, len(books)), Page: loc.page,
+		BookID: loc.book, BookNames: make(map[int64]string, len(books)), Page: loc.page,
 		contactDetailsView: contactDetailsView{ListURL: loc.link(peoplePath), AllowCompose: len(s.accounts()) > 0},
 		NewURL:             loc.link(peoplePath + "/new"), SaveURL: loc.link(peoplePath),
-		ImportURL: loc.link(peoplePath + "/import"),
-		ClearURL:  (contactLocation{book: loc.book, page: 1}).link(peoplePath),
+		ImportURL:     loc.link(peoplePath + "/import"),
+		ClearURL:      (contactLocation{book: loc.book, page: 1}).link(peoplePath),
+		AllBooks:      loc.bookLink(contacts.Book{Name: "All address books"}),
+		WorkspaceSync: s.workspaceSyncStatus(ctx, "people"),
 	}
+	v.BookGroups = contactBookGroups(books, v.WorkspaceSync.Accounts, s.accounts(), loc)
 	if previous.ID > 0 {
 		path := peoplePath + "/" + strconv.FormatInt(previous.ID, 10)
 		v.Backdrop = &contactDetailsView{
@@ -515,7 +599,7 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 	}
 	s.renderRequest(w, r, "people", map[string]any{
 		"CSRF": v.CSRF, "Workspace": "people", "Contacts": v,
-		"WorkspaceSync": s.workspaceSyncStatus(r.Context(), "people"),
+		"WorkspaceSync": v.WorkspaceSync,
 	})
 }
 
