@@ -1786,22 +1786,18 @@ document.addEventListener("click", (e) => {
   const form = document.getElementById("compose-form");
   const from = outer.dataset.layout;
   const layout = button.dataset.composeLayout;
-  const returnToModal = layout === "fullscreen" && from === "modal";
   outer.className = outer.dataset[layout];
   panel.className = panel.dataset[layout];
   outer.dataset.layout = form.elements.layout.value = layout;
-  form.elements.fullscreen_from_modal.value = returnToModal ? "1" : "";
   if (layout === "popup") panel.removeAttribute("aria-modal");
   else panel.setAttribute("aria-modal", "true");
 
   const actions = button.closest("[data-compose-window-actions]");
-  actions.querySelectorAll("[data-compose-from]").forEach((action) => {
-    action.hidden = !action.dataset.composeFrom.split(" ").includes(layout) || (layout === "fullscreen" && !returnToModal);
+  actions.querySelectorAll("[data-compose-layout]").forEach((action) => {
+    action.hidden = action.dataset.composeLayout === layout;
   });
   if (!form.contains(document.activeElement)) {
-    const returnAction = actions.querySelector(`[data-compose-layout="${from}"]:not([hidden])`);
-    const close = actions.querySelector('[aria-label="Close"]');
-    (returnAction || close)?.focus({ preventScroll: true });
+    actions.querySelector(`[data-compose-layout="${from}"]`)?.focus({ preventScroll: true });
   }
 });
 

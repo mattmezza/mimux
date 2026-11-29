@@ -62,26 +62,25 @@ func (s *Server) accountForAddress(addr string) (config.Account, bool) {
 
 // composeView is the compose partial's template data.
 type composeView struct {
-	CSRF                string
-	DraftID             int64
-	ForwardEMLID        int64  // source message attached only when the user saves/sends
-	ForwardEMLName      string // display-only name for the pending attachment
-	Accounts            []config.Account
-	Account             string
-	From                string // selected send-as address (primary or alias)
-	To, Cc, Bcc         string
-	Subject             string
-	Body                string
-	Mode                string // plain|html|markdown compose editor
-	Kind                string // new|reply|reply_all|forward
-	Layout              string // fullscreen|popup|modal window layout
-	FullscreenFromModal bool   // keep the return action after a send-error re-render
-	InReplyTo           string // original Message-ID, for the In-Reply-To header
-	References          string // full References header value to reuse
-	ThreadContext       string // for the embedded ai_reply partial
-	UndoSendDelay       int    // seconds the split-button "Send" waits (undo window)
-	Autosave            bool   // opt-in: client debounce-saves the draft while typing
-	Error               string
+	CSRF           string
+	DraftID        int64
+	ForwardEMLID   int64  // source message attached only when the user saves/sends
+	ForwardEMLName string // display-only name for the pending attachment
+	Accounts       []config.Account
+	Account        string
+	From           string // selected send-as address (primary or alias)
+	To, Cc, Bcc    string
+	Subject        string
+	Body           string
+	Mode           string // plain|html|markdown compose editor
+	Kind           string // new|reply|reply_all|forward
+	Layout         string // fullscreen|popup|modal window layout
+	InReplyTo      string // original Message-ID, for the In-Reply-To header
+	References     string // full References header value to reuse
+	ThreadContext  string // for the embedded ai_reply partial
+	UndoSendDelay  int    // seconds the split-button "Send" waits (undo window)
+	Autosave       bool   // opt-in: client debounce-saves the draft while typing
+	Error          string
 	// Signatures maps lowercased identity address -> its linked signature
 	// variants, embedded so the client inserts the right one per From identity.
 	Signatures map[string]sigVar
@@ -865,7 +864,6 @@ func (s *Server) handleComposeSend(w http.ResponseWriter, r *http.Request) {
 	view.Attachments, _ = s.store.DraftAttachments(draftID)
 	prefs := s.store.GetPrefs()
 	view.Layout = validLayout(r.PostFormValue("layout"), layoutForKind(prefs, view.Kind))
-	view.FullscreenFromModal = view.Layout == "fullscreen" && r.PostFormValue("fullscreen_from_modal") == "1"
 	view.Autosave = prefs.ComposeAutosave
 	if len(s.cfg.Accounts) == 0 {
 		view.Error = "No accounts configured. Add one in Settings → Accounts."
