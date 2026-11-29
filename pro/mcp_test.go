@@ -104,6 +104,31 @@ func TestMCPToolsFollowScopes(t *testing.T) {
 	}
 }
 
+func TestMCPReadsCalendarInvitationWithBothScopes(t *testing.T) {
+	const tool = "get_calendar_message_invitation"
+	for _, scope := range []string{"mail:read", "calendar:read"} {
+		cs, _, _ := mcpSession(t, scope)
+		if toolNames(t, cs)[tool] {
+			t.Fatalf("%s alone exposed %s", scope, tool)
+		}
+	}
+	cs, api, st := mcpSession(t, "calendar:read mail:read")
+	id, _ := seedMeetingMessage(t, st)
+	if err := api.deps.Calendar.SetAutomation(t.Context(), calendar.LocalID, true); err != nil {
+		t.Fatal(err)
+	}
+	const occurrence = "20261202T093000Z"
+	res := callTool(t, cs, tool, map[string]any{"message_id": id, "occurrence": occurrence})
+	if res.IsError {
+		t.Fatalf("%s: %+v", tool, res.Content)
+	}
+	var invitation calendar.MessageInvitation
+	structuredOf(t, res, &invitation)
+	if invitation.MessageID != id || invitation.Event.Occurrence != occurrence || !invitation.Current {
+		t.Fatalf("invitation = %+v", invitation)
+	}
+}
+
 func TestMCPSearchAndRead(t *testing.T) {
 	cs, _, st := mcpSession(t, "mail:read")
 	fid := seedFolder(t, st, "a1", "INBOX", "inbox")

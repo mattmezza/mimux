@@ -21,10 +21,11 @@ import (
 
 const calendarEventPath = "/api/v1/calendar/events"
 const calendarInvitationsPath = "/api/v1/calendar/invitations"
+const calendarMailPath = "/api/v1/messages"
 const peoplePath = "/api/v1/people"
 
 func calendarSubverbs() []string {
-	return []string{"calendars", "list", "pending", "show", "create", "edit", "remove", "invite", "rsvp", "message-rsvp", "copy"}
+	return []string{"calendars", "list", "pending", "show", "show-invitation", "create", "edit", "remove", "invite", "rsvp", "message-rsvp", "copy"}
 }
 
 func peopleSubverbs() []string {
@@ -67,12 +68,12 @@ func cliCalendar(c *cliClient, args []string) error {
 		fs.Int64Var(&calendarID, "calendar", 0, "destination ID (default mailbox calendar)")
 	case "rsvp", "message-rsvp":
 		fs.StringVar(&note, "note", "", "optional message to the organizer for email-delivered replies")
-	case "calendars", "pending", "show", "invite":
+	case "calendars", "pending", "show", "show-invitation", "invite":
 	default:
 		return usageError{"unknown calendar subcommand " + verb}
 	}
 	switch verb {
-	case "show", "invite", "remove", "rsvp", "message-rsvp":
+	case "show", "show-invitation", "invite", "remove", "rsvp", "message-rsvp":
 		fs.StringVar(&occurrence, "occurrence", "", "original occurrence key, omitted for the series")
 	}
 	rest, err := parseFlags(fs, args)
@@ -120,7 +121,7 @@ func cliCalendar(c *cliClient, args []string) error {
 		}
 		path := workspaceCLIPath(calendarEventPath, id) + "/rsvp"
 		if verb == "message-rsvp" {
-			path = workspaceCLIPath("/api/v1/messages", id) + "/calendar-rsvp"
+			path = workspaceCLIPath(calendarMailPath, id) + "/calendar-rsvp"
 		}
 		return cliWorkspaceObject(c, http.MethodPost, path, workspaceRSVP{Response: rest[1], Note: note, Occurrence: occurrence})
 	default:
@@ -135,7 +136,9 @@ func cliCalendar(c *cliClient, args []string) error {
 		}
 		switch verb {
 		case "copy":
-			return cliWorkspaceObject(c, http.MethodPost, workspaceCLIPath("/api/v1/messages", id)+"/calendar-copy", workspaceCopy{CalendarID: calendarID})
+			return cliWorkspaceObject(c, http.MethodPost, workspaceCLIPath(calendarMailPath, id)+"/calendar-copy", workspaceCopy{CalendarID: calendarID})
+		case "show-invitation":
+			return cliWorkspaceObject(c, http.MethodGet, workspaceCLIPath(calendarMailPath, id)+"/calendar-invitation"+query, nil)
 		case "invite":
 			return cliWorkspaceObject(c, http.MethodPost, path+"/invitations"+query, nil)
 		default:

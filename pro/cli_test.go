@@ -78,6 +78,21 @@ func TestCLICalendarRSVPNote(t *testing.T) {
 	}
 }
 
+func TestCLIReadsCalendarInvitationOccurrence(t *testing.T) {
+	const occurrence = "20261202T093000Z"
+	const body = `{"method":"REQUEST","event":{"title":"Planning"}}`
+	code, out, errOut := cliRun(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/messages/42/calendar-invitation" ||
+			r.URL.Query().Get("occurrence") != occurrence {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL)
+		}
+		_, _ = w.Write([]byte(body))
+	}, "", "calendar", "show-invitation", "42", "-occurrence", occurrence, "-json")
+	if code != 0 || strings.TrimSpace(out) != body {
+		t.Fatalf("exit %d (%s), output %q", code, errOut, out)
+	}
+}
+
 // Flags must work after the positional query: the flag package stops at the
 // first non-flag, which would fold `-json` into the search string.
 func TestCLIFlagsAfterPositionals(t *testing.T) {

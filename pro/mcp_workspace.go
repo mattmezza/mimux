@@ -24,6 +24,11 @@ type workspaceEventID struct {
 	Occurrence string `json:"occurrence,omitempty" jsonschema:"original occurrence key from the event list; omit to address the series"`
 }
 
+type workspaceMessageInvitationID struct {
+	MessageID  int64  `json:"message_id" jsonschema:"mail message ID from the pending invitation list or webhook"`
+	Occurrence string `json:"occurrence,omitempty" jsonschema:"original occurrence key; omit to read the invitation as sent"`
+}
+
 type workspaceEditEvent struct {
 	ID    int64               `json:"id"`
 	Event workspaceEventInput `json:"event" jsonschema:"replacement event fields"`
@@ -71,6 +76,9 @@ func (a *api) addWorkspaceTools(s *mcp.Server, token *store.APIToken) {
 		if token.HasScope("mail:read") {
 			workspaceTool(s, "list_pending_calendar_invitations", "List indexed mailbox invitations awaiting a response on opted-in calendars. The message_id can be used with respond_to_calendar_message when its scope is available.", func(ctx context.Context, _ emptyArgs) (workspaceList[workspacePendingInvitation], error) {
 				return a.workspacePendingInvitations(ctx)
+			})
+			workspaceTool(s, "get_calendar_message_invitation", "Read an invitation email or cancellation for an opted-in calendar. Inspect current and event.can_respond before attempting an RSVP.", func(ctx context.Context, in workspaceMessageInvitationID) (calendar.MessageInvitation, error) {
+				return a.workspaceMessageInvitation(ctx, in.MessageID, in.Occurrence)
 			})
 		}
 	}

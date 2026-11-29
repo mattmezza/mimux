@@ -104,6 +104,7 @@ func (a *api) mountWorkspace(r chi.Router) {
 	r.With(requireScope(calendarWrite)).Delete("/calendar/events/{id}", a.handleWorkspaceEventDelete)
 	r.With(requireScope(calendarRSVP)).Post("/calendar/events/{id}/rsvp", a.handleWorkspaceRSVP)
 	r.With(requireScope(calendarWrite), requireScope(calendarInvite)).Post("/calendar/events/{id}/invitations", a.handleWorkspaceInvite)
+	r.With(requireScope(calendarRead), requireScope("mail:read")).Get("/messages/{id}/calendar-invitation", a.handleWorkspaceMessageInvitation)
 	r.With(requireScope(calendarRSVP), requireScope("mail:read")).Post("/messages/{id}/calendar-rsvp", a.handleWorkspaceMessageRSVP)
 	r.With(requireScope(calendarWrite), requireScope("mail:read")).Post("/messages/{id}/calendar-copy", a.handleWorkspaceMessageCopy)
 
@@ -146,6 +147,8 @@ type workspacePendingInvitation struct {
 	MessageID      int64     `json:"message_id"`
 	FolderID       int64     `json:"folder_id"`
 	CalendarID     int64     `json:"calendar_id"`
+	UID            string    `json:"uid"`
+	Sequence       int       `json:"sequence"`
 	Title          string    `json:"title"`
 	Organizer      string    `json:"organizer"`
 	Start          time.Time `json:"start"`
@@ -165,6 +168,7 @@ func (a *api) workspacePendingInvitations(ctx context.Context) (workspaceList[wo
 	for _, item := range items {
 		result.Data = append(result.Data, workspacePendingInvitation{
 			MessageID: item.MessageID, FolderID: item.FolderID, CalendarID: item.CalendarID,
+			UID: item.UID, Sequence: item.Sequence,
 			Title: item.Title, Organizer: item.Organizer, Start: item.Start, End: item.End, AllDay: item.AllDay,
 			Occurrence: item.Occurrence, RecurrenceRule: item.RecurrenceRule, Recurring: item.Recurring,
 		})
@@ -369,6 +373,14 @@ func (a *api) workspaceMessage(ctx context.Context, id int64) (*store.Message, e
 	return msg, err
 }
 
+func (a *api) workspaceMessageInvitation(ctx context.Context, id int64, occurrence string) (calendar.MessageInvitation, error) {
+	msg, err := a.workspaceMessage(ctx, id)
+	if err != nil {
+		return calendar.MessageInvitation{}, err
+	}
+	return a.deps.Calendar.AutomationMessageInvitation(ctx, msg, occurrence)
+}
+
 func (a *api) workspaceRespondToMessage(ctx context.Context, id int64, in workspaceRSVP) (calendar.Event, error) {
 	msg, err := a.workspaceMessage(ctx, id)
 	if err != nil {
@@ -490,6 +502,13 @@ func (a *api) handleWorkspaceRSVP(w http.ResponseWriter, r *http.Request) {
 func (a *api) handleWorkspaceInvite(w http.ResponseWriter, r *http.Request) {
 	if id, ok := pathID(w, r); ok {
 		result, err := a.workspaceInvite(r.Context(), id, r.URL.Query().Get("occurrence"))
+		workspaceReply(w, http.StatusOK, result, err)
+	}
+}
+
+func (a *api) handleWorkspaceMessageInvitation(w http.ResponseWriter, r *http.Request) {
+	if id, ok := pathID(w, r); ok {
+		result, err := a.workspaceMessageInvitation(r.Context(), id, r.URL.Query().Get("occurrence"))
 		workspaceReply(w, http.StatusOK, result, err)
 	}
 }

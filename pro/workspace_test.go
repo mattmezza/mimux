@@ -5,7 +5,10 @@
 package pro
 
 import (
+	"bytes"
+	"encoding/gob"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -123,8 +126,8 @@ func TestWorkspacePendingInvitationsRequireMailAndCalendarAccess(t *testing.T) {
 		t.Helper()
 		folder := seedFolder(t, st, account, "INBOX", "inbox")
 		id := seedMsg(t, st, store.Message{Account: account, FolderID: folder, UID: 1})
-		if _, err := st.DB.ExecContext(ctx, `INSERT INTO calendar_mail (message_id,state,account,uid,organizer,attendee,title,starts,ends)
-			VALUES (?,'pending',?,?,'organizer@example.test','guest@example.test',?,unixepoch()+3600,unixepoch()+7200)`,
+		if _, err := st.DB.ExecContext(ctx, `INSERT INTO calendar_mail (message_id,state,account,uid,organizer,attendee,title,sequence,starts,ends)
+			VALUES (?,'pending',?,?,'organizer@example.test','guest@example.test',?,3,unixepoch()+3600,unixepoch()+7200)`,
 			id, account, account+"@example.test", title); err != nil {
 			t.Fatal(err)
 		}
@@ -144,7 +147,8 @@ func TestWorkspacePendingInvitationsRequireMailAndCalendarAccess(t *testing.T) {
 		return out.Data
 	}
 	items := list()
-	if len(items) != 1 || items[0].MessageID != visible || items[0].FolderID != folder || items[0].CalendarID != calendar.LocalID || items[0].Title != "Visible invitation" {
+	if len(items) != 1 || items[0].MessageID != visible || items[0].FolderID != folder || items[0].CalendarID != calendar.LocalID ||
+		items[0].Title != "Visible invitation" || items[0].UID != "local@example.test" || items[0].Sequence != 3 {
 		t.Fatalf("pending invitations = %+v", items)
 	}
 	if err := cal.SetAutomation(ctx, calendar.LocalID, false); err != nil {
@@ -152,6 +156,75 @@ func TestWorkspacePendingInvitationsRequireMailAndCalendarAccess(t *testing.T) {
 	}
 	if items := list(); len(items) != 0 {
 		t.Fatalf("pending invitations after opt-out = %+v", items)
+	}
+}
+
+// seedMeetingMessage uses the Calendar field of the persisted parsed mail
+// body. Gob fills the other cached fields with their zero values.
+func seedMeetingMessage(t *testing.T, st *store.Store) (messageID, folderID int64) {
+	t.Helper()
+	const account = "a1"
+	if err := st.UpsertAccount(config.Account{Name: account, Email: "me@example.test", IMAPHost: "imap.example.test", SMTPHost: "smtp.example.test"}); err != nil {
+		t.Fatal(err)
+	}
+	folderID = seedFolder(t, st, account, "INBOX", "inbox")
+	messageID = seedMsg(t, st, store.Message{
+		Account: account, FolderID: folderID, UID: 1,
+		FromAddress: "organizer@example.test", ToAddresses: "me@example.test",
+	})
+	const invitation = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//mimux test//EN\r\nMETHOD:REQUEST\r\n" +
+		"BEGIN:VEVENT\r\nUID:meeting@example.test\r\nDTSTAMP:20261126T123000Z\r\nSEQUENCE:3\r\nDTSTART:20261201T093000Z\r\n" +
+		"DTEND:20261201T103000Z\r\nRRULE:FREQ=DAILY;COUNT=2\r\nSUMMARY:Planning\r\nLOCATION:https://example.test/meeting\r\n" +
+		"ORGANIZER:mailto:organizer@example.test\r\nATTENDEE;RSVP=TRUE:mailto:me@example.test\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+	var body bytes.Buffer
+	if err := gob.NewEncoder(&body).Encode(struct{ Calendar []byte }{[]byte(invitation)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveMessageBody(messageID, body.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	return messageID, folderID
+}
+
+func TestWorkspaceAPIReadsInvitationMessageOnlyWithBothScopesAndOptIn(t *testing.T) {
+	st := openStore(t)
+	ctx := t.Context()
+	id, folder := seedMeetingMessage(t, st)
+	cfg := &config.Config{}
+	manager := mail.NewManager(cfg, st)
+	cal := calendar.New(st, manager)
+	handler := routes(ext.Deps{Mail: manager, Store: st, Cfg: cfg, Calendar: cal}).Handler
+	client := func(scopes string) *testAPI {
+		return &testAPI{h: handler, st: st, secret: mintToken(t, st, &store.APIToken{Label: scopes, Scopes: scopes})}
+	}
+	const occurrence = "20261202T093000Z"
+	path := fmt.Sprintf("/v1/messages/%d/calendar-invitation?occurrence=%s", id, occurrence)
+	for scopes, missing := range map[string]string{calendarRead: "mail:read", "mail:read": calendarRead} {
+		resp := client(scopes).req(t, http.MethodGet, path, nil)
+		if resp.Code != http.StatusForbidden || !strings.Contains(resp.Body.String(), missing) {
+			t.Fatalf("scopes %q: %d %s", scopes, resp.Code, resp.Body.String())
+		}
+	}
+	reader := client("calendar:read mail:read")
+	resp := reader.req(t, http.MethodGet, path, nil)
+	if resp.Code != http.StatusNotFound || strings.Contains(resp.Body.String(), "Planning") {
+		t.Fatalf("opted-out calendar returned %d %s", resp.Code, resp.Body.String())
+	}
+	if err := cal.SetAutomation(ctx, calendar.LocalID, true); err != nil {
+		t.Fatal(err)
+	}
+	resp = reader.req(t, http.MethodGet, path, nil)
+	if resp.Code != http.StatusOK {
+		t.Fatalf("invitation returned %d %s", resp.Code, resp.Body.String())
+	}
+	var out calendar.MessageInvitation
+	decodeBody(t, resp, &out)
+	event := out.Event
+	if out.MessageID != id || out.FolderID != folder || out.Method != "REQUEST" || out.Sequence != 3 || !out.Current ||
+		event.CalendarID != calendar.LocalID || event.ID != 0 || event.UID != "meeting@example.test" ||
+		event.Occurrence != occurrence || event.Start.Format(time.RFC3339) != "2026-12-02T09:30:00Z" ||
+		event.Location != "https://example.test/meeting" || !event.CanRespond || event.Response != "needs-action" {
+		t.Fatalf("unexpected invitation response: %+v", out)
 	}
 }
 
