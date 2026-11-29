@@ -218,7 +218,7 @@
   }
 
   root.addEventListener("pointerdown", (event) => {
-    if (!event.isPrimary || event.button !== 0 || drag || event.target.closest("[data-calendar-location-link]") || root.querySelector("dialog[open], [data-calendar-grid-pending]")) return;
+    if (!event.isPrimary || event.button !== 0 || drag || event.target.closest("[data-calendar-location-link], [data-calendar-event-actions]") || root.querySelector("dialog[open], [data-calendar-grid-pending]")) return;
     const slot = event.target.closest(slotSelector);
     if (!slot) return;
     const card = event.target.closest("[data-calendar-grid-edit]");

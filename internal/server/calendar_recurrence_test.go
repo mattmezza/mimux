@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package server
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/mattmezza/mimux/internal/calendar"
+)
+
+func TestCalendarRepeatFormPreservesImportedRules(t *testing.T) {
+	loc, err := time.LoadLocation("Europe/Zurich")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 11, 30, 10, 0, 0, 0, loc)
+	for _, test := range []struct{ rule, frequency string }{
+		{"FREQ=WEEKLY;BYDAY=FR,MO;UNTIL=20261204T120000Z", "weekly"},
+		{"FREQ=MONTHLY;INTERVAL=2;BYDAY=-1FR;COUNT=3", "monthly"},
+		{"FREQ=MONTHLY;BYDAY=FR;BYSETPOS=-1", "custom"},
+		{"FREQ=YEARLY;BYMONTH=11;BYMONTHDAY=30", "custom"},
+		{"", "custom"},
+	} {
+		form := calendarRepeatFor(calendar.Event{Start: start, Recurring: true, RecurrenceRule: test.rule}, loc)
+		if form.Frequency != test.frequency {
+			t.Errorf("%q loaded as %q, want %q", test.rule, form.Frequency, test.frequency)
+		}
+		if got, err := calendarRepeatRule(form, form, test.rule, start, loc, false); err != nil || got != test.rule {
+			t.Errorf("unchanged %q saved as %q, error %v", test.rule, got, err)
+		}
+	}
+	original := calendarRepeatForm{}
+	for _, test := range []struct {
+		form calendarRepeatForm
+		want string
+	}{
+		{calendarRepeatForm{Frequency: "daily", Interval: "1", EndMode: "date", Until: "2026-12-03"}, "FREQ=DAILY;UNTIL=20261203T225959Z"},
+		{calendarRepeatForm{Frequency: "weekly", Interval: "2", Weekdays: []string{"FR", "MO"}, EndMode: "count", Count: "4"}, "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR;COUNT=4"},
+		{calendarRepeatForm{Frequency: "monthly", Interval: "1", MonthMode: "date", MonthDate: "30", EndMode: "never"}, "FREQ=MONTHLY;BYMONTHDAY=30"},
+		{calendarRepeatForm{Frequency: "monthly", Interval: "1", MonthMode: "weekday", Ordinal: "2", MonthWeekday: "TU", EndMode: "never"}, "FREQ=MONTHLY;BYDAY=2TU"},
+		{calendarRepeatForm{Frequency: "yearly", Interval: "2", EndMode: "never"}, "FREQ=YEARLY;INTERVAL=2"},
+	} {
+		if got, err := calendarRepeatRule(test.form, original, "", start, loc, false); err != nil || got != test.want {
+			t.Errorf("repeat form %+v saved as %q, want %q, error %v", test.form, got, test.want, err)
+		}
+	}
+}
+
+func TestCalendarRecurringEditorAndActions(t *testing.T) {
+	s := serverWith(t, nil, nil)
+	router := chi.NewRouter()
+	s.mountCalendarRoutes(router)
+	request := func(method, path string, form url.Values, fragment bool, status int, snippets ...string) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if fragment {
+			r.Header.Set("HX-Request", "true")
+			r.Header.Set("HX-Target", "calendar-overlay")
+		}
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		if w.Code != status {
+			t.Fatalf("%s %s returned %d, want %d", method, path, w.Code, status)
+		}
+		for _, snippet := range snippets {
+			if !strings.Contains(w.Body.String(), snippet) {
+				t.Errorf("%s %s missing %q", method, path, snippet)
+			}
+		}
+		return w
+	}
+	const date = "2026-11-30"
+	const occurrence = "20261203T100000Z"
+	form := url.Values{
+		"calendar": {strconv.FormatInt(calendar.LocalID, 10)}, "title": {"Weekly project review"},
+		"start_date": {date}, "end_date": {date}, "start_time": {"10:00"}, "end_time": {"11:00"}, "timezone": {"UTC"},
+		"repeat_frequency": {"weekly"}, "repeat_interval": {"1"}, "repeat_weekday": {"MO", "TH"}, "repeat_end": {"count"}, "repeat_count": {"4"},
+	}
+	created := request(http.MethodPost, "/calendar/events?date="+date, form, false, http.StatusSeeOther)
+	path, err := url.Parse(created.Header().Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := strconv.ParseInt(strings.TrimPrefix(path.Path, "/calendar/events/"), 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const selection = "?date=" + date + "&timezone=UTC&occurrence=" + occurrence
+	actions := request(http.MethodGet, path.Path+"/actions"+selection, nil, true, http.StatusOK,
+		"Event actions", "Event details", "Edit occurrence", "Remove occurrence", "This occurrence", "Entire series")
+	if actions.Header().Get("HX-Push-Url") != "false" {
+		t.Error("opening the context menu pushed a new browser history entry")
+	}
+	request(http.MethodGet, path.Path+"/edit?date="+date+"&occurrence_from="+occurrence, nil, true, http.StatusOK,
+		"Edit series", "Entire series", `name="repeat_frequency"`)
+	opened := request(http.MethodGet, path.Path+"/edit"+selection, nil, true, http.StatusOK, "Edit occurrence",
+		`name="start_date" value="2026-12-03"`, "Entire series")
+	if strings.Contains(opened.Body.String(), `name="repeat_frequency"`) {
+		t.Error("the occurrence editor included series recurrence controls")
+	}
+	event, err := s.calendar.EventOccurrence(t.Context(), id, occurrence)
+	if err != nil {
+		t.Fatal(err)
+	}
+	form.Set("revision", strconv.FormatInt(event.Revision, 10))
+	form.Set("title", "Extended Thursday review")
+	form.Set("start_date", "2026-12-03")
+	form.Set("end_date", "2026-12-03")
+	form.Set("start_time", "10:30")
+	request(http.MethodPost, path.Path+selection, form, false, http.StatusSeeOther)
+	request(http.MethodGet, path.Path+selection, nil, true, http.StatusOK, "Extended Thursday review", "10:30")
+	request(http.MethodGet, path.Path+"?date="+date, nil, true, http.StatusOK, "Weekly project review")
+	request(http.MethodGet, path.Path+"/remove"+selection, nil, true, http.StatusOK, "Remove just this occurrence")
+	event, err = s.calendar.EventOccurrence(t.Context(), id, occurrence)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request(http.MethodPost, path.Path+"/time?date="+date, url.Values{
+		"occurrence": {occurrence}, "revision": {strconv.FormatInt(event.Revision, 10)},
+		"zone": {"UTC"}, "operation": {"move"}, "value": {"15"},
+	}, false, http.StatusSeeOther)
+	request(http.MethodGet, path.Path+selection, nil, true, http.StatusOK, "10:45")
+	event, err = s.calendar.EventOccurrence(t.Context(), id, occurrence)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request(http.MethodPost, path.Path+"/remove"+selection, url.Values{"revision": {strconv.FormatInt(event.Revision, 10)}}, false, http.StatusSeeOther)
+	master, err := s.calendar.Event(t.Context(), id)
+	if err != nil || master.Title != "Weekly project review" || !master.Recurring {
+		t.Fatalf("occurrence actions affected the series: %+v, %v", master, err)
+	}
+}

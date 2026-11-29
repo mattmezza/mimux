@@ -6,6 +6,7 @@
   <input type="hidden" name="csrf_token" value="{{.CSRF}}">
   {{if $e.Editing}}<input type="hidden" name="revision" value="{{$e.Revision}}">{{end}}
   <div class="calendar-dialog-content calendar-editor-fields">
+    {{template "calendar_event_scope" $e.Scope}}
     <label class="calendar-field">Title<input class="workspace-field" required name="title" value="{{$e.Title}}" placeholder="e.g. Team check-in" maxlength="512" data-calendar-autofocus></label>
     <div class="calendar-editor-meta">
       {{template "calendar_picker" $p}}
@@ -23,6 +24,7 @@
         <label class="calendar-field" data-calendar-timed>End time<input class="workspace-field" type="time" name="end_time" value="{{$e.EndTime}}"></label>
       </fieldset>
     </div>
+    {{if not $e.Scope.Single}}{{template "calendar_repeat_fields" (dict "Repeat" $e.Repeat "Error" $p.Error)}}{{end}}
     <details class="calendar-editor-option" data-calendar-timed {{if $p.Error}}open{{end}}>
       <summary><span class="text-zinc-400">Times in <strong data-calendar-editor-zone data-calendar-default-zone="{{$p.TimeZone}}">{{or $e.TimeZone $p.TimeZone}}</strong></span><span class="calendar-text-action">Change</span></summary>
       {{template "calendar_timezone_field" (dict "Name" "timezone" "Value" $e.TimeZone "Label" "Time zone" "Placeholder" $p.TimeZone)}}

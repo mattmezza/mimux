@@ -41,6 +41,8 @@ type calendarQuery struct {
 	Filtered             bool
 	DisplayOverride      bool
 	Occurrence           string
+	OccurrenceFrom       string
+	EventActions         bool
 	Invitations          bool
 	location             *time.Location
 }
@@ -93,9 +95,9 @@ func calendarQueryFor(r *http.Request, display calendarDisplayPreferences) calen
 		date = calendarCivil(time.Now().In(q.displayLocation()))
 	}
 	q.Date = date
-	if occurrence, err := strconv.ParseInt(values.Get("occurrence"), 10, 64); err == nil {
-		q.Occurrence = strconv.FormatInt(occurrence, 10)
-	}
+	q.Occurrence = calendarOccurrence(r)
+	q.OccurrenceFrom = values.Get("occurrence_from")
+	q.EventActions = strings.HasSuffix(r.URL.Path, "/actions")
 	for _, raw := range values["source"] {
 		if id, err := strconv.ParseInt(raw, 10, 64); err == nil && id > 0 && !slices.Contains(q.Sources, id) {
 			q.Sources = append(q.Sources, id)
@@ -448,18 +450,22 @@ func calendarDays(events []calendar.Event, q calendarQuery, visible calendarRang
 		detail := calendarEventLink(q, event)
 		mailInvitation := event.ID == 0 && event.MessageID != 0
 		if mailInvitation {
-			detail = q.path(invitationActivityPath(event.MessageID), "from", "calendar")
+			detail = q.path(invitationActivityPath(event.MessageID), "from", "calendar", "occurrence", event.Occurrence)
 		}
 		card := calendarCard{
 			Event: event, CalendarName: source.Name, Color: source.Color,
 			URL: detail, DetailURL: detail, Time: calendarEventTime(event, loc, false),
-			Selected: event.ID != 0 && event.ID == activeID && (q.Occurrence == "" || q.Occurrence == strconv.FormatInt(event.Start.Unix(), 10)),
+			Selected: event.ID != 0 && event.ID == activeID && (q.Occurrence == "" || q.Occurrence == event.Occurrence),
 			Status:   calendarStatus(event), StatusKey: calendarStatusKey(event), MailActivity: mailInvitation,
+		}
+		card.ActionURL = calendarEventAction(q, event, "/actions")
+		if mailInvitation {
+			card.ActionURL = detail
 		}
 		if event.CanEdit {
 			card.EditURL = calendarEventAction(q, event, "/edit")
 			card.URL = card.EditURL
-			if !event.Recurring && end.After(start) {
+			if (!event.Recurring || event.Occurrence != "") && end.After(start) {
 				card.GridEditURL = calendarEventAction(q, event, "/time")
 				card.GridStart = start.Format(calendarGridWallLayout)
 				card.GridEnd = end.Format(calendarGridWallLayout)

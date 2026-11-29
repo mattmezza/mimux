@@ -28,6 +28,7 @@ func (s *Server) mountCalendarRoutes(r chi.Router) {
 	r.Get("/calendar/events/new", s.handleCalendarNew)
 	r.Post("/calendar/events", s.handleCalendarSave)
 	r.Get("/calendar/events/{id}", s.handleCalendarEvent)
+	r.Get("/calendar/events/{id}/actions", s.handleCalendarActions)
 	r.Post("/calendar/events/{id}", s.handleCalendarSave)
 	r.Post("/calendar/events/{id}/time", s.handleCalendarGridEdit)
 	r.Get("/calendar/events/{id}/edit", s.handleCalendarEdit)
@@ -61,11 +62,8 @@ func calendarEventLink(q calendarQuery, ev calendar.Event) string {
 }
 
 func calendarEventAction(q calendarQuery, ev calendar.Event, action string) string {
-	occurrence := ""
-	if ev.Recurring {
-		occurrence = strconv.FormatInt(ev.Start.Unix(), 10)
-	}
-	return q.path(calendarEventPath(ev.ID)+action, "occurrence", occurrence)
+	q.OccurrenceFrom = ""
+	return q.eventURL(ev.ID, action, ev.Occurrence)
 }
 
 type calendarSourceView struct {
@@ -81,6 +79,7 @@ type calendarCard struct {
 	URL          string
 	DetailURL    string
 	EditURL      string
+	ActionURL    string
 	GridEditURL  string
 	GridStart    string
 	GridEnd      string
@@ -124,20 +123,24 @@ type calendarEditor struct {
 	IdentityLocked                                    bool
 	HasExistingGuests                                 bool
 	ProviderSchedules                                 bool
+	Repeat                                            calendarRepeatForm
+	Scope                                             calendarEventScope
 }
 
 type calendarDetail struct {
 	calendar.Event
-	CalendarName, Time, Status, StatusKey string
-	Origin                                workspaceMailOrigin
-	EditURL, RemoveURL, MailURL           string
-	RespondURL, NotifyURL                 string
-	Guests                                []attendeeView
-	Color                                 int
-	ResponseNote                          string
-	ReplyDelivery                         calendarReplyDelivery
-	ConfirmRemove                         bool
-	ReadOnly                              bool
+	CalendarName, Time, Status, StatusKey  string
+	Origin                                 workspaceMailOrigin
+	DetailURL, EditURL, RemoveURL, MailURL string
+	RespondURL, NotifyURL                  string
+	Guests                                 []attendeeView
+	Color                                  int
+	ResponseNote                           string
+	ReplyDelivery                          calendarReplyDelivery
+	ConfirmRemove                          bool
+	Actions                                bool
+	ReadOnly                               bool
+	Scope                                  calendarEventScope
 }
 
 type calendarPageView struct {
@@ -337,11 +340,6 @@ func (s *Server) renderCalendarWorkspace(w http.ResponseWriter, r *http.Request,
 			mailInvitations, eventErr = s.calendar.MailInvitations(r.Context())
 		}
 		events = calendarWorkspaceInvitations(&view, schedule, mailInvitations, visible)
-	case ev != nil && ev.Recurring && editor == nil:
-		if date, ok := q.occurrenceDate(ev.AllDay); ok {
-			schedule, err := s.calendarEventsForRange(r, calendarRange{Start: date, End: date.AddDate(0, 0, 1)}, q)
-			events, eventErr = schedule.Events, err
-		}
 	}
 	if problem == "" && (calErr != nil || eventErr != nil) {
 		view.Error = "Couldn’t load the calendar. Try refreshing."
@@ -378,30 +376,23 @@ func (s *Server) renderCalendarWorkspace(w http.ResponseWriter, r *http.Request,
 	if ev != nil {
 		activeID = ev.ID
 		detail := *ev
-		if q.Occurrence != "" {
-			for _, event := range events {
-				if event.ID == ev.ID && strconv.FormatInt(event.Start.Unix(), 10) == q.Occurrence {
-					detail = event
-					break
-				}
-			}
-		}
 		if detail.Title == "" {
 			detail.Title = "Untitled event"
 		}
-		path := calendarEventPath(ev.ID)
-		origin := ""
-		if q.Invitations {
-			origin = calendarInvitationSource
+		action := ""
+		if confirmRemove {
+			action = "/remove"
+		} else if q.EventActions {
+			action = "/actions"
 		}
 		view.Event = &calendarDetail{
 			Event: detail, CalendarName: byID[ev.CalendarID].Name, Origin: byID[ev.CalendarID].Origin, ConfirmRemove: confirmRemove,
 			ReadOnly: !byID[ev.CalendarID].Writable, Color: byID[ev.CalendarID].Color,
 			Time: calendarEventTime(detail, q.displayLocation(), true), Status: calendarStatus(detail), StatusKey: calendarStatusKey(detail),
 			ReplyDelivery: calendarReplyState(q, detail),
-			EditURL:       q.path(path+"/edit", "occurrence", q.Occurrence, "from", origin), RemoveURL: q.path(path+"/remove", "occurrence", q.Occurrence, "from", origin),
-			RespondURL: q.path(path+"/respond", "occurrence", q.Occurrence, "from", origin),
-			NotifyURL:  q.path(path+"/notify", "from", origin),
+			DetailURL:     q.eventURL(ev.ID, "", q.Occurrence), EditURL: q.eventURL(ev.ID, "/edit", q.Occurrence),
+			RemoveURL: q.eventURL(ev.ID, "/remove", q.Occurrence), RespondURL: q.eventURL(ev.ID, "/respond", q.Occurrence),
+			NotifyURL: q.eventURL(ev.ID, "/notify", q.Occurrence), Scope: q.eventScope(detail, action), Actions: q.EventActions,
 		}
 		if problem != "" && r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/respond") {
 			view.Event.ResponseNote = r.PostFormValue("note")
@@ -414,7 +405,7 @@ func (s *Server) renderCalendarWorkspace(w http.ResponseWriter, r *http.Request,
 				view.Event.Origin = origins.accounts[ev.MailAccount]
 			}
 			if msg, err := s.store.MessageByID(ev.MessageID); err == nil && msg != nil {
-				view.Event.MailURL = fmt.Sprintf("/?t=%d&src=%d", msg.ID, msg.FolderID)
+				view.Event.MailURL = fmt.Sprintf("/?m=%d&src=%d", msg.ID, msg.FolderID)
 			}
 		}
 	}
@@ -446,18 +437,6 @@ func (s *Server) calendarEventsForRange(r *http.Request, visible calendarRange, 
 	return s.calendar.CalendarSchedule(r.Context(),
 		calendarDateBoundary(visible.Start.AddDate(0, 0, -1), loc),
 		calendarDateBoundary(visible.End.AddDate(0, 0, 1), loc))
-}
-
-func (q calendarQuery) occurrenceDate(allDay bool) (time.Time, bool) {
-	unix, err := strconv.ParseInt(q.Occurrence, 10, 64)
-	if err != nil {
-		return time.Time{}, false
-	}
-	date := time.Unix(unix, 0).UTC()
-	if !allDay {
-		date = date.In(q.displayLocation())
-	}
-	return calendarCivil(date), date.Year() >= 2 && date.Year() <= 9998
 }
 
 func calendarNotice(notice string) string {
@@ -519,6 +498,9 @@ func (s *Server) calendarEventFor(r *http.Request) (calendar.Event, error) {
 	if err != nil || id <= 0 {
 		return calendar.Event{}, calendar.ErrNotFound
 	}
+	if occurrence := calendarOccurrence(r); occurrence != "" {
+		return s.calendar.EventOccurrence(r.Context(), id, occurrence)
+	}
 	return s.calendar.Event(r.Context(), id)
 }
 
@@ -532,9 +514,6 @@ func (s *Server) showCalendarEvent(w http.ResponseWriter, r *http.Request, confi
 	}
 	if !q.Invitations && r.URL.Query().Get("date") == "" {
 		start, _ := eventDisplayTimes(ev, q.displayLocation())
-		if occurrence, ok := q.occurrenceDate(ev.AllDay); ev.Recurring && ok {
-			start = occurrence
-		}
 		q = q.forDate(start)
 	}
 	if confirmRemove && !ev.CanDelete {
@@ -545,6 +524,13 @@ func (s *Server) showCalendarEvent(w http.ResponseWriter, r *http.Request, confi
 }
 
 func (s *Server) handleCalendarEvent(w http.ResponseWriter, r *http.Request) {
+	s.showCalendarEvent(w, r, false)
+}
+
+func (s *Server) handleCalendarActions(w http.ResponseWriter, r *http.Request) {
+	if calendarFragment(r) != "" {
+		w.Header().Set("HX-Push-Url", "false")
+	}
 	s.showCalendarEvent(w, r, false)
 }
 
@@ -586,15 +572,17 @@ func calendarEditorFor(q calendarQuery, ev calendar.Event) calendarEditor {
 	if ev.AllDay {
 		end = end.AddDate(0, 0, -1)
 	}
-	path, cancel := "/calendar/events", q.path("/calendar")
+	action, cancel := q.path("/calendar/events"), q.path("/calendar")
 	detailURL, removeURL := "", ""
+	var scope calendarEventScope
 	if ev.ID != 0 {
-		path = calendarEventPath(ev.ID)
-		detailURL = q.path(path, "occurrence", q.Occurrence)
+		action = q.eventURL(ev.ID, "", q.Occurrence)
+		detailURL = action
 		cancel = detailURL
 		if ev.CanDelete {
-			removeURL = q.path(path+"/remove", "occurrence", q.Occurrence)
+			removeURL = q.eventURL(ev.ID, "/remove", q.Occurrence)
 		}
+		scope = q.eventScope(ev, "/edit")
 	}
 	return calendarEditor{
 		Title: ev.Title, Description: ev.Description, Location: ev.Location,
@@ -602,8 +590,9 @@ func calendarEditorFor(q calendarQuery, ev calendar.Event) calendarEditor {
 		StartDate: start.Format(calendarDateLayout), EndDate: end.Format(calendarDateLayout),
 		StartTime: start.Format("15:04"), EndTime: end.Format("15:04"),
 		Revision: ev.Revision, CalendarID: ev.CalendarID, AllDay: ev.AllDay, Recurring: ev.Recurring, Editing: ev.ID != 0,
-		Action: q.path(path), CancelURL: cancel, DetailURL: detailURL, RemoveURL: removeURL,
+		Action: action, CancelURL: cancel, DetailURL: detailURL, RemoveURL: removeURL,
 		HasExistingGuests: len(ev.Attendees) > 0, ProviderSchedules: ev.ProviderSchedules, IdentityLocked: ev.Organizer != "",
+		Repeat: calendarRepeatFor(ev, zone), Scope: scope,
 	}
 }
 
@@ -619,6 +608,7 @@ func readCalendarEditor(r *http.Request, editor calendarEditor) calendarEditor {
 	editor.StartTime = r.PostFormValue("start_time")
 	editor.EndTime = r.PostFormValue("end_time")
 	editor.AllDay = r.PostFormValue("all_day") == "1"
+	editor.Repeat = readCalendarRepeat(r, editor.Repeat)
 	if !editor.Editing {
 		editor.CalendarID, _ = strconv.ParseInt(r.PostFormValue("calendar"), 10, 64)
 	} else {
@@ -652,6 +642,20 @@ func (s *Server) calendarEditorEvent(q calendarQuery, editor calendarEditor, ev 
 	addresses, err := calendarGuestAddresses(editor.Attendees)
 	if err != nil {
 		return ev, err
+	}
+	if !editor.Scope.Single {
+		raw := ev.RecurrenceRule
+		if editor.AllDay != ev.AllDay && editor.Repeat.Frequency != "custom" {
+			raw = ""
+		}
+		rule, err := calendarRepeatRule(editor.Repeat, calendarRepeatFor(ev, zone), raw, start, zone, editor.AllDay)
+		if err != nil {
+			return ev, err
+		}
+		ev.ClearRecurrence = editor.Repeat.Frequency == "none" && ev.Recurring
+		ev.RecurrenceRule = rule
+	} else {
+		ev.RecurrenceRule = ""
 	}
 	if ev.Organizer == "" && len(addresses) > 0 && editor.Identity != "" {
 		account, ok := s.accountForAddress(editor.Identity)
@@ -801,7 +805,7 @@ func (s *Server) handleCalendarDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	notify := r.PostFormValue("notify") == "1"
-	if err := s.calendar.DeleteEventRevision(r.Context(), ev.ID, ev.Revision, notify); err != nil {
+	if err := s.calendar.DeleteEventOccurrence(r.Context(), ev.ID, ev.Revision, q.Occurrence, notify); err != nil {
 		status, problem := calendarError(err, "Couldn’t remove this event or notify its guests.")
 		s.renderCalendarPage(w, r, q, &ev, nil, ev.CanDelete, status, problem)
 		return
@@ -834,9 +838,12 @@ func (s *Server) handleCalendarNotify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var saved calendar.Event
-	if ev.ScheduleStatus == "failed" {
+	if ev.ScheduleStatus == "failed" && (q.Occurrence == "" || ev.RecurrenceID != "") {
 		saved, err = s.calendar.RetryScheduling(r.Context(), ev.ID, ev.Revision)
 	} else {
+		if q.Occurrence != "" {
+			ev.RecurrenceRule = ""
+		}
 		saved, err = s.calendar.SaveEvent(r.Context(), ev, true)
 	}
 	if err != nil {
@@ -868,7 +875,7 @@ func (s *Server) handleCalendarRespond(w http.ResponseWriter, r *http.Request) {
 		s.renderCalendarPage(w, r, q, &ev, nil, false, http.StatusUnprocessableEntity, "Choose Accept, Maybe, or Decline.")
 		return
 	}
-	saved, err := s.calendar.RespondWithNote(r.Context(), ev.ID, response, r.PostFormValue("note"))
+	saved, err := s.calendar.RespondOccurrenceWithNote(r.Context(), ev.ID, q.Occurrence, response, r.PostFormValue("note"))
 	if err != nil && (saved.ID == 0 || saved.Response != response) {
 		status, problem := calendarError(err, "Couldn’t send this response.")
 		s.renderCalendarPage(w, r, q, &ev, nil, false, status, problem)
@@ -879,7 +886,7 @@ func (s *Server) handleCalendarRespond(w http.ResponseWriter, r *http.Request) {
 		s.renderCalendarPage(w, r, q, &saved, nil, false, http.StatusOK, "")
 		return
 	}
-	http.Redirect(w, r, q.path(calendarEventPath(saved.ID), "occurrence", q.Occurrence, "from", r.URL.Query().Get("from")), http.StatusSeeOther)
+	http.Redirect(w, r, q.eventURL(saved.ID, "", q.Occurrence), http.StatusSeeOther)
 }
 
 func (s *Server) handleCalendarPendingResponse(w http.ResponseWriter, r *http.Request) {
@@ -901,7 +908,7 @@ func (s *Server) handleCalendarPendingResponse(w http.ResponseWriter, r *http.Re
 	}
 	var saved calendar.Event
 	if err == nil {
-		saved, err = s.calendar.RespondToMessageWithNote(r.Context(), msg, response, r.PostFormValue("note"))
+		saved, err = s.calendar.RespondToMessageOccurrence(r.Context(), msg, q.Occurrence, response, r.PostFormValue("note"))
 	}
 	if err != nil {
 		status, problem := calendarError(err, "Couldn’t respond to this invitation.")

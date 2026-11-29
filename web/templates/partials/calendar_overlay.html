@@ -2,13 +2,13 @@
 {{$p := .Calendar}}
 <div id="calendar-overlay" class="calendar-overlay" hx-target="#calendar-overlay" hx-swap="outerHTML show:none">
   {{if or $p.Editor $p.Event $p.OverlayError}}
-  <dialog class="calendar-dialog" open aria-labelledby="calendar-pane-title" data-calendar-dialog>
+  <dialog class="calendar-dialog{{if and $p.Event $p.Event.Actions}} calendar-event-actions-dialog{{end}}" open aria-labelledby="calendar-pane-title" data-calendar-dialog>
     <div class="calendar-dialog-frame">
       <header class="calendar-dialog-header">
         {{if $p.Editor}}
-          <h2 id="calendar-pane-title">{{if $p.Editor.Recurring}}Edit series{{else if $p.Editor.Editing}}Edit event{{else}}New event{{end}}</h2>
+          <h2 id="calendar-pane-title">{{if $p.Editor.Scope.Single}}Edit occurrence{{else if $p.Editor.Recurring}}Edit series{{else if $p.Editor.Editing}}Edit event{{else}}New event{{end}}</h2>
         {{else if $p.Event}}
-          <h2 id="calendar-pane-title">{{if $p.Event.ConfirmRemove}}{{if $p.Event.Recurring}}Remove series{{else}}Remove event{{end}}{{else}}Event details{{end}}</h2>
+          <h2 id="calendar-pane-title">{{if $p.Event.ConfirmRemove}}{{if $p.Event.Scope.Single}}Remove occurrence{{else if $p.Event.Recurring}}Remove series{{else}}Remove event{{end}}{{else if $p.Event.Actions}}Event actions{{else}}Event details{{end}}</h2>
         {{else}}
           <h2 id="calendar-pane-title">Calendar unavailable</h2>
         {{end}}

@@ -11,6 +11,7 @@
   let nextZoneListID = 0;
   let showMobileZones = false;
   let editor;
+  let eventActionsAnchor;
   let historyPosition = history.state?.calendarPosition ?? 0;
   let interruptedHistoryPosition;
 
@@ -53,6 +54,23 @@
       for (const input of field.querySelectorAll("input")) input.disabled = allDay;
     }
     form.querySelector("[data-calendar-end-label]").textContent = allDay ? "Last day" : "End date";
+  }
+
+  function setRepeatFields(form) {
+    const repeat = form.querySelector("[data-calendar-repeat]");
+    if (!repeat) return;
+    const fields = form.elements;
+    const frequency = fields.repeat_frequency;
+    const month = fields.repeat_month_mode.value;
+    const end = fields.repeat_end.value;
+    for (const node of repeat.querySelectorAll("[data-repeat-show], [data-repeat-month], [data-repeat-end]")) {
+      const match = node.dataset.repeatShow?.split(" ").includes(frequency.value)
+        ?? (node.dataset.repeatMonth ? node.dataset.repeatMonth === month : node.dataset.repeatEnd === end);
+      node.hidden = !match;
+    }
+    for (const field of repeat.querySelectorAll("input, select")) field.disabled = Boolean(field.closest("[hidden]"));
+    repeat.querySelector("[data-calendar-repeat-label]").textContent = frequency.value === "none"
+      ? "Repeat" : "Repeat · " + frequency.selectedOptions[0].textContent;
   }
 
   function updateEditorFields(form) {
@@ -163,12 +181,20 @@
     const form = dialog.querySelector("[data-calendar-editor]");
     if (form) {
       setTimedFields(form);
+      setRepeatFields(form);
       updateEditorFields(form);
       editor = { form, baseline: baseline ?? editorValues(form) };
     }
     if (typeof dialog.showModal === "function") {
       if (dialog.open) dialog.close();
       dialog.showModal();
+    }
+    if (desktop.matches && eventActionsAnchor && dialog.matches(".calendar-event-actions-dialog")) {
+      const { width, height } = dialog.getBoundingClientRect();
+      const margin = 8;
+      dialog.style.setProperty("--calendar-actions-x", Math.max(margin, Math.min(eventActionsAnchor.x, innerWidth - width - margin)) + "px");
+      dialog.style.setProperty("--calendar-actions-y", Math.max(margin, Math.min(eventActionsAnchor.y, innerHeight - height - margin)) + "px");
+      dialog.setAttribute("data-calendar-actions-positioned", "");
     }
     dialog.addEventListener("cancel", (event) => {
       event.preventDefault();
@@ -484,6 +510,10 @@
     }
     const link = event.target.closest("[data-calendar-open]");
     if (link) rememberTrigger(link);
+    if (link?.hasAttribute("data-calendar-event-actions") && (event.detail || eventActionsAnchor?.link !== link)) {
+      const rect = link.getBoundingClientRect();
+      eventActionsAnchor = { link, x: rect.left, y: rect.bottom };
+    }
 
     const add = event.target.closest("[data-calendar-add-zone]");
     if (add) addSecondaryZone(add);
@@ -505,6 +535,7 @@
     const form = event.target.closest("form");
     if (event.target.name === "all_day" && form?.matches("[data-calendar-editor]")) setTimedFields(form);
     if (editor?.form === form) {
+      if (event.target.closest("[data-calendar-repeat]")) setRepeatFields(form);
       updateEditorFields(form);
       syncPageLeaveGuard();
     }
@@ -520,6 +551,21 @@
     if (!elt.matches("[data-calendar-open]") || !elt.closest("[data-calendar-dialog]") || !editorIsDirty()) return;
     event.preventDefault();
     confirmDiscard(() => issueRequest(true));
+  });
+
+  function openEventActions(event) {
+    const link = event.target.closest("[data-calendar-action-row]")?.querySelector("[data-calendar-event-actions]");
+    if (event.defaultPrevented || !link || event.target.closest("[data-calendar-location-link]")) return;
+    event.preventDefault();
+    const rect = link.getBoundingClientRect();
+    eventActionsAnchor = event.type === "contextmenu" && (event.clientX || event.clientY)
+      ? { link, x: event.clientX, y: event.clientY } : { link, x: rect.left, y: rect.bottom };
+    link.click();
+  }
+
+  root.addEventListener("contextmenu", openEventActions);
+  root.addEventListener("keydown", (event) => {
+    if (event.key === "ContextMenu" || event.shiftKey && event.key === "F10") openEventActions(event);
   });
 
   function addSecondaryZone(button) {

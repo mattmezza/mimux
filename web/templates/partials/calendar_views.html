@@ -60,7 +60,7 @@
 {{define "calendar_card"}}
 {{$c := .Card}}{{$kind := .Kind}}{{$locationURL := calendarLocationURL $c.Location}}
 <div class="{{if eq $kind "time"}}calendar-time-event{{else if eq $kind "all-day"}}calendar-all-day-event{{else}}calendar-month-event{{end}}"
-  {{if eq $kind "time"}}style="{{$c.Style}}"{{end}} data-calendar-color="{{$c.Color}}"
+  {{if eq $kind "time"}}style="{{$c.Style}}"{{end}} data-calendar-color="{{$c.Color}}" data-calendar-action-row
   {{if $c.StatusKey}}data-calendar-rsvp="{{$c.StatusKey}}"{{end}}
   {{if $c.GridEditURL}}draggable="false" data-calendar-grid-edit="{{$c.GridEditURL}}" data-calendar-revision="{{$c.Revision}}"
     data-calendar-start="{{$c.GridStart}}" data-calendar-end="{{$c.GridEnd}}" {{if $c.AllDay}}data-calendar-all-day{{end}}
@@ -72,6 +72,7 @@
     title="{{$c.Title}} · {{$c.Time}} · {{$c.CalendarName}}{{if $c.Status}} · {{$c.Status}}{{end}}">
     <span class="calendar-card-heading">{{if $c.StatusKey}}{{template "calendar_status_icon" $c.StatusKey}}{{end}}<strong>{{$c.Title}}</strong></span>
   </a>
+  {{template "calendar_card_action" (dict "Card" $c "Kind" "grid")}}
   {{if eq $kind "time"}}
   <span class="calendar-card-time">{{$c.Time}}</span>
   {{if $c.Status}}<span class="calendar-card-status">{{$c.Status}}</span>{{end}}
@@ -91,6 +92,17 @@
     {{if $c.ResizeEnd}}<span class="calendar-resize-grip" data-calendar-resize="end" aria-hidden="true"></span>{{end}}
   {{end}}
 </div>
+{{end}}
+
+{{define "calendar_card_action"}}
+{{$c := .Card}}
+{{if $c.ActionURL}}
+<a class="calendar-card-action{{if eq .Kind "agenda"}} calendar-agenda-action{{end}}" href="{{$c.ActionURL}}"
+  {{if $c.MailActivity}}hx-boost="false" data-mail-invite-calendar-open{{else}}hx-get="{{$c.ActionURL}}" hx-target="#calendar-overlay" data-calendar-open{{end}}
+  data-calendar-event-actions aria-label="Actions for {{$c.Title}}" title="Event actions">
+  {{template "ui_icon" (dict "Name" "ellipsis-horizontal" "Class" "size-4")}}
+</a>
+{{end}}
 {{end}}
 
 {{define "calendar_location"}}
@@ -154,7 +166,7 @@
       <h2 class="calendar-agenda-day" {{if .Today}}data-calendar-agenda-today{{end}}>{{if .Today}}Today · {{end}}<span class="calendar-desktop-only">{{.Label}}</span><span class="calendar-mobile-only">{{.CompactLabel}}</span>{{if $p.Display.WeekNumbers}}<span class="calendar-week-number" title="Week {{.WeekNumber}}" aria-label="Week {{.WeekNumber}}">W{{.WeekNumber}}</span>{{end}}</h2>
       <ul>
         {{range .Agenda}}
-        <li class="calendar-agenda-item" data-calendar-color="{{.Color}}">
+        <li class="calendar-agenda-item" data-calendar-color="{{.Color}}" data-calendar-action-row>
           <details class="calendar-agenda-event">
             <summary>
               <span class="calendar-event-time">{{.Time}}</span>
@@ -181,6 +193,7 @@
             <svg class="size-4" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m9 18 6-6-6-6"/></svg>
             {{end}}
           </a>
+          {{template "calendar_card_action" (dict "Card" . "Kind" "agenda")}}
         </li>
         {{end}}
       </ul>

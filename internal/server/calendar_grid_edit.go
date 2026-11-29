@@ -26,7 +26,7 @@ func (s *Server) handleCalendarGridEdit(w http.ResponseWriter, r *http.Request) 
 	switch {
 	case !ev.CanEdit || ev.Cancelled:
 		err = calendar.ErrReadOnly
-	case ev.Recurring:
+	case ev.Recurring && q.Occurrence == "":
 		err = fmt.Errorf("%w: Open the event editor to change a recurring series", calendar.ErrInvalid)
 	case staleCalendarForm(r, ev):
 		err = calendar.ErrConflict
@@ -55,6 +55,9 @@ func (s *Server) handleCalendarGridEdit(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	ev.Start, ev.End = start, end
+	if q.Occurrence != "" {
+		ev.RecurrenceRule = ""
+	}
 	saved, err := s.calendar.SaveEvent(r.Context(), ev, notify)
 	if err != nil {
 		problem(err)
