@@ -4,6 +4,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"time"
 )
 
@@ -14,30 +15,58 @@ type WorkspaceChange struct {
 	Event, Origin                        string
 	SeriesID                             int64
 	Occurrence                           string
+	Invitation                           *InvitationChange
+}
+
+// InvitationChange captures scheduling facts at the time of the change. The
+// event or message may be updated or removed before a webhook is delivered.
+type InvitationChange struct {
+	Method    string `json:"method"`
+	Sequence  int    `json:"sequence"`
+	MessageID int64  `json:"message_id,omitempty"`
+	Response  string `json:"response,omitempty"`
 }
 
 func RecordWorkspaceChange(ctx context.Context, tx *sql.Tx, event string, sourceID, resourceID int64, origin string) error {
-	return RecordScopedWorkspaceChange(ctx, tx, event, sourceID, resourceID, origin, 0, "")
-}
-
-func RecordScopedWorkspaceChange(ctx context.Context, tx *sql.Tx, event string, sourceID, resourceID int64, origin string, seriesID int64, occurrence string) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO workspace_changes(event, source_id, resource_id, origin, series_id, occurrence) VALUES (?, ?, ?, ?, ?, ?)`,
-		event, sourceID, resourceID, origin, seriesID, occurrence)
+	_, err := tx.ExecContext(ctx, `INSERT INTO workspace_changes(event, source_id, resource_id, origin) VALUES (?, ?, ?, ?)`,
+		event, sourceID, resourceID, origin)
 	return err
 }
 
 func RecordCalendarChange(ctx context.Context, tx *sql.Tx, event string, sourceID, resourceID int64, origin string) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO workspace_changes(event, source_id, resource_id, origin, series_id, occurrence)
+	return recordCalendarChange(ctx, tx, event, sourceID, resourceID, origin, "")
+}
+
+func RecordCalendarInvitationChange(ctx context.Context, tx *sql.Tx, event string, sourceID, resourceID int64, origin string, change InvitationChange) error {
+	data, err := json.Marshal(change)
+	if err != nil {
+		return err
+	}
+	return recordCalendarChange(ctx, tx, event, sourceID, resourceID, origin, string(data))
+}
+
+func recordCalendarChange(ctx context.Context, tx *sql.Tx, event string, sourceID, resourceID int64, origin, invitation string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO workspace_changes(event, source_id, resource_id, origin, series_id, occurrence, invitation)
 		VALUES (?, ?, ?, ?, COALESCE((SELECT master.id FROM calendar_entries e JOIN calendar_entries master
 			ON master.object_id=e.object_id AND master.uid=e.uid AND master.recurrence_id=''
 			WHERE e.id=? AND e.recurrence_id<>''),0),
-			COALESCE((SELECT recurrence_id FROM calendar_entries WHERE id=?),''))`,
-		event, sourceID, resourceID, origin, resourceID, resourceID)
+			COALESCE((SELECT recurrence_id FROM calendar_entries WHERE id=?),''), ?)`,
+		event, sourceID, resourceID, origin, resourceID, resourceID, invitation)
+	return err
+}
+
+func RecordInvitationChange(ctx context.Context, tx *sql.Tx, event string, sourceID, resourceID int64, origin string, seriesID int64, occurrence string, change InvitationChange) error {
+	data, err := json.Marshal(change)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO workspace_changes(event, source_id, resource_id, origin, series_id, occurrence, invitation)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, event, sourceID, resourceID, origin, seriesID, occurrence, string(data))
 	return err
 }
 
 func (s *Store) WorkspaceChangesAfter(ctx context.Context, after int64, limit int) ([]WorkspaceChange, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, event, source_id, resource_id, origin, occurred_at, series_id, occurrence
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, event, source_id, resource_id, origin, occurred_at, series_id, occurrence, invitation
 		FROM workspace_changes WHERE id > ? ORDER BY id LIMIT ?`, after, limit)
 	if err != nil {
 		return nil, err
@@ -46,8 +75,14 @@ func (s *Store) WorkspaceChangesAfter(ctx context.Context, after int64, limit in
 	var changes []WorkspaceChange
 	for rows.Next() {
 		var c WorkspaceChange
-		if err := rows.Scan(&c.ID, &c.Event, &c.SourceID, &c.ResourceID, &c.Origin, &c.OccurredAt, &c.SeriesID, &c.Occurrence); err != nil {
+		var invitation string
+		if err := rows.Scan(&c.ID, &c.Event, &c.SourceID, &c.ResourceID, &c.Origin, &c.OccurredAt, &c.SeriesID, &c.Occurrence, &invitation); err != nil {
 			return nil, err
+		}
+		if invitation != "" {
+			if err := json.Unmarshal([]byte(invitation), &c.Invitation); err != nil {
+				return nil, err
+			}
 		}
 		changes = append(changes, c)
 	}

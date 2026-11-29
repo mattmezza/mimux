@@ -5,6 +5,7 @@
 package pro
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/mattmezza/mimux/internal/calendar"
 	"github.com/mattmezza/mimux/internal/contacts"
+	"github.com/mattmezza/mimux/internal/store"
 )
 
 func TestWorkspaceWebhookGrantAndDelivery(t *testing.T) {
@@ -114,5 +116,53 @@ func TestPeopleWebhookDeliversSubscribedNameOnce(t *testing.T) {
 	}
 	for _, check := range checks {
 		check()
+	}
+}
+
+func TestInvitationWebhookKeepsMessageAndOccurrenceScope(t *testing.T) {
+	const event = "calendar.invitation.cancelled"
+	e, st, manager := testEngine(t)
+	e.calendar = calendar.New(st, manager)
+	ep := seedEndpoint(t, st, "https://example.test/calendar", event)
+	listener, unsubscribe := e.addListener([]string{event})
+	defer unsubscribe()
+	ctx := t.Context()
+	if err := e.calendar.SetAutomation(ctx, calendar.LocalID, true); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := st.DB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	const occurrence = "20261128T090000Z"
+	const messageID = 42
+	change := store.InvitationChange{Method: "CANCEL", Sequence: 3, MessageID: messageID}
+	if err := store.RecordInvitationChange(ctx, tx, event, calendar.LocalID, messageID, "mail", 0, occurrence, change); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.queueWorkspace(ctx); err != nil {
+		t.Fatal(err)
+	}
+	deliveries, err := st.ListWebhookDeliveries(ep.ID, 10)
+	if err != nil || len(deliveries) != 1 || len(listener.ch) != 1 {
+		t.Fatalf("deliveries = %+v, live = %d, %v", deliveries, len(listener.ch), err)
+	}
+	var envelope struct {
+		Event string               `json:"event"`
+		Data  workspaceWebhookData `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(deliveries[0].Payload), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	if envelope.Event != event || envelope.Data.ResourceID != messageID || envelope.Data.Occurrence != occurrence ||
+		envelope.Data.Invitation == nil || *envelope.Data.Invitation != change {
+		t.Fatalf("unexpected payload: %s", deliveries[0].Payload)
+	}
+	if current := <-listener.ch; string(current.Payload) != deliveries[0].Payload {
+		t.Fatalf("live payload differs from queued payload: %s", current.Payload)
 	}
 }

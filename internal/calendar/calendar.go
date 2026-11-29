@@ -77,8 +77,8 @@ type Event struct {
 
 	InvitationAttendee  string    `json:"-"`
 	ClearRecurrence     bool      `json:"-"`
-	ScheduleSentAt      time.Time `json:"-"`
-	ProviderRespondedAt time.Time `json:"-"`
+	ScheduleSentAt      time.Time `json:"schedule_sent_at,omitzero"`
+	ProviderRespondedAt time.Time `json:"provider_responded_at,omitzero"`
 }
 
 type GuestResponse struct {

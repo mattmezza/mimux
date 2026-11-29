@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/emersion/go-ical"
+
+	"github.com/mattmezza/mimux/internal/store"
 )
 
 const guestReplyStamp = "X-MIMUX-REPLY-STAMP"
@@ -59,7 +61,8 @@ func (s *Service) applyGuestReply(ctx context.Context, inv invitation, sender st
 				cal.Children = append(cal.Children, c)
 				links = map[entryKey]entryLink{inv.key: {account: record.account}}
 			}
-			return s.saveGuestReply(ctx, record, cal, links)
+			change := store.InvitationChange{Method: "REPLY", Sequence: sequence(inv.component), Response: response, MessageID: inv.messageID}
+			return s.saveGuestReply(ctx, record, inv.key, cal, links, change)
 		}
 	}
 	return nil
@@ -85,7 +88,7 @@ func applyGuestStatus(c *ical.Component, sender, response string, stamp int64) b
 	return false
 }
 
-func (s *Service) saveGuestReply(ctx context.Context, e entry, cal *ical.Calendar, links map[entryKey]entryLink) error {
+func (s *Service) saveGuestReply(ctx context.Context, e entry, key entryKey, cal *ical.Calendar, links map[entryKey]entryLink, change store.InvitationChange) error {
 	src, err := s.source(ctx, e.calendarID)
 	if err != nil {
 		return err
@@ -105,7 +108,11 @@ func (s *Service) saveGuestReply(ctx context.Context, e entry, cal *ical.Calenda
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := persistObject(ctx, tx, src, e.href, e.etag, raw, cal, links, true, "mail"); err != nil {
+	ids, err := persistObject(ctx, tx, src, e.href, e.etag, raw, cal, links, true, "mail")
+	if err != nil {
+		return err
+	}
+	if err := recordCalendarInvitationChange(ctx, tx, src, "calendar.invitation.reply_received", ids[key], "mail", change); err != nil {
 		return err
 	}
 	return tx.Commit()

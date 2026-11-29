@@ -204,7 +204,11 @@ func (s *Service) SaveEvent(ctx context.Context, event Event, notify bool) (Even
 	}
 	id := ids[key]
 	if notify && native && (len(event.Attendees) > 0 || len(previous.Attendees) > 0) {
-		if err := recordChange(ctx, tx, src, "calendar.invitation.sent", id, "mimux"); err != nil {
+		method := "REQUEST"
+		if len(event.Attendees) == 0 {
+			method = "CANCEL"
+		}
+		if err := recordCalendarInvitationChange(ctx, tx, src, "calendar.invitation.sent", id, "mimux", schedulingChange(method, component)); err != nil {
 			return Event{}, err
 		}
 	}
@@ -317,7 +321,7 @@ func (s *Service) DeleteEventOccurrence(ctx context.Context, id, revision int64,
 		}
 	}
 	if notify && native && len(event.Attendees) > 0 {
-		if err := recordChange(ctx, tx, src, "calendar.invitation.sent", id, "mimux"); err != nil {
+		if err := recordCalendarInvitationChange(ctx, tx, src, "calendar.invitation.sent", id, "mimux", schedulingChange("CANCEL", cancel)); err != nil {
 			return err
 		}
 	}

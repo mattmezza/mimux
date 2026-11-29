@@ -152,23 +152,35 @@ func (s *Service) InvitationOccurrenceCalendar(ctx context.Context, msg *store.M
 			return Calendar{}, err
 		}
 	}
-	if r, err := s.locateInvitation(ctx, inv); err == nil {
-		return s.Calendar(ctx, r.calendarID)
-	} else if !errors.Is(err, ErrNotFound) {
-		return Calendar{}, err
-	}
-	return s.DefaultCalendar(ctx, inv.account)
+	_, dst, err := s.resolveInvitationCalendar(ctx, inv)
+	return dst, err
 }
 
-func (s *Service) invitationDestination(ctx context.Context, key entryKey, account, attendee, organizer string) (Calendar, error) {
-	r, err := s.findInvitation(ctx, key, account, attendee, organizer, false)
+func (s *Service) resolveInvitationCalendar(ctx context.Context, inv invitation) (entry, Calendar, error) {
+	r, err := s.locateInvitation(ctx, inv)
+	if err == nil {
+		dst, err := s.Calendar(ctx, r.calendarID)
+		return r, dst, err
+	}
+	if !errors.Is(err, ErrNotFound) {
+		return entry{}, Calendar{}, err
+	}
+	dst, err := s.DefaultCalendar(ctx, inv.account)
+	return entry{}, dst, err
+}
+
+func (s *Service) invitationDestination(ctx context.Context, item PendingInvitation) (Calendar, error) {
+	r, err := s.findInvitation(ctx, item.key, item.account, item.attendee, item.Organizer, false)
+	if errors.Is(err, ErrNotFound) && item.key.recurrence == "" && item.Recurring {
+		r, err = s.findSeriesMember(ctx, item.key.uid, item.account, item.attendee, item.Organizer)
+	}
 	if err == nil {
 		return s.Calendar(ctx, r.calendarID)
 	}
 	if !errors.Is(err, ErrNotFound) {
 		return Calendar{}, err
 	}
-	return s.DefaultCalendar(ctx, account)
+	return s.DefaultCalendar(ctx, item.account)
 }
 
 func (s *Service) InviteEvent(ctx context.Context, msg *store.Message) (Event, error) {
@@ -644,7 +656,8 @@ func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry
 		if _, err := tx.ExecContext(ctx, `UPDATE calendar_entries SET provider_responded_at=unixepoch() WHERE id=?`, id); err != nil {
 			return Event{}, err
 		}
-		if err := recordChange(ctx, tx, src, "calendar.invitation.responded", id, "mimux"); err != nil {
+		change := store.InvitationChange{Method: "REPLY", Sequence: sequence(component), Response: response}
+		if err := recordCalendarInvitationChange(ctx, tx, src, "calendar.invitation.responded", id, "mimux", change); err != nil {
 			return Event{}, err
 		}
 	} else {

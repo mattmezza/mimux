@@ -143,6 +143,23 @@ func sequence(c *ical.Component) int {
 	return n
 }
 
+func schedulingChange(method string, c *ical.Component) store.InvitationChange {
+	change := store.InvitationChange{Method: method, Sequence: sequence(c)}
+	if method == "REPLY" {
+		if attendee := c.Props.Get(ical.PropAttendee); attendee != nil {
+			change.Response, _ = normalizeResponse(attendee.Params.Get(ical.ParamParticipationStatus))
+		}
+	}
+	return change
+}
+
+func recordCalendarInvitationChange(ctx context.Context, tx *sql.Tx, src source, event string, id int64, origin string, change store.InvitationChange) error {
+	if !src.Automation {
+		return nil
+	}
+	return store.RecordCalendarInvitationChange(ctx, tx, event, src.ID, id, origin, change)
+}
+
 func disableProviderScheduling(c *ical.Component) {
 	for _, name := range []string{ical.PropOrganizer, ical.PropAttendee} {
 		for n := range c.Props[name] {
@@ -281,8 +298,14 @@ func (s *Service) dispatch(ctx context.Context) (bool, error) {
 			if job.method == "REPLY" {
 				eventName = "calendar.invitation.responded"
 			}
-			if dbErr := store.RecordScopedWorkspaceChange(finishCtx, tx,
-				eventName, job.calendarID, job.eventID, "mimux", job.seriesID, job.occurrence); dbErr != nil {
+			change := store.InvitationChange{Method: job.method}
+			if cal, err := parseCalendar([]byte(job.data)); err == nil {
+				if events := cal.Events(); len(events) != 0 {
+					change = schedulingChange(job.method, events[0].Component)
+				}
+			}
+			if dbErr := store.RecordInvitationChange(finishCtx, tx,
+				eventName, job.calendarID, job.eventID, "mimux", job.seriesID, job.occurrence, change); dbErr != nil {
 				return true, dbErr
 			}
 		}

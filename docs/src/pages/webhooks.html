@@ -65,7 +65,9 @@ description: mimux webhooks — signed HMAC-SHA256 deliveries, the seven-step re
   <thead><tr><th>Event</th><th>When it fires</th></tr></thead>
   <tbody>
     <tr><td><code>calendar.event.created</code>, <code>calendar.event.updated</code>, <code>calendar.event.deleted</code></td><td>An event was added, changed, or removed in mimux or detected during a provider refresh.</td></tr>
-    <tr><td><code>calendar.invitation.received</code></td><td>mimux indexes a mailbox invitation that awaits a response on an opted-in calendar.</td></tr>
+    <tr><td><code>calendar.invitation.received</code></td><td>mimux indexes a new or updated mailbox invitation awaiting a response on an opted-in calendar.</td></tr>
+    <tr><td><code>calendar.invitation.cancelled</code></td><td>mimux indexes the organizer’s cancellation of an invitation addressed to you.</td></tr>
+    <tr><td><code>calendar.invitation.reply_received</code></td><td>mimux applies an invitee’s email RSVP to an event you organize. Provider-synced guest status changes arrive as <code>calendar.event.updated</code>.</td></tr>
     <tr><td><code>calendar.invitation.sent</code></td><td>mimux completes sending an invitation, update, or cancellation.</td></tr>
     <tr><td><code>calendar.invitation.responded</code></td><td>mimux sends an RSVP or a provider accepts a native RSVP write.</td></tr>
     <tr><td><code>people.contact.created</code>, <code>people.contact.updated</code>, <code>people.contact.deleted</code></td><td>A contact was added, changed, or removed in mimux or detected during a provider refresh.</td></tr>
@@ -81,8 +83,8 @@ description: mimux webhooks — signed HMAC-SHA256 deliveries, the seven-step re
 
 <p>
   Each event's <code>data</code> contains <code>source_id</code> (calendar or
-  address book), <code>resource_id</code> (event, contact, or message for
-  <code>calendar.invitation.received</code>), and <code>origin</code>
+  address book), <code>resource_id</code> (event, contact, or mail message for
+  <code>calendar.invitation.received</code> and <code>calendar.invitation.cancelled</code>), and <code>origin</code>
   (<code>mimux</code>, <code>mail</code>, or <code>provider</code>). Calendar
   changes for one date also carry its original <code>occurrence</code> key
   and, when known, <code>series_id</code>. Use a
@@ -90,6 +92,16 @@ description: mimux webhooks — signed HMAC-SHA256 deliveries, the seven-step re
   provider sync populates the local mirror without emitting change events.
   Disabling a collection's Pro access also stops pending webhook deliveries
   for that source. See <a href="../automation/#workspace-access">workspace access</a>.
+</p>
+
+<p>
+  Invitation events include <code>data.invitation</code> with the scheduling
+  <code>method</code> (<code>REQUEST</code>, <code>CANCEL</code>, or <code>REPLY</code>),
+  <code>sequence</code>, and, when applicable, <code>message_id</code> and
+  <code>response</code>. A <code>REQUEST</code> can be a new invitation or an
+  update to an existing invitation. Read the message version with
+  <code>GET /v1/messages/{id}/calendar-invitation</code> for an incoming request
+  or cancellation, or read the calendar event to inspect guest responses.
 </p>
 
 <pre><code>mimux mail webhooks listen -events calendar.event.updated,people.contact.created \

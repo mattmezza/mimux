@@ -372,7 +372,8 @@ POST /v1/filters        # mail:modify</code></pre>
   <thead><tr><th>Route</th><th>What it does</th></tr></thead>
   <tbody>
     <tr><td><code>GET /v1/calendars</code></td><td>List accessible calendars and their write permissions.</td></tr>
-    <tr><td><code>GET /v1/calendar/invitations</code></td><td>List indexed mailbox invitations awaiting a response on opted-in calendars. Requires <code>calendar:read</code> and <code>mail:read</code>. Use the returned <code>message_id</code> with the message RSVP operation.</td></tr>
+    <tr><td><code>GET /v1/calendar/invitations</code></td><td>List indexed mailbox invitations awaiting a response on opted-in calendars. Requires <code>calendar:read</code> and <code>mail:read</code>. Use the returned <code>message_id</code> to read the invitation or send an RSVP.</td></tr>
+    <tr><td><code>GET /v1/messages/{id}/calendar-invitation</code></td><td>Read the invitation or cancellation in a message, including its iCalendar method, sequence, event details, and <code>current</code> status. Requires <code>calendar:read</code> and <code>mail:read</code>. For a series, pass <code>occurrence</code> to read one original date.</td></tr>
     <tr><td><code>GET /v1/calendar/events</code></td><td>List events in the requested RFC 3339 <code>from</code> and <code>to</code> range. Set <code>calendar_id</code> to limit results to one calendar.</td></tr>
     <tr><td><code>GET /v1/calendar/events/{id}</code></td><td>Read an event or recurring series by ID.</td></tr>
     <tr><td><code>POST /v1/calendar/events</code>, <code>PUT /v1/calendar/events/{id}</code>, <code>DELETE /v1/calendar/events/{id}</code></td><td>Create, replace, or remove an event. Set <code>notify=true</code> with <code>calendar:invite</code> to send guest invitations, updates, or cancellations.</td></tr>
@@ -396,6 +397,12 @@ POST /v1/filters        # mail:modify</code></pre>
   <code>revision</code> on edits and deletes to catch concurrent changes. A
   confirmed write can return <code>schedule_status: "pending"</code> while
   invitation delivery is queued. See the <a href="../reference/">OpenAPI reference</a>.
+</p>
+
+<p>
+  Match an invitation to its updates using the event <code>uid</code>,
+  organizer, and occurrence. When inspecting an invitation email, check
+  <code>current</code> and <code>event.can_respond</code> before sending an RSVP.
 </p>
 
 <p>

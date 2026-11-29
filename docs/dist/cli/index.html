@@ -588,8 +588,10 @@ mimux mail people edit 12 -file contact.json</code></pre>
   Include <code>recurrence_rule</code> in the JSON to create a series.
   For one date, use the series ID with the <code>occurrence</code> key from
   <code>calendar list</code>. Pass it as <code>-occurrence</code> on
-  <code>show</code>, <code>invite</code>, <code>remove</code>, <code>rsvp</code>,
-  and <code>message-rsvp</code>, or as a JSON field on <code>edit</code>.
+  <code>show</code>, <code>show-invitation</code>, <code>invite</code>,
+  <code>remove</code>, <code>rsvp</code>, and <code>message-rsvp</code>, or as
+  a JSON field on <code>edit</code>. The commands that read or respond to mail
+  invitations use the message ID.
 </p>
 
 <div class="table-wrap">
@@ -597,6 +599,7 @@ mimux mail people edit 12 -file contact.json</code></pre>
   <thead><tr><th>Command</th><th>Purpose</th></tr></thead>
   <tbody>
     <tr><td><code>mimux mail calendar pending</code></td><td>List mailbox invitations awaiting a response on opted-in calendars. Requires <code>calendar:read</code> and <code>mail:read</code>.</td></tr>
+    <tr><td><code>mimux mail calendar show-invitation MESSAGE_ID</code></td><td>Read the event details from an invitation or cancellation email and check whether it is still current. Requires <code>calendar:read</code> and <code>mail:read</code>.</td></tr>
     <tr><td><code>mimux mail calendar invite ID</code></td><td>Send invitations or an update for a saved event with guests and a sending account.</td></tr>
     <tr><td><code>mimux mail calendar rsvp ID tentative</code></td><td>Respond to an event. Responses are <code>accepted</code>, <code>tentative</code>, or <code>declined</code>.</td></tr>
     <tr><td><code>mimux mail calendar message-rsvp MESSAGE_ID accepted</code></td><td>Respond from the mail invitation. Requires <code>mail:read</code> as well as <code>calendar:rsvp</code>.</td></tr>

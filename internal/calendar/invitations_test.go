@@ -25,6 +25,9 @@ func TestRSVPIncludesNoteWithoutChangingCalendarDescription(t *testing.T) {
 	ctx := t.Context()
 	m := &calendarTestMail{data: map[int64]string{5: meetingRequest}}
 	s := newCalendarTest(t, m)
+	if err := s.SetAutomation(ctx, LocalID, true); err != nil {
+		t.Fatal(err)
+	}
 	msg := &store.Message{ID: 5, Account: "work", FromAddress: "host@example.net"}
 	note := "Thanks, I can’t join.\nI’ll review the notes."
 	ev, err := s.RespondToMessageWithNote(ctx, msg, "declined", note)
@@ -38,6 +41,10 @@ func TestRSVPIncludesNoteWithoutChangingCalendarDescription(t *testing.T) {
 	if err != nil || settled.ScheduleStatus != "sent" || settled.ScheduleSentAt.IsZero() {
 		t.Fatalf("saved delivery receipt = %+v, %v", settled, err)
 	}
+	if read, err := s.AutomationMessageInvitation(ctx, msg, ""); err != nil || !read.Current ||
+		read.Event.Response != "declined" || read.Event.ScheduleStatus != "sent" || !read.Event.ScheduleSentAt.Equal(settled.ScheduleSentAt) {
+		t.Fatalf("invitation delivery receipt = %+v, %v", read, err)
+	}
 	if _, err := s.RespondToMessageWithNote(ctx, msg, "declined", note); err != nil {
 		t.Fatal(err)
 	}
@@ -50,6 +57,88 @@ func TestRSVPIncludesNoteWithoutChangingCalendarDescription(t *testing.T) {
 	}
 	if got := field(eventComponent(reply, ev.UID, "").Props, ical.PropComment); got != note {
 		t.Fatalf("reply comment = %q", got)
+	}
+	changes, err := s.store.WorkspaceChangesAfter(ctx, 0, 20)
+	if err != nil || len(changes) != 2 || changes[1].Event != "calendar.invitation.responded" ||
+		changes[1].Invitation == nil || *changes[1].Invitation != (store.InvitationChange{Method: "REPLY", Response: "declined"}) {
+		t.Fatalf("response webhook changes = %+v, %v", changes, err)
+	}
+}
+
+func TestMailboxInvitationUpdatesAndCancellationForAutomation(t *testing.T) {
+	ctx := t.Context()
+	m := &calendarTestMail{data: map[int64]string{}}
+	s := newCalendarTest(t, m)
+	st := s.store
+	if err := s.SetAutomation(ctx, LocalID, true); err != nil {
+		t.Fatal(err)
+	}
+	folder, err := st.UpsertFolder("work", "Inbox", "inbox", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	process := func(uid uint32, data string) *store.Message {
+		t.Helper()
+		if err := st.UpsertMessage(&store.Message{Account: "work", FolderID: folder, UID: uid,
+			FromAddress: "host@example.net", Date: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		msg, err := st.MessageByFolderUID(folder, uid)
+		if err != nil || msg == nil {
+			t.Fatalf("message = %+v, %v", msg, err)
+		}
+		m.data[msg.ID] = data
+		for range 2 {
+			if err := s.processCalendarMail(ctx, msg.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return msg
+	}
+	request := process(1, meetingRequest)
+	edit := strings.NewReplacer("DTSTAMP:20261126T123000Z", "DTSTAMP:20261126T133000Z", "SUMMARY:Planning", "SUMMARY:Revised planning").Replace(meetingRequest)
+	update := process(2, edit)
+	if got, err := s.AutomationMessageInvitation(ctx, request, ""); err != nil || got.Current || got.Event.CanRespond || got.Event.Title != "Planning" {
+		t.Fatalf("old request = %+v, %v", got, err)
+	}
+	if got, err := s.AutomationMessageInvitation(ctx, update, ""); err != nil || !got.Current || !got.Event.CanRespond || got.Event.Title != "Revised planning" {
+		t.Fatalf("same-sequence update = %+v, %v", got, err)
+	}
+	cancel := strings.NewReplacer("METHOD:REQUEST", "METHOD:CANCEL", "SEQUENCE:0", "SEQUENCE:1",
+		"SUMMARY:Planning\n", "", "DTSTART:20261127T123000Z\n", "", "DTEND:20261127T130000Z\n", "",
+		"ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:alias@example.com\n", "").Replace(meetingRequest)
+	cancellation := process(3, cancel)
+	process(4, strings.Replace(cancel, "UID:original-1", "UID:unrelated", 1))
+	process(5, cancel)
+	if got, err := s.AutomationMessageInvitation(ctx, cancellation, ""); err != nil || !got.Current || got.Event.CanRespond ||
+		!got.Event.Cancelled || got.Method != "CANCEL" || got.Event.Title != "Revised planning" || got.Event.Start.IsZero() {
+		t.Fatalf("cancellation = %+v, %v", got, err)
+	}
+	if got, err := s.AutomationMessageInvitation(ctx, update, ""); err != nil || got.Current || got.Event.CanRespond {
+		t.Fatalf("cancelled request = %+v, %v", got, err)
+	}
+	if items, err := s.MailInvitations(ctx); err != nil || len(items) != 0 {
+		t.Fatalf("pending invitations after cancellation = %+v, %v", items, err)
+	}
+	changes, err := st.WorkspaceChangesAfter(ctx, 0, 20)
+	if err != nil || len(changes) != 3 {
+		t.Fatalf("invitation changes = %+v, %v", changes, err)
+	}
+	for i, expected := range []struct {
+		id      int64
+		event   string
+		method  string
+		version int
+	}{
+		{request.ID, "calendar.invitation.received", "REQUEST", 0},
+		{update.ID, "calendar.invitation.received", "REQUEST", 0},
+		{cancellation.ID, "calendar.invitation.cancelled", "CANCEL", 1},
+	} {
+		change := changes[i]
+		if change.Event != expected.event || change.Origin != "mail" || change.ResourceID != expected.id ||
+			change.Invitation == nil || *change.Invitation != (store.InvitationChange{Method: expected.method, Sequence: expected.version, MessageID: expected.id}) {
+			t.Errorf("unexpected change %d: %+v, metadata %+v", i, change, change.Invitation)
+		}
 	}
 }
 
@@ -364,6 +453,9 @@ func TestGuestReplyUpdatesOnlyMatchedInvitedAddress(t *testing.T) {
 	ctx := t.Context()
 	m := &calendarTestMail{}
 	s := newCalendarTest(t, m)
+	if err := s.SetAutomation(ctx, LocalID, true); err != nil {
+		t.Fatal(err)
+	}
 	start := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
 	event, err := s.SaveEvent(ctx, Event{Title: "Planning", MailAccount: "work", Attendees: []string{"guest@example.net", "other@example.net"},
 		Start: start, End: start.Add(time.Hour)}, true)
@@ -401,5 +493,10 @@ func TestGuestReplyUpdatesOnlyMatchedInvitedAddress(t *testing.T) {
 	if err != nil || len(saved.GuestResponses) != 2 || saved.GuestResponses[0].Address != guest ||
 		saved.GuestResponses[0].Response != "accepted" || saved.GuestResponses[1].Response != "needs-action" {
 		t.Fatalf("unexpected guest responses: %+v, %v", saved.GuestResponses, err)
+	}
+	changes, err := s.store.WorkspaceChangesAfter(ctx, 0, 20)
+	if err != nil || len(changes) != 3 || changes[2].Event != "calendar.invitation.reply_received" || changes[2].ResourceID != event.ID ||
+		changes[2].Invitation == nil || *changes[2].Invitation != (store.InvitationChange{Method: "REPLY", Sequence: 1, Response: "accepted", MessageID: 50}) {
+		t.Fatalf("guest reply changes = %+v, %v", changes, err)
 	}
 }

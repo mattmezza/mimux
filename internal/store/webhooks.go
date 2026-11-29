@@ -27,6 +27,8 @@ var WebhookEvents = []struct{ ID, Label string }{
 	{"calendar.event.updated", "A calendar event changed"},
 	{"calendar.event.deleted", "A calendar event was removed"},
 	{"calendar.invitation.received", "A calendar invitation needs a response"},
+	{"calendar.invitation.cancelled", "An organizer cancelled an invitation"},
+	{"calendar.invitation.reply_received", "An invitee responded to your invitation"},
 	{"calendar.invitation.sent", "A calendar invitation or cancellation was sent"},
 	{"calendar.invitation.responded", "A calendar invitation response was recorded"},
 	{"people.contact.created", "A contact was created in People"},

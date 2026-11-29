@@ -89,7 +89,7 @@
         "tags": ["Calendar"],
         "operationId": "listPendingCalendarInvitations",
         "summary": "List pending mailbox invitations",
-        "description": "List upcoming indexed mailbox invitations awaiting a response on calendars opted into automation. Use each message_id with the message calendar RSVP endpoint.\n\n**Scopes: `calendar:read` and `mail:read`.**",
+        "description": "List upcoming indexed mailbox invitations awaiting a response on calendars opted into automation. Use each message_id to read the invitation or send an RSVP.\n\n**Scopes: `calendar:read` and `mail:read`.**",
         "x-required-scope": "calendar:read",
         "x-additional-required-scopes": ["mail:read"],
         "responses": {
@@ -174,6 +174,27 @@
         "x-additional-required-scopes": ["calendar:invite"],
         "parameters": [{"$ref": "#/components/parameters/CalendarOccurrence"}],
         "responses": {"200": {"description": "Send invitations for an existing event.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CalendarEvent"}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "402": {"$ref": "#/components/responses/LicenceRequired"}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"$ref": "#/components/responses/NotFound"}, "429": {"$ref": "#/components/responses/RateLimited"}, "409": {"description": "The revision changed or the provider rejected the stale operation.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}
+      }
+    },
+    "/v1/messages/{id}/calendar-invitation": {
+      "parameters": [{"name": "id", "in": "path", "required": true, "description": "Mail message ID.", "schema": {"type": "integer", "format": "int64", "minimum": 1}}],
+      "get": {
+        "tags": ["Calendar"],
+        "operationId": "getMessageInvitation",
+        "summary": "Read a calendar invitation or cancellation email",
+        "description": "Read the event version carried in the message. The matching calendar or the receiving account's default calendar must be opted into automation. Use current and event.can_respond before sending an RSVP.\n\n**Scopes: `calendar:read` and `mail:read`.**",
+        "x-required-scope": "calendar:read",
+        "x-additional-required-scopes": ["mail:read"],
+        "parameters": [{"name": "occurrence", "in": "query", "description": "Original occurrence key. Omit it to read the invitation as sent.", "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "Calendar invitation in the message.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CalendarMessageInvitation"}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "402": {"$ref": "#/components/responses/LicenceRequired"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "429": {"$ref": "#/components/responses/RateLimited"}
+        }
       }
     },
     "/v1/messages/{id}/calendar-rsvp": {
@@ -1546,7 +1567,45 @@
         "tags": ["Webhooks"],
         "operationId": "onCalendarInvitationReceived",
         "summary": "Calendar invitation received",
-        "description": "mimux indexed a mailbox invitation awaiting a response on a calendar opted into automation. This event's resource_id is the mail message ID.",
+        "description": "mimux indexed a new or updated mailbox invitation awaiting a response on an opted-in calendar. This event's resource_id is the mail message ID.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/WorkspaceWebhookEnvelope" } }
+          }
+        },
+        "responses": {
+          "200": { "description": "Accepted. Any 2xx marks the delivery as delivered." },
+          "410": { "description": "Gone. This delivery will receive no further attempts." },
+          "default": { "description": "The delivery is retried on the normal schedule while the collection allows automation." }
+        }
+      }
+    },
+    "calendar.invitation.cancelled": {
+      "post": {
+        "tags": ["Webhooks"],
+        "operationId": "onCalendarInvitationCancelled",
+        "summary": "Calendar invitation cancellation received",
+        "description": "mimux indexed an organizer's cancellation. This event's resource_id is the mail message ID.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/WorkspaceWebhookEnvelope" } }
+          }
+        },
+        "responses": {
+          "200": { "description": "Accepted. Any 2xx marks the delivery as delivered." },
+          "410": { "description": "Gone. This delivery will receive no further attempts." },
+          "default": { "description": "The delivery is retried on the normal schedule while the collection allows automation." }
+        }
+      }
+    },
+    "calendar.invitation.reply_received": {
+      "post": {
+        "tags": ["Webhooks"],
+        "operationId": "onCalendarInvitationReplyReceived",
+        "summary": "Invitee RSVP received",
+        "description": "mimux applied an invitee's email RSVP to an event you organize. The resource_id is the calendar event ID. Provider-synced status changes use calendar.event.updated.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2094,6 +2153,8 @@
           "message_id": { "type": "integer", "format": "int64" },
           "folder_id": { "type": "integer", "format": "int64" },
           "calendar_id": { "type": "integer", "format": "int64", "description": "Current calendar destination for an RSVP." },
+          "uid": { "type": "string", "description": "iCalendar UID of the event or series." },
+          "sequence": { "type": "integer", "description": "Organizer's iCalendar SEQUENCE for this invitation." },
           "title": { "type": "string" },
           "organizer": { "type": "string" },
           "start": { "type": "string", "format": "date-time" },
@@ -2103,7 +2164,7 @@
           "recurrence_rule": { "type": "string" },
           "recurring": { "type": "boolean" }
         },
-        "required": ["message_id", "folder_id", "calendar_id", "title", "organizer", "start", "end", "all_day"]
+        "required": ["message_id", "folder_id", "calendar_id", "uid", "sequence", "title", "organizer", "start", "end", "all_day"]
       },
       "PendingCalendarInvitationList": {
         "type": "object",
@@ -2113,6 +2174,18 @@
           "next_cursor": { "type": "string", "const": "" }
         }
       },
+      "CalendarMessageInvitation": {
+        "type": "object",
+        "required": ["message_id", "folder_id", "method", "sequence", "current", "event"],
+        "properties": {
+          "message_id": {"type": "integer", "format": "int64"},
+          "folder_id": {"type": "integer", "format": "int64"},
+          "method": {"type": "string", "enum": ["REQUEST", "CANCEL"]},
+          "sequence": {"type": "integer", "description": "Organizer's iCalendar SEQUENCE for this message."},
+          "current": {"type": "boolean", "description": "Whether this message still represents the current invitation or cancellation."},
+          "event": {"$ref": "#/components/schemas/CalendarEvent", "description": "Event details from this version of the invitation. An id of 0 means this version has no matching saved event. A cancellation can omit its original start and end times, which appear as the zero timestamp when unavailable."}
+        }
+      },
       "CalendarSource": {
         "type": "object",
         "properties": {"id": {"type": "integer", "format": "int64", "minimum": 1}, "name": {"type": "string"}, "kind": {"type": "string", "enum": ["local", "caldav", "ics"]}, "palette_color": {"type": "integer", "description": "Mimux calendar color selection if set."}, "writable": {"type": "boolean"}, "automation": {"type": "boolean"}, "last_synced": {"type": "string", "format": "date-time"}, "sync_error": {"type": "string"}},
@@ -2120,7 +2193,7 @@
       },
       "CalendarEvent": {
         "type": "object",
-        "properties": {"title": {"type": "string"}, "description": {"type": "string"}, "location": {"type": "string"}, "start": {"type": "string", "format": "date-time"}, "end": {"type": "string", "format": "date-time"}, "time_zone": {"type": "string"}, "all_day": {"type": "boolean"}, "mail_account": {"type": "string"}, "organizer": {"type": "string"}, "attendees": {"type": "array", "items": {"type": "string"}}, "guest_responses": {"type": "array", "items": {"$ref": "#/components/schemas/CalendarGuestResponse"}}, "id": {"type": "integer", "format": "int64", "minimum": 1}, "calendar_id": {"type": "integer", "format": "int64", "minimum": 1}, "revision": {"type": "integer", "format": "int64", "minimum": 0}, "uid": {"type": "string"}, "recurrence_id": {"type": "string"}, "occurrence": {"type": "string", "description": "Original occurrence key, including for moved occurrences."}, "series_id": {"type": "integer", "format": "int64", "minimum": 1}, "custom_recurrence": {"type": "boolean"}, "message_id": {"type": "integer", "format": "int64", "minimum": 1}, "recurrence_rule": {"type": "string"}, "response": {"type": "string"}, "schedule_status": {"type": "string", "enum": ["pending", "sent", "failed", "uncertain"]}, "cancelled": {"type": "boolean"}, "can_edit": {"type": "boolean"}, "can_delete": {"type": "boolean"}, "can_respond": {"type": "boolean"}, "recurring": {"type": "boolean"}, "provider_schedules": {"type": "boolean"}},
+        "properties": {"title": {"type": "string"}, "description": {"type": "string"}, "location": {"type": "string"}, "start": {"type": "string", "format": "date-time"}, "end": {"type": "string", "format": "date-time"}, "time_zone": {"type": "string"}, "all_day": {"type": "boolean"}, "mail_account": {"type": "string"}, "organizer": {"type": "string"}, "attendees": {"type": "array", "items": {"type": "string"}}, "guest_responses": {"type": "array", "items": {"$ref": "#/components/schemas/CalendarGuestResponse"}}, "id": {"type": "integer", "format": "int64", "minimum": 0}, "calendar_id": {"type": "integer", "format": "int64", "minimum": 1}, "revision": {"type": "integer", "format": "int64", "minimum": 0}, "uid": {"type": "string"}, "recurrence_id": {"type": "string"}, "occurrence": {"type": "string", "description": "Original occurrence key, including for moved occurrences."}, "series_id": {"type": "integer", "format": "int64", "minimum": 1}, "custom_recurrence": {"type": "boolean"}, "message_id": {"type": "integer", "format": "int64", "minimum": 1}, "recurrence_rule": {"type": "string"}, "response": {"type": "string"}, "schedule_status": {"type": "string", "enum": ["pending", "sent", "failed", "uncertain"]}, "schedule_sent_at": {"type": "string", "format": "date-time", "description": "When SMTP accepted the scheduling message."}, "provider_responded_at": {"type": "string", "format": "date-time", "description": "When the DAV provider accepted a native RSVP."}, "cancelled": {"type": "boolean"}, "can_edit": {"type": "boolean"}, "can_delete": {"type": "boolean"}, "can_respond": {"type": "boolean"}, "recurring": {"type": "boolean"}, "provider_schedules": {"type": "boolean"}},
         "required": ["id", "calendar_id", "revision", "uid", "title", "start", "end", "all_day", "cancelled", "can_edit", "can_delete", "can_respond", "recurring", "provider_schedules"]
       },
       "CalendarGuestResponse": {
@@ -2785,7 +2858,7 @@
         "enum": [
           "message.received", "message.sent", "message.updated", "message.deleted", "sync.error", "search.completed",
           "calendar.event.created", "calendar.event.updated", "calendar.event.deleted",
-          "calendar.invitation.received", "calendar.invitation.sent", "calendar.invitation.responded",
+          "calendar.invitation.received", "calendar.invitation.cancelled", "calendar.invitation.reply_received", "calendar.invitation.sent", "calendar.invitation.responded",
           "people.contact.created", "people.contact.updated", "people.contact.deleted",
           "contacts.contact.created", "contacts.contact.updated", "contacts.contact.deleted"
         ]
@@ -2841,10 +2914,22 @@
         "required": ["source_id", "resource_id", "origin"],
         "properties": {
           "source_id": { "type": "integer", "format": "int64", "description": "Calendar or address book ID." },
-          "resource_id": { "type": "integer", "format": "int64", "description": "Event or contact ID. For calendar.invitation.received this is the mail message ID." },
+          "resource_id": { "type": "integer", "format": "int64", "description": "Event or contact ID. For calendar.invitation.received and calendar.invitation.cancelled this is the mail message ID." },
           "origin": { "type": "string", "enum": ["mimux", "mail", "provider"], "description": "Where mimux observed the change." },
           "series_id": { "type": "integer", "format": "int64", "description": "ID of the series when the change refers to one occurrence." },
-          "occurrence": { "type": "string", "description": "Original occurrence key when the change refers to one date." }
+          "occurrence": { "type": "string", "description": "Original occurrence key when the change refers to one date." },
+          "invitation": { "$ref": "#/components/schemas/InvitationWebhookChange" }
+        }
+      },
+      "InvitationWebhookChange": {
+        "type": "object",
+        "description": "Scheduling metadata captured when the invitation event occurred.",
+        "required": ["method", "sequence"],
+        "properties": {
+          "method": { "type": "string", "enum": ["REQUEST", "CANCEL", "REPLY"] },
+          "sequence": { "type": "integer", "description": "The event's iCalendar SEQUENCE at the time of the change." },
+          "message_id": { "type": "integer", "format": "int64", "description": "Incoming mail row that triggered the change, when available." },
+          "response": { "type": "string", "enum": ["accepted", "tentative", "declined"] }
         }
       },
       "MessageReceivedData": {
