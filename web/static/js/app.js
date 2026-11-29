@@ -98,12 +98,22 @@ document.addEventListener("submit", () => {
 // Templates live outside the htmx swap target, so this keeps working after
 // every message/thread response replaces the pane's inner HTML.
 document.addEventListener("htmx:beforeRequest", (e) => {
-  const { target, requestConfig, xhr } = e.detail;
+  const { elt, target, requestConfig, xhr } = e.detail;
   if (target?.id !== "reading-pane" || requestConfig?.verb !== "get") return;
   const match = /^\/(messages|t)\/(\d+)(?:\?|$)/.exec(requestConfig.path);
   if (!match) return;
   const row = document.getElementById(`msg-${match[2]}`);
   const thread = match[1] === "t" && (!row || row.querySelector("[data-thread-size]"));
+  if (elt?.hasAttribute("data-message-row") && elt.closest("[data-close-on-mark-read]")) {
+    const open = target.querySelector("#message-detail")?.dataset;
+    const sameView = thread ? open?.threadId === match[2] : !open?.threadId && open?.messageId === match[2];
+    // A desktop double-click starts with a normal click. Keep the open pane
+    // intact so the read action can still identify and close it.
+    if (sameView) {
+      e.preventDefault();
+      return;
+    }
+  }
   const template = document.getElementById(thread ? "reading-skeleton-thread" : "reading-skeleton-single");
   if (template) target.replaceChildren(template.content.cloneNode(true));
   armReadingWait(target, xhr);
@@ -2883,8 +2893,8 @@ function runRowAction(row, action) {
   else if (action === "delete") moveSelected("delete", "Deleted");
 }
 
-// Double-click (desktop) a list row. The single click that precedes it still
-// opens the message. Ignored while text is selected or when the double-click
+// Double-click (desktop) a list row. The preceding click can open a row that
+// isn't already displayed. Ignored while text is selected or when the double-click
 // landed on one of the row's own controls (star button, links, checkbox).
 document.addEventListener("dblclick", (e) => {
   const row = e.target.closest && e.target.closest("#message-list li[data-message-row]");

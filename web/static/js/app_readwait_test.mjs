@@ -8,6 +8,46 @@ const app = await readFile(new URL("./app.js", import.meta.url), "utf8");
 const start = app.indexOf("const READING_WAIT_MS");
 const end = app.indexOf("// The active quick filter", start);
 
+test("the source row cannot reload the open pane before double-click marks it read", () => {
+  const hooks = new Map();
+  const effects = [];
+  let threadRow = true;
+  const context = {
+    document: {
+      addEventListener: (name, callback) => hooks.set(name, callback),
+      getElementById: (id) => {
+        if (id.startsWith("msg-")) return { querySelector: () => threadRow };
+        return { content: { cloneNode: () => id } };
+      },
+    },
+    armReadingWait: () => {},
+  };
+  const listeners = app.slice(app.indexOf("// Replace stale reading-pane content"), app.indexOf("// A reading-pane request can queue"));
+  vm.runInNewContext(listeners, context);
+  const open = (path, dataset, { row = true, enabled = true } = {}) => {
+    hooks.get("htmx:beforeRequest")({
+      detail: {
+        elt: { hasAttribute: () => row, closest: () => enabled },
+        requestConfig: { verb: "get", path },
+        target: {
+          id: "reading-pane",
+          querySelector: () => ({ dataset }),
+          replaceChildren: (skeleton) => effects.push(skeleton),
+        },
+      },
+      preventDefault: () => effects.push("prevented"),
+    });
+    return effects.pop();
+  };
+  assert.equal(open("/t/1?src=u", { threadId: "1", messageId: "2" }), "prevented");
+  assert.equal(open("/t/3?src=u", { threadId: "1", messageId: "2" }), "reading-skeleton-thread");
+  assert.equal(open("/messages/2", { threadId: "1", messageId: "2" }), "reading-skeleton-single");
+  threadRow = false;
+  assert.equal(open("/t/1?src=u", { messageId: "1" }), "prevented");
+  assert.equal(open("/messages/1", { messageId: "1" }, { row: false }), "reading-skeleton-single");
+  assert.equal(open("/t/1?src=u", { messageId: "1" }, { enabled: false }), "reading-skeleton-single");
+});
+
 // The waiting hint is deliberately not a spinner state: it exists because a
 // reading-pane request can sit queued behind a sync sweep, and the skeleton has
 // to stop claiming the message is about to appear.
