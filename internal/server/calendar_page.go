@@ -20,6 +20,7 @@ import (
 func (s *Server) mountCalendarRoutes(r chi.Router) {
 	r.Get("/calendar", s.handleCalendarPage)
 	r.Get(calendarInvitationsPath, s.handleCalendarPage)
+	r.Post(calendarInvitationsPath+"/{kind}/{id}/ignore", s.handleCalendarInvitationIgnore)
 	r.Get("/calendar/timezones", s.handleCalendarTimeZones)
 	r.Post("/calendar/display", s.handleCalendarDisplay)
 	r.Post(calendarLayoutPath, s.handleCalendarLayout)
@@ -189,6 +190,8 @@ func calendarStatus(event calendar.Event) string {
 		return "Declined"
 	case "needs-action":
 		return "Needs response"
+	case "ignored":
+		return "Ignored"
 	case "delegated":
 		return "Delegated"
 	case "saved-copy":
@@ -208,7 +211,7 @@ func calendarStatusKey(event calendar.Event) string {
 		return "cancelled"
 	}
 	switch event.Response {
-	case "accepted", "tentative", "declined", "needs-action", "delegated":
+	case "accepted", "tentative", "declined", "needs-action", "delegated", "ignored":
 		return event.Response
 	}
 	if event.CanRespond || event.InvitationAttendee != "" {
@@ -317,7 +320,7 @@ func (s *Server) renderCalendarWorkspace(w http.ResponseWriter, r *http.Request,
 	}
 	q.applyView(&view, layout, visible)
 	view.ScheduleURL = view.BackURL
-	view.InvitationsURL = q.path(calendarInvitationsPath)
+	view.InvitationsURL = q.invitationPath(calendarInvitationsPath)
 	if q.Invitations {
 		view.BackURL = view.InvitationsURL
 		view.Invitations = &calendarInvitationList{}
@@ -325,29 +328,6 @@ func (s *Server) renderCalendarWorkspace(w http.ResponseWriter, r *http.Request,
 	view.Notice = calendarNotice(r.URL.Query().Get("notice"))
 	cals, calErr := s.calendar.Calendars(r.Context())
 	overlay := calendarFragment(r) == calendarOverlayTemplate
-	var events []calendar.Event
-	var eventErr error
-	switch {
-	case !overlay:
-		var schedule calendar.Schedule
-		var mailInvitations []calendar.PendingInvitation
-		if q.Invitations {
-			schedule, eventErr = s.calendar.CalendarSchedule(r.Context(), time.Time{}, time.Time{})
-		} else {
-			schedule, eventErr = s.calendarEventsForRange(r, visible, q)
-		}
-		if eventErr == nil {
-			mailInvitations, eventErr = s.calendar.MailInvitations(r.Context())
-		}
-		events = calendarWorkspaceInvitations(&view, schedule, mailInvitations, visible)
-	}
-	if problem == "" && (calErr != nil || eventErr != nil) {
-		view.Error = "Couldn’t load the calendar. Try refreshing."
-		if q.Invitations {
-			view.Error = "Couldn’t load invitations. Try refreshing."
-		}
-		status = http.StatusInternalServerError
-	}
 	var byID map[int64]calendarSourceView
 	view.Sources, byID = calendarSources(cals, q)
 	origins := s.workspaceOrigins("calendar")
@@ -357,8 +337,30 @@ func (s *Server) renderCalendarWorkspace(w http.ResponseWriter, r *http.Request,
 		byID[source.ID] = *source
 		view.CanCreate = view.CanCreate || source.Writable
 	}
+	var events []calendar.Event
+	var eventErr error
 	if !overlay {
+		var schedule calendar.Schedule
+		var mailInvitations []calendar.PendingInvitation
+		if q.Invitations {
+			schedule, eventErr = s.calendar.CalendarSchedule(r.Context(), time.Time{}, time.Time{})
+		} else {
+			schedule, eventErr = s.calendarEventsForRange(r, visible, q)
+		}
+		if eventErr == nil {
+			mailInvitations, eventErr = s.calendar.CalendarMailInvitations(r.Context())
+		}
+		ignored, err := s.store.IgnoredCalendarInvitations(r.Context())
+		eventErr = errors.Join(eventErr, err)
+		events = calendarWorkspaceInvitations(&view, schedule, mailInvitations, visible, byID, origins, ignored)
 		view.SourceGroups = calendarSourceGroups(view.Sources, s.accounts(), origins)
+	}
+	if problem == "" && (calErr != nil || eventErr != nil) {
+		view.Error = "Couldn’t load the calendar. Try refreshing."
+		if q.Invitations {
+			view.Error = "Couldn’t load invitations. Try refreshing."
+		}
+		status = http.StatusInternalServerError
 	}
 	if editor != nil {
 		view.Identities = s.calendarIdentities()
@@ -459,6 +461,10 @@ func calendarNotice(notice string) string {
 		return "Event removed. Cancellation requested."
 	case "accepted", "tentative", "declined":
 		return "Response recorded."
+	case "invite-ignored":
+		return "Invitation ignored. No response sent."
+	case "invite-restored":
+		return "Invitation moved back to Needs a response."
 	case "response-pending":
 		return "Sending response…"
 	case "schedule-failed":

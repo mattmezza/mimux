@@ -44,6 +44,7 @@ type calendarQuery struct {
 	OccurrenceFrom       string
 	EventActions         bool
 	Invitations          bool
+	InvitationTab        string
 	location             *time.Location
 }
 
@@ -85,6 +86,7 @@ func calendarQueryFor(r *http.Request, display calendarDisplayPreferences) calen
 	q := calendarQuery{
 		Layout: layout, PreferredLayout: preferred, Filtered: values.Get("filter") == "1",
 		Invitations:          r.URL.Path == calendarInvitationsPath || values.Get("from") == calendarInvitationSource,
+		InvitationTab:        calendarInvitationTabKey(values.Get("tab")),
 		DisplayOverride:      values.Has("timezone") || values.Has("secondary_timezone") || values.Has("density"),
 		SecondaryZonesPinned: display.SecondaryZonesPinned,
 	}

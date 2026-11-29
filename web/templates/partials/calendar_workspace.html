@@ -10,8 +10,9 @@
           {{template "settings_icon" .}}
         </a>
       </div>
-      <form action="/calendar" method="get" hx-sync="#calendar-body:replace" hx-trigger="submit, change" data-calendar-source-form>
+      <form action="{{if $p.Invitations}}/calendar/invitations{{else}}/calendar{{end}}" method="get" hx-sync="#calendar-body:replace" hx-trigger="submit, change" data-calendar-source-form>
         {{template "calendar_query_fields" (dict "Query" $p.Query "Skip" "source")}}
+        {{if and $p.Invitations (ne $p.Query.InvitationTab "pending")}}<input type="hidden" name="tab" value="{{$p.Query.InvitationTab}}">{{end}}
         <input type="hidden" name="filter" value="1">
         {{range $p.SourceGroups}}
         <fieldset class="calendar-source-group">

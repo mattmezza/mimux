@@ -73,8 +73,27 @@ func (s *Service) MailInvitations(ctx context.Context) ([]PendingInvitation, err
 	return s.queryPendingInvitations(ctx, false, -1)
 }
 
+// CalendarMailInvitations resolves an existing provider or local entry before
+// falling back to the same mailbox default an RSVP uses.
+func (s *Service) CalendarMailInvitations(ctx context.Context) ([]PendingInvitation, error) {
+	items, err := s.MailInvitations(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range items {
+		item := &items[i]
+		r, err := s.findInvitation(ctx, item.key, item.account, item.attendee, item.Organizer, false)
+		if err == nil {
+			item.CalendarID = r.calendarID
+		} else if !errors.Is(err, ErrNotFound) {
+			return nil, err
+		}
+	}
+	return items, nil
+}
+
 func (s *Service) queryPendingInvitations(ctx context.Context, recentOnly bool, limit int) ([]PendingInvitation, error) {
-	rows, err := s.store.DB.QueryContext(ctx, `SELECT m.id,m.folder_id,i.title,i.organizer,i.starts,i.ends,i.all_day,i.sequence,
+	rows, err := s.store.DB.QueryContext(ctx, `SELECT m.id,m.folder_id,i.title,i.organizer,i.starts,i.ends,i.all_day,i.sequence,i.stamp,
 		i.account,i.attendee,i.uid,i.recurrence_id,COALESCE(src.id,?),COALESCE(i.recurrence_data,''),i.recurrence_data IS NULL,
 		COALESCE((SELECT group_concat(DISTINCT c.recurrence_id) FROM calendar_mail c WHERE c.account=i.account
 			AND c.uid=i.uid AND c.organizer=i.organizer AND c.method='CANCEL' AND c.recurrence_id<>''
@@ -96,12 +115,13 @@ func (s *Service) queryPendingInvitations(ctx context.Context, recentOnly bool, 
 		var inv PendingInvitation
 		var start, end int64
 		var cancelled string
-		if err := rows.Scan(&inv.MessageID, &inv.FolderID, &inv.Title, &inv.Organizer, &start, &end, &inv.AllDay, &inv.Sequence,
+		if err := rows.Scan(&inv.MessageID, &inv.FolderID, &inv.Title, &inv.Organizer, &start, &end, &inv.AllDay, &inv.Sequence, &inv.invitationStamp,
 			&inv.account, &inv.attendee, &inv.key.uid, &inv.key.recurrence, &inv.CalendarID, &inv.recurrenceData, &inv.legacyRecurrence, &cancelled); err != nil {
 			return nil, err
 		}
 		inv.Start, inv.End = time.Unix(start, 0).UTC(), time.Unix(end, 0).UTC()
 		inv.Event.MessageID, inv.MailAccount, inv.InvitationAttendee = inv.MessageID, inv.account, inv.attendee
+		inv.invitationSequence = inv.Sequence
 		inv.UID, inv.RecurrenceID, inv.Response = inv.key.uid, inv.key.recurrence, "needs-action"
 		inv.Occurrence = inv.RecurrenceID
 		if cancelled != "" && inv.key.recurrence == "" {

@@ -21,11 +21,11 @@ type calendarEventScope struct {
 }
 
 func (q calendarQuery) eventURL(id int64, action, occurrence string) string {
-	origin := ""
+	path := calendarEventPath(id) + action
 	if q.Invitations {
-		origin = calendarInvitationSource
+		return q.invitationPath(path, "occurrence", occurrence, "occurrence_from", q.OccurrenceFrom, "from", calendarInvitationSource)
 	}
-	return q.path(calendarEventPath(id)+action, "occurrence", occurrence, "occurrence_from", q.OccurrenceFrom, "from", origin)
+	return q.path(path, "occurrence", occurrence, "occurrence_from", q.OccurrenceFrom)
 }
 
 func (q calendarQuery) eventScope(ev calendar.Event, action string) calendarEventScope {

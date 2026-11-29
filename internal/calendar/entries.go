@@ -117,6 +117,7 @@ func matchedAttendee(c *ical.Component, account config.Account) string {
 
 func (r entry) view(c *ical.Component, accounts []config.Account) Event {
 	item := eventView(c)
+	item.invitationSequence, item.invitationStamp = sequence(c), invitationStamp(c)
 	item.ID, item.CalendarID, item.Revision = r.id, r.calendarID, r.revision
 	item.MessageID, item.MailAccount = r.messageID, r.account
 	item.Response, item.ScheduleStatus = r.response, r.scheduleStatus

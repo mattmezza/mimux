@@ -75,7 +75,9 @@ type Event struct {
 	Attendees         []string        `json:"attendees,omitempty"`
 	GuestResponses    []GuestResponse `json:"guest_responses,omitempty"`
 
-	InvitationAttendee  string    `json:"-"`
+	InvitationAttendee  string `json:"-"`
+	invitationSequence  int
+	invitationStamp     int64
 	ClearRecurrence     bool      `json:"-"`
 	ScheduleSentAt      time.Time `json:"schedule_sent_at,omitzero"`
 	ProviderRespondedAt time.Time `json:"provider_responded_at,omitzero"`

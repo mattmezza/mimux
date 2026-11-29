@@ -21,16 +21,17 @@ import (
 // WorkspaceExport is the user-owned workspace and provider configuration.
 // Local resources travel with stable keys. Remote resources are synced again.
 type WorkspaceExport struct {
-	CalendarAutomation bool                  `json:"personal_calendar_automation"`
-	ContactsAutomation bool                  `json:"personal_contacts_automation"`
-	Calendars          []calendarLinkExport  `json:"calendar_sources,omitempty"`
-	LocalCalendars     []localCalendarExport `json:"local_calendars,omitempty"`
-	EventDefault       *calendarKeyExport    `json:"default_event_calendar,omitempty"`
-	EventIdentity      string                `json:"default_event_identity,omitempty"`
-	Defaults           []calendarDestExport  `json:"calendar_defaults,omitempty"`
-	Events             []calendarItemExport  `json:"local_calendar_objects,omitempty"`
-	AddressBooks       []cardDAVLinkExport   `json:"carddav_connections,omitempty"`
-	Contacts           []contactItemExport   `json:"local_contacts,omitempty"`
+	CalendarAutomation bool                        `json:"personal_calendar_automation"`
+	ContactsAutomation bool                        `json:"personal_contacts_automation"`
+	Calendars          []calendarLinkExport        `json:"calendar_sources,omitempty"`
+	LocalCalendars     []localCalendarExport       `json:"local_calendars,omitempty"`
+	EventDefault       *calendarKeyExport          `json:"default_event_calendar,omitempty"`
+	EventIdentity      string                      `json:"default_event_identity,omitempty"`
+	Defaults           []calendarDestExport        `json:"calendar_defaults,omitempty"`
+	Events             []calendarItemExport        `json:"local_calendar_objects,omitempty"`
+	IgnoredInvitations []CalendarInvitationVersion `json:"ignored_calendar_invitations,omitempty"`
+	AddressBooks       []cardDAVLinkExport         `json:"carddav_connections,omitempty"`
+	Contacts           []contactItemExport         `json:"local_contacts,omitempty"`
 }
 
 type calendarKeyExport struct {
@@ -213,6 +214,13 @@ func (s *Store) exportWorkspace() (*WorkspaceExport, error) {
 			return nil, err
 		}
 	}
+	out.IgnoredInvitations, err = portableRows(tx, `SELECT `+calendarInvitationColumns+` FROM calendar_ignored_invitations ORDER BY account,uid,recurrence_id,organizer,attendee`,
+		func(rows *sql.Rows, invite *CalendarInvitationVersion) error {
+			return rows.Scan(invite.destinations()...)
+		})
+	if err != nil {
+		return nil, err
+	}
 	out.AddressBooks, err = portableRows(tx, `SELECT url,username,CASE WHEN connection_account='' THEN password ELSE '' END,name,read_only,connection_account
 		FROM contact_connections ORDER BY url,username`,
 		func(rows *sql.Rows, c *cardDAVLinkExport) error {
@@ -323,6 +331,14 @@ func (s *Store) importWorkspace(e ConfigExport, sum *ImportSummary) error {
 			return err
 		}
 		sum.CalendarObjects++
+	}
+	for _, invite := range w.IgnoredInvitations {
+		if invite.Account == "" || invite.UID == "" || invite.Organizer == "" || invite.Attendee == "" {
+			return errors.New("import: invalid ignored calendar invitation")
+		}
+		if _, err := tx.Exec(setCalendarIgnored, append(invite.args(), invite.Account)...); err != nil {
+			return err
+		}
 	}
 	for _, c := range w.AddressBooks {
 		if err := importCardDAVLink(tx, c); err != nil {

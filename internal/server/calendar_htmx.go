@@ -51,11 +51,13 @@ func (s *Server) renderCalendarResponse(w http.ResponseWriter, r *http.Request, 
 }
 
 func (s *Server) finishCalendarPost(w http.ResponseWriter, r *http.Request, q calendarQuery, page, notice string) {
+	path := q.path
 	if q.Invitations {
 		page = calendarInvitationsPath
+		path = q.invitationPath
 	}
 	if calendarFragment(r) == "" {
-		http.Redirect(w, r, q.path(page, "notice", notice), http.StatusSeeOther)
+		http.Redirect(w, r, path(page, "notice", notice), http.StatusSeeOther)
 		return
 	}
 	// The updated schedule closes the overlay in the same response. The
@@ -65,7 +67,7 @@ func (s *Server) finishCalendarPost(w http.ResponseWriter, r *http.Request, q ca
 	if !q.Invitations {
 		page = "/calendar"
 	}
-	w.Header().Set("HX-Replace-Url", q.path(page))
+	w.Header().Set("HX-Replace-Url", path(page))
 	bodyRequest := r.Clone(r.Context())
 	bodyRequest.Header.Set("HX-Target", "calendar-body")
 	query := bodyRequest.URL.Query()

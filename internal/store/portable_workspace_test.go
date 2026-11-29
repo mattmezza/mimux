@@ -8,6 +8,29 @@ import (
 	"testing"
 )
 
+func TestPortableIgnoredCalendarInvitation(t *testing.T) {
+	src, dst := open(t), open(t)
+	seedConfig(t, src)
+	version := CalendarInvitationVersion{
+		Account: "work", UID: "meeting@example.test", RecurrenceID: "20261202T150000Z", Organizer: "host@example.test",
+		Attendee: "me@gmail.com", Sequence: 2, Stamp: 1796223600,
+	}
+	if err := src.SetCalendarInvitationIgnored(t.Context(), version, true); err != nil {
+		t.Fatal(err)
+	}
+	backup, err := src.Export()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dst.Import(backup); err != nil {
+		t.Fatal(err)
+	}
+	ignored, err := dst.IgnoredCalendarInvitations(t.Context())
+	if err != nil || len(ignored) != 1 || !ignored[version] {
+		t.Fatalf("restored ignore rules = %+v, %v", ignored, err)
+	}
+}
+
 func TestPortableMultipleLocalCalendars(t *testing.T) {
 	const key = "/local/4f22d5fb-067b-4a4a-a74f-20bbd2886290/"
 	src := open(t)

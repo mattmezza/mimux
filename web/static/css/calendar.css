@@ -250,18 +250,29 @@
 }
 .calendar-invitations-heading a:not(.workspace-field) { border-color: transparent; color: var(--color-zinc-400); }
 .calendar-invitations-heading h1 { font-size: 1.0625rem; font-weight: 600; }
-.calendar-invitations-scroll { overflow: auto; overscroll-behavior: contain; flex: 1; padding: 1.25rem .875rem 2rem; min-height: 0; }
+.calendar-invitation-tabs-bar { flex: none; border-block-end: 1px solid var(--calendar-border); padding-inline: .875rem; }
+.calendar-invitation-tabs {
+  max-width: 45rem; margin-inline: auto; display: flex; align-items: stretch; gap: .5rem;
+}
+.calendar-invitation-tabs a {
+  display: flex; align-items: center; justify-content: center; gap: .375rem;
+  min-height: 2.75rem; padding-inline: .625rem; border-block-end: 2px solid transparent;
+  color: var(--color-zinc-400); font-weight: 600; white-space: nowrap;
+}
+.calendar-invitation-tabs a:hover { color: var(--color-zinc-100); background: var(--color-zinc-800); }
+.calendar-invitation-tabs a[aria-current] { color: var(--color-indigo-300); border-block-end-color: var(--color-indigo-400); }
+.calendar-invitation-tabs a:focus-visible { outline-offset: -2px !important; }
+.calendar-invitations-scroll { overflow: auto; overscroll-behavior: contain; flex: 1; padding: 1rem .875rem 2rem; min-height: 0; }
 .calendar-invitation-group { max-width: 45rem; margin: 0 auto; }
-.calendar-invitation-group + .calendar-invitation-group { margin-block-start: 1.75rem; }
-.calendar-invitation-group h2 { display: flex; align-items: center; gap: .5rem; margin-block-end: .625rem; font-weight: 600; }
 .calendar-invitation-rows, .calendar-invitations-empty {
   border: 1px solid var(--calendar-border); border-radius: .625rem;
   background: var(--color-zinc-900);
 }
 .calendar-invitation-rows li + li { border-block-start: 1px solid var(--calendar-border); }
+.calendar-invitation-item { display: flex; align-items: center; min-width: 0; }
 .calendar-invitation-row {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center;
-  gap: .875rem; min-height: 4.75rem; padding: .75rem; border-radius: .5rem;
+  gap: .875rem; flex: 1; min-width: 0; min-height: 4.75rem; padding: .75rem; border-radius: .5rem;
 }
 .calendar-invitation-row:hover { background: var(--color-zinc-800); }
 .calendar-invitation-row:focus-visible { outline-offset: -2px !important; }
@@ -273,10 +284,26 @@
 .calendar-invitation-date strong { color: var(--color-zinc-100); font-size: 1rem; line-height: 1.55; }
 .calendar-invitation-info { display: grid; gap: .125rem; min-width: 0; overflow-wrap: anywhere; }
 .calendar-invitation-info strong { color: var(--color-zinc-100); font-weight: 600; }
-.calendar-invitation-info span { color: var(--color-zinc-300); font-size: .8125rem; }
+.calendar-invitation-info > span { color: var(--color-zinc-300); font-size: .8125rem; }
 .calendar-invitation-info small, .calendar-invitation-row-status small { color: var(--color-zinc-400); font-size: .75rem; }
+.calendar-invitation-badges { display: flex; flex-wrap: wrap; gap: .25rem; padding-block-start: .25rem; }
+.calendar-invitation-source {
+  display: inline-flex; align-items: center; gap: .3rem; max-width: 100%; min-width: 0;
+  padding: .125rem .4375rem; border-radius: 1rem; background: var(--color-zinc-800);
+  font-size: .6875rem; line-height: 1.2; white-space: nowrap;
+}
+.calendar-invitation-source > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.calendar-invitation-source > small { flex: none; font-size: inherit; }
+.calendar-invitation-account { background: transparent; border: 1px solid var(--calendar-border); }
 .calendar-invitation-chevron { color: var(--color-zinc-400); }
 .calendar-invitation-row-status { display: grid; justify-items: end; gap: .125rem; text-align: end; }
+.calendar-invitation-toggle { padding-inline: .125rem .625rem; }
+.calendar-invitation-toggle-button {
+  display: inline-flex; align-items: center; min-height: 2.75rem; padding-inline: .625rem;
+  color: var(--color-zinc-400); font-weight: 500; border-radius: .375rem; cursor: pointer;
+}
+.calendar-invitation-toggle-button:not(:disabled):hover { background: var(--color-zinc-800); color: var(--color-zinc-100); }
+.calendar-invitation-toggle-button:disabled { opacity: .55; cursor: wait; }
 .calendar-invitations-empty { display: flex; align-items: center; gap: .625rem; padding: 1rem; color: var(--color-zinc-400); }
 .calendar-invitations-empty .calendar-status-icon { color: var(--color-emerald-400); }
 [data-calendar-rsvp] { --calendar-rsvp-color: var(--color-zinc-400); }
@@ -297,6 +324,17 @@
   .calendar-invitation-info { grid-column: 2; }
   .calendar-invitation-row-status { grid-column: 2; grid-row: 2; justify-items: start; text-align: start; }
   .calendar-invitation-chevron { grid-column: 3; grid-row: 1 / span 2; }
+  .calendar-invitation-item:has(.calendar-invitation-toggle) { position: relative; }
+  .calendar-invitation-item:has(.calendar-invitation-toggle) .calendar-invitation-chevron { grid-row: 1; }
+  .calendar-invitation-item:has(.calendar-invitation-toggle) .calendar-invitation-row-status { padding-inline-end: 3rem; }
+  .calendar-invitation-toggle { position: absolute; inset-inline-end: .125rem; inset-block-end: 0; }
+  .calendar-invitation-tabs { gap: 0; justify-content: space-between; }
+  .calendar-invitation-tabs a { padding-inline: .375rem; font-size: .8125rem; }
+}
+@media (max-width: 375px) {
+  .calendar-invitation-tabs a { min-width: 0; white-space: normal; text-align: center; line-height: 1.15; }
+  .calendar-invitation-tab-count { flex: none; }
+  .calendar-invitation-tabs a:not([aria-current]) .calendar-invitation-tab-count { display: none; }
 }
 .calendar-rsvp { display: grid; gap: .375rem; }
 .calendar-rsvp-buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .375rem; }

@@ -96,7 +96,10 @@
             {{if and .OccurrenceURL (eq .Scope "Entire series")}} · <a class="mail-invite-link" href="{{.OccurrenceURL}}" hx-boost="false" data-mail-invite-latest>Respond to the first occurrence</a>{{end}}
           </p>
         {{end}}
-        <p class="mail-invite-meta">Reply as {{.ReplyAs}}{{if .Calendar}} · <span class="inline-flex items-center gap-1"><span class="calendar-picker-dot" data-calendar-color="{{.CalendarColor}}" aria-hidden="true"></span>{{.Calendar}}</span>{{end}}</p>
+        <div class="mail-invite-meta">
+          <p>Reply as {{.ReplyAs}}</p>
+          {{if .Calendar}}<p>{{if .MyStatus}}Calendar{{else}}Accept to add to{{end}} <span class="inline-flex items-center gap-1 font-medium"><span class="calendar-picker-dot" data-calendar-color="{{.CalendarColor}}" aria-hidden="true"></span>{{.Calendar}}</span></p>{{end}}
+        </div>
         <form method="post" action="{{.RSVPAction}}" hx-post="{{.RSVPAction}}" data-mail-invite-rsvp
               hx-target="closest [data-mail-invite-content]" hx-swap="innerHTML show:none"
               hx-disabled-elt="find fieldset" hx-sync="closest [data-mail-invite-content]:drop">

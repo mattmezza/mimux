@@ -19,12 +19,19 @@ import (
 
 func TestCalendarInvitationListAndGridStatuses(t *testing.T) {
 	s := testServer(t)
+	if _, err := s.store.DB.Exec(`INSERT INTO calendar_sources(id,kind,collection,name,writable)
+		VALUES(7,'local','/local/4f22d5fb-067b-4a4a-a74f-20bbd2886290/','Project Calendar',1)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.calendar.SetDefault(t.Context(), "Personal", 7); err != nil {
+		t.Fatal(err)
+	}
 	folder, err := s.store.UpsertFolder("Personal", "Inbox", "inbox", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	date := time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)
-	seed := func(n uint32, title, response string) int64 {
+	seed := func(n uint32, uid, title, response string, sequence int) int64 {
 		t.Helper()
 		if err := s.store.UpsertMessage(&store.Message{Account: "Personal", FolderID: folder, UID: n, Date: date,
 			Subject: title, FromAddress: "organizer@example.net", ToAddresses: "me@gmail.com"}); err != nil {
@@ -34,12 +41,11 @@ func TestCalendarInvitationListAndGridStatuses(t *testing.T) {
 		if err != nil || msg == nil {
 			t.Fatalf("seed message %d: %v", n, err)
 		}
-		uid := fmt.Sprintf("meeting-%d", n)
 		start := date.Add(time.Duration(8+n) * time.Hour)
 		end := start.Add(time.Hour)
 		const stampLayout = "20060102T150405Z"
 		ics := strings.Join([]string{"BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Fixture//EN", "METHOD:REQUEST", "BEGIN:VEVENT",
-			"UID:" + uid, "DTSTAMP:" + date.Format(stampLayout), "DTSTART:" + start.Format(stampLayout), "DTEND:" + end.Format(stampLayout),
+			"UID:" + uid, fmt.Sprintf("SEQUENCE:%d", sequence), "DTSTAMP:" + date.Format(stampLayout), "DTSTART:" + start.Format(stampLayout), "DTEND:" + end.Format(stampLayout),
 			"SUMMARY:" + title, "ORGANIZER:mailto:organizer@example.net", "ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:me@gmail.com", "END:VEVENT", "END:VCALENDAR", ""}, "\r\n")
 		var body bytes.Buffer
 		if err := gob.NewEncoder(&body).Encode(struct{ Calendar []byte }{[]byte(ics)}); err != nil {
@@ -48,9 +54,9 @@ func TestCalendarInvitationListAndGridStatuses(t *testing.T) {
 		if err := s.store.SaveMessageBody(msg.ID, body.Bytes()); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.store.DB.Exec(`INSERT INTO calendar_mail(message_id,state,account,uid,organizer,attendee,method,stamp,title,starts,ends)
-			VALUES(?,'pending','Personal',?,'organizer@example.net','me@gmail.com','REQUEST',?,?,?,?)`,
-			msg.ID, uid, date.Unix(), title, start.Unix(), end.Unix()); err != nil {
+		if _, err := s.store.DB.Exec(`INSERT INTO calendar_mail(message_id,state,account,uid,organizer,attendee,method,sequence,stamp,title,starts,ends)
+			VALUES(?,'pending','Personal',?,'organizer@example.net','me@gmail.com','REQUEST',?,?,?,?,?)`,
+			msg.ID, uid, sequence, date.Unix(), title, start.Unix(), end.Unix()); err != nil {
 			t.Fatal(err)
 		}
 		if response == "" {
@@ -62,10 +68,10 @@ func TestCalendarInvitationListAndGridStatuses(t *testing.T) {
 		}
 		return event.ID
 	}
-	pendingID := seed(1, "Pending workshop", "")
-	acceptedID := seed(2, "Accepted sync", "accepted")
-	seed(3, "Tentative review", "tentative")
-	seed(4, "Declined call", "declined")
+	pendingID := seed(1, "meeting-1", "Pending workshop", "", 0)
+	acceptedID := seed(2, "meeting-2", "Accepted sync", "accepted", 0)
+	seed(3, "meeting-3", "Tentative review", "tentative", 0)
+	seed(4, "meeting-4", "Declined call", "declined", 0)
 
 	router := chi.NewRouter()
 	s.mountCalendarRoutes(router)
@@ -99,22 +105,73 @@ func TestCalendarInvitationListAndGridStatuses(t *testing.T) {
 		t.Fatal("the schedule rendered the invitation list")
 	}
 	list := request(http.MethodGet, calendarInvitationsPath+query, "calendar-body", nil, http.StatusOK,
-		"Needs a response", "Responded</h2>", "Pending workshop", "Accepted sync", "Tentative review", "Declined call")
-	if strings.Index(list.Body.String(), "Pending workshop") >= strings.Index(list.Body.String(), "Responded</h2>") {
-		t.Fatal("the pending invitation did not appear before responses")
+		`data-calendar-invitation-tab="pending" aria-current="page"`, "Needs a response", "Pending workshop", "If accepted", "Project Calendar", "Ignore Pending workshop", `calendar-invitation-account`)
+	if strings.Contains(list.Body.String(), "Accepted sync") {
+		t.Fatal("a responded invitation appeared in Needs a response")
 	}
+	responded := request(http.MethodGet, calendarInvitationsPath+query+"&tab=responded", "calendar-body", nil, http.StatusOK,
+		`data-calendar-invitation-tab="responded" aria-current="page"`, "Accepted sync", "Tentative review", "Declined call")
+	if strings.Contains(responded.Body.String(), "Pending workshop") {
+		t.Fatal("an unanswered invitation appeared in Responded")
+	}
+	request(http.MethodGet, calendarInvitationsPath+query+"&tab=responded&filter=1&source=1", "calendar-body", nil, http.StatusOK,
+		"No invitations here for the selected calendars.", `name="tab" value="responded"`, `action="/calendar/invitations"`)
 	const origin = query + "&from=" + calendarInvitationSource
 	request(http.MethodGet, invitationActivityPath(pendingID)+origin, "", nil, http.StatusOK,
 		`aria-label="Back to invitations"`, `&amp;from=calendar-invitations`, "Pending workshop",
-		`data-calendar-workspace`, `open data-calendar-invite-initial`, `id="calendar-body"`)
+		`data-calendar-workspace`, `open data-calendar-invite-initial`, `id="calendar-body"`, "Accept to add to", "Project Calendar")
 	request(http.MethodGet, calendarEventPath(acceptedID)+origin, "calendar-overlay", nil, http.StatusOK,
 		"Back to invitations", "Accepted sync", "Accepted")
-	response := request(http.MethodPost, fmt.Sprintf("/messages/%d/rsvp", pendingID)+origin, "", url.Values{"response": {"accepted"}}, http.StatusSeeOther)
+	decision := fmt.Sprintf("%s/mail/%d/ignore", calendarInvitationsPath, pendingID)
+	ignored := request(http.MethodPost, decision+query, "calendar-body", url.Values{"ignored": {"1"}}, http.StatusOK,
+		"You’re all caught up.", "Invitation ignored. No response sent.")
+	if strings.Contains(ignored.Body.String(), "Pending workshop") {
+		t.Fatal("ignored invitation still appeared among pending requests")
+	}
+	var replies int
+	if err := s.store.DB.QueryRow(`SELECT count(*) FROM calendar_scheduling`).Scan(&replies); err != nil || replies != 3 {
+		t.Fatalf("ignoring changed the reply queue: %d, %v", replies, err)
+	}
+	noGridCard := request(http.MethodGet, "/calendar"+query, "calendar-body", nil, http.StatusOK, "View invitations")
+	if strings.Contains(noGridCard.Body.String(), "Pending workshop") {
+		t.Fatal("ignored invitation left a needs-response card on the grid")
+	}
+	request(http.MethodGet, calendarInvitationsPath+query+"&tab=ignored&filter=1&source=7", "calendar-body", nil, http.StatusOK,
+		`data-calendar-invitation-tab="ignored" aria-current="page"`, "Pending workshop", "Restore Pending workshop")
+	request(http.MethodGet, invitationActivityPath(pendingID)+origin+"&tab=ignored&filter=1&source=7", "", nil, http.StatusOK,
+		`aria-label="Back to invitations"`, `source=7&amp;tab=ignored`)
+	request(http.MethodPost, decision+query+"&tab=ignored", "calendar-body", url.Values{"ignored": {"0"}}, http.StatusOK,
+		"Invitation moved back to Needs a response.", "No ignored invitations.")
+	request(http.MethodGet, calendarInvitationsPath+query, "calendar-body", nil, http.StatusOK, "Ignore Pending workshop")
+	request(http.MethodPost, decision+query, "calendar-body", url.Values{"ignored": {"1"}}, http.StatusOK)
+	if _, err := s.store.DB.Exec(`UPDATE calendar_mail SET state='done' WHERE message_id=?`, pendingID); err != nil {
+		t.Fatal(err)
+	}
+	updatedID := seed(5, "meeting-1", "Updated workshop", "", 1)
+	request(http.MethodGet, calendarInvitationsPath+query, "calendar-body", nil, http.StatusOK, "Ignore Updated workshop")
+	request(http.MethodGet, calendarInvitationsPath+query+"&tab=ignored", "calendar-body", nil, http.StatusOK, "No ignored invitations.")
+	request(http.MethodPost, decision+query, "calendar-body", url.Values{"ignored": {"1"}}, http.StatusConflict, "This invitation changed.")
+	response := request(http.MethodPost, fmt.Sprintf("/messages/%d/rsvp", updatedID)+origin, "", url.Values{"response": {"accepted"}}, http.StatusSeeOther)
 	back, err := url.Parse(response.Header().Get("Location"))
 	if err != nil || back.Query().Get("from") != calendarInvitationSource || back.Query().Get("view") != "day" {
 		t.Fatalf("response did not preserve invitation return context: %v, %v", back, err)
 	}
-	request(http.MethodGet, calendarInvitationsPath+query, "calendar-body", nil, http.StatusOK, "You’re all caught up.", "Pending workshop")
+	request(http.MethodGet, calendarInvitationsPath+query, "calendar-body", nil, http.StatusOK, "You’re all caught up.")
+	request(http.MethodGet, calendarInvitationsPath+query+"&tab=responded", "calendar-body", nil, http.StatusOK, "Updated workshop")
+	updatedSyncID := seed(6, "meeting-2", "New time for sync", "", 1)
+	request(http.MethodPost, fmt.Sprintf("%s/mail/%d/ignore", calendarInvitationsPath, updatedSyncID)+query, "calendar-body", url.Values{"ignored": {"1"}}, http.StatusOK)
+	kept := request(http.MethodGet, "/calendar"+query, "calendar-body", nil, http.StatusOK, "Accepted sync")
+	if strings.Contains(kept.Body.String(), "New time for sync") {
+		t.Fatal("ignored proposal replaced the saved event before calendar reconciliation")
+	}
+	message, err := s.store.MessageByID(updatedSyncID)
+	if err != nil || message == nil {
+		t.Fatalf("fetch update fixture: %v", err)
+	}
+	if _, err := s.calendar.InviteEvent(t.Context(), message); err != nil {
+		t.Fatal(err)
+	}
+	request(http.MethodGet, "/calendar"+query, "calendar-body", nil, http.StatusOK, "New time for sync", `data-calendar-rsvp="ignored"`)
 	active, err := s.calendar.Events(t.Context(), date, date.Add(24*time.Hour))
 	if err != nil || len(active) != 3 {
 		t.Fatalf("automation and conflict projection = %+v, %v, want three active events", active, err)

@@ -137,7 +137,10 @@ func invitationActivityPath(id int64) string {
 }
 
 func invitationOriginPath(q calendarQuery, origin, path string) string {
-	if origin == "calendar" || origin == calendarInvitationSource {
+	switch origin {
+	case calendarInvitationSource:
+		return q.invitationPath(path, "from", origin)
+	case "calendar":
 		return q.path(path, "from", origin)
 	}
 	return path
@@ -223,7 +226,7 @@ func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf strin
 	}
 	switch origin {
 	case calendarInvitationSource:
-		v.BackURL, v.BackLabel = q.path(calendarInvitationsPath), "Back to invitations"
+		v.BackURL, v.BackLabel = q.invitationPath(calendarInvitationsPath), "Back to invitations"
 	case "calendar":
 		v.BackURL, v.BackLabel = q.path("/calendar"), "Back to Calendar"
 	}
@@ -396,7 +399,7 @@ func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf strin
 		}
 		source := sourcesByID[matching.CalendarID]
 		if source.ID == 0 {
-			if dst, err := s.calendar.DefaultCalendar(ctx, msg.Account); err == nil {
+			if dst, err := s.calendar.InvitationOccurrenceCalendar(ctx, msg, v.Occurrence); err == nil {
 				source = sourcesByID[dst.ID]
 			}
 		}
