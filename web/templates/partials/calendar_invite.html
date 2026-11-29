@@ -83,9 +83,9 @@
     </div>
   </section>
 
-  <p class="mail-invite-feedback" role="status" tabindex="-1" data-mail-invite-forward-status hidden></p>
+  {{template "action_toast" (dict "Message" .Notice)}}
   <div class="mail-invite-body">
-    {{if or .ShowButtons .Notice .Error .MyStatus}}
+    {{if or .ShowButtons .Error .MyStatus}}
     <div class="mail-invite-actions">
       {{if .ShowButtons}}
       <section class="mail-invite-action-group" aria-labelledby="mail-invite-respond-title">
@@ -128,7 +128,6 @@
       {{else if .MyStatus}}
       <p class="mail-invite-meta">You {{if eq .MyStatus "accepted"}}accepted{{else if eq .MyStatus "tentative"}}tentatively accepted{{else}}declined{{end}} this invitation.</p>
       {{end}}
-      {{if .Notice}}<p role="status" class="mail-invite-feedback" tabindex="-1">{{.Notice}}</p>{{end}}
       {{if .Error}}<p role="alert" class="mail-invite-feedback is-error" tabindex="-1">{{.Error}}</p>{{end}}
     </div>
     {{end}}

@@ -86,7 +86,7 @@ func TestCalendarDisplayPreferencesRoundTrip(t *testing.T) {
 	}
 	saved := post(displayPath, form, session, true)
 	if saved.Code != http.StatusOK || saved.Header().Get("HX-Retarget") != "#calendar-body" ||
-		saved.Header().Get("HX-Replace-Url") != "/calendar"+query || !strings.Contains(saved.Body.String(), "Display settings saved.") {
+		saved.Header().Get("HX-Replace-Url") != "/calendar"+query || !strings.Contains(saved.Body.String(), `data-action-toast="Display settings saved."`) {
 		t.Fatalf("display save returned %d, %v", saved.Code, saved.Header())
 	}
 	density := url.Values{"density": {"10"}, auth.CSRFField: {csrf}}

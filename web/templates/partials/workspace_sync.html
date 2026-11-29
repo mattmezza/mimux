@@ -69,6 +69,7 @@
       <span>{{template "workspace_sync_age" $account}}</span>
     </div>
     {{if .Feedback}}<p role="status" class="text-sm text-zinc-300">{{.Feedback}}</p>{{end}}
+    {{template "action_toast" (dict "Message" .Notice)}}
   </div>
   <ul class="divide-y divide-zinc-800 px-4 py-3 md:px-5">
     {{range $account.Collections}}

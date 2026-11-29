@@ -525,7 +525,10 @@ function toast(msg, opts) {
   el.appendChild(label);
   const dismiss = () => {
     el.style.opacity = "0";
-    setTimeout(() => el.remove(), 200);
+    setTimeout(() => {
+      el.remove();
+      if (!box.firstElementChild && typeof box.hidePopover === "function" && box.matches(":popover-open")) box.hidePopover();
+    }, 200);
   };
   if (opts && opts.onUndo) {
     const btn = document.createElement("button");
@@ -536,8 +539,34 @@ function toast(msg, opts) {
     el.appendChild(btn);
   }
   box.appendChild(el);
+  // Bring the shared stack above native dialogs, including when a dialog
+  // opened after an older toast.
+  if (typeof box.showPopover === "function") {
+    if (box.matches(":popover-open")) box.hidePopover();
+    box.popover = "manual";
+    box.showPopover();
+  }
   setTimeout(dismiss, opts && opts.onUndo ? 10000 : 5000);
 }
+
+function showActionToasts() {
+  for (const notice of document.querySelectorAll("[data-action-toast]")) {
+    toast(notice.dataset.actionToast);
+    notice.remove();
+    const param = notice.dataset.toastParam;
+    if (!param) continue;
+    const url = new URL(location.href);
+    if (!url.searchParams.has(param)) continue;
+    url.searchParams.delete(param);
+    history.replaceState(history.state, "", url);
+  }
+}
+document.addEventListener("DOMContentLoaded", showActionToasts);
+document.addEventListener("htmx:afterSwap", showActionToasts);
+document.addEventListener("htmx:historyRestore", () => {
+  document.getElementById("toasts")?.replaceChildren();
+  showActionToasts();
+});
 
 // Success toast with an Undo action for a just-moved message (archive/delete/
 // spam). id/folderId are the message id and its folder *before* the move.
@@ -1618,7 +1647,10 @@ window.previewAttachment = async function (btn, url, kind) {
 // body states before it can return the mobile reading pane to the list.
 window.loadBody = function (frame, url) {
   if (!frame || !url) return;
-  if (frame.contentWindow) frame.contentWindow.location.replace(url);
+  if (frame.contentWindow) {
+    frame.closest("[data-mail-body-frame]")?.setAttribute("data-body-pending", "");
+    frame.contentWindow.location.replace(url);
+  }
 };
 
 // --- per-message dark/light: email bodies render light by default (many
@@ -1636,6 +1668,10 @@ function msgIdFromFrame(frame) {
 }
 window.applyBodyTheme = function (frame) {
   const doc = frame && frame.contentDocument;
+  // A collapsed thread message starts with an about:blank frame. Keep its
+  // spinner ready for the first expansion.
+  if (doc?.URL === "about:blank") return;
+  frame?.closest("[data-mail-body-frame]")?.removeAttribute("data-body-pending");
   if (!doc) return;
   const { dark, remember } = bodyThemePrefs();
   let wantDark = dark;

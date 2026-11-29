@@ -323,19 +323,10 @@
       input.value = "";
       input.dispatchEvent(new Event("input", { bubbles: true }));
     }
-    const showQueued = () => {
-      const status = elt.closest("[data-mail-invite-content]")?.querySelector("[data-mail-invite-forward-status]");
-      if (status) {
-        status.hidden = false;
-        status.textContent = "Invitation forward queued.";
-        status.focus({ preventScroll: true });
-      } else {
-        window.toast?.("Invitation forward queued.");
-      }
-    };
+    const showQueued = () => window.toast?.("Invitation forward queued.");
     if (sheet?.dialog.contains(elt)) {
       sheet.onClose = showQueued;
-      closeSheet(false);
+      closeSheet();
     } else {
       showQueued();
     }

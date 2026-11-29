@@ -76,8 +76,7 @@
         {{if $.TranslateEnabled}}{{template "translate_bar" .}}{{end}}
         {{template "summary_bar" .}}
         <div data-thread-fragment hx-get="/messages/{{.ID}}/invite" hx-trigger="{{$fragmentTrigger}}" hx-swap="outerHTML show:none"></div>
-        <iframe {{if $expanded}}src="/messages/{{.ID}}/body"{{else}}data-src="/messages/{{.ID}}/body"{{end}}
-                onload="applyBodyTheme(this)" sandbox="allow-popups allow-popups-to-escape-sandbox allow-same-origin" class="w-full h-96 border-0 bg-white rounded" title="Message body"></iframe>
+        {{template "mail_body_frame" (dict "ID" .ID "Active" $expanded)}}
         {{if or $edit $.MsgQABar $.MsgQAMenu}}
         <div data-thread-message-actions class="relative mt-2 flex items-center gap-1 flex-wrap">
           {{if $edit}}

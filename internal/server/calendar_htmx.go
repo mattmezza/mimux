@@ -61,7 +61,7 @@ func (s *Server) finishCalendarPost(w http.ResponseWriter, r *http.Request, q ca
 		return
 	}
 	// The updated schedule closes the overlay in the same response. The
-	// normal success banner is included without putting it in browser history.
+	// Action feedback is included without putting it in browser history.
 	w.Header().Set("HX-Retarget", "#calendar-body")
 	w.Header().Set("HX-Reswap", "outerHTML")
 	if !q.Invitations {

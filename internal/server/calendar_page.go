@@ -158,6 +158,7 @@ type calendarPageView struct {
 	Editor                                                                 *calendarEditor
 	Invitation                                                             *inviteView
 	Title, CompactTitle, TimeZone, Error, Notice, EmptyMessage             string
+	DeliveryNotice                                                         string
 	BackURL, TodayURL, PreviousURL, NextURL, WeekURL, AgendaURL            string
 	PreviousLabel, NextLabel, NewURL                                       string
 	DisplayURL, DensityURL, LayoutURL, ZoneVisibilityURL, PrimaryZoneLabel string
@@ -323,7 +324,13 @@ func (s *Server) renderCalendarWorkspace(w http.ResponseWriter, r *http.Request,
 	if q.Invitations {
 		view.Invitations = &calendarInvitationList{}
 	}
-	view.Notice = calendarNotice(r.URL.Query().Get("notice"))
+	notice := r.URL.Query().Get("notice")
+	switch notice {
+	case "response-pending", "schedule-failed", "response-failed", "schedule-uncertain", "response-uncertain":
+		view.DeliveryNotice = calendarNotice(notice)
+	default:
+		view.Notice = calendarNotice(notice)
+	}
 	cals, calErr := s.calendar.Calendars(r.Context())
 	overlay := calendarFragment(r) == calendarOverlayTemplate
 	var byID map[int64]calendarSourceView

@@ -45,7 +45,7 @@
     <h1 class="sr-only">Calendar</h1>
     {{template "calendar_toolbar" .}}
     {{if and $p.Error (not (or $p.Editor $p.Event $p.OverlayError $p.DisplayError))}}<p role="alert" class="calendar-feedback calendar-error">{{$p.Error}}</p>{{end}}
-    {{if $p.Notice}}<p role="status" class="calendar-feedback">{{$p.Notice}}</p>{{end}}
+    {{template "calendar_action_feedback" $p}}
     {{template "calendar_invitation_banner" .}}
     <section aria-label="Schedule" class="calendar-schedule">
       <span class="calendar-gesture-hint calendar-edge-hint" data-calendar-edge-hint hidden aria-hidden="true"></span>
@@ -88,6 +88,11 @@
   {{end}}
   {{template "calendar_overlay" .}}
 </div>
+{{end}}
+
+{{define "calendar_action_feedback"}}
+{{template "action_toast" (dict "Message" .Notice "Param" "notice")}}
+{{with .DeliveryNotice}}<p role="status" class="calendar-feedback">{{.}}</p>{{end}}
 {{end}}
 
 {{define "calendar_query_fields"}}

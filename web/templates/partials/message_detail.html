@@ -100,8 +100,7 @@
     </div>
   </div>
   {{else}}
-  <iframe id="body-frame" onload="applyBodyTheme(this)" sandbox="allow-popups allow-popups-to-escape-sandbox allow-same-origin" src="/messages/{{$m.ID}}/body"
-          class="flex-1 w-full border-0 bg-white" title="Message body"></iframe>
+  {{template "mail_body_frame" (dict "ID" $m.ID "Active" true "Single" true)}}
   {{end}}
   {{if .Unsub.Kind}}
   <div id="unsub-modal-{{$m.ID}}" hidden

@@ -51,7 +51,7 @@ func TestWorkspaceSettingsHTMX(t *testing.T) {
 	}
 
 	w = request(http.MethodPost, peopleSettingsPath+"/display", "workspace-settings", url.Values{"name_format": {"last-first"}})
-	fragment(w, "Name display updated.", `id="workspace-settings"`)
+	fragment(w, `data-action-toast="Name display updated."`, `id="workspace-settings"`)
 	if w.Header().Get("HX-Retarget") != "#workspace-settings-feedback" || w.Header().Get("HX-Push-Url") != "false" {
 		t.Error("saving display should replace only feedback and keep the current URL")
 	}

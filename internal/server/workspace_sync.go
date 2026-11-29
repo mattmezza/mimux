@@ -108,14 +108,15 @@ func (s *Server) workspaceSyncDetail(area string) http.HandlerFunc {
 			return
 		}
 		account := view.Accounts[index]
-		feedback := ""
+		feedback, notice := "", ""
 		if r.Method == http.MethodPost {
-			feedback = "A sync is already running."
-			if account.State != "syncing" {
+			if account.State == "syncing" {
+				feedback = "A sync is already running."
+			} else {
 				if err := s.syncWorkspaceAccount(r.Context(), area, account); err != nil {
 					feedback = "Some data couldn’t be refreshed. Previously synced data is still available."
 				} else {
-					feedback = "Sync complete."
+					notice = "Sync complete."
 				}
 				for _, updated := range s.workspaceSyncStatus(r.Context(), area).Accounts {
 					if updated.ID == id {
@@ -126,7 +127,7 @@ func (s *Server) workspaceSyncDetail(area string) http.HandlerFunc {
 			}
 		}
 		s.renderPartial(w, "workspace_sync_account", map[string]any{
-			"Account": account, "CSRF": auth.EnsureCSRF(w, r, s.secure), "Feedback": feedback,
+			"Account": account, "CSRF": auth.EnsureCSRF(w, r, s.secure), "Feedback": feedback, "Notice": notice,
 		})
 	}
 }

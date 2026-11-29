@@ -23,7 +23,7 @@
   <h1 tabindex="-1" data-calendar-invitations-title>Invitations</h1>
 </header>
 {{if and $p.Error (not (or $p.Event $p.Editor $p.OverlayError))}}<p role="alert" class="calendar-feedback calendar-error">{{$p.Error}}</p>{{end}}
-{{if $p.Notice}}<p role="status" class="calendar-feedback">{{$p.Notice}}</p>{{end}}
+{{template "calendar_action_feedback" $p}}
 <div class="calendar-invitation-tabs-bar">
   <nav class="calendar-invitation-tabs" aria-label="Invitation status">
     {{range $p.Invitations.Tabs}}

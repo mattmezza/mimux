@@ -1,6 +1,6 @@
 {{define "workspace_settings_feedback"}}
 <div id="workspace-settings-feedback">
-  {{with .Notice}}<p role="status" class="text-sm text-emerald-400">{{.}}</p>{{end}}
+  {{template "action_toast" (dict "Message" .Notice "Param" "result")}}
   {{with .Error}}<p role="alert" tabindex="-1" class="text-sm text-red-400">{{.}}</p>{{end}}
 </div>
 {{end}}
