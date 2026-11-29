@@ -83,7 +83,9 @@ description: mimux webhooks — signed HMAC-SHA256 deliveries, the seven-step re
   Each event's <code>data</code> contains <code>source_id</code> (calendar or
   address book), <code>resource_id</code> (event, contact, or message for
   <code>calendar.invitation.received</code>), and <code>origin</code>
-  (<code>mimux</code> or <code>provider</code>). Use a
+  (<code>mimux</code>, <code>mail</code>, or <code>provider</code>). Calendar
+  changes for one date also carry its original <code>occurrence</code> key
+  and, when known, <code>series_id</code>. Use a
   scoped read token to fetch details for records that still exist. The first
   provider sync populates the local mirror without emitting change events.
   Disabling a collection's Pro access also stops pending webhook deliveries

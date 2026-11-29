@@ -23,6 +23,8 @@ type workspaceWebhookData struct {
 	SourceID   int64  `json:"source_id"`
 	ResourceID int64  `json:"resource_id"`
 	Origin     string `json:"origin"`
+	SeriesID   int64  `json:"series_id,omitempty"`
+	Occurrence string `json:"occurrence,omitempty"`
 }
 
 func (e *webhooks) workspaceGrant(ctx context.Context, event string, sourceID int64) (bool, error) {
@@ -69,7 +71,8 @@ func (e *webhooks) queueWorkspace(ctx context.Context) error {
 			continue
 		}
 		created := time.Unix(change.OccurredAt, 0).UTC()
-		data := workspaceWebhookData{change.SourceID, change.ResourceID, change.Origin}
+		data := workspaceWebhookData{SourceID: change.SourceID, ResourceID: change.ResourceID, Origin: change.Origin,
+			SeriesID: change.SeriesID, Occurrence: change.Occurrence}
 		event := store.CanonicalWebhookEvent(change.Event)
 		id, body, err := envelopeAt(event, data, created)
 		if err != nil {

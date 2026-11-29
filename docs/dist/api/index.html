@@ -398,6 +398,16 @@ POST /v1/filters        # mail:modify</code></pre>
   invitation delivery is queued. See the <a href="../reference/">OpenAPI reference</a>.
 </p>
 
+<p>
+  Create a series by adding <code>recurrence_rule</code>, for example
+  <code>FREQ=MONTHLY;BYDAY=2TU;COUNT=6</code>. Repeating events in the list
+  carry a <code>series_id</code> and an <code>occurrence</code> key based on
+  the original start, including when that date was moved. Use the series ID
+  with the occurrence key to target one date. Reads, deletes, and sends use
+  a query parameter. Updates and RSVPs use the JSON body. Send
+  <code>clear_recurrence: true</code> on the series to make it a single event.
+</p>
+
 <h2>Health</h2>
 
 <pre><code>curl -s "$BASE/api/health"

@@ -50,7 +50,7 @@ func cliCalendar(c *cliClient, args []string) error {
 	}
 	verb, args := args[0], args[1:]
 	fs := c.flags("calendar " + verb)
-	var from, to, file, note string
+	var from, to, file, note, occurrence string
 	var calendarID, revision int64
 	var notify bool
 	switch verb {
@@ -71,6 +71,10 @@ func cliCalendar(c *cliClient, args []string) error {
 	default:
 		return usageError{"unknown calendar subcommand " + verb}
 	}
+	switch verb {
+	case "show", "invite", "remove", "rsvp", "message-rsvp":
+		fs.StringVar(&occurrence, "occurrence", "", "original occurrence key, omitted for the series")
+	}
 	rest, err := parseFlags(fs, args)
 	if err != nil {
 		return err
@@ -89,8 +93,8 @@ func cliCalendar(c *cliClient, args []string) error {
 		setWorkspaceQuery(q, "from", from)
 		setWorkspaceQuery(q, "to", to)
 		setWorkspaceID(q, "calendar_id", calendarID)
-		return cliWorkspaceList[calendar.Event](c, rest, calendarEventPath+"?"+q.Encode(), "ID\tSTART\tTITLE\tCALENDAR", func(x calendar.Event) string {
-			return fmt.Sprintf("%d\t%s\t%s\t%d", x.ID, calendarCLIStart(x.Start, x.AllDay), oneLine(x.Title), x.CalendarID)
+		return cliWorkspaceList[calendar.Event](c, rest, calendarEventPath+"?"+q.Encode(), "ID\tSTART\tTITLE\tCALENDAR\tOCCURRENCE", func(x calendar.Event) string {
+			return fmt.Sprintf("%d\t%s\t%s\t%d\t%s", x.ID, calendarCLIStart(x.Start, x.AllDay), oneLine(x.Title), x.CalendarID, x.Occurrence)
 		})
 	case "create", "edit":
 		return cliWorkspaceSave[workspaceEventInput](c, rest, calendarEventPath, file, verb == "edit")
@@ -101,6 +105,7 @@ func cliCalendar(c *cliClient, args []string) error {
 		}
 		q := url.Values{}
 		setWorkspaceID(q, "revision", revision)
+		setWorkspaceQuery(q, "occurrence", occurrence)
 		if notify {
 			q.Set("notify", "true")
 		}
@@ -117,20 +122,24 @@ func cliCalendar(c *cliClient, args []string) error {
 		if verb == "message-rsvp" {
 			path = workspaceCLIPath("/api/v1/messages", id) + "/calendar-rsvp"
 		}
-		return cliWorkspaceObject(c, http.MethodPost, path, workspaceRSVP{Response: rest[1], Note: note})
+		return cliWorkspaceObject(c, http.MethodPost, path, workspaceRSVP{Response: rest[1], Note: note, Occurrence: occurrence})
 	default:
 		id, err := workspaceOneID(rest)
 		if err != nil {
 			return err
 		}
 		path := workspaceCLIPath(calendarEventPath, id)
+		query := ""
+		if occurrence != "" {
+			query = "?" + url.Values{"occurrence": {occurrence}}.Encode()
+		}
 		switch verb {
 		case "copy":
 			return cliWorkspaceObject(c, http.MethodPost, workspaceCLIPath("/api/v1/messages", id)+"/calendar-copy", workspaceCopy{CalendarID: calendarID})
 		case "invite":
-			return cliWorkspaceObject(c, http.MethodPost, path+"/invitations", nil)
+			return cliWorkspaceObject(c, http.MethodPost, path+"/invitations"+query, nil)
 		default:
-			return cliWorkspaceObject(c, http.MethodGet, path, nil)
+			return cliWorkspaceObject(c, http.MethodGet, path+query, nil)
 		}
 	}
 }

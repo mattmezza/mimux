@@ -19,6 +19,11 @@ type workspaceID struct {
 	ID int64 `json:"id"`
 }
 
+type workspaceEventID struct {
+	ID         int64  `json:"id"`
+	Occurrence string `json:"occurrence,omitempty" jsonschema:"original occurrence key from the event list; omit to address the series"`
+}
+
 type workspaceEditEvent struct {
 	ID    int64               `json:"id"`
 	Event workspaceEventInput `json:"event" jsonschema:"replacement event fields"`
@@ -60,8 +65,8 @@ func (a *api) addWorkspaceTools(s *mcp.Server, token *store.APIToken) {
 			return a.workspaceCalendars(ctx)
 		})
 		workspaceTool(s, "list_calendar_events", "List events on opted-in calendars in an RFC3339 date range. Repeating events can have multiple dated occurrences with the same series ID.", a.workspaceEvents)
-		workspaceTool(s, "get_calendar_event", "Get an event by ID from a calendar opted into automation. Recurring series return the master event.", func(ctx context.Context, in workspaceID) (calendar.Event, error) {
-			return a.workspaceEvent(ctx, in.ID)
+		workspaceTool(s, "get_calendar_event", "Get an event by ID from a calendar opted into automation. Pass occurrence to get one instance of a series.", func(ctx context.Context, in workspaceEventID) (calendar.Event, error) {
+			return a.workspaceOccurrence(ctx, in.ID, in.Occurrence)
 		})
 		if token.HasScope("mail:read") {
 			workspaceTool(s, "list_pending_calendar_invitations", "List indexed mailbox invitations awaiting a response on opted-in calendars. The message_id can be used with respond_to_calendar_message when its scope is available.", func(ctx context.Context, _ emptyArgs) (workspaceList[workspacePendingInvitation], error) {
@@ -88,8 +93,8 @@ func (a *api) addWorkspaceTools(s *mcp.Server, token *store.APIToken) {
 			})
 		}
 		if token.HasScope(calendarInvite) {
-			workspaceTool(s, "send_calendar_invitations", "Send invitations or an update to the guests on a saved event.", func(ctx context.Context, in workspaceID) (calendar.Event, error) {
-				return a.workspaceInvite(ctx, in.ID)
+			workspaceTool(s, "send_calendar_invitations", "Send invitations or an update to the guests on a saved event or occurrence.", func(ctx context.Context, in workspaceEventID) (calendar.Event, error) {
+				return a.workspaceInvite(ctx, in.ID, in.Occurrence)
 			})
 		}
 	}

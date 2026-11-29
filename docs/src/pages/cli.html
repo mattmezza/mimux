@@ -532,6 +532,14 @@ mimux mail calendar edit 17 -file event.json
 mimux mail people create -file contact.json
 mimux mail people edit 12 -file contact.json</code></pre>
 
+<p>
+  Include <code>recurrence_rule</code> in the JSON to create a series.
+  For one date, use the series ID with the <code>occurrence</code> key from
+  <code>calendar list</code>. Pass it as <code>-occurrence</code> on
+  <code>show</code>, <code>invite</code>, <code>remove</code>, <code>rsvp</code>,
+  and <code>message-rsvp</code>, or as a JSON field on <code>edit</code>.
+</p>
+
 <div class="table-wrap">
 <table>
   <thead><tr><th>Command</th><th>Purpose</th></tr></thead>
