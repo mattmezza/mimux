@@ -418,14 +418,13 @@ func (r remoteBookClient) snapshot(ctx context.Context, b bookRecord, current []
 		previous[item.remotePath] = item
 	}
 	out := make(map[string]contactRecord, len(listing))
+	var changed []listedCard
 	for _, file := range listing {
 		record := previous[file.path]
 		delete(previous, file.path)
 		if record.etag == "" || record.etag != file.etag {
-			record, err = r.fetch(ctx, file.path, b.ID)
-			if err != nil {
-				return nil, err
-			}
+			changed = append(changed, file)
+			continue
 		}
 		if _, exists := out[record.UID]; exists {
 			return nil, errors.New("CardDAV returned duplicate contact identifiers")
@@ -445,6 +444,16 @@ func (r remoteBookClient) snapshot(ctx context.Context, b bookRecord, current []
 				return nil, err
 			}
 		}
+	}
+	records, err := r.fetchChanged(ctx, b, changed)
+	if err != nil {
+		return nil, err
+	}
+	for _, record := range records {
+		if _, exists := out[record.UID]; exists {
+			return nil, errors.New("CardDAV returned duplicate contact identifiers")
+		}
+		out[record.UID] = record
 	}
 	return out, nil
 }
@@ -608,10 +617,16 @@ func (r remoteBookClient) fetch(ctx context.Context, href string, bookID int64) 
 	}
 	defer func() { _ = res.Body.Close() }()
 	buf, err := io.ReadAll(io.LimitReader(res.Body, MaxVCardImportBytes+1))
-	if err != nil || len(buf) > MaxVCardImportBytes {
+	if err != nil {
 		return contactRecord{}, errors.New("couldn't read the CardDAV contact")
 	}
-	raw := string(buf)
+	return parseRemoteContact(bookID, href, res.Header.Get("ETag"), string(buf))
+}
+
+func parseRemoteContact(bookID int64, href, etag, raw string) (contactRecord, error) {
+	if len(raw) > MaxVCardImportBytes {
+		return contactRecord{}, errors.New("couldn't read the CardDAV contact")
+	}
 	card, err := decodeCard(raw)
 	if err != nil {
 		return contactRecord{}, errors.New("CardDAV returned an unreadable vCard")
@@ -621,7 +636,7 @@ func (r remoteBookClient) fetch(ctx context.Context, href string, bookID int64) 
 		return contactRecord{}, errors.New("CardDAV returned a contact without an identifier")
 	}
 	c.BookID = bookID
-	return contactRecord{Contact: c, raw: raw, remotePath: href, etag: res.Header.Get("ETag")}, nil
+	return contactRecord{Contact: c, raw: raw, remotePath: href, etag: etag}, nil
 }
 
 func (r remoteBookClient) request(ctx context.Context, method, href, raw, tag string, create bool) (*http.Response, error) {
