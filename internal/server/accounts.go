@@ -93,6 +93,9 @@ func (s *Server) handleAccountSave(w http.ResponseWriter, r *http.Request) {
 	if a.CalDAVEndpoint() != "" || existing != nil && existing.CalDAVEndpoint() != "" {
 		s.calendar.ScheduleRefresh()
 	}
+	if a.CardDAVEndpoint() != "" || existing != nil && existing.CardDAVEndpoint() != "" {
+		s.contacts.ScheduleRefresh()
+	}
 	s.mail.Toast("Account saved: " + a.DisplayLabel())
 	s.renderAccountsManager(w, r)
 }
@@ -110,6 +113,9 @@ func (s *Server) handleAccountDelete(w http.ResponseWriter, r *http.Request) {
 	s.mail.Reload()
 	if existing != nil && existing.CalDAVEndpoint() != "" {
 		s.calendar.ScheduleRefresh()
+	}
+	if existing != nil && existing.CardDAVEndpoint() != "" {
+		s.contacts.ScheduleRefresh()
 	}
 	s.mail.Toast("Account removed: " + name)
 	s.renderAccountsManager(w, r)
@@ -231,6 +237,9 @@ func (s *Server) handleConfigImport(w http.ResponseWriter, r *http.Request) {
 	if exp.Version >= 5 && exp.Workspace != nil {
 		s.calendar.ScheduleRefresh()
 		s.contacts.ScheduleRefresh()
+	} else {
+		s.calendar.ReloadRefreshSchedule()
+		s.contacts.ReloadRefreshSchedule()
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	// Zeros are shown on purpose: "0 labelled message(s)" is how the user learns

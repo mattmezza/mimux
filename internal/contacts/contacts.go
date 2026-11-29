@@ -62,7 +62,7 @@ type Service struct {
 	db      *sql.DB
 	store   *store.Store
 	start   sync.Once
-	refresh chan struct{}
+	refresh dav.RefreshWorker
 
 	// Changes to a book and provider refreshes share a lock so a slow
 	// snapshot cannot overwrite a more recent successful write.
@@ -71,7 +71,7 @@ type Service struct {
 }
 
 func New(st *store.Store) *Service {
-	return &Service{db: st.DB, store: st, refresh: make(chan struct{}, 1)}
+	return &Service{db: st.DB, store: st, refresh: dav.NewRefreshWorker()}
 }
 
 type bookRecord struct {

@@ -686,10 +686,27 @@
               <span class="block text-xs text-zinc-500">Those open instantly; anything older is fetched when you open it. 0 turns prefetching off and clears the cached bodies (unlike sync history, where 0 means everything).</span>
             </label>
 
+            <fieldset class="space-y-2 border-t border-zinc-800 pt-2">
+              <legend class="text-sm font-semibold text-zinc-100">Calendar and People</legend>
+              <p class="text-xs text-zinc-500" id="workspace-cadence-help">Leave an interval blank to use the Mail sync interval. This also sets the interval for manually connected calendars, subscriptions and address books.</p>
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label class="block space-y-1">
+                  <span class="text-sm text-zinc-200">Calendar sync interval (minutes)</span>
+                  <input type="number" name="calendar_sync_interval_min" min="1" placeholder="Use Mail interval" aria-describedby="workspace-cadence-help"
+                    {{with .WorkspaceSyncSettings.Default.Calendar}}value="{{.}}"{{end}} class="workspace-field min-h-11 w-full">
+                </label>
+                <label class="block space-y-1">
+                  <span class="text-sm text-zinc-200">People sync interval (minutes)</span>
+                  <input type="number" name="people_sync_interval_min" min="1" placeholder="Use Mail interval" aria-describedby="workspace-cadence-help"
+                    {{with .WorkspaceSyncSettings.Default.People}}value="{{.}}"{{end}} class="workspace-field min-h-11 w-full">
+                </label>
+              </div>
+            </fieldset>
+
             {{if .Accounts}}
             <div class="space-y-3 pt-2 border-t border-zinc-800">
               <h3 class="text-sm font-semibold text-zinc-100">Per-account overrides</h3>
-              <p class="text-xs text-zinc-500">Leave a field blank to use the global value above — some accounts get a lot more mail than others.</p>
+              <p class="text-xs text-zinc-500">Leave a field blank to use the global value above. Linked calendars and address books fall back to this account’s Mail interval when their global interval is blank.</p>
               {{range .Accounts}}
               <div class="rounded-lg border border-zinc-700 bg-zinc-800/30 p-3 space-y-2">
                 <span class="block text-sm text-zinc-200">{{acctLabel .Name}}</span>
@@ -719,6 +736,21 @@
                       class="w-full rounded-md bg-zinc-800 border border-zinc-700 px-3 py-1.5 text-sm text-zinc-100 focus:outline-none focus:border-indigo-500">
                   </label>
                 </div>
+                {{if or .CalDAVEndpoint .CardDAVEndpoint}}
+                {{$intervals := index $.WorkspaceSyncSettings.Accounts .Name}}
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label class="block space-y-1">
+                    <span class="text-xs text-zinc-400">Linked Calendar sync interval (minutes)</span>
+                    <input type="number" name="calendar_sync_interval_min:{{.Name}}" min="1" placeholder="Use default interval"
+                      {{with $intervals.Calendar}}value="{{.}}"{{end}} class="workspace-field min-h-11 w-full">
+                  </label>
+                  <label class="block space-y-1">
+                    <span class="text-xs text-zinc-400">Linked People sync interval (minutes)</span>
+                    <input type="number" name="people_sync_interval_min:{{.Name}}" min="1" placeholder="Use default interval"
+                      {{with $intervals.People}}value="{{.}}"{{end}} class="workspace-field min-h-11 w-full">
+                  </label>
+                </div>
+                {{end}}
                 {{$folders := index $.AccountFolders .Name}}
                 {{if $folders}}
                 {{$acct := .Name}}

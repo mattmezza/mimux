@@ -545,36 +545,33 @@ func (s *Service) Sync(ctx context.Context, id int64) error {
 
 // ScheduleRefresh asks the worker to refresh the configured sources.
 func (s *Service) ScheduleRefresh() {
-	select {
-	case s.syncWake <- struct{}{}:
-	default:
-	}
+	s.refresh.Wake()
 }
 
+func (s *Service) ReloadRefreshSchedule() { s.refresh.Reconfigure() }
+
 func (s *Service) startSync(ctx context.Context) {
-	go func() {
-		ticker := time.NewTicker(2 * time.Minute)
-		defer ticker.Stop()
-		s.ScheduleRefresh()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-			case <-s.syncWake:
-			}
-			sources, err := s.sources(ctx)
-			if err != nil {
-				continue
-			}
-			for _, src := range sources {
-				if src.Kind == "local" || ctx.Err() != nil {
-					continue
-				}
-				if err := s.Sync(ctx, src.ID); err != nil && ctx.Err() == nil && !errors.Is(err, ErrConflict) {
-					slog.Warn("calendar sync", "id", src.ID, "err", err)
-				}
-			}
+	go s.refresh.Run(ctx, s.scheduledRefreshes, func(ctx context.Context, id int64) {
+		if err := s.Sync(ctx, id); err != nil && ctx.Err() == nil && !errors.Is(err, ErrConflict) {
+			slog.Warn("calendar sync", "id", id, "err", err)
 		}
-	}()
+	})
+}
+
+func (s *Service) scheduledRefreshes(ctx context.Context) ([]dav.RefreshJob, error) {
+	interval, err := s.store.WorkspaceSyncIntervals(ctx, "calendar")
+	if err != nil {
+		return nil, err
+	}
+	sources, err := s.sources(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var jobs []dav.RefreshJob
+	for _, src := range sources {
+		if src.Kind != "local" {
+			jobs = append(jobs, dav.RefreshJob{ID: src.ID, Interval: interval(src.ConnectionAccount), LastSynced: src.LastSynced})
+		}
+	}
+	return jobs, nil
 }

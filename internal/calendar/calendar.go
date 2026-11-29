@@ -96,12 +96,12 @@ type Service struct {
 	// with sync and scheduling so an older snapshot cannot overwrite its result.
 	mutations sync.Mutex
 	notify    chan struct{}
-	syncWake  chan struct{}
+	refresh   dav.RefreshWorker
 	syncing   dav.SyncActivity
 }
 
 func New(st *store.Store, mail mailer) *Service {
-	return &Service{store: st, mail: mail, notify: make(chan struct{}, 1), syncWake: make(chan struct{}, 1)}
+	return &Service{store: st, mail: mail, notify: make(chan struct{}, 1), refresh: dav.NewRefreshWorker()}
 }
 
 func (s *Service) Start(ctx context.Context) {

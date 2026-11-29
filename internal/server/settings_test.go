@@ -412,3 +412,37 @@ func TestSyncedFoldersSaveRoundTrip(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+func TestWorkspaceSyncSettingsRoundTrip(t *testing.T) {
+	s := serverWith(t, nil, func(st *store.Store) {
+		if err := st.UpsertAccount(config.Account{Name: "work", Label: "Work Mail", Provider: "purelymail", Email: "team@example.test", Password: "fixture"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	r := settingsRouter(s)
+	form := url.Values{
+		"section": {"syncing"}, "sync_interval_min": {"7"},
+		"calendar_sync_interval_min": {""}, "people_sync_interval_min": {"10"},
+		"calendar_sync_interval_min:work": {"4"}, "people_sync_interval_min:work": {"12"},
+	}
+	if rec := postSettings(t, r, form); rec.Code != http.StatusSeeOther {
+		t.Fatalf("workspace settings save = %d: %s", rec.Code, rec.Body.String())
+	}
+	prefs := s.store.WorkspaceSyncSettings()
+	if prefs.Default.Calendar != 0 || prefs.Default.People != 10 || prefs.Accounts["work"] != (store.WorkspaceSyncFrequency{Calendar: 4, People: 12}) {
+		t.Fatalf("workspace settings = %+v", prefs)
+	}
+	body := renderSection(t, s, "syncing")
+	for _, text := range []string{"Work Mail", `name="calendar_sync_interval_min"`, `name="people_sync_interval_min:work"`, `value="12"`} {
+		if !strings.Contains(body, text) {
+			t.Errorf("Syncing page missing %q", text)
+		}
+	}
+	form.Set("people_sync_interval_min", "0")
+	if rec := postSettings(t, r, form); rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid workspace settings save = %d", rec.Code)
+	}
+	if got := s.store.WorkspaceSyncSettings().Default.People; got != 10 {
+		t.Fatalf("invalid form changed the saved setting to %d", got)
+	}
+}

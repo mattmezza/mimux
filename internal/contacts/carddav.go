@@ -19,8 +19,6 @@ import (
 	"github.com/mattmezza/mimux/internal/dav"
 )
 
-const contactRefreshInterval = 5 * time.Minute
-
 type Connection struct {
 	ID                int64
 	Name              string
@@ -230,43 +228,37 @@ func (s *Service) Disconnect(ctx context.Context, id int64) error {
 // mirrored at startup, when added, and on the periodic refresh.
 func (s *Service) Start(ctx context.Context) {
 	s.start.Do(func() {
-		go func() {
-			ticker := time.NewTicker(contactRefreshInterval)
-			defer ticker.Stop()
-			s.refreshAll(ctx)
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-ticker.C:
-					s.refreshAll(ctx)
-				case <-s.refresh:
-					s.refreshAll(ctx)
-				}
-			}
-		}()
+		go s.refresh.Run(ctx, s.scheduledRefreshes, func(ctx context.Context, id int64) { _ = s.Sync(ctx, id) })
 	})
 }
 
 // ScheduleRefresh asks the worker to refresh the configured address books.
 func (s *Service) ScheduleRefresh() {
-	select {
-	case s.refresh <- struct{}{}:
-	default:
-	}
+	s.refresh.Wake()
 }
 
-func (s *Service) refreshAll(ctx context.Context) {
-	connections, err := s.Connections(ctx)
+func (s *Service) ReloadRefreshSchedule() { s.refresh.Reconfigure() }
+
+func (s *Service) scheduledRefreshes(ctx context.Context) ([]dav.RefreshJob, error) {
+	interval, err := s.store.WorkspaceSyncIntervals(ctx, "people")
 	if err != nil {
-		return
+		return nil, err
 	}
-	for _, c := range connections {
-		if ctx.Err() != nil {
-			return
+	accounts, err := s.SyncAccounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var jobs []dav.RefreshJob
+	for _, account := range accounts {
+		var oldest time.Time
+		for i, book := range account.Collections {
+			if i == 0 || book.LastSynced.Before(oldest) {
+				oldest = book.LastSynced
+			}
 		}
-		_ = s.Sync(ctx, c.ID)
+		jobs = append(jobs, dav.RefreshJob{ID: account.ID, Interval: interval(account.MailAccount), LastSynced: oldest})
 	}
+	return jobs, nil
 }
 
 func (s *Service) Sync(ctx context.Context, id int64) error {

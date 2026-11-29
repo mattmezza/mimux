@@ -84,6 +84,9 @@ func (s *Server) handleSettingsSection(w http.ResponseWriter, r *http.Request) {
 	data := s.settingsData(w, r)
 	data["Section"] = sec.ID
 	data["Page"] = *sec
+	if id == "syncing" {
+		data["WorkspaceSyncSettings"] = s.store.WorkspaceSyncSettings()
+	}
 	if id == "people" {
 		data["ContactSettings"] = s.contactsSettings(r)
 	}
@@ -205,6 +208,8 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 
 	p := s.store.GetPrefs()
 	cfg := s.store.GetAppConfig()
+	var workspaceSync store.WorkspaceSyncSettings
+	var workspaceSyncChanged bool
 	if in("appearance") {
 		applyAppearance(&cfg, r)
 	}
@@ -230,6 +235,12 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	}
 	if in("syncing") {
 		applySyncing(&p, r)
+		var err error
+		workspaceSync, workspaceSyncChanged, err = workspaceSyncForm(r.PostForm, s.accounts(), s.store.WorkspaceSyncSettings())
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 	}
 	if in("search") {
 		p.SearchScope = oneOf(r.PostFormValue("search_scope"), "all", "account", "folder")
@@ -265,6 +276,12 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	// Per-account sync overrides (Settings → Syncing, per-account section):
 	// blank inherits the global values just saved above.
 	if in("syncing") {
+		if workspaceSyncChanged {
+			if err := s.store.SaveWorkspaceSyncSettings(workspaceSync); err != nil {
+				http.Error(w, "Couldn't save sync settings. Please try again.", http.StatusInternalServerError)
+				return
+			}
+		}
 		for _, a := range s.accounts() {
 			interval := parseOverride(r.PostFormValue("sync_interval_min:"+a.Name), 1)
 			maxPerSync := parseOverride(r.PostFormValue("max_per_sync:"+a.Name), 1)
@@ -283,6 +300,8 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		s.calendar.ReloadRefreshSchedule()
+		s.contacts.ReloadRefreshSchedule()
 	}
 	// Reload so running workers pick up any changed per-account override.
 	s.mail.Reload()
