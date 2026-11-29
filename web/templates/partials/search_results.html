@@ -12,7 +12,7 @@
       {{/* id read by app.js for the tab title, same as message_list's. */}}
       <span id="list-title" class="text-zinc-100 font-medium">Search</span>
       <span class="text-[11px] text-zinc-500">{{.Count}} local {{if eq .Count 1}}result{{else}}results{{end}} · {{.Scope}}</span>
-      <div class="ml-auto shrink-0">{{template "mail_search_button" .}}</div>
+      <div class="ml-auto flex shrink-0">{{template "mail_scroll_top_button" .}}{{template "mail_search_button" .}}</div>
     </div>
     {{if .Pills}}
     <div class="flex flex-wrap gap-1">

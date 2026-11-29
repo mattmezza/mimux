@@ -17,7 +17,7 @@
     {{template "sidebar" .}}
     <main id="main-content" class="flex-1 flex min-w-0 relative">
       <div class="mail-list-column relative flex flex-col min-w-0 shrink-0 border-r border-zinc-800">
-        <div id="mail-list-scroll" class="flex flex-1 min-h-0 flex-col overflow-y-auto">
+        <div id="mail-list-scroll" tabindex="-1" class="flex flex-1 min-h-0 flex-col overflow-y-auto">
           {{template "mail_search" .}}
           {{if .SearchView}}
           {{template "search_results" .SearchView}}
@@ -31,6 +31,9 @@
             </div>
           </section>
           {{end}}
+        </div>
+        <div id="ptr-indicator" aria-hidden="true">
+          {{template "ui_icon" (dict "Name" "arrow-path" "Class" "size-4")}}
         </div>
         <div id="list-skeleton" class="htmx-indicator absolute inset-x-0 bottom-0 z-10 bg-zinc-900 overflow-hidden pointer-events-none" aria-hidden="true">
           {{template "skeleton_row" .}}{{template "skeleton_row" .}}{{template "skeleton_row" .}}{{template "skeleton_row" .}}

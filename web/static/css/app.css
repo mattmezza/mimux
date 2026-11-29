@@ -245,12 +245,12 @@
   transition: color 150ms, background-color 150ms;
 }
 .mail-list-icon:hover { color: var(--color-zinc-100); background: var(--color-zinc-800); }
-[data-mail-search-reveal] {
+.mail-list-reveal {
   opacity: 0;
   transform: translateX(.25rem);
   transition: opacity 160ms, transform 160ms, color 150ms, background-color 150ms;
 }
-[data-mail-search-reveal]:not([inert]) { opacity: 1; transform: none; }
+.mail-list-reveal:not([inert]) { opacity: 1; transform: none; }
 @keyframes mail-search-reveal { from { opacity: .55; translate: 0 -.25rem; } }
 
 #mail-date-dialog {
@@ -736,11 +736,10 @@ textarea[data-autogrow] {
   }
 }
 
-/* Pull-to-refresh indicator (mobile, see app.js): a round chip that fades and
-   slides in as the list is pulled down, turning solid when past the trigger. */
+/* Scroll and touch share the same progress feedback. */
 #ptr-indicator {
-  position: fixed;
-  top: 3.5rem;
+  position: absolute;
+  top: .5rem;
   left: 50%;
   z-index: 25;
   width: 2.25rem;
@@ -749,19 +748,34 @@ textarea[data-autogrow] {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--color-zinc-800, #27272a);
-  border: 1px solid var(--color-zinc-700, #3f3f46);
-  color: var(--color-zinc-300, #d4d4d8);
-  box-shadow: 0 4px 12px rgb(0 0 0 / .3);
+  background: color-mix(in srgb, var(--color-indigo-600) var(--refresh-accent, 0%), var(--color-zinc-800));
+  border: 1px solid color-mix(in srgb, var(--color-indigo-400) var(--refresh-accent, 0%), var(--color-zinc-600));
+  color: var(--color-zinc-100);
+  box-shadow: 0 4px 16px #0005;
   opacity: 0;
-  transform: translateX(-50%);
+  transform: translate(-50%, var(--refresh-offset, 0px)) scale(var(--refresh-scale, .82));
+  transition: opacity 130ms, transform 75ms ease-out, background-color 75ms linear, border-color 75ms linear;
   pointer-events: none;
 }
-#ptr-indicator.ready { color: #fff; background: var(--color-indigo-500, #6366f1); border-color: transparent; }
-#ptr-indicator.spinning svg { animation: spin 800ms linear infinite; }
+#ptr-indicator[data-visible] { opacity: 1; }
+#ptr-indicator[data-ready] {
+  color: white;
+  background: var(--color-indigo-600);
+  border-color: var(--color-indigo-300);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-indigo-400) 65%, transparent), 0 4px 16px #0005;
+}
+#ptr-indicator[data-ready] { scale: 1.06; animation: gesture-threshold-engage 180ms ease-out; }
+#ptr-indicator[data-loading] svg { animation: spin 800ms linear infinite; }
+@keyframes gesture-threshold-engage {
+  0% { scale: 1; }
+  42% { scale: 1.17; }
+  100% { scale: 1.06; }
+}
 @keyframes spin { to { transform: rotate(360deg); } }
 
 @media (prefers-reduced-motion: reduce) {
+  #ptr-indicator { transform: translateX(-50%); }
+  #ptr-indicator[data-ready] { scale: none; }
   *, *::before, *::after {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;

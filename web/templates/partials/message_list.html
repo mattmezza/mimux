@@ -18,6 +18,7 @@
           {{template "ui_icon" (dict "Name" "loader" "Class" "size-3 animate-spin")}}
           <span class="hidden md:inline">Syncing…</span>
         </span>
+        {{template "mail_scroll_top_button" .}}
         {{template "mail_search_button" .}}
         <button type="button" data-mail-date-open class="mail-list-icon" title="Jump to date" aria-label="Jump to date" aria-haspopup="dialog">
           {{template "ui_icon" (dict "Name" "calendar-days" "Class" "size-4")}}
@@ -95,8 +96,14 @@
 {{end}}
 
 {{define "mail_search_button"}}
-<button type="button" data-mail-search-reveal inert class="mail-list-icon" title="Show search" aria-label="Show search" aria-controls="mail-search-row">
+<button type="button" data-mail-search-reveal inert class="mail-list-icon mail-list-reveal" title="Show search" aria-label="Show search" aria-controls="mail-search-row">
   {{template "ui_icon" (dict "Name" "magnifying-glass" "Class" "size-4")}}
+</button>
+{{end}}
+
+{{define "mail_scroll_top_button"}}
+<button type="button" data-mail-scroll-top inert class="mail-list-icon mail-list-reveal" title="Go to top" aria-label="Go to top" aria-controls="mail-list-scroll">
+  {{template "ui_icon" (dict "Name" "arrow-up" "Class" "size-4")}}
 </button>
 {{end}}
 

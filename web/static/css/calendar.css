@@ -337,12 +337,7 @@
 }
 .calendar-edge-hint[data-ready]:not([data-released]) {
   scale: 1.06;
-  animation: calendar-edge-engage 180ms ease-out;
-}
-@keyframes calendar-edge-engage {
-  0% { scale: 1; }
-  42% { scale: 1.17; }
-  100% { scale: 1.06; }
+  animation: gesture-threshold-engage 180ms ease-out;
 }
 .calendar-edge-hint[data-released] { transform: scale(1); }
 @media (prefers-reduced-motion: reduce) {

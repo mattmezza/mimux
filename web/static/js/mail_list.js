@@ -17,6 +17,7 @@
     const open = scroll.classList.contains("mail-search-open");
     const search = header?.querySelector("[data-mail-search-reveal]");
     search?.toggleAttribute("inert", !away || open);
+    header?.querySelector("[data-mail-scroll-top]")?.toggleAttribute("inert", scroll.scrollTop <= 0);
     scroll.style.setProperty("--mail-search-height", `${height}px`);
     scroll.style.setProperty("--mail-list-header-height", `${header?.offsetHeight || 0}px`);
     scroll.parentElement.style.setProperty("--mail-skeleton-top", `${open ? height : Math.max(0, height - scroll.scrollTop)}px`);
@@ -116,7 +117,12 @@
       return;
     }
     if (!target.closest?.("#mail-search-row") && hideSearch()) document.getElementById("search")?.blur();
-    if (target.closest?.("[data-mail-date-open]")) showDateForm();
+    if (target.closest?.("[data-mail-scroll-top]")) {
+      const scroll = scroller();
+      if (!scroll) return;
+      if (event.detail === 0) scroll.focus({ preventScroll: true });
+      scroll.scrollTo({ top: 0, behavior: reducedMotion.matches ? "instant" : "smooth" });
+    } else if (target.closest?.("[data-mail-date-open]")) showDateForm();
     else if (target.id === "mail-date-dialog" || target.closest?.("[data-mail-date-close]")) dateDialog()?.close();
   });
 
@@ -180,7 +186,10 @@
   });
 
   document.addEventListener("htmx:afterSettle", (event) => {
-    if (event.target.id !== "message-list" || event.detail?.requestConfig?.elt?.id !== "mail-date-form") return;
+    if (event.target.id !== "message-list") return;
+    // A background refresh may have restored the view beneath prepended rows.
+    queueChromeUpdate();
+    if (event.detail?.requestConfig?.elt?.id !== "mail-date-form") return;
     const list = event.target;
     showJumpTarget(list, firstOnOrBefore(list, list.dataset.jumpDate), false);
     list.querySelector("[data-mail-date-open]")?.focus({ preventScroll: true });

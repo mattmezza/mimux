@@ -26,6 +26,9 @@
   <symbol id="arrow-right-start-on-rectangle" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
     <path d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9"/>
   </symbol>
+  <symbol id="arrow-up" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4.5 10.5 12 3m0 0 7.5 7.5M12 3v18"/>
+  </symbol>
   <symbol id="arrow-up-tray" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
     <path d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5m-13.5-9L12 3m0 0 4.5 4.5M12 3v13.5"/>
   </symbol>
@@ -34,6 +37,9 @@
   </symbol>
   <symbol id="arrow-uturn-right" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
     <path d="m15 15 6-6m0 0-6-6m6 6H9a6 6 0 0 0 0 12h3"/>
+  </symbol>
+  <symbol id="arrows-pointing-in" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M9 9V4.5M9 9H4.5M9 9 3.75 3.75M9 15v4.5M9 15H4.5M9 15l-5.25 5.25M15 9h4.5M15 9V4.5M15 9l5.25-5.25M15 15h4.5M15 15v4.5m0-4.5 5.25 5.25"/>
   </symbol>
   <symbol id="arrows-pointing-out" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
     <path d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15"/>

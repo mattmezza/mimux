@@ -1208,49 +1208,36 @@ function scrollToLatestThreadMessage(detail) {
 // --- pull-to-refresh (mobile): drag the message list down while it's already
 // scrolled to the top to trigger a full re-sync (same as the Refresh button).
 // Desktop gets the same gesture from the wheel/trackpad — keep scrolling up
-// with the list already at the top. Both paths share one indicator, one
-// threshold and one trigger. Listeners live on document so they survive htmx
+// with the list already at the top. Both paths share one indicator and one
+// trigger. Listeners live on document so they survive htmx
 // list swaps.
 (function initPullToRefresh() {
-  const THRESHOLD = 70;
-  let startY = 0, pulling = false, dist = 0, busy = false;
-  function indicator() {
-    let el = document.getElementById("ptr-indicator");
-    if (!el) {
-      el = document.createElement("div");
-      el.id = "ptr-indicator";
-      el.innerHTML = '<svg aria-hidden="true" class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><use href="/static/icons/heroicons.svg#arrow-path"/></svg>';
-      document.body.appendChild(el);
-    }
-    return el;
-  }
-  // Progressive reveal: the chip fades and slides in proportionally to how far
-  // past the top the list has been pulled, and goes solid once past THRESHOLD
-  // — the armed, "let go and it syncs" state.
-  function show(d) {
+  const TOUCH_THRESHOLD = 112, TOUCH_SLOP = 10;
+  const WHEEL_IDLE = 250, WHEEL_THRESHOLD = 720, WHEEL_WINDOW = 550, WHEEL_MAX_DELTA = 160;
+  let touch, wheel, busy = false;
+  const indicator = () => document.getElementById("ptr-indicator");
+  const listFor = target => target.closest?.("#message-list")?.closest("#mail-list-scroll");
+
+  function show(progress) {
     const el = indicator();
-    // The sidebar is user-resizable, so the list's screen offset isn't
-    // known at author time — read it fresh on every reveal instead of
-    // hardcoding a breakpoint. Without a list (shouldn't happen), fall back
-    // to CSS's viewport-centered left: 50%.
-    const list = document.getElementById("mail-list-scroll");
-    el.style.left = list ? `${list.getBoundingClientRect().left + list.offsetWidth / 2}px` : "";
-    if (d <= 0) { el.style.opacity = "0"; el.classList.remove("ready"); return; }
-    el.style.opacity = String(Math.min(1, d / THRESHOLD));
-    el.style.transform = `translate(-50%, ${Math.round(Math.min(d, THRESHOLD + 30) * 0.4)}px)`;
-    el.classList.toggle("ready", d > THRESHOLD);
+    if (!el) return;
+    const amount = Math.max(0, Math.min(progress, 1));
+    el.toggleAttribute("data-visible", amount > 0);
+    el.toggleAttribute("data-ready", amount === 1);
+    el.style.setProperty("--refresh-accent", `${amount * 70}%`);
+    el.style.setProperty("--refresh-scale", .82 + .25 * amount);
+    el.style.setProperty("--refresh-offset", `${amount * 38}px`);
   }
+
   function hide() {
-    const el = indicator();
-    el.classList.remove("spinning", "ready");
-    el.style.opacity = "0";
-    el.style.transform = "";
-    el.style.left = ""; // don't leak this gesture's offset into the next one
+    indicator()?.removeAttribute("data-loading");
+    show(0);
   }
+
   function trigger() {
-    if (busy) { hide(); return; }
-    busy = true; // one sync at a time: a second gesture mid-sync does nothing
-    indicator().classList.add("spinning");
+    if (busy) return;
+    busy = true;
+    indicator()?.setAttribute("data-loading", "");
     toast("Syncing all accounts…");
     // postAction, not htmx.ajax: swap:"none" body-scoped request (see
     // postMarkRead below) — a star/move firing at the same time could drop
@@ -1262,22 +1249,51 @@ function scrollToLatestThreadMessage(detail) {
       .catch(() => {})
       .then(() => { busy = false; hide(); });
   }
+
+  function cancelTouch() {
+    if (touch) hide();
+    touch = null;
+  }
+
+  function clearWheel() {
+    clearTimeout(wheel?.timer);
+    wheel = null;
+  }
+
   document.addEventListener("touchstart", (e) => {
-    const list = e.target.closest?.("#message-list")?.closest("#mail-list-scroll");
-    pulling = !!list && list.scrollTop <= 0;
-    if (pulling) { startY = e.touches[0].clientY; dist = 0; }
+    const list = listFor(e.target);
+    if (!list || busy || list.scrollTop > 0 || e.touches.length !== 1) {
+      cancelTouch();
+      return;
+    }
+    clearWheel();
+    hide();
+    const finger = e.touches[0];
+    touch = { list, id: finger.identifier, x: finger.clientX, y: finger.clientY, distance: 0 };
   }, { passive: true });
   document.addEventListener("touchmove", (e) => {
-    if (!pulling) return;
-    dist = e.touches[0].clientY - startY;
-    show(dist);
+    if (!touch) return;
+    const finger = e.touches[0];
+    if (e.touches.length !== 1 || finger.identifier !== touch.id || !touch.list.isConnected || touch.list.scrollTop > 0) {
+      cancelTouch();
+      return;
+    }
+    const dx = Math.abs(finger.clientX - touch.x);
+    const dy = finger.clientY - touch.y;
+    if (dy < -TOUCH_SLOP || (dx > TOUCH_SLOP && dx >= dy)) {
+      cancelTouch();
+      return;
+    }
+    touch.distance = dy;
+    show((dy - TOUCH_SLOP) / (TOUCH_THRESHOLD - TOUCH_SLOP));
   }, { passive: true });
   document.addEventListener("touchend", () => {
-    if (!pulling) return;
-    pulling = false;
-    if (dist > THRESHOLD) trigger(); else hide();
-    dist = 0;
+    if (!touch) return;
+    const ready = touch.list.isConnected && touch.distance >= TOUCH_THRESHOLD;
+    touch = null;
+    if (ready) trigger(); else hide();
   });
+  document.addEventListener("touchcancel", cancelTouch, { passive: true });
 
   // Wheel/trackpad equivalent. There is no touchend to release, so the gesture
   // ends when the deltas stop: IDLE ms of quiet fires it (past the threshold)
@@ -1293,31 +1309,43 @@ function scrollToLatestThreadMessage(detail) {
   // drift alone. WHEEL_WINDOW fixes that: the accumulator must clear
   // WHEEL_THRESHOLD within WHEEL_WINDOW ms of the pull starting, or it restarts
   // — turning this into a force/velocity check, not a patience check. A
-  // deliberate hard pull clears it easily; ambient drift never does. Threshold
-  // itself is also raised well past "one flick": ~5 mouse notches (~100px
-  // each) inside under half a second.
-  const IDLE = 250, WHEEL_THRESHOLD = 500, WHEEL_WINDOW = 450;
-  let wheelDist = 0, wheelAt = 0, wheelTimer = 0, startedAtTop = false, wheelSince = 0;
+  // deliberate overscroll clears it, while small follow-on deltas and single
+  // large accelerated events still leave the list alone.
   document.addEventListener("wheel", (e) => {
-    const list = e.target.closest?.("#message-list")?.closest("#mail-list-scroll");
-    if (!list || pulling || busy) return; // touchscreen laptop: touch path wins
-    const now = Date.now();
-    if (now - wheelAt > IDLE) { startedAtTop = list.scrollTop <= 0; wheelDist = 0; wheelSince = now; }
-    wheelAt = now;
-    // deltaMode 0 = pixels, 1 = lines, 2 = pages.
-    const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? list.clientHeight : 1);
-    if (!startedAtTop || dy >= 0 || list.scrollTop > 0) { // normal scrolling
-      if (wheelDist) { wheelDist = 0; hide(); }
+    if (touch || busy) return;
+    const list = listFor(e.target);
+    if (!list) {
+      if (wheel?.distance) hide();
+      clearWheel();
       return;
     }
-    if (now - wheelSince > WHEEL_WINDOW) { wheelDist = 0; wheelSince = now; hide(); } // drift, not a pull: restart the clock
-    wheelDist = Math.min(wheelDist - dy, WHEEL_THRESHOLD + 40);
-    show(wheelDist * THRESHOLD / WHEEL_THRESHOLD); // same reveal curve, longer pull
-    clearTimeout(wheelTimer);
-    wheelTimer = setTimeout(() => {
-      if (wheelDist >= WHEEL_THRESHOLD) trigger(); else hide();
-      wheelDist = 0;
-    }, IDLE);
+    const now = performance.now();
+    if (wheel?.list !== list || now - wheel.last > WHEEL_IDLE) {
+      clearWheel();
+      wheel = { list, fromTop: list.scrollTop <= 0, since: now, last: now, distance: 0 };
+    }
+    wheel.last = now;
+    // deltaMode 0 = pixels, 1 = lines, 2 = pages.
+    const dy = e.deltaY * (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? list.clientHeight : 1);
+    if (!wheel.fromTop || dy >= 0 || list.scrollTop > 0 || e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+      if (wheel.distance) hide();
+      clearTimeout(wheel.timer);
+      wheel.distance = 0;
+      wheel.fromTop = false;
+      return;
+    }
+    if (wheel.distance < WHEEL_THRESHOLD && now - wheel.since > WHEEL_WINDOW) {
+      wheel.distance = 0;
+      wheel.since = now;
+    }
+    wheel.distance = Math.min(wheel.distance + Math.min(-dy, WHEEL_MAX_DELTA), WHEEL_THRESHOLD);
+    show(wheel.distance / WHEEL_THRESHOLD);
+    clearTimeout(wheel.timer);
+    wheel.timer = setTimeout(() => {
+      const ready = list.isConnected && list.scrollTop <= 0 && wheel.distance === WHEEL_THRESHOLD;
+      clearWheel();
+      if (ready) trigger(); else hide();
+    }, WHEEL_IDLE);
   }, { passive: true });
 })();
 
@@ -1735,22 +1763,28 @@ function closeCompose() {
 }
 window.closeCompose = closeCompose;
 
-// expandCompose promotes the bottom-right popup to the full-screen layout. The
-// target class strings are rendered into data-fs-* by the compose partial, so
-// the layouts stay defined in one place (the template).
-function expandCompose() {
+// Change the existing form in place so the editor and selected files survive.
+function toggleComposeFullscreen() {
   const outer = document.getElementById("compose-window");
   const panel = document.getElementById("compose-panel");
-  if (!outer || !panel) return;
-  outer.className = outer.dataset.fsOuter;
-  panel.className = panel.dataset.fsPanel;
-  outer.dataset.layout = "fullscreen";
+  const form = document.getElementById("compose-form");
+  const expand = document.getElementById("compose-expand");
+  const restore = document.getElementById("compose-restore");
+  if (!outer || !panel || !form || !expand || composeSending) return;
+  const fullscreen = outer.dataset.layout !== "fullscreen";
+  if (!fullscreen && !restore) return;
+  outer.className = fullscreen ? outer.dataset.fsOuter : outer.dataset.modalOuter;
+  panel.className = fullscreen ? panel.dataset.fsPanel : panel.dataset.modalPanel;
+  outer.dataset.layout = form.elements.layout.value = fullscreen ? "fullscreen" : "modal";
   panel.setAttribute("aria-modal", "true");
-  document.getElementById("compose-expand")?.remove();
-  const f = document.querySelector('#compose-form [name="layout"]');
-  if (f) f.value = "fullscreen";
+  expand.hidden = fullscreen;
+  if (restore) {
+    restore.hidden = !fullscreen;
+    form.elements.fullscreen_from_modal.value = fullscreen ? "1" : "";
+  }
+  (fullscreen ? restore || panel.querySelector('[aria-label="Close"]') : expand)?.focus({ preventScroll: true });
 }
-window.expandCompose = expandCompose;
+window.toggleComposeFullscreen = toggleComposeFullscreen;
 
 // One compose window at a time. The popup layout leaves the app clickable
 // behind it, so hitting "c" or another message's Reply while writing is easy —
