@@ -174,6 +174,79 @@ func TestCardDAVMirrorsAndWritesWithRevision(t *testing.T) {
 	}
 }
 
+func TestSparseCardDAVListingVerifiesAddressBookAndOmissions(t *testing.T) {
+	const bookPath = "/user/people/"
+	const knownPath = bookPath + "known.vcf"
+	const removedPath = bookPath + "removed.vcf"
+	const collection = `<d:response><d:href>` + bookPath + `</d:href><d:propstat><d:prop>
+		<d:resourcetype><d:collection/><c:addressbook/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`
+	const sparseCard = `<d:response><d:href>` + knownPath + `</d:href>
+		<d:propstat><d:prop><d:getetag>"known"</d:getetag></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+		<d:propstat><d:prop><d:resourcetype/></d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat></d:response>`
+
+	for _, tc := range []struct {
+		name, listing, root string
+		missingStatus       int
+		wantErr             bool
+	}{
+		{"verified deletion", sparseCard, collection, http.StatusNotFound, false},
+		{"valid empty book", "", collection, http.StatusNotFound, false},
+		{"live card missing from listing", sparseCard, collection, http.StatusOK, true},
+		{"permissions changed", sparseCard, collection, http.StatusForbidden, true},
+		{"root not confirmed", sparseCard, "", http.StatusNotFound, true},
+		{"partial property response", strings.Replace(sparseCard, "404 Not Found", "507 Insufficient Storage", 1), collection, http.StatusNotFound, true},
+		{"path outside address book", strings.Replace(sparseCard, knownPath, "/other/known.vcf", 1), collection, http.StatusNotFound, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodGet {
+					if r.URL.Path == knownPath && tc.listing == "" {
+						w.WriteHeader(http.StatusNotFound)
+						return
+					}
+					if r.URL.Path != removedPath {
+						t.Error("expected the current ETag to avoid refetching the known card")
+					}
+					w.WriteHeader(tc.missingStatus)
+					return
+				}
+				if r.Method != "PROPFIND" || r.URL.Path != bookPath {
+					t.Error("unexpected CardDAV request")
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				entries := tc.listing
+				if r.Header.Get("Depth") == "0" {
+					entries = tc.root
+				}
+				w.Header().Set("Content-Type", "application/xml")
+				w.WriteHeader(http.StatusMultiStatus)
+				_, _ = fmt.Fprint(w, `<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:carddav">`, entries, `</d:multistatus>`)
+			}))
+			defer server.Close()
+			remote, err := newRemoteBook(ConnectionConfig{URL: server.URL + bookPath})
+			if err != nil {
+				t.Fatal(err)
+			}
+			current := []contactRecord{
+				{Contact: Contact{UID: "known"}, remotePath: knownPath, etag: `"known"`},
+				{Contact: Contact{UID: "removed"}, remotePath: removedPath, etag: `"removed"`},
+			}
+			result, err := remote.snapshot(t.Context(), bookRecord{remotePath: bookPath}, current)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("snapshot error = %v, expected an error = %t", err, tc.wantErr)
+			}
+			if tc.wantErr {
+				if result != nil {
+					t.Fatal("an incomplete listing returned a partial contact snapshot")
+				}
+			} else if _, found := result["known"]; found != (tc.listing != "") || len(result) > 1 {
+				t.Fatal("snapshot did not match the verified listing")
+			}
+		})
+	}
+}
+
 func TestVCardImportRetainsExtensionsAndSkipsKnownUID(t *testing.T) {
 	s := openTestService(t)
 	ctx := t.Context()

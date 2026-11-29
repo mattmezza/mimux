@@ -409,7 +409,7 @@ type listedCard struct {
 }
 
 func (r remoteBookClient) snapshot(ctx context.Context, b bookRecord, current []contactRecord) (map[string]contactRecord, error) {
-	listing, err := r.listCards(ctx, b.remotePath)
+	listing, rootListed, err := r.listCards(ctx, b.remotePath)
 	if err != nil {
 		return nil, err
 	}
@@ -420,6 +420,7 @@ func (r remoteBookClient) snapshot(ctx context.Context, b bookRecord, current []
 	out := make(map[string]contactRecord, len(listing))
 	for _, file := range listing {
 		record := previous[file.path]
+		delete(previous, file.path)
 		if record.etag == "" || record.etag != file.etag {
 			record, err = r.fetch(ctx, file.path, b.ID)
 			if err != nil {
@@ -431,96 +432,173 @@ func (r remoteBookClient) snapshot(ctx context.Context, b bookRecord, current []
 		}
 		out[record.UID] = record
 	}
+	if !rootListed {
+		// A server that lists only children provides less evidence that the
+		// listing is complete. Confirm each omitted card before deleting it.
+		for href := range previous {
+			res, err := r.request(ctx, http.MethodGet, href, "", "", false)
+			if err == nil {
+				_ = res.Body.Close()
+				return nil, errors.New("CardDAV listing omitted an existing contact")
+			}
+			if !errors.Is(err, ErrNotFound) {
+				return nil, err
+			}
+		}
+	}
 	return out, nil
 }
 
-func (r remoteBookClient) listCards(ctx context.Context, collection string) ([]listedCard, error) {
-	safePath := (&url.URL{Path: collection}).EscapedPath()
-	resource, err := r.transport.Resolve(safePath)
+var errCardDAVListing = errors.New("couldn't read a complete CardDAV address book")
+
+func (r remoteBookClient) listCards(ctx context.Context, collection string) ([]listedCard, bool, error) {
+	listing, err := r.readCardListing(ctx, collection, "1")
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	body := strings.NewReader(`<propfind xmlns="DAV:"><prop><resourcetype/><getetag/></prop></propfind>`)
-	req, err := http.NewRequestWithContext(ctx, "PROPFIND", resource, body)
-	if err != nil {
-		return nil, errors.New("couldn't build the CardDAV address book request")
-	}
-	req.Header.Set("Depth", "1")
-	req.Header.Set("Content-Type", "application/xml; charset=utf-8")
-	res, err := r.transport.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = res.Body.Close() }()
-	unavailable := errors.New("couldn't read a complete CardDAV address book")
-	if res.StatusCode != http.StatusMultiStatus {
-		return nil, unavailable
-	}
-	var listing struct {
-		XMLName   xml.Name `xml:"DAV: multistatus"`
-		Responses []struct {
-			Href   string `xml:"DAV: href"`
-			Status string `xml:"DAV: status"`
-			Props  []struct {
-				Status   string `xml:"DAV: status"`
-				Resource *struct {
-					Collection *struct{} `xml:"DAV: collection"`
-				} `xml:"DAV: prop>resourcetype"`
-				ETag string `xml:"DAV: prop>getetag"`
-			} `xml:"DAV: propstat"`
-		} `xml:"DAV: response"`
-	}
-	if err := xml.NewDecoder(res.Body).Decode(&listing); err != nil {
-		return nil, unavailable
-	}
+	root := path.Clean(collection)
 	var files []listedCard
 	hasRoot := false
+	seen := make(map[string]bool, len(listing.Responses))
 	for _, entry := range listing.Responses {
-		if entry.Href == "" || (entry.Status != "" && !davOK(entry.Status)) {
-			return nil, unavailable
-		}
-		href, err := r.transport.Resolve(entry.Href)
+		resource, err := r.listedPath(entry.Href, entry.Status)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
-		u, err := url.Parse(href)
-		if err != nil {
-			return nil, unavailable
+		clean := path.Clean(resource)
+		if seen[clean] {
+			return nil, false, errCardDAVListing
 		}
-		hasType, isCollection, etag := false, false, ""
+		seen[clean] = true
+		hasType, missingType, isCollection, etag := false, false, false, ""
 		for _, props := range entry.Props {
-			if !davOK(props.Status) {
+			switch davStatus(props.Status) {
+			case "200":
+			case "404":
+				missingType = missingType || props.Resource != nil
 				continue
+			default:
+				return nil, false, errCardDAVListing
 			}
 			if props.Resource != nil {
 				hasType = true
-				isCollection = props.Resource.Collection != nil
+				isCollection = props.Resource.Collection != nil || props.Resource.AddressBook != nil
 			}
 			if props.ETag != "" {
 				etag = strings.TrimSpace(props.ETag)
 			}
 		}
-		if !hasType {
-			return nil, unavailable
-		}
-		clean := path.Clean(u.Path)
-		if clean == path.Clean(collection) {
-			hasRoot = isCollection
-		} else if path.Dir(clean) != path.Clean(collection) {
-			return nil, errors.New("CardDAV returned a contact outside its address book")
-		} else if !isCollection {
-			files = append(files, listedCard{path: u.Path, etag: etag})
+		switch {
+		case clean == root:
+			if !isCollection {
+				return nil, false, errCardDAVListing
+			}
+			hasRoot = true
+		case path.Dir(clean) != root:
+			return nil, false, errors.New("CardDAV returned a contact outside its address book")
+		case !hasType && (!missingType || etag == ""):
+			return nil, false, errCardDAVListing
+		case !isCollection:
+			files = append(files, listedCard{path: resource, etag: etag})
 		}
 	}
-	if !hasRoot {
-		return nil, errors.New("CardDAV address book listing omitted the collection")
+	if !hasRoot && !r.confirmAddressBook(ctx, collection) {
+		return nil, false, errors.New("CardDAV address book listing omitted the collection")
 	}
-	return files, nil
+	return files, hasRoot, nil
 }
 
-func davOK(status string) bool {
+type cardListingReport struct {
+	XMLName   xml.Name `xml:"DAV: multistatus"`
+	Responses []struct {
+		Href   string `xml:"DAV: href"`
+		Status string `xml:"DAV: status"`
+		Props  []struct {
+			Status   string `xml:"DAV: status"`
+			Resource *struct {
+				Collection  *struct{} `xml:"DAV: collection"`
+				AddressBook *struct{} `xml:"urn:ietf:params:xml:ns:carddav addressbook"`
+			} `xml:"DAV: prop>resourcetype"`
+			ETag string `xml:"DAV: prop>getetag"`
+		} `xml:"DAV: propstat"`
+	} `xml:"DAV: response"`
+}
+
+func (r remoteBookClient) readCardListing(ctx context.Context, collection, depth string) (cardListingReport, error) {
+	var listing cardListingReport
+	resource, err := r.transport.Resolve((&url.URL{Path: collection}).EscapedPath())
+	if err != nil {
+		return listing, err
+	}
+	body := `<propfind xmlns="DAV:"><prop><resourcetype/><getetag/></prop></propfind>`
+	if depth == "0" {
+		// Some servers dispatch the listing by the property list rather than
+		// by Depth. Ask for just the type when confirming the address book.
+		body = `<propfind xmlns="DAV:"><prop><resourcetype/></prop></propfind>`
+	}
+	req, err := http.NewRequestWithContext(ctx, "PROPFIND", resource, strings.NewReader(body))
+	if err != nil {
+		return listing, errors.New("couldn't build the CardDAV address book request")
+	}
+	req.Header.Set("Depth", depth)
+	req.Header.Set("Content-Type", "application/xml; charset=utf-8")
+	res, err := r.transport.Do(req)
+	if err != nil {
+		return listing, err
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusMultiStatus || xml.NewDecoder(res.Body).Decode(&listing) != nil {
+		return listing, errCardDAVListing
+	}
+	return listing, nil
+}
+
+func (r remoteBookClient) listedPath(href, status string) (string, error) {
+	if href == "" || (status != "" && !davOK(status)) {
+		return "", errCardDAVListing
+	}
+	resolved, err := r.transport.Resolve(href)
+	if err != nil {
+		return "", err
+	}
+	u, err := url.Parse(resolved)
+	if err != nil || !validAddressBookPath(u.Path) {
+		return "", errCardDAVListing
+	}
+	return u.Path, nil
+}
+
+func (r remoteBookClient) confirmAddressBook(ctx context.Context, collection string) bool {
+	listing, err := r.readCardListing(ctx, collection, "0")
+	if err != nil || len(listing.Responses) != 1 {
+		return false
+	}
+	entry := listing.Responses[0]
+	resource, err := r.listedPath(entry.Href, entry.Status)
+	if err != nil || path.Clean(resource) != path.Clean(collection) {
+		return false
+	}
+	confirmed := false
+	for _, props := range entry.Props {
+		switch davStatus(props.Status) {
+		case "200":
+			confirmed = confirmed || (props.Resource != nil && props.Resource.AddressBook != nil)
+		case "404":
+		default:
+			return false
+		}
+	}
+	return confirmed
+}
+
+func davOK(status string) bool { return davStatus(status) == "200" }
+
+func davStatus(status string) string {
 	fields := strings.Fields(status)
-	return len(fields) >= 2 && fields[1] == "200"
+	if len(fields) < 2 {
+		return ""
+	}
+	return fields[1]
 }
 
 func (r remoteBookClient) fetch(ctx context.Context, href string, bookID int64) (contactRecord, error) {
