@@ -515,19 +515,19 @@
   position: absolute; z-index: 1; display: grid; place-items: center;
   inset-inline: 0; height: min(45%, .75rem); cursor: ns-resize;
 }
+.calendar-time-event .calendar-resize-grip { inset-inline-start: auto; width: min(42%, 2rem); }
 .calendar-time-event .calendar-resize-grip[data-calendar-resize="start"] { top: 0; }
 .calendar-time-event .calendar-resize-grip[data-calendar-resize="end"] { bottom: 0; }
 .calendar-resize-grip::before {
   content: ""; width: 1.25rem; height: 2px; border-radius: 2px; background: currentColor; opacity: 0;
 }
-[data-calendar-grid-edit]:is(:hover, :focus-visible) .calendar-resize-grip::before { opacity: .65; }
+[data-calendar-grid-edit]:is(:hover, :focus-within) .calendar-resize-grip::before { opacity: .65; }
 .calendar-all-day-event .calendar-resize-grip { inset-block: 0; width: min(35%, .75rem); height: auto; cursor: ew-resize; }
 .calendar-all-day-event .calendar-resize-grip::before { width: 2px; height: .625rem; }
 .calendar-all-day-event .calendar-resize-grip[data-calendar-resize="start"] { inset-inline-end: auto; }
 .calendar-all-day-event .calendar-resize-grip[data-calendar-resize="end"] { inset-inline-start: auto; }
 @media (hover: none) {
   .calendar-resize-grip::before { opacity: .48; }
-  .calendar-time-event .calendar-resize-grip { inset-inline-start: auto; width: min(42%, 2rem); }
 }
 .calendar-now {
   position: absolute; z-index: 4; top: var(--calendar-now-top); inset-inline: 0;
