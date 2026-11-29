@@ -33,7 +33,7 @@ func (e *webhooks) workspaceGrant(ctx context.Context, event string, sourceID in
 			return false, nil
 		}
 		return src.Automation, err
-	case strings.HasPrefix(event, "contacts.") && e.contacts != nil:
+	case strings.HasPrefix(store.CanonicalWebhookEvent(event), "people.") && e.contacts != nil:
 		book, err := e.contacts.Book(ctx, sourceID)
 		if errors.Is(err, contacts.ErrNotFound) {
 			return false, nil
@@ -59,7 +59,7 @@ func (e *webhooks) queueWorkspace(ctx context.Context) error {
 		return err
 	}
 	var deliveries []store.WebhookDelivery
-	var live []liveEvent
+	var live []struct{ current, legacy liveEvent }
 	for _, change := range changes {
 		allowed, err := e.workspaceGrant(ctx, change.Event, change.SourceID)
 		if err != nil {
@@ -69,24 +69,43 @@ func (e *webhooks) queueWorkspace(ctx context.Context) error {
 			continue
 		}
 		created := time.Unix(change.OccurredAt, 0).UTC()
-		id, body, err := envelopeAt(change.Event, workspaceWebhookData{change.SourceID, change.ResourceID, change.Origin}, created)
+		data := workspaceWebhookData{change.SourceID, change.ResourceID, change.Origin}
+		event := store.CanonicalWebhookEvent(change.Event)
+		id, body, err := envelopeAt(event, data, created)
 		if err != nil {
 			return err
 		}
-		live = append(live, liveEvent{Event: change.Event, ID: id, Payload: json.RawMessage(body)})
-		for _, endpoint := range endpoints {
-			if endpoint.Active && endpoint.Wants(change.Event) {
-				deliveries = append(deliveries, store.WebhookDelivery{
-					EndpointID: endpoint.ID, EventType: change.Event, DeliveryID: id, Payload: body, CreatedAt: created,
-				})
+		current := liveEvent{Event: event, ID: id, Payload: json.RawMessage(body)}
+		var legacy liveEvent
+		if alias := store.LegacyWebhookEvent(event); alias != "" {
+			body, err := webhookPayload(id, alias, data, created)
+			if err != nil {
+				return err
 			}
+			legacy = liveEvent{Event: alias, ID: id, Payload: json.RawMessage(body)}
+		}
+		live = append(live, struct{ current, legacy liveEvent }{current, legacy})
+		for _, endpoint := range endpoints {
+			if !endpoint.Active {
+				continue
+			}
+			selected := current
+			if !endpoint.Wants(current.Event) {
+				if legacy.Event == "" || !endpoint.Wants(legacy.Event) {
+					continue
+				}
+				selected = legacy
+			}
+			deliveries = append(deliveries, store.WebhookDelivery{
+				EndpointID: endpoint.ID, EventType: selected.Event, DeliveryID: id, Payload: string(selected.Payload), CreatedAt: created,
+			})
 		}
 	}
 	if err := e.store.QueueWorkspaceChanges(ctx, changes[len(changes)-1].ID, deliveries); err != nil {
 		return err
 	}
 	for _, event := range live {
-		e.teeEnvelope(event.Event, event.ID, string(event.Payload))
+		e.teeEnvelope(event.current, event.legacy)
 	}
 	return nil
 }

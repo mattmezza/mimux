@@ -29,7 +29,7 @@ func TestWorkspaceAPIRequiresScopeAndSourceOptIn(t *testing.T) {
 	request := func(scopes string) *testAPI {
 		return &testAPI{h: handler, st: st, secret: mintToken(t, st, &store.APIToken{Label: scopes, Scopes: scopes})}
 	}
-	full := request("calendar:read calendar:write calendar:rsvp contacts:read contacts:write")
+	full := request("calendar:read calendar:write calendar:rsvp people:read people:write")
 	room := request("mail:read")
 	check := func(client *testAPI, status int, method, path string, body any, fragment string) {
 		t.Helper()
@@ -43,11 +43,11 @@ func TestWorkspaceAPIRequiresScopeAndSourceOptIn(t *testing.T) {
 	event := workspaceEventInput{Title: "Release secret", Start: start, End: start.Add(time.Hour)}
 	contact := workspaceContactInput{Name: "Private person"}
 	check(room, 403, "GET", "/v1/calendars", nil, calendarRead)
-	check(room, 403, "GET", "/v1/contacts", nil, contactsRead)
+	check(room, 403, "GET", "/v1/people", nil, peopleRead)
 	check(full, 200, "GET", "/v1/calendars", nil, `"data":[]`)
-	check(full, 200, "GET", "/v1/contacts", nil, `"data":[]`)
+	check(full, 200, "GET", "/v1/people", nil, `"data":[]`)
 	check(full, 404, "POST", "/v1/calendar/events", event, "not_found")
-	check(full, 404, "POST", "/v1/contacts", contact, "not_found")
+	check(full, 404, "POST", "/v1/people", contact, "not_found")
 	check(full, 403, "POST", "/v1/messages/1/calendar-rsvp", workspaceRSVP{Response: "accepted"}, "mail:read")
 	check(full, 403, "POST", "/v1/messages/1/calendar-copy", workspaceCopy{CalendarID: 1}, "mail:read")
 	if err := cal.SetAutomation(t.Context(), calendar.LocalID, true); err != nil {
@@ -66,13 +66,14 @@ func TestWorkspaceAPIRequiresScopeAndSourceOptIn(t *testing.T) {
 	check(full, 403, "DELETE", "/v1/calendar/events/1?notify=true", nil, calendarInvite)
 	event.Title = "Release planning"
 	check(full, 200, "PUT", "/v1/calendar/events/1", event, event.Title)
-	check(full, 201, "POST", "/v1/contacts", contact, contact.Name)
+	check(full, 201, "POST", "/v1/people", contact, contact.Name)
+	check(full, 200, "GET", "/v1/contacts/1", nil, contact.Name)
 	contact.Name = "Private person updated"
-	check(full, 200, "PUT", "/v1/contacts/1", contact, contact.Name)
-	check(full, 201, "POST", "/v1/contacts", workspaceContactInput{Name: "Private partner"}, "Private partner")
-	check(full, 200, "GET", "/v1/contacts?q=private&limit=1", nil, `"next_cursor":"1"`)
-	check(full, 200, "GET", "/v1/contacts?q=private&limit=1&cursor=1", nil, contact.Name)
-	check(full, 200, "DELETE", "/v1/contacts/2", nil, `"deleted":true`)
+	check(full, 200, "PUT", "/v1/people/1", contact, contact.Name)
+	check(full, 201, "POST", "/v1/people", workspaceContactInput{Name: "Private partner"}, "Private partner")
+	check(full, 200, "GET", "/v1/people?q=private&limit=1", nil, `"next_cursor":"1"`)
+	check(full, 200, "GET", "/v1/people?q=private&limit=1&cursor=1", nil, contact.Name)
+	check(full, 200, "DELETE", "/v1/people/2", nil, `"deleted":true`)
 
 	if err := cal.SetAutomation(t.Context(), calendar.LocalID, false); err != nil {
 		t.Fatal(err)
@@ -85,11 +86,11 @@ func TestWorkspaceAPIRequiresScopeAndSourceOptIn(t *testing.T) {
 	check(full, 404, "PUT", "/v1/calendar/events/1", event, "not_found")
 	check(full, 404, "DELETE", "/v1/calendar/events/1", nil, "not_found")
 	check(full, 404, "POST", "/v1/calendar/events/1/rsvp", workspaceRSVP{Response: "accepted", Note: "Thanks for the invitation."}, "not_found")
-	check(full, 200, "GET", "/v1/contacts", nil, `"data":[]`)
-	check(full, 404, "GET", "/v1/contacts?book_id=1", nil, "not_found")
-	check(full, 404, "GET", "/v1/contacts/1", nil, "not_found")
-	check(full, 404, "PUT", "/v1/contacts/1", contact, "not_found")
-	check(full, 404, "DELETE", "/v1/contacts/1", nil, "not_found")
+	check(full, 200, "GET", "/v1/people", nil, `"data":[]`)
+	check(full, 404, "GET", "/v1/people?book_id=1", nil, "not_found")
+	check(full, 404, "GET", "/v1/people/1", nil, "not_found")
+	check(full, 404, "PUT", "/v1/people/1", contact, "not_found")
+	check(full, 404, "DELETE", "/v1/people/1", nil, "not_found")
 }
 
 func TestWorkspacePendingInvitationsRequireMailAndCalendarAccess(t *testing.T) {
@@ -157,12 +158,12 @@ func TestWorkspacePendingInvitationsRequireMailAndCalendarAccess(t *testing.T) {
 func TestWorkspaceMCPToolScopes(t *testing.T) {
 	cs, a, _ := mcpSession(t, "calendar:write calendar:rsvp contacts:read")
 	names := toolNames(t, cs)
-	for _, allowed := range []string{"create_calendar_event", "respond_to_calendar_event", "search_contacts"} {
+	for _, allowed := range []string{"create_calendar_event", "respond_to_calendar_event", "search_people", "search_contacts", "get_person", "get_contact"} {
 		if !names[allowed] {
 			t.Errorf("missing tool %s", allowed)
 		}
 	}
-	for _, forbidden := range []string{"list_calendars", "send_calendar_invitations", "respond_to_calendar_message", "copy_message_event", "update_contact"} {
+	for _, forbidden := range []string{"list_calendars", "send_calendar_invitations", "respond_to_calendar_message", "copy_message_event", "update_person", "update_contact"} {
 		if names[forbidden] {
 			t.Errorf("exposed tool %s without scope", forbidden)
 		}
@@ -251,14 +252,24 @@ func TestWorkspaceCLIForwardsNestedCommands(t *testing.T) {
 	}
 	search := func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		if r.Method != http.MethodGet || r.URL.Path != contactPath || q.Get("q") != "Ada Lovelace" || q.Get("limit") != "5" {
+		if r.Method != http.MethodGet || r.URL.Path != peoplePath || q.Get("q") != "Ada Lovelace" || q.Get("limit") != "5" {
 			t.Errorf("unexpected contact request: %s %s", r.Method, r.URL)
 		}
 		writeList(w, []contacts.Contact{{Name: "Ada Lovelace"}}, "")
 	}
-	code, out, stderr = cliRun(t, search, "", "contacts", "search", "Ada Lovelace", "--limit", "5")
+	code, out, stderr = cliRun(t, search, "", "people", "search", "Ada Lovelace", "--limit", "5")
 	if code != 0 || !strings.Contains(out, "Ada Lovelace") {
 		t.Fatalf("contact search exit %d, out=%q, stderr=%q", code, out, stderr)
+	}
+	legacySearch := func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/contacts" {
+			t.Errorf("unexpected legacy contact request: %s %s", r.Method, r.URL)
+		}
+		writeList(w, []contacts.Contact{{Name: "Ada Lovelace"}}, "")
+	}
+	code, out, stderr = cliRun(t, legacySearch, "", "contacts", "search", "Ada Lovelace")
+	if code != 0 || !strings.Contains(out, "Ada Lovelace") {
+		t.Fatalf("legacy contact search exit %d, out=%q, stderr=%q", code, out, stderr)
 	}
 	pending := func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != calendarInvitationsPath {

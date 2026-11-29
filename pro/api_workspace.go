@@ -27,8 +27,8 @@ const (
 	calendarWrite  = "calendar:write"
 	calendarRSVP   = "calendar:rsvp"
 	calendarInvite = "calendar:invite"
-	contactsRead   = "contacts:read"
-	contactsWrite  = "contacts:write"
+	peopleRead     = "people:read"
+	peopleWrite    = "people:write"
 )
 
 var errWorkspaceUnavailable = errors.New("workspace service unavailable")
@@ -107,12 +107,14 @@ func (a *api) mountWorkspace(r chi.Router) {
 	r.With(requireScope(calendarRSVP), requireScope("mail:read")).Post("/messages/{id}/calendar-rsvp", a.handleWorkspaceMessageRSVP)
 	r.With(requireScope(calendarWrite), requireScope("mail:read")).Post("/messages/{id}/calendar-copy", a.handleWorkspaceMessageCopy)
 
-	r.With(requireScope(contactsRead)).Get("/address-books", a.handleWorkspaceBooks)
-	r.With(requireScope(contactsRead)).Get("/contacts", a.handleWorkspaceContacts)
-	r.With(requireScope(contactsRead)).Get("/contacts/{id}", a.handleWorkspaceContact)
-	r.With(requireScope(contactsWrite)).Post("/contacts", a.handleWorkspaceContactSave)
-	r.With(requireScope(contactsWrite)).Put("/contacts/{id}", a.handleWorkspaceContactSave)
-	r.With(requireScope(contactsWrite)).Delete("/contacts/{id}", a.handleWorkspaceContactDelete)
+	r.With(requireScope(peopleRead)).Get("/address-books", a.handleWorkspaceBooks)
+	for _, path := range []string{"/people", "/contacts"} {
+		r.With(requireScope(peopleRead)).Get(path, a.handleWorkspaceContacts)
+		r.With(requireScope(peopleRead)).Get(path+"/{id}", a.handleWorkspaceContact)
+		r.With(requireScope(peopleWrite)).Post(path, a.handleWorkspaceContactSave)
+		r.With(requireScope(peopleWrite)).Put(path+"/{id}", a.handleWorkspaceContactSave)
+		r.With(requireScope(peopleWrite)).Delete(path+"/{id}", a.handleWorkspaceContactDelete)
+	}
 }
 
 func (a *api) workspaceCalendars(ctx context.Context) (workspaceList[calendar.Calendar], error) {

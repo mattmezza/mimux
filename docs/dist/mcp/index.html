@@ -114,7 +114,7 @@ Authorization: Bearer mimux_pat_...</code></pre>
 <p>
   Each request builds a server exposing <strong>only the tools the presented
   token's scopes allow</strong>. So <code>tools/list</code> <em>is</em> the
-  list of actions this credential can request. Calendar and contact tools also
+  list of actions this credential can request. Calendar and People tools also
   check the selected collection's Pro access and provider permissions.
 </p>
 
@@ -235,7 +235,7 @@ Authorization: Bearer mimux_pat_...</code></pre>
   before the model ever sees it, and review the drafts in the mimux UI yourself.
 </p>
 
-<h2 id="calendar-and-contacts">Calendar and contact tools</h2>
+<h2 id="calendar-and-people"><span id="calendar-and-contacts"></span>Calendar and People tools</h2>
 
 <div class="table-wrap">
 <table>
@@ -248,11 +248,16 @@ Authorization: Bearer mimux_pat_...</code></pre>
     <tr><td><code>calendar:write</code> and <code>mail:read</code></td><td><code>copy_message_event</code></td></tr>
     <tr><td><code>calendar:rsvp</code></td><td><code>respond_to_calendar_event</code></td></tr>
     <tr><td><code>calendar:rsvp</code> and <code>mail:read</code></td><td><code>respond_to_calendar_message</code></td></tr>
-    <tr><td><code>contacts:read</code></td><td><code>list_address_books</code>, <code>search_contacts</code>, <code>get_contact</code></td></tr>
-    <tr><td><code>contacts:write</code></td><td><code>create_contact</code>, <code>update_contact</code>, <code>delete_contact</code></td></tr>
+    <tr><td><code>people:read</code></td><td><code>list_address_books</code>, <code>search_people</code>, <code>get_person</code></td></tr>
+    <tr><td><code>people:write</code></td><td><code>create_person</code>, <code>update_person</code>, <code>delete_person</code></td></tr>
   </tbody>
 </table>
 </div>
+
+<p>
+  Existing contact tool names remain callable as aliases. The input and output
+  fields are the same for both names.
+</p>
 
 <p>
   Use <code>list_calendars</code> or <code>list_address_books</code> to get IDs

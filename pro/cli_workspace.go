@@ -21,13 +21,13 @@ import (
 
 const calendarEventPath = "/api/v1/calendar/events"
 const calendarInvitationsPath = "/api/v1/calendar/invitations"
-const contactPath = "/api/v1/contacts"
+const peoplePath = "/api/v1/people"
 
 func calendarSubverbs() []string {
 	return []string{"calendars", "list", "pending", "show", "create", "edit", "remove", "invite", "rsvp", "message-rsvp", "copy"}
 }
 
-func contactsSubverbs() []string {
+func peopleSubverbs() []string {
 	return []string{"books", "list", "search", "show", "create", "edit", "remove"}
 }
 
@@ -142,12 +142,20 @@ func calendarCLIStart(start time.Time, allDay bool) string {
 	return start.Format(time.RFC3339)
 }
 
-func cliContacts(c *cliClient, args []string) error {
-	if help, err := cliWorkspaceHelp(c, "contacts", args, contactsSubverbs()); help || err != nil {
+func cliPeople(c *cliClient, args []string) error {
+	return cliPeopleCommand(c, args, "people", peoplePath)
+}
+
+func cliContactsAlias(c *cliClient, args []string) error {
+	return cliPeopleCommand(c, args, "contacts", "/api/v1/contacts")
+}
+
+func cliPeopleCommand(c *cliClient, args []string, command, basePath string) error {
+	if help, err := cliWorkspaceHelp(c, command, args, peopleSubverbs()); help || err != nil {
 		return err
 	}
 	verb, args := args[0], args[1:]
-	fs := c.flags("contacts " + verb)
+	fs := c.flags(command + " " + verb)
 	var cursor, file string
 	var bookID, revision int64
 	var limit int
@@ -162,7 +170,7 @@ func cliContacts(c *cliClient, args []string) error {
 		fs.Int64Var(&revision, "revision", 0, "require this contact revision")
 	case "books", "show":
 	default:
-		return usageError{"unknown contacts subcommand " + verb}
+		return usageError{"unknown " + command + " subcommand " + verb}
 	}
 	rest, err := parseFlags(fs, args)
 	if err != nil {
@@ -187,17 +195,17 @@ func cliContacts(c *cliClient, args []string) error {
 		setWorkspaceQuery(q, "cursor", cursor)
 		setWorkspaceID(q, "book_id", bookID)
 		setWorkspaceID(q, "limit", int64(limit))
-		return cliWorkspaceList[contacts.Contact](c, rest, contactPath+"?"+q.Encode(), "ID\tNAME\tEMAILS\tBOOK", func(x contacts.Contact) string {
+		return cliWorkspaceList[contacts.Contact](c, rest, basePath+"?"+q.Encode(), "ID\tNAME\tEMAILS\tBOOK", func(x contacts.Contact) string {
 			return fmt.Sprintf("%d\t%s\t%s\t%d", x.ID, oneLine(x.Name), oneLine(strings.Join(x.Emails, ", ")), x.BookID)
 		})
 	case "create", "edit":
-		return cliWorkspaceSave[workspaceContactInput](c, rest, contactPath, file, verb == "edit")
+		return cliWorkspaceSave[workspaceContactInput](c, rest, basePath, file, verb == "edit")
 	default:
 		id, err := workspaceOneID(rest)
 		if err != nil {
 			return err
 		}
-		path := workspaceCLIPath(contactPath, id)
+		path := workspaceCLIPath(basePath, id)
 		if verb == "remove" {
 			q := url.Values{}
 			setWorkspaceID(q, "revision", revision)

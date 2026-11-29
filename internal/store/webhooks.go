@@ -10,10 +10,8 @@ import (
 	"time"
 )
 
-// WebhookEvents are the event types an endpoint can subscribe to, in display
-// order. An endpoint's events column is a space-separated subset of these IDs;
-// anything else is dropped on the way in (see ValidWebhookEvents), so a typo
-// cannot be stored and later matched against.
+// WebhookEvents are the canonical event types, in display order.
+// ValidWebhookEvents also accepts the original contacts event names.
 //
 // `ping` is not here on purpose: it is only ever sent by the explicit "send a
 // test delivery" action, which ignores the subscription list — subscribing to a
@@ -31,13 +29,27 @@ var WebhookEvents = []struct{ ID, Label string }{
 	{"calendar.invitation.received", "A calendar invitation needs a response"},
 	{"calendar.invitation.sent", "A calendar invitation or cancellation was sent"},
 	{"calendar.invitation.responded", "A calendar invitation response was recorded"},
-	{"contacts.contact.created", "A contact was created"},
-	{"contacts.contact.updated", "A contact changed"},
-	{"contacts.contact.deleted", "A contact was removed"},
+	{"people.contact.created", "A contact was created in People"},
+	{"people.contact.updated", "A contact changed in People"},
+	{"people.contact.deleted", "A contact was removed from People"},
 }
 
 func IsWorkspaceWebhook(event string) bool {
-	return strings.HasPrefix(event, "calendar.") || strings.HasPrefix(event, "contacts.")
+	return strings.HasPrefix(event, "calendar.") || strings.HasPrefix(CanonicalWebhookEvent(event), "people.")
+}
+
+func CanonicalWebhookEvent(event string) string {
+	if suffix, ok := strings.CutPrefix(event, "contacts.contact."); ok {
+		return "people.contact." + suffix
+	}
+	return event
+}
+
+func LegacyWebhookEvent(event string) string {
+	if suffix, ok := strings.CutPrefix(event, "people.contact."); ok {
+		return "contacts.contact." + suffix
+	}
+	return ""
 }
 
 // Delivery states. A row is pending until the first attempt, failed while
@@ -62,7 +74,7 @@ type WebhookEndpoint struct {
 	ID             int64
 	URL            string
 	Secret         string
-	Events         string    // space-separated, subset of WebhookEvents
+	Events         string    // space-separated event names, including legacy aliases
 	Active         bool      // false = paused (by hand, or auto-disabled)
 	AutoDisabledAt time.Time // zero = never auto-disabled
 	FailureEmailAt time.Time // zero = we never emailed about this one failing
@@ -94,6 +106,9 @@ func ValidWebhookEvents(want []string) string {
 	order := map[string]int{}
 	for i, e := range WebhookEvents {
 		order[e.ID] = i
+		if legacy := LegacyWebhookEvent(e.ID); legacy != "" {
+			order[legacy] = i
+		}
 	}
 	seen := map[string]bool{}
 	var out []string
@@ -105,7 +120,7 @@ func ValidWebhookEvents(want []string) string {
 		seen[w] = true
 		out = append(out, w)
 	}
-	sort.Slice(out, func(i, j int) bool { return order[out[i]] < order[out[j]] })
+	sort.SliceStable(out, func(i, j int) bool { return order[out[i]] < order[out[j]] })
 	return strings.Join(out, " ")
 }
 
@@ -320,9 +335,9 @@ func (s *Store) EnqueueWebhookDelivery(d *WebhookDelivery) error {
 		return err
 	}
 	_, err = s.DB.Exec(`DELETE FROM webhook_deliveries WHERE endpoint_id = ?
-		AND event_type NOT GLOB 'calendar.*' AND event_type NOT GLOB 'contacts.*' AND id NOT IN (
+		AND event_type NOT GLOB 'calendar.*' AND event_type NOT GLOB 'contacts.*' AND event_type NOT GLOB 'people.*' AND id NOT IN (
 		SELECT id FROM webhook_deliveries WHERE endpoint_id = ?
-		AND event_type NOT GLOB 'calendar.*' AND event_type NOT GLOB 'contacts.*' ORDER BY id DESC LIMIT ?)`,
+		AND event_type NOT GLOB 'calendar.*' AND event_type NOT GLOB 'contacts.*' AND event_type NOT GLOB 'people.*' ORDER BY id DESC LIMIT ?)`,
 		d.EndpointID, d.EndpointID, webhookDeliveryKeep)
 	return err
 }

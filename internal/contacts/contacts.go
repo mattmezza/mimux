@@ -291,7 +291,7 @@ func saveRecordTx(ctx context.Context, tx *sql.Tx, r contactRecord, origin strin
 			return Contact{}, err
 		}
 		r.Revision = 1
-		return r.Contact, recordChange(ctx, tx, "contacts.contact.created", r.BookID, r.ID, origin)
+		return r.Contact, recordChange(ctx, tx, "people.contact.created", r.BookID, r.ID, origin)
 	}
 	result, err := tx.ExecContext(ctx, `UPDATE contacts
 		SET name=?, search_key=?, fields=?, raw=?, remote_path=?, etag=?, revision=revision+1 WHERE id=?`,
@@ -300,7 +300,7 @@ func saveRecordTx(ctx context.Context, tx *sql.Tx, r contactRecord, origin strin
 		return Contact{}, err
 	}
 	r.Revision++
-	return r.Contact, recordChange(ctx, tx, "contacts.contact.updated", r.BookID, r.ID, origin)
+	return r.Contact, recordChange(ctx, tx, "people.contact.updated", r.BookID, r.ID, origin)
 }
 
 func (s *Service) Delete(ctx context.Context, id int64) error {
@@ -345,7 +345,7 @@ func deleteRecordTx(ctx context.Context, tx *sql.Tx, r contactRecord, origin str
 	if err := affected(result, err); err != nil {
 		return err
 	}
-	return recordChange(ctx, tx, "contacts.contact.deleted", r.BookID, r.ID, origin)
+	return recordChange(ctx, tx, "people.contact.deleted", r.BookID, r.ID, origin)
 }
 
 func recordChange(ctx context.Context, tx *sql.Tx, event string, bookID, contactID int64, origin string) error {

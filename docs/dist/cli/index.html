@@ -555,10 +555,10 @@ sent &lt;3f9c1e2a@merola.co&gt;</code></pre>
 <pre><code>$ mimux mail star 12816
 mimux mail star: this token is missing the mail:modify scope — tick it in Settings → API and mint a new token</code></pre>
 
-<h3 id="calendar-and-contacts">Calendar and contacts</h3>
+<h3 id="calendar-and-people"><span id="calendar-and-contacts"></span>Calendar and People</h3>
 
 <p>
-  The <code>calendar</code> and <code>contacts</code> subcommands use the same
+  The <code>calendar</code> and <code>people</code> subcommands use the same
   login, scopes, and collection opt-ins as the REST API. See
   <a href="../automation/#workspace-access">workspace access</a>.
 </p>
@@ -567,8 +567,8 @@ mimux mail star: this token is missing the mail:modify scope — tick it in Sett
 mimux mail calendar list -calendar 1 -from 2026-11-27T00:00:00Z -to 2026-12-04T00:00:00Z
 mimux mail calendar pending --json
 mimux mail calendar show 17 --json
-mimux mail contacts books
-mimux mail contacts search "Ada Lovelace" -book 1 -limit 10 --json</code></pre>
+mimux mail people books
+mimux mail people search "Ada Lovelace" -book 1 -limit 10 --json</code></pre>
 
 <p>
   Create and edit read one JSON object from stdin or <code>-file</code>.
@@ -581,8 +581,8 @@ mimux mail contacts search "Ada Lovelace" -book 1 -limit 10 --json</code></pre>
 <pre><code>printf '%s\n' '{"title":"Review","start":"2026-11-27T10:00:00Z","end":"2026-11-27T11:00:00Z"}' |
   mimux mail calendar create --json
 mimux mail calendar edit 17 -file event.json
-mimux mail contacts create -file contact.json
-mimux mail contacts edit 12 -file contact.json</code></pre>
+mimux mail people create -file contact.json
+mimux mail people edit 12 -file contact.json</code></pre>
 
 <div class="table-wrap">
 <table>
@@ -594,15 +594,16 @@ mimux mail contacts edit 12 -file contact.json</code></pre>
     <tr><td><code>mimux mail calendar message-rsvp MESSAGE_ID accepted</code></td><td>Respond from the mail invitation. Requires <code>mail:read</code> as well as <code>calendar:rsvp</code>.</td></tr>
     <tr><td><code>mimux mail calendar copy MESSAGE_ID -calendar 1</code></td><td>Save a personal copy without sending an RSVP.</td></tr>
     <tr><td><code>mimux mail calendar remove ID -revision 3</code></td><td>Remove an event. Add <code>-notify</code> with the <code>calendar:invite</code> scope to send guest cancellations.</td></tr>
-    <tr><td><code>mimux mail contacts remove ID -revision 3</code></td><td>Remove a contact from a writable address book.</td></tr>
+    <tr><td><code>mimux mail people remove ID -revision 3</code></td><td>Remove a contact from a writable address book.</td></tr>
   </tbody>
 </table>
 </div>
 
 <p>
-  Run <code>mimux mail calendar help</code> or <code>mimux mail contacts help</code>
+  Run <code>mimux mail calendar help</code> or <code>mimux mail people help</code>
   for every subcommand. The JSON payloads are documented in the
-  <a href="../reference/">API reference</a>.
+  <a href="../reference/">API reference</a>. Existing <code>mimux mail contacts</code>
+  commands continue to work.
 </p>
 
 <h2><code>mimux mcp</code> — the stdio MCP bridge <span class="pro-tag">pro</span></h2>

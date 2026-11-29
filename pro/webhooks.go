@@ -172,18 +172,22 @@ func (e *webhooks) addListener(events []string) (*listener, func()) {
 func (e *webhooks) tee(event string, data any) {
 	id, body, err := envelope(event, data)
 	if err == nil {
-		e.teeEnvelope(event, id, body)
+		e.teeEnvelope(liveEvent{Event: event, ID: id, Payload: json.RawMessage(body)}, liveEvent{})
 	}
 }
 
-func (e *webhooks) teeEnvelope(event, id, body string) {
+func (e *webhooks) teeEnvelope(current, legacy liveEvent) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for l := range e.listeners {
-		if len(l.events) > 0 && !l.events[event] {
-			continue
+		ev := current
+		if len(l.events) > 0 && !l.events[current.Event] {
+			if !l.events[legacy.Event] {
+				continue
+			}
+			ev = legacy
 		}
-		ev := liveEvent{Type: "event", Event: event, ID: id, Payload: json.RawMessage(body), Dropped: l.dropped.Load()}
+		ev.Type, ev.Dropped = "event", l.dropped.Load()
 		select {
 		case l.ch <- ev:
 		default:
@@ -426,13 +430,18 @@ func envelopeAt(event string, data any, created time.Time) (id, body string, err
 	buf := make([]byte, 16)
 	_, _ = rand.Read(buf)
 	id = hex.EncodeToString(buf)
+	body, err = webhookPayload(id, event, data, created)
+	return id, body, err
+}
+
+func webhookPayload(id, event string, data any, created time.Time) (string, error) {
 	b, err := json.Marshal(map[string]any{
 		"id":         id,
 		"event":      event,
 		"created_at": created.UTC().Format(time.RFC3339),
 		"data":       data,
 	})
-	return id, string(b), err
+	return string(b), err
 }
 
 // drain sends every delivery whose next attempt has come.

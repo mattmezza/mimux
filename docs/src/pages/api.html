@@ -307,7 +307,7 @@ POST /v1/filters        # mail:modify</code></pre>
   <a href="../webhooks/">Webhooks</a>.
 </p>
 
-<h2 id="calendar-and-contacts">Calendar and contacts</h2>
+<h2 id="calendar-and-people"><span id="calendar-and-contacts"></span>Calendar and People</h2>
 
 <p>
   Enable Pro access for each calendar or address book before using these
@@ -327,11 +327,16 @@ POST /v1/filters        # mail:modify</code></pre>
     <tr><td><code>POST /v1/calendar/events/{id}/invitations</code></td><td>Send invitations or an update for a saved event.</td></tr>
     <tr><td><code>POST /v1/calendar/events/{id}/rsvp</code>, <code>POST /v1/messages/{id}/calendar-rsvp</code></td><td>Respond with <code>accepted</code>, <code>tentative</code>, or <code>declined</code>. The message form also needs <code>mail:read</code>.</td></tr>
     <tr><td><code>POST /v1/messages/{id}/calendar-copy</code></td><td>Save a personal copy of the invitation to the selected calendar or mailbox default. Needs <code>mail:read</code> and <code>calendar:write</code>.</td></tr>
-    <tr><td><code>GET /v1/address-books</code>, <code>GET /v1/contacts</code>, <code>GET /v1/contacts/{id}</code></td><td>List books, search with <code>q</code>, page with <code>cursor</code>, and read a full contact.</td></tr>
-    <tr><td><code>POST /v1/contacts</code>, <code>PUT /v1/contacts/{id}</code>, <code>DELETE /v1/contacts/{id}</code></td><td>Create, replace, or remove a contact in a writable address book.</td></tr>
+    <tr><td><code>GET /v1/address-books</code>, <code>GET /v1/people</code>, <code>GET /v1/people/{id}</code></td><td>List books, search with <code>q</code>, page with <code>cursor</code>, and read a full contact.</td></tr>
+    <tr><td><code>POST /v1/people</code>, <code>PUT /v1/people/{id}</code>, <code>DELETE /v1/people/{id}</code></td><td>Create, replace, or remove a contact in a writable address book.</td></tr>
   </tbody>
 </table>
 </div>
+
+<p>
+  Existing integrations can still use <code>/v1/contacts</code> and the
+  <code>contacts:read</code> and <code>contacts:write</code> scopes.
+</p>
 
 <p>
   For all-day events, send a start at midnight UTC and an exclusive end at

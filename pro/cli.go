@@ -105,7 +105,7 @@ var cliCommands = []cliCommand{
 	{"send", "", "mail:send", "Send a message now (-dry-run previews it).", cliSend},
 	{"webhooks", "<subcommand>", "webhooks:manage", "Webhook tools; `listen` forwards live events to a local URL or program.", cliWebhooks},
 	{"calendar", "<subcommand>", "calendar:read", "List and manage calendars, events, and invitations.", cliCalendar},
-	{"contacts", "<subcommand>", "contacts:read", "List address books, search, and manage contacts.", cliContacts},
+	{"people", "<subcommand>", peopleRead, "List address books, search, and manage contacts.", cliPeople},
 }
 
 // CLIVerbs lists mimux mail's verb names, for cmd/mimux's `mimux completion`
@@ -122,7 +122,7 @@ func CLIVerbs() []string {
 // CLISubverbs is the same hook one level down, for the verbs that nest:
 // verb name → its subcommands.
 func CLISubverbs() map[string][]string {
-	return map[string][]string{"webhooks": webhookSubverbs(), "calendar": calendarSubverbs(), "contacts": contactsSubverbs()}
+	return map[string][]string{"webhooks": webhookSubverbs(), "calendar": calendarSubverbs(), "people": peopleSubverbs()}
 }
 
 // RunCLI is the `mimux mail` subcommand. Returns a process exit code: 0 fine,
@@ -159,6 +159,9 @@ func (c *cliClient) dispatch(args []string) int {
 		return 0
 	}
 	for _, cmd := range cliCommands {
+		if args[0] == "contacts" && cmd.name == "people" {
+			cmd.name, cmd.run = "contacts", cliContactsAlias
+		}
 		if cmd.name != args[0] {
 			continue
 		}

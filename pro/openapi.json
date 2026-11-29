@@ -3,8 +3,8 @@
   "info": {
     "title": "mimux API",
     "version": "v1",
-    "summary": "The REST API for automating mail, calendars and contacts in mimux pro.",
-    "description": "mimux is a self-hosted, single-user mail client.\n\n**The product line, in one sentence: a human driving mimux is free, a machine driving mimux is the paid pro layer.**\n\nThe mail client itself — multi-account unified inbox, IMAP IDLE sync, threading, search, compose, drafts, undo-send, scheduled send, filters, calendar and contacts workspaces, notifications, backup/restore, AI compose and translate with your own key — is AGPL-3.0 and always will be. Nothing is ever moved from the free side to the paid side.\n\nThis API is the other half: `pro/`, licensed under the [Elastic Licence 2.0](https://github.com/mattmezza/mimux/blob/main/pro/LICENSE). It is only compiled into the binary built with the `pro` build tag. The free binary does not contain it, and `make verify-free` proves that on every commit. See [LICENSING.md](https://github.com/mattmezza/mimux/blob/main/LICENSING.md).\n\n## There is no central API host\n\nmimux is software you run. Every install is its own API. The `servers` entry below is a template: substitute the origin of *your* mimux, e.g. `https://mail.example.com/api`. There is no shared hosted endpoint to point a client at, and there never will be — your mail stays on your machine.\n\n## Conventions\n\n- All field names are `snake_case`.\n- Timestamps are RFC 3339 (`2026-08-17T09:30:00Z`). All-day event dates use UTC midnight with an exclusive end.\n- Request bodies are JSON and reject unknown fields with `400 invalid_request`, so a typo fails loudly instead of being silently dropped. Bodies are capped at 32 MiB.\n- Every non-2xx response is the same `Error` envelope: `{\"error\": {\"code\": \"...\", \"message\": \"...\"}}`.\n- Collections use `{\"data\": [...], \"next_cursor\": \"...\"}`. `next_cursor` is `\"\"` when there is nothing left; endpoints that are not paginated still return the field, always as `\"\"`.\n\n## Authentication\n\nA personal access token, minted in **Settings → API**, sent as `Authorization: Bearer mimux_pat_…`. Tokens carry scopes; every operation documents the scope it needs both in prose and in the `x-required-scope` extension. Revoking a token in Settings takes effect on the next request — the middleware re-reads the row every time.\n\n## Rate limiting\n\nPer token, token-bucket, refilling continuously to `MIMUX_API_RATE_LIMIT` requests per minute (default 120; set it to 0 to disable). Over budget is `429 rate_limited` with a `Retry-After` header in whole seconds. The limiter is in-process, so it resets when mimux restarts.\n\n## Idempotency\n\n`POST /v1/messages/send`, `POST /v1/drafts` and `POST /v1/filters` accept an `Idempotency-Key` header. A repeat of the same key by the same token on the same path replays the stored response byte-for-byte with `Idempotency-Replayed: true`, so a retried send cannot go out twice.\n\nHonest caveat: **the key store is in memory, per process.** Keys do not survive a restart, they expire after 24 hours, and when 1024 keys accumulate the whole store is dropped at once rather than evicted LRU. Treat it as at-most-once *per process lifetime*, not as a durable guarantee. Only 2xx responses are stored — a failed call is safe to re-execute.\n\n## Webhooks\n\nmimux can also POST to you. See the **Webhooks** tag for the outbound events, the signature scheme and a verification snippet, and `/v1/webhooks` for managing endpoints.\n\n## MCP server\n\nmimux pro is also an MCP (Model Context Protocol) server, so agents that speak MCP get the same capabilities as this REST API without any glue code.\n\n- **Endpoint:** `POST {your-mimux-host}/api/mcp` \u2014 stateless streamable HTTP. Every request is self-contained; there is no session to establish or expire.\n- **Auth:** the same `Authorization: Bearer mimux_pat_...` tokens as the REST API, honouring the same scopes. `tools/list` reflects the token's scopes \u2014 a tool whose scope the token lacks simply is not offered.\n\n| Tool | Scope | Notes |\n|---|---|---|\n| `list_accounts` | `accounts:read` | sync state + unread counts |\n| `list_folders` | `mail:read` | folder tree with ids |\n| `search_mail` | `mail:read` | local index by default; `deep=true` asks the IMAP servers (~15s) |\n| `read_message` | `mail:read` | chunked bodies with explicit `offset` continuation |\n| `mark_read` | `mail:modify` |  |\n| `star_message` | `mail:modify` |  |\n| `move_message` | `mail:modify` | folder id or archive/spam/trash; trash requires `confirm=true` |\n| `draft_reply` | `mail:send` | creates a real draft + preview; **does not send** |\n| `send_draft` | `mail:send` | sends a previously created mail draft |\n\nCalendar and contact tools use their corresponding REST scopes and collection opt-ins. Discover them with `tools/list`.\n\nThere is also a `mimux://inbox/summary` resource (unified inbox summary as JSON, requires `mail:read`).\n\n**stdio bridge:** MCP clients that only speak stdio run `mimux mcp` (pro builds only). It reuses whatever `mimux mail login` stored, or `MIMUX_URL` (default `http://localhost:8083`) and `MIMUX_TOKEN` from the environment. The bridge proxies to a running mimux's `/api/mcp` \u2014 it never opens the database itself.\n\nA complete worked example \u2014 an agent that triages an inbox over this endpoint \u2014 lives in `examples/triage/` in the repository.\n\n## Licence\n\nThe pro layer verifies a signed licence key offline — there is no phone-home, no activation call and no machine fingerprint. Set it with `MIMUX_LICENCE_KEY` (which wins) or paste it into **Settings \u2192 Licence**; `mimux licence status` prints what the running build makes of it and exits non-zero when the API is paused.\n\nWithout a covering licence, **every operation below answers `402` with the `licence_required` or `licence_version` code** (see the `LicenceRequired` response). Two endpoints never do: `GET /health` and `GET /v1/openapi.json` are open unconditionally. Nothing in the mail client is affected either \u2014 sync, send, search and the web UI are AGPL code that has no licence check in it at all.\n\n- **Trial.** A pro build with no key runs for 14 days from its first boot. Responses carry `X-Mimux-Trial: <n> days left`.\n- **Grace.** An expired annual licence keeps serving for 45 more days, and every response carries `X-Mimux-Licence-Warning: licence expired <date>; API stops <date>`.\n- **Perpetual.** A perpetual licence covers builds up to its watermark version, forever. Running a *newer* build is `402 licence_version`, naming both versions \u2014 never a silent degrade.",
+    "summary": "The REST API for automating Mail, Calendar, and People in mimux pro.",
+    "description": "mimux is a self-hosted, single-user mail client.\n\n**The product line, in one sentence: a human driving mimux is free, a machine driving mimux is the paid pro layer.**\n\nThe mail client itself — multi-account unified inbox, IMAP IDLE sync, threading, search, compose, drafts, undo-send, scheduled send, filters, Calendar and People workspaces, notifications, backup/restore, AI compose and translate with your own key — is AGPL-3.0 and always will be. Nothing is ever moved from the free side to the paid side.\n\nThis API is the other half: `pro/`, licensed under the [Elastic Licence 2.0](https://github.com/mattmezza/mimux/blob/main/pro/LICENSE). It is only compiled into the binary built with the `pro` build tag. The free binary does not contain it, and `make verify-free` proves that on every commit. See [LICENSING.md](https://github.com/mattmezza/mimux/blob/main/LICENSING.md).\n\n## There is no central API host\n\nmimux is software you run. Every install is its own API. The `servers` entry below is a template: substitute the origin of *your* mimux, e.g. `https://mail.example.com/api`. There is no shared hosted endpoint to point a client at, and there never will be — your mail stays on your machine.\n\n## Conventions\n\n- All field names are `snake_case`.\n- Timestamps are RFC 3339 (`2026-08-17T09:30:00Z`). All-day event dates use UTC midnight with an exclusive end.\n- Request bodies are JSON and reject unknown fields with `400 invalid_request`, so a typo fails loudly instead of being silently dropped. Bodies are capped at 32 MiB.\n- Every non-2xx response is the same `Error` envelope: `{\"error\": {\"code\": \"...\", \"message\": \"...\"}}`.\n- Collections use `{\"data\": [...], \"next_cursor\": \"...\"}`. `next_cursor` is `\"\"` when there is nothing left; endpoints that are not paginated still return the field, always as `\"\"`.\n\n## Authentication\n\nA personal access token, minted in **Settings → API**, sent as `Authorization: Bearer mimux_pat_…`. Tokens carry scopes; every operation documents the scope it needs both in prose and in the `x-required-scope` extension. Revoking a token in Settings takes effect on the next request — the middleware re-reads the row every time.\n\n## Rate limiting\n\nPer token, token-bucket, refilling continuously to `MIMUX_API_RATE_LIMIT` requests per minute (default 120; set it to 0 to disable). Over budget is `429 rate_limited` with a `Retry-After` header in whole seconds. The limiter is in-process, so it resets when mimux restarts.\n\n## Idempotency\n\n`POST /v1/messages/send`, `POST /v1/drafts` and `POST /v1/filters` accept an `Idempotency-Key` header. A repeat of the same key by the same token on the same path replays the stored response byte-for-byte with `Idempotency-Replayed: true`, so a retried send cannot go out twice.\n\nHonest caveat: **the key store is in memory, per process.** Keys do not survive a restart, they expire after 24 hours, and when 1024 keys accumulate the whole store is dropped at once rather than evicted LRU. Treat it as at-most-once *per process lifetime*, not as a durable guarantee. Only 2xx responses are stored — a failed call is safe to re-execute.\n\n## Webhooks\n\nmimux can also POST to you. See the **Webhooks** tag for the outbound events, the signature scheme and a verification snippet, and `/v1/webhooks` for managing endpoints.\n\n## MCP server\n\nmimux pro is also an MCP (Model Context Protocol) server, so agents that speak MCP get the same capabilities as this REST API without any glue code.\n\n- **Endpoint:** `POST {your-mimux-host}/api/mcp` \u2014 stateless streamable HTTP. Every request is self-contained; there is no session to establish or expire.\n- **Auth:** the same `Authorization: Bearer mimux_pat_...` tokens as the REST API, honouring the same scopes. `tools/list` reflects the token's scopes \u2014 a tool whose scope the token lacks simply is not offered.\n\n| Tool | Scope | Notes |\n|---|---|---|\n| `list_accounts` | `accounts:read` | sync state + unread counts |\n| `list_folders` | `mail:read` | folder tree with ids |\n| `search_mail` | `mail:read` | local index by default; `deep=true` asks the IMAP servers (~15s) |\n| `read_message` | `mail:read` | chunked bodies with explicit `offset` continuation |\n| `mark_read` | `mail:modify` |  |\n| `star_message` | `mail:modify` |  |\n| `move_message` | `mail:modify` | folder id or archive/spam/trash; trash requires `confirm=true` |\n| `draft_reply` | `mail:send` | creates a real draft + preview; **does not send** |\n| `send_draft` | `mail:send` | sends a previously created mail draft |\n\nCalendar and People tools use their corresponding REST scopes and collection opt-ins. Discover them with `tools/list`.\n\nThere is also a `mimux://inbox/summary` resource (unified inbox summary as JSON, requires `mail:read`).\n\n**stdio bridge:** MCP clients that only speak stdio run `mimux mcp` (pro builds only). It reuses whatever `mimux mail login` stored, or `MIMUX_URL` (default `http://localhost:8083`) and `MIMUX_TOKEN` from the environment. The bridge proxies to a running mimux's `/api/mcp` \u2014 it never opens the database itself.\n\nA complete worked example \u2014 an agent that triages an inbox over this endpoint \u2014 lives in `examples/triage/` in the repository.\n\n## Licence\n\nThe pro layer verifies a signed licence key offline — there is no phone-home, no activation call and no machine fingerprint. Set it with `MIMUX_LICENCE_KEY` (which wins) or paste it into **Settings \u2192 Licence**; `mimux licence status` prints what the running build makes of it and exits non-zero when the API is paused.\n\nWithout a covering licence, **every operation below answers `402` with the `licence_required` or `licence_version` code** (see the `LicenceRequired` response). Two endpoints never do: `GET /health` and `GET /v1/openapi.json` are open unconditionally. Nothing in the mail client is affected either \u2014 sync, send, search and the web UI are AGPL code that has no licence check in it at all.\n\n- **Trial.** A pro build with no key runs for 14 days from its first boot. Responses carry `X-Mimux-Trial: <n> days left`.\n- **Grace.** An expired annual licence keeps serving for 45 more days, and every response carries `X-Mimux-Licence-Warning: licence expired <date>; API stops <date>`.\n- **Perpetual.** A perpetual licence covers builds up to its watermark version, forever. Running a *newer* build is `402 licence_version`, naming both versions \u2014 never a silent degrade.",
     "termsOfService": "https://mimux.dev",
     "contact": {
       "name": "mimux",
@@ -67,7 +67,7 @@
       "description": "Auto-filter rules applied to incoming mail by the sync loop."
     },
     {"name": "Calendar","description": "Calendars opted into automation, their events, and invitation actions. CalDAV permissions still apply."},
-    {"name": "Contacts","description": "Address books opted into automation and their searchable contacts. CardDAV permissions still apply."},
+    {"name": "People","description": "Address books opted into automation and their searchable contacts. CardDAV permissions still apply."},
     {
       "name": "Webhooks",
       "description": "Two things live under this tag: the endpoints you manage over `/v1/webhooks`, and the outbound events those endpoints receive (listed at the end of this document, under **Webhooks**).\n\nmimux POSTs a small JSON body to your URL when something happens, so an agent does not have to poll. Each endpoint has its own signing secret, shown once, when it is created.\n\n## The request\n\n```http\nPOST /your/url HTTP/1.1\nContent-Type: application/json\nUser-Agent: mimux-webhooks/1\nX-Mimux-Event: message.received\nX-Mimux-Delivery-Id: 4f8c1d0e5b7a2c9f3e1d6a8b0c4f7e21\nX-Mimux-Signature: t=1700000000,v1=79883357e4c4c4abee43cf4b32367d67a1344520479e3e8c85e98406a6d6a2a5\n```\n\nCalendar and contact events require automation access for their source collection. They carry IDs and an origin.\n\nThe body is always the same envelope — `id`, `event`, `created_at`, `data` — where `id` is the same value as the `X-Mimux-Delivery-Id` header. **Payloads are summaries: a message body is never sent.**\n\n## Verifying the signature\n\n`v1` is `HMAC-SHA256(secret, \"<t>.<raw body>\")`, hex-encoded. Verify it against the exact bytes you received, before parsing any JSON, and reject a stale timestamp: `t` is inside the signed string, so a captured delivery cannot be re-stamped and replayed at you later.\n\n```python\nimport hashlib, hmac, time\n\ndef verify(secret: str, header: str, raw_body: bytes) -> bool:\n    parts = dict(p.split('=', 1) for p in header.split(','))\n    t, v1 = parts['t'], parts['v1']\n    if abs(time.time() - int(t)) > 300:            # reject replays\n        return False\n    signed = f'{t}.'.encode() + raw_body            # timestamp, dot, raw body\n    expected = hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()\n    return hmac.compare_digest(expected, v1)       # constant time\n```\n\nAnswer `2xx` once you have accepted the delivery. Answer `410 Gone` if you never want it again.\n\n## Delivery semantics\n\n- **At least once.** A delivery that times out is retried even if you did process it, so deduplicate on `X-Mimux-Delivery-Id` — it is stable across every retry and every replay.\n- Retry ladder: immediately, then after 1m, 5m, 30m, 2h, 8h and 14h. Seven attempts over roughly a day. Timeouts, `5xx`, `429` and the other `4xx` are all retried (a misconfigured receiver is usually misconfigured temporarily); `410 Gone` is not — that delivery dies at once.\n- When one delivery exhausts the whole ladder the **endpoint is auto-disabled**: `active` goes `false` and `auto_disabled_at` is stamped. `PATCH` it back to `active: true` when the receiver is fixed; that clears the stamp.\n- 10 second timeout per attempt, at most 2 redirects followed, `http`/`https` URLs only.\n- Deliveries queued while an endpoint is paused stay queued; they go out when it is switched back on.\n- The last 100 deliveries per endpoint are kept and readable, and any of them can be replayed.\n\n## Honest caveats\n\n- **Only the pro binary delivers.** The free build shows the same Settings UI and stores what you configure there — and never posts anything. The endpoints are inert until you run pro.\n- `message.received` and `message.sent` ride on IMAP sync, which is what bounds them: an account announces nothing until it has completed one successful sync in this process (that is what keeps a first sync from replaying months of mail at you), and nothing whose IMAP `INTERNALDATE` is over a day old.\n- `message.sent` is the Sent-folder copy of an outgoing message, so it fires when that copy syncs back — moments after SMTP accepted it, not at the instant it did. Sent is re-read on every sync cycle by default, so that holds for mail sent from another client too, Gmail included.\n- Events are not ordered relative to each other, and nothing that happened while mimux was stopped is replayed when it starts."
@@ -202,59 +202,59 @@
     },
     "/v1/address-books": {
       "get": {
-        "tags": ["Contacts"],
+        "tags": ["People"],
         "operationId": "listAddressBooks",
         "summary": "List address books",
-        "description": "Only address books opted into automation are visible.\n\n**Scope: `contacts:read`**.",
-        "x-required-scope": "contacts:read",
+        "description": "Only address books opted into automation are visible.\n\n**Scope: `people:read`**.",
+        "x-required-scope": "people:read",
         "responses": {"200": {"description": "List address books.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AddressBookList"}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "402": {"$ref": "#/components/responses/LicenceRequired"}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"$ref": "#/components/responses/NotFound"}, "429": {"$ref": "#/components/responses/RateLimited"}}
       }
     },
-    "/v1/contacts": {
+    "/v1/people": {
       "get": {
-        "tags": ["Contacts"],
-        "operationId": "listContacts",
+        "tags": ["People"],
+        "operationId": "listPeople",
         "summary": "List or search contacts",
-        "description": "Search across opted-in address books, ordered by name and contact ID.\n\n**Scope: `contacts:read`**.",
-        "x-required-scope": "contacts:read",
+        "description": "Search across opted-in address books, ordered by name and contact ID. Existing `/v1/contacts` routes and `contacts:read` and `contacts:write` scopes are accepted as aliases.\n\n**Scope: `people:read`**.",
+        "x-required-scope": "people:read",
         "parameters": [{"name": "q", "in": "query", "description": "Text to search in contact fields.", "schema": {"type": "string"}}, {"name": "book_id", "in": "query", "description": "Restrict to one opted-in address book.", "schema": {"type": "integer", "format": "int64", "minimum": 1}}, {"name": "limit", "in": "query", "description": "Page size.", "schema": {"type": "integer", "minimum": 1, "maximum": 200, "default": 100}}, {"name": "cursor", "in": "query", "description": "Use next_cursor from the previous page.", "schema": {"type": "string"}}],
         "responses": {"200": {"description": "List or search contacts.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ContactList"}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "402": {"$ref": "#/components/responses/LicenceRequired"}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"$ref": "#/components/responses/NotFound"}, "429": {"$ref": "#/components/responses/RateLimited"}}
       },
       "post": {
-        "tags": ["Contacts"],
-        "operationId": "createContact",
+        "tags": ["People"],
+        "operationId": "createPerson",
         "summary": "Create a contact",
-        "description": "Create in a writable opted-in address book. Omit book_id for the local address book.\n\n**Scope: `contacts:write`**.",
-        "x-required-scope": "contacts:write",
+        "description": "Create in a writable opted-in address book. Omit book_id for the local address book.\n\n**Scope: `people:write`**.",
+        "x-required-scope": "people:write",
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ContactInput"}}}},
         "responses": {"201": {"description": "Create a contact.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Contact"}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "402": {"$ref": "#/components/responses/LicenceRequired"}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"$ref": "#/components/responses/NotFound"}, "429": {"$ref": "#/components/responses/RateLimited"}}
       }
     },
-    "/v1/contacts/{id}": {
+    "/v1/people/{id}": {
       "parameters": [{"name": "id", "in": "path", "required": true, "description": "Contact ID.", "schema": {"type": "integer", "format": "int64", "minimum": 1}}],
       "get": {
-        "tags": ["Contacts"],
-        "operationId": "getContact",
+        "tags": ["People"],
+        "operationId": "getPerson",
         "summary": "Get a contact",
-        "description": "Read a contact in an opted-in address book.\n\n**Scope: `contacts:read`**.",
-        "x-required-scope": "contacts:read",
+        "description": "Read a contact in an opted-in address book.\n\n**Scope: `people:read`**.",
+        "x-required-scope": "people:read",
         "responses": {"200": {"description": "Get a contact.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Contact"}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "402": {"$ref": "#/components/responses/LicenceRequired"}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"$ref": "#/components/responses/NotFound"}, "429": {"$ref": "#/components/responses/RateLimited"}}
       },
       "put": {
-        "tags": ["Contacts"],
-        "operationId": "replaceContact",
+        "tags": ["People"],
+        "operationId": "replacePerson",
         "summary": "Replace editable contact fields",
-        "description": "Include revision to detect concurrent changes. The address book cannot be changed.\n\n**Scope: `contacts:write`**.",
-        "x-required-scope": "contacts:write",
+        "description": "Include revision to detect concurrent changes. The address book cannot be changed.\n\n**Scope: `people:write`**.",
+        "x-required-scope": "people:write",
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ContactInput"}}}},
         "responses": {"200": {"description": "Replace editable contact fields.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Contact"}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "402": {"$ref": "#/components/responses/LicenceRequired"}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"$ref": "#/components/responses/NotFound"}, "429": {"$ref": "#/components/responses/RateLimited"}, "409": {"description": "The revision changed or the provider rejected the stale operation.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}
       },
       "delete": {
-        "tags": ["Contacts"],
-        "operationId": "deleteContact",
+        "tags": ["People"],
+        "operationId": "deletePerson",
         "summary": "Remove a contact",
-        "description": "Include revision to detect concurrent changes.\n\n**Scope: `contacts:write`**.",
-        "x-required-scope": "contacts:write",
+        "description": "Include revision to detect concurrent changes.\n\n**Scope: `people:write`**.",
+        "x-required-scope": "people:write",
         "parameters": [{"name": "revision", "in": "query", "description": "Expected resource revision from the most recent read.", "schema": {"type": "integer", "format": "int64", "minimum": 0}}],
         "responses": {"200": {"description": "Remove a contact.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkspaceDeleted"}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "402": {"$ref": "#/components/responses/LicenceRequired"}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"$ref": "#/components/responses/NotFound"}, "429": {"$ref": "#/components/responses/RateLimited"}, "409": {"description": "The revision changed or the provider rejected the stale operation.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}
       }
@@ -1596,7 +1596,7 @@
         }
       }
     },
-    "contacts.contact.created": {
+    "people.contact.created": {
       "post": {
         "tags": ["Webhooks"],
         "operationId": "onContactCreated",
@@ -1615,7 +1615,7 @@
         }
       }
     },
-    "contacts.contact.updated": {
+    "people.contact.updated": {
       "post": {
         "tags": ["Webhooks"],
         "operationId": "onContactUpdated",
@@ -1634,7 +1634,7 @@
         }
       }
     },
-    "contacts.contact.deleted": {
+    "people.contact.deleted": {
       "post": {
         "tags": ["Webhooks"],
         "operationId": "onContactDeleted",
@@ -2769,11 +2769,12 @@
       },
       "WebhookEventName": {
         "type": "string",
-        "description": "A subscribable event. `ping` is not one: it is only sent by the test endpoint.",
+        "description": "A subscribable event. Legacy `contacts.contact.*` subscriptions continue to receive those event names. If you subscribe to both spellings, a change sends one delivery under `people.contact.*`. `ping` is sent only by the test endpoint.",
         "enum": [
           "message.received", "message.sent", "message.updated", "message.deleted", "sync.error", "search.completed",
           "calendar.event.created", "calendar.event.updated", "calendar.event.deleted",
           "calendar.invitation.received", "calendar.invitation.sent", "calendar.invitation.responded",
+          "people.contact.created", "people.contact.updated", "people.contact.deleted",
           "contacts.contact.created", "contacts.contact.updated", "contacts.contact.deleted"
         ]
       },

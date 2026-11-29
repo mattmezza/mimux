@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/mattmezza/mimux/internal/calendar"
+	"github.com/mattmezza/mimux/internal/contacts"
 )
 
 func TestWorkspaceWebhookGrantAndDelivery(t *testing.T) {
@@ -67,5 +68,51 @@ func TestWorkspaceWebhookGrantAndDelivery(t *testing.T) {
 	e.drain(ctx)
 	if rc.count() != 1 {
 		t.Fatal("a revoked calendar event was delivered")
+	}
+}
+
+func TestPeopleWebhookDeliversSubscribedNameOnce(t *testing.T) {
+	const current = "people.contact.created"
+	const legacy = "contacts.contact.created"
+	e, st, _ := testEngine(t)
+	e.contacts = contacts.New(st)
+	ctx := t.Context()
+	if err := e.contacts.SetAutomation(ctx, contacts.LocalBookID, true); err != nil {
+		t.Fatal(err)
+	}
+	person, err := e.contacts.Save(ctx, contacts.Contact{BookID: contacts.LocalBookID, Name: "Private contact"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB.Exec(`UPDATE workspace_changes SET event=? WHERE resource_id=?`, legacy, person.ID); err != nil {
+		t.Fatal(err)
+	}
+	type subscription struct {
+		events, want string
+	}
+	subscriptions := []subscription{{legacy, legacy}, {current, current}, {current + " " + legacy, current}}
+	checks := make([]func(), 0, len(subscriptions))
+	for _, sub := range subscriptions {
+		endpoint := seedEndpoint(t, st, "https://example.test/hook", sub.events)
+		listener, unsubscribe := e.addListener(strings.Fields(sub.events))
+		t.Cleanup(unsubscribe)
+		checks = append(checks, func() {
+			deliveries, err := st.ListWebhookDeliveries(endpoint.ID, 10)
+			if err != nil || len(deliveries) != 1 || len(listener.ch) != 1 {
+				t.Fatalf("subscription %q deliveries=%v, live=%d, err=%v", sub.events, deliveries, len(listener.ch), err)
+			}
+			delivery, live := deliveries[0], <-listener.ch
+			if delivery.EventType != sub.want || live.Event != sub.want || live.ID != delivery.DeliveryID ||
+				string(live.Payload) != delivery.Payload || !strings.Contains(delivery.Payload, `"event":"`+sub.want+`"`) ||
+				strings.Contains(delivery.Payload, "Private contact") || !e.checkWorkspaceDelivery(ctx, &delivery) {
+				t.Fatalf("subscription %q delivered %v and live=%v", sub.events, delivery, live)
+			}
+		})
+	}
+	if err := e.queueWorkspace(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, check := range checks {
+		check()
 	}
 }

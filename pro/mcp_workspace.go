@@ -39,15 +39,19 @@ type workspaceCopyArgs struct {
 	CalendarID int64 `json:"calendar_id,omitempty" jsonschema:"destination ID; omit for the mailbox default"`
 }
 
-func workspaceTool[I, O any](s *mcp.Server, name, description string, run func(context.Context, I) (O, error)) {
-	mcp.AddTool(s, &mcp.Tool{Name: name, Description: description}, func(ctx context.Context, _ *mcp.CallToolRequest, in I) (*mcp.CallToolResult, any, error) {
+func workspaceTool[I, O any](s *mcp.Server, name, description string, run func(context.Context, I) (O, error), aliases ...string) {
+	handler := func(ctx context.Context, _ *mcp.CallToolRequest, in I) (*mcp.CallToolResult, any, error) {
 		out, err := run(ctx, in)
 		if err != nil {
 			_, _, message := workspaceFailure(err)
 			return nil, nil, errors.New(message)
 		}
 		return structured(out)
-	})
+	}
+	mcp.AddTool(s, &mcp.Tool{Name: name, Description: description}, handler)
+	for _, alias := range aliases {
+		mcp.AddTool(s, &mcp.Tool{Name: alias, Description: "Legacy alias. Use " + name + ". " + description}, handler)
+	}
 }
 
 func (a *api) addWorkspaceTools(s *mcp.Server, token *store.APIToken) {
@@ -99,25 +103,25 @@ func (a *api) addWorkspaceTools(s *mcp.Server, token *store.APIToken) {
 			})
 		}
 	}
-	if token.HasScope(contactsRead) {
+	if token.HasScope(peopleRead) {
 		workspaceTool(s, "list_address_books", "List address books opted into automation and whether they are writable.", func(ctx context.Context, _ emptyArgs) (workspaceList[contacts.Book], error) {
 			return a.workspaceBooks(ctx)
 		})
-		workspaceTool(s, "search_contacts", "List or search contacts in opted-in address books. Pass next_cursor back as cursor to keep paging.", a.workspaceContacts)
-		workspaceTool(s, "get_contact", "Read a contact by ID from an address book opted into automation.", func(ctx context.Context, in workspaceID) (contacts.Contact, error) {
+		workspaceTool(s, "search_people", "List or search People in opted-in address books. Pass next_cursor back as cursor to keep paging.", a.workspaceContacts, "search_contacts")
+		workspaceTool(s, "get_person", "Read a contact by ID from an address book opted into automation.", func(ctx context.Context, in workspaceID) (contacts.Contact, error) {
 			return a.workspaceContact(ctx, in.ID)
-		})
+		}, "get_contact")
 	}
-	if token.HasScope(contactsWrite) {
-		workspaceTool(s, "create_contact", "Create a contact in an opted-in writable address book.", func(ctx context.Context, in workspaceContactInput) (contacts.Contact, error) {
+	if token.HasScope(peopleWrite) {
+		workspaceTool(s, "create_person", "Create a contact in an opted-in writable address book.", func(ctx context.Context, in workspaceContactInput) (contacts.Contact, error) {
 			return a.workspaceSaveContact(ctx, 0, in)
-		})
-		workspaceTool(s, "update_contact", "Replace the editable fields of a contact in an opted-in writable address book. Include revision to detect concurrent edits.", func(ctx context.Context, in workspaceEditContact) (contacts.Contact, error) {
+		}, "create_contact")
+		workspaceTool(s, "update_person", "Replace the editable fields of a contact in an opted-in writable address book. Include revision to detect concurrent edits.", func(ctx context.Context, in workspaceEditContact) (contacts.Contact, error) {
 			if in.ID <= 0 {
 				return contacts.Contact{}, contacts.ErrNotFound
 			}
 			return a.workspaceSaveContact(ctx, in.ID, in.Contact)
-		})
-		workspaceTool(s, "delete_contact", "Delete a contact in an opted-in writable address book. Include revision to detect concurrent edits.", a.workspaceDeleteContact)
+		}, "update_contact")
+		workspaceTool(s, "delete_person", "Delete a contact in an opted-in writable address book. Include revision to detect concurrent edits.", a.workspaceDeleteContact, "delete_contact")
 	}
 }

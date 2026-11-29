@@ -63,7 +63,7 @@ func (s *Store) QueueWorkspaceChanges(ctx context.Context, through int64, delive
 func (s *Store) PruneWorkspaceWebhookLog(ctx context.Context, endpoint int64) error {
 	_, err := s.DB.ExecContext(ctx, `DELETE FROM webhook_deliveries WHERE id IN (
 		SELECT id FROM webhook_deliveries WHERE endpoint_id=? AND status IN (?,?)
-		AND (event_type GLOB 'calendar.*' OR event_type GLOB 'contacts.*')
+		AND (event_type GLOB 'calendar.*' OR event_type GLOB 'contacts.*' OR event_type GLOB 'people.*')
 		ORDER BY id DESC LIMIT -1 OFFSET ?)`, endpoint, WebhookOK, WebhookDead, webhookDeliveryKeep)
 	return err
 }

@@ -37,7 +37,7 @@ single Go binary serving htmx + Alpine.js + Tailwind, talking IMAP and SMTP.
   connected CalDAV calendars, and read-only iCalendar subscriptions. Create,
   edit, or remove events and send invitations, updates, and cancellations from
   writable calendars. Respond to invitations from mail or Calendar.
-- **Contacts** with local and CardDAV address books, search, contact editing,
+- **People** with local and CardDAV address books, search, contact editing,
   vCard import and export, and address suggestions when composing mail or
   inviting guests.
 
@@ -93,7 +93,9 @@ accounts and API keys from **Settings → Accounts / Integrations**. Everything 
 stored in the SQLite DB; the only knobs outside it are the bootstrap env vars
 below.
 
-## Calendar and contacts
+<a id="calendar-and-contacts"></a>
+
+## Calendar and People
 
 Use **Settings → Calendar** to connect a CalDAV account, a shared CalDAV
 collection, or an iCalendar feed. Shared calendars use the supplied URL and
@@ -103,11 +105,11 @@ them. Choose an **Invitation default** for each mailbox to control where
 accepted or tentative invitations are saved. The Personal calendar works
 without a provider.
 
-Use **Settings → Contacts** to connect a CardDAV server or address book with
+Use **Settings → People** to connect a CardDAV server or address book with
 its URL and, if needed, a username and password or app password. The Personal
 address book is available immediately and accepts vCard imports. Google and
 Microsoft connections require a compatible endpoint and authentication
-supported by these generic connectors. See the [workspace and provider guide](https://docs.mimux.dev/interfaces/#calendar-and-contacts).
+supported by these generic connectors. See the [workspace and provider guide](https://docs.mimux.dev/interfaces/#calendar-and-people).
 
 ## Development
 
