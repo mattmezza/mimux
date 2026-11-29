@@ -232,10 +232,6 @@ func (s *Service) SetAutomation(ctx context.Context, id int64, allowed bool) err
 func (s *Service) Disconnect(ctx context.Context, id int64) error {
 	s.mutations.Lock()
 	defer s.mutations.Unlock()
-	result, err := s.store.DB.ExecContext(ctx, "DELETE FROM calendar_sources WHERE id = ?", id)
-	return requireUpdated(result, err)
-}
-
 	src, err := s.source(ctx, id)
 	if err != nil {
 		return err
@@ -243,6 +239,10 @@ func (s *Service) Disconnect(ctx context.Context, id int64) error {
 	if src.Kind == "local" {
 		return ErrReadOnly
 	}
+	result, err := s.store.DB.ExecContext(ctx, "DELETE FROM calendar_sources WHERE id = ?", id)
+	return requireUpdated(result, err)
+}
+
 func requireUpdated(result sql.Result, err error) error {
 	if err != nil {
 		return err
