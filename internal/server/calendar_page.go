@@ -371,6 +371,7 @@ func (s *Server) renderCalendarWorkspace(w http.ResponseWriter, r *http.Request,
 			if calendarFragment(r) == calendarBodyTemplate {
 				w.Header().Set("HX-Replace-Url", view.InvitationsURL)
 			} else if r.Method == http.MethodGet && r.URL.Path == calendarInvitationsPath {
+				// #nosec G710 -- the path is a fixed same-origin route and invitationPath encodes all query values.
 				http.Redirect(w, r, q.invitationPath(calendarInvitationsPath, "notice", r.URL.Query().Get("notice")), http.StatusFound)
 				return
 			}
