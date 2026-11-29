@@ -307,11 +307,13 @@ type contactsPageView struct {
 	NewURL, SaveURL, PrevURL, NextURL string
 	ImportURL, ClearURL               string
 	BookID, SelectedID                int64
+	BookIDs                           []int64
+	BookScope                         string
+	BooksFiltered                     bool
 	SelectedBook                      contacts.Book
 	WritableBooks                     []contacts.Book
 	BookLabels                        map[int64]contactBookLabel
 	BookGroups                        []contactBookGroup
-	AllBooks                          contactBookLink
 	WorkspaceSync                     workspaceSyncView
 	Sections                          []contactSection
 	Letters                           []contactLetter
@@ -323,7 +325,7 @@ type contactsPageView struct {
 type contactBookGroup struct {
 	Name   string
 	Origin workspaceMailOrigin
-	Books  []contactBookLink
+	Books  []contactBookFilter
 }
 
 type contactBookLabel struct {
@@ -331,18 +333,9 @@ type contactBookLabel struct {
 	Origin workspaceMailOrigin
 }
 
-type contactBookLink struct {
+type contactBookFilter struct {
 	contacts.Book
-	URL, RequestURL string
-	Active          bool
-}
-
-func (l contactLocation) bookLink(book contacts.Book) contactBookLink {
-	return contactBookLink{
-		Book: book, Active: l.book == book.ID,
-		URL:        (contactLocation{book: book.ID, query: l.query}).link(peoplePath),
-		RequestURL: (contactLocation{book: book.ID}).link(peoplePath),
-	}
+	Checked bool
 }
 
 func contactBookGroups(books []contacts.Book, connections []workspaceSyncAccount, accounts []config.Account, loc contactLocation) []contactBookGroup {
@@ -389,13 +382,13 @@ func contactBookGroups(books []contacts.Book, connections []workspaceSyncAccount
 				groups = append(groups, contactBookGroup{Name: name})
 			}
 		}
-		link := loc.bookLink(book)
+		filter := contactBookFilter{Book: book, Checked: loc.books == nil || slices.Contains(loc.books, book.ID)}
 		if connection.ConnectionName != "" {
 			if name := strings.TrimPrefix(book.Name, connection.ConnectionName+" · "); name != "" {
-				link.Name = name
+				filter.Name = name
 			}
 		}
-		groups[index].Books = append(groups[index].Books, link)
+		groups[index].Books = append(groups[index].Books, filter)
 	}
 	return slices.DeleteFunc(groups, func(group contactBookGroup) bool { return len(group.Books) == 0 })
 }
@@ -442,7 +435,7 @@ type contactsScreen struct {
 }
 
 type contactLocation struct {
-	book   int64
+	books  []int64 // nil includes all address books, an empty slice includes none
 	query  string
 	page   int
 	letter string
@@ -450,18 +443,31 @@ type contactLocation struct {
 
 func contactsLocation(r *http.Request) contactLocation {
 	q := r.URL.Query()
-	book, _ := strconv.ParseInt(q.Get("book"), 10, 64)
+	var books []int64
+	if q.Get("filter") == "1" {
+		books = []int64{}
+	}
+	for _, raw := range q["book"] {
+		if id, err := strconv.ParseInt(raw, 10, 64); err == nil && id > 0 {
+			books = append(books, id)
+		}
+	}
+	slices.Sort(books)
+	books = slices.Compact(books)
 	page, _ := strconv.Atoi(q.Get("page"))
 	query := []rune(strings.TrimSpace(q.Get("q")))
 	return contactLocation{
-		book: max(0, book), query: string(query[:min(200, len(query))]), page: min(max(1, page), 100000),
+		books: books, query: string(query[:min(200, len(query))]), page: min(max(1, page), 100000),
 	}
 }
 
 func (l contactLocation) link(path string) string {
 	q := url.Values{}
-	if l.book > 0 {
-		q.Set("book", strconv.FormatInt(l.book, 10))
+	if l.books != nil && len(l.books) == 0 {
+		q.Set("filter", "1")
+	}
+	for _, id := range l.books {
+		q.Add("book", strconv.FormatInt(id, 10))
 	}
 	if l.query != "" {
 		q.Set("q", l.query)
@@ -544,19 +550,24 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 		return
 	}
 	nameFormat := s.contactsNameFormat()
-	directory, err := s.contacts.Directory(ctx, loc.book, loc.query, nameFormat, (loc.page-1)*contactsPageSize, contactsPageSize)
+	directory, err := s.contacts.Directory(ctx, loc.books, loc.query, nameFormat, (loc.page-1)*contactsPageSize, contactsPageSize)
 	if err != nil {
 		s.handleContactsError(w, r, err)
 		return
 	}
+	var singleBookID int64
+	if len(loc.books) == 1 {
+		singleBookID = loc.books[0]
+	}
+	bookScope := contactLocation{books: loc.books}
 	v := contactsPageView{
 		CSRF: auth.EnsureCSRF(w, r, s.secure), Mode: mode, Query: loc.query, Error: screen.message, Notice: screen.notice,
-		BookID: loc.book, BookLabels: make(map[int64]contactBookLabel, len(books)), Page: loc.page,
+		BookID: singleBookID, BookIDs: loc.books, BookScope: bookScope.link(""), BooksFiltered: loc.books != nil,
+		BookLabels: make(map[int64]contactBookLabel, len(books)), Page: loc.page,
 		contactDetailsView: contactDetailsView{ListURL: loc.link(peoplePath), AllowCompose: len(s.accounts()) > 0},
 		NewURL:             loc.link(peoplePath + "/new"), SaveURL: loc.link(peoplePath),
 		ImportURL:     loc.link(peoplePath + "/import"),
-		ClearURL:      (contactLocation{book: loc.book, page: 1}).link(peoplePath),
-		AllBooks:      loc.bookLink(contacts.Book{Name: "All address books"}),
+		ClearURL:      bookScope.link(peoplePath),
 		WorkspaceSync: s.workspaceSyncStatus(ctx, "people"),
 	}
 	v.BookGroups = contactBookGroups(books, v.WorkspaceSync.Accounts, s.accounts(), loc)
@@ -580,13 +591,13 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 		v.ImportURL = contactEditorOrigin(v.ImportURL, previous.ID)
 	}
 	for _, b := range books {
-		if b.ID == loc.book {
+		if b.ID == singleBookID {
 			v.SelectedBook = b
 		}
 		if b.Writable {
 			writable[b.ID] = true
 			v.WritableBooks = append(v.WritableBooks, b)
-			if mode == "new" && b.ID == loc.book {
+			if mode == "new" && b.ID == singleBookID {
 				v.Contact.BookID = b.ID
 			}
 		}
@@ -664,7 +675,7 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 			letter.OnPage = page == loc.page
 			letter.URL = "#contact-letter-" + letter.ID
 			if !letter.OnPage {
-				target := contactLocation{book: loc.book, query: loc.query, page: page, letter: letter.ID}
+				target := contactLocation{books: loc.books, query: loc.query, page: page, letter: letter.ID}
 				letter.URL = target.link(peoplePath) + letter.URL
 			}
 		}
@@ -719,7 +730,7 @@ func (s *Server) handleContactsImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if isContactsFragment(r) {
-		loc := contactLocation{book: contacts.LocalBookID, page: 1}
+		loc := contactLocation{books: []int64{contacts.LocalBookID}, page: 1}
 		w.Header().Set("HX-Replace-Url", loc.link(peoplePath))
 		s.renderContactsView(w, r, loc, contactsScreen{notice: contactsImportNotice(count, skipped)})
 		return

@@ -350,8 +350,8 @@
     }
   }, true);
 
-  function stopSearchRequest() {
-    if (pending?.elt.id !== "contacts-search" || pending.mutation) return;
+  function stopListRequest(id) {
+    if (pending?.elt.id !== id || pending.mutation) return;
     pending.superseded = true;
     pending.xhr.abort();
   }
@@ -360,7 +360,7 @@
     const input = event.target;
     if (input.id !== "contacts-query") return;
     clearTimeout(searchTimer);
-    stopSearchRequest();
+    stopListRequest("contacts-search");
     if (pending || event.isComposing || event.type === "compositionstart") return;
 
     searchTimer = setTimeout(() => {
@@ -374,21 +374,25 @@
   document.addEventListener("compositionstart", queueSearch);
   document.addEventListener("compositionend", queueSearch);
 
-  // An explicit click can supersede a search GET before htmx takes its
-  // workspace lock. Neither a search nor navigation can abort a mutation.
+  // Explicit navigation can supersede a search GET. Repeated book changes
+  // apply the newest checkbox state before htmx takes its workspace lock.
   document.addEventListener("htmx:confirm", (event) => {
-    const { target, triggeringEvent, verb, issueRequest } = event.detail;
+    const { elt, target, triggeringEvent, verb, issueRequest } = event.detail;
     if (target?.id !== "contacts-workspace") return;
     if (triggeringEvent?.type !== "contacts:search") {
-      stopSearchRequest();
+      stopListRequest("contacts-search");
     }
+    if (elt?.id === "contacts-book-filter") stopListRequest("contacts-book-filter");
     if (verb !== "get" || (!editorIsDirty() && !pending?.mutation)) return;
     event.preventDefault();
     confirmDiscard(() => issueRequest(true));
   });
 
   document.addEventListener("htmx:configRequest", (event) => {
-    const { elt, triggeringEvent, headers } = event.detail;
+    const { elt, triggeringEvent, headers, parameters } = event.detail;
+    if (elt.id === "contacts-book-filter") {
+      parameters.q = root()?.querySelector("#contacts-query")?.value ?? "";
+    }
     if (elt.id === "contacts-search" && triggeringEvent?.type === "contacts:search" &&
         new URLSearchParams(location.search).get("q")) {
       headers["X-Mimux-Contacts-Search"] = "replace";
@@ -411,6 +415,7 @@
     const mutation = requestConfig.verb !== "get";
     const message = elt.dataset.contactsPending || "Loading contacts…";
     const state = { target, elt, xhr, error, progress, progressText, mutation };
+    if (elt.id === "contacts-book-filter") state.bookFocus = requestConfig.triggeringEvent?.target?.id;
     pending = state;
     syncPageLeaveGuard();
     requestState.set(xhr, state);
@@ -454,7 +459,7 @@
         };
       }
     }
-    state.book = state.target.dataset.book;
+    state.bookScope = state.target.dataset.bookScope;
     state.query = state.target.querySelector("#contacts-query")?.defaultValue;
     state.page = state.target.dataset.page;
   });
@@ -471,6 +476,9 @@
     state.progressText.textContent = "";
     state.elt.removeAttribute("aria-busy");
     if (state.superseded || state.validFragment || !state.target.isConnected) return;
+    if (state.elt.id === "contacts-book-filter") {
+      for (const input of state.elt.querySelectorAll('input[type="checkbox"]')) input.checked = input.defaultChecked;
+    }
     if (xhr.status === 413) {
       state.error.textContent = "Choose a vCard file up to 4 MB.";
     } else if (xhr.status === 401 || xhr.status === 403 || /\/login(?:\?|$)/.test(xhr.responseURL)) {
@@ -498,7 +506,7 @@
 
     const query = workspace.querySelector("#contacts-query");
     const list = workspace.querySelector("#contacts-results");
-    if (!list.dataset.jumpLetter && state.scroll != null && state.book === workspace.dataset.book && state.query === query?.value && state.page === workspace.dataset.page) {
+    if (!list.dataset.jumpLetter && state.scroll != null && state.bookScope === workspace.dataset.bookScope && state.query === query?.value && state.page === workspace.dataset.page) {
       list.scrollTop = state.scroll;
     }
     initIndex(workspace);
@@ -507,10 +515,10 @@
       return;
     }
     if (workspace.querySelector("#contacts-dialog")) return;
-    if (state.elt.hasAttribute("data-contacts-book")) {
-      const activeBook = workspace.querySelector(".contacts-book-link[aria-current]");
-      if (inViewport(activeBook)) {
-        activeBook.focus({ preventScroll: true });
+    if (state.bookFocus) {
+      const book = document.getElementById(state.bookFocus);
+      if (inViewport(book)) {
+        book.focus({ preventScroll: true });
         return;
       }
     }

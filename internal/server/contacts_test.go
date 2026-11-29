@@ -64,19 +64,19 @@ func TestPeopleSidebarGroupsAddressBooksAndKeepsSearch(t *testing.T) {
 			t.Fatalf("People (fragment %t) returned %d, HX-Push-Url %q", fragment, rec.Code, rec.Header().Get("HX-Push-Url"))
 		}
 		body := rec.Body.String()
-		sidebar := regexp.MustCompile(`(?s)<nav aria-label="Filter by address book".*?</nav>`).FindString(body)
+		sidebar := regexp.MustCompile(`(?s)<form id="contacts-book-filter".*?</form>`).FindString(body)
 		for _, want := range []string{
-			`href="/people?q=Bo%2BYang" hx-get="/people"`, "All address books", `>Local</h3>`, "Personal",
-			`title="Work Mail"`, `background-color:#22c55e`, "Coworkers", `data-contacts-book="3" data-contacts-pending="Loading address book…" aria-current="page"`,
-			"Directory", "Read-only", "Sync issue", `>Family provider</h3>`, "Relatives",
-			`href="/people?book=4&amp;q=Bo%2BYang" hx-get="/people?book=4"`,
+			`hx-trigger="submit, change"`, `hx-headers='{"X-Mimux-Contacts-Search":"book"}'`, `>Local</legend>`, "Personal",
+			`title="Work Mail"`, `background-color:#22c55e`, "Coworkers", `id="contacts-book-3" name="book" value="3" checked`,
+			"Directory", "Read-only", "Sync issue", `>Family provider</legend>`, "Relatives",
+			`id="contacts-book-4" name="book" value="4"`,
 		} {
 			if !strings.Contains(sidebar, want) {
 				t.Errorf("sidebar missing %q (fragment %t)", want, fragment)
 			}
 		}
-		if strings.Count(sidebar, `title="Work Mail"`) != 1 || strings.Count(sidebar, `aria-current="page"`) != 1 {
-			t.Errorf("sidebar should group linked collections together and mark one selection (fragment %t)", fragment)
+		if strings.Count(sidebar, `title="Work Mail"`) != 1 || strings.Count(sidebar, ` checked`) != 1 {
+			t.Errorf("sidebar should group linked collections together and check one address book (fragment %t)", fragment)
 		}
 		if !strings.Contains(body, `name="book" value="3"`) || !strings.Contains(body, `id="workspace-sync-mobile"`) {
 			t.Errorf("People should keep the search scope and mobile sync controls (fragment %t)", fragment)
@@ -86,6 +86,51 @@ func TestPeopleSidebarGroupsAddressBooksAndKeepsSearch(t *testing.T) {
 				t.Errorf("sidebar exposed %q (fragment %t)", hidden, fragment)
 			}
 		}
+	}
+}
+
+func TestPeopleAddressBookFilterCombinesSelectionWithSearch(t *testing.T) {
+	s := serverWith(t, nil, func(st *store.Store) {
+		if _, err := st.DB.Exec(`INSERT INTO contact_connections (id,name,url) VALUES (10,'Fixture','https://carddav.example.test/');
+			INSERT INTO contact_books (id,name,kind,connection_id,remote_path) VALUES
+				(2,'Work','carddav',10,'/work/'),(3,'Friends','carddav',10,'/friends/');
+			INSERT INTO contacts (book_id,uid,name,search_key,fields) VALUES
+				(1,'ann-local','Ann Local','ann local','{}'),(2,'ann-work','Ann Work','ann work','{}'),
+				(3,'ann-friends','Ann Friends','ann friends','{}'),(3,'bob-friends','Bob Friends','bob friends','{}');`); err != nil {
+			t.Fatal(err)
+		}
+	})
+	tests := []struct {
+		query, expectedURL string
+		want, absent       []string
+	}{
+		{"?q=ann", "/people?q=ann", []string{"Ann Local", "Ann Work", "Ann Friends"}, []string{"Bob Friends"}},
+		{"?filter=1&book=3&book=1&book=3&q=ann", "/people?book=1&book=3&q=ann", []string{"Ann Local", "Ann Friends", `name="book" value="1" checked`, `name="book" value="3" checked`}, []string{"Ann Work", "Bob Friends", `name="book" value="2" checked`}},
+		{"?filter=1&q=ann", "/people?filter=1&q=ann", []string{"No address books selected"}, []string{"Ann Local", "Ann Work", "Ann Friends"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.query, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/people"+tt.query, nil)
+			req.Header.Set("HX-Request", "true")
+			req.Header.Set("HX-Target", "contacts-workspace")
+			req.Header.Set("X-Mimux-Contacts-Search", "book")
+			rec := httptest.NewRecorder()
+			s.handleContactsPage(rec, req)
+			if rec.Code != http.StatusOK || rec.Header().Get("HX-Push-Url") != tt.expectedURL {
+				t.Fatalf("People returned status %d, HX-Push-Url = %q", rec.Code, rec.Header().Get("HX-Push-Url"))
+			}
+			body := rec.Body.String()
+			for _, want := range tt.want {
+				if !strings.Contains(body, want) {
+					t.Errorf("People is missing %q", want)
+				}
+			}
+			for _, absent := range tt.absent {
+				if strings.Contains(body, absent) {
+					t.Errorf("People should omit %q", absent)
+				}
+			}
+		})
 	}
 }
 

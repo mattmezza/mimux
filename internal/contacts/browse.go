@@ -59,16 +59,27 @@ type DirectoryPage struct {
 const DirectoryLetters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ#"
 
 // Directory returns one sorted page and the first row for each letter across
-// the full result. Only list fields are read here; raw vCards stay in storage.
-func (s *Service) Directory(ctx context.Context, bookID int64, query string, format NameFormat, offset, limit int) (DirectoryPage, error) {
+// the full result. A nil bookIDs slice includes all books. Only list fields
+// are read here; raw vCards stay in storage.
+func (s *Service) Directory(ctx context.Context, bookIDs []int64, query string, format NameFormat, offset, limit int) (DirectoryPage, error) {
+	if bookIDs != nil && len(bookIDs) == 0 {
+		return DirectoryPage{}, nil
+	}
 	search := newDirectorySearch(query)
-	rows, err := s.db.QueryContext(ctx, `SELECT id, book_id, uid, name,
+	statement := `SELECT id, book_id, uid, name,
 		COALESCE(json_extract(fields, '$.given_name'), ''), COALESCE(json_extract(fields, '$.family_name'), ''),
 		COALESCE(json_extract(fields, '$.organization'), ''),
 		COALESCE(json_extract(fields, '$.emails[0]'), ''), COALESCE(json_extract(fields, '$.phones[0]'), ''),
 		CASE WHEN ? <> '' THEN search_key ELSE '' END,
 		CASE WHEN ? <> '' THEN COALESCE(json_extract(fields, '$.phones'), '[]') ELSE '' END
-		FROM contacts WHERE (? = 0 OR book_id = ?)`, query, search.digits, bookID, bookID)
+		FROM contacts`
+	args := []any{query, search.digits}
+	if bookIDs != nil {
+		bookIDsJSON, _ := json.Marshal(bookIDs)
+		statement += ` WHERE book_id IN (SELECT value FROM json_each(?))`
+		args = append(args, string(bookIDsJSON))
+	}
+	rows, err := s.db.QueryContext(ctx, statement, args...)
 	if err != nil {
 		return DirectoryPage{}, err
 	}

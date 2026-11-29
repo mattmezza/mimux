@@ -1,5 +1,5 @@
 {{define "contacts_workspace"}}
-<div id="contacts-workspace" data-mode="{{.Mode}}" data-page="{{.Page}}" data-book="{{.BookID}}" hx-boost="true" hx-target="#contacts-workspace"
+<div id="contacts-workspace" data-mode="{{.Mode}}" data-page="{{.Page}}" data-book-scope="{{.BookScope}}" hx-boost="true" hx-target="#contacts-workspace"
   hx-swap="outerHTML" hx-push-url="true" hx-sync="#contacts-workspace:drop"
   class="relative flex flex-1 flex-col min-h-0 min-w-0">
   {{template "contacts_request_status" .}}
@@ -23,7 +23,8 @@
       <form id="contacts-search" role="search" method="get" action="/people" data-contacts-pending="Searching contacts…"
         hx-trigger="submit, contacts:search" hx-disabled-elt="find button[type=submit]"
         class="shrink-0 grid gap-2 border-b border-zinc-800 px-3 py-2">
-        <input type="hidden" name="book" value="{{.BookID}}">
+        {{if and .BooksFiltered (not .BookIDs)}}<input type="hidden" name="filter" value="1">{{end}}
+        {{range .BookIDs}}<input type="hidden" name="book" value="{{.}}">{{end}}
         <div class="workspace-search-field flex min-w-0 items-stretch">
           <button type="submit" id="contacts-search-submit" aria-label="Search contacts" title="Search contacts"
             class="grid min-h-11 w-10 shrink-0 place-items-center rounded-l-md text-zinc-500 hover:bg-zinc-700 hover:text-zinc-100 disabled:opacity-60 md:min-h-8 md:w-8">
@@ -64,7 +65,10 @@
         {{else}}
         <div class="empty-state flex flex-1 flex-col items-center justify-center gap-2 p-7 text-center">
           {{template "contacts_book_icon" .}}
-          {{if .Query}}
+          {{if and .BooksFiltered (not .BookIDs)}}
+          <p class="font-medium text-zinc-200">No address books selected</p>
+          <p class="text-sm text-zinc-400">Select an address book in the sidebar to see its contacts.</p>
+          {{else if .Query}}
           <p class="font-medium text-zinc-200">No matching contacts</p>
           <p class="text-sm text-zinc-400">Try a different name, email address, or phone number.</p>
           <a href="{{.ClearURL}}" class="inline-flex min-h-11 items-center rounded-md px-2 text-indigo-300 hover:text-indigo-200">Clear search</a>
@@ -159,33 +163,29 @@
       {{template "settings_icon" .}}
     </a>
   </div>
-  <nav aria-label="Filter by address book" class="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-1"
-    hx-include="#contacts-query" hx-headers='{"X-Mimux-Contacts-Search":"book"}'>
-    {{template "contacts_book_link" .AllBooks}}
+  <form id="contacts-book-filter" method="get" action="/people" aria-label="Filter by address book"
+    class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1" hx-trigger="submit, change"
+    hx-headers='{"X-Mimux-Contacts-Search":"book"}' data-contacts-pending="Filtering address books…">
+    <input type="hidden" name="filter" value="1">
     {{range .BookGroups}}
-    <div>
-      <h3 class="px-2 pb-1 text-xs font-semibold text-zinc-500 [overflow-wrap:anywhere]">{{if .Origin.Account}}{{template "workspace_origin_badge" .Origin}}{{else}}{{.Name}}{{end}}</h3>
-      <ul class="space-y-0.5">
-        {{range .Books}}<li>{{template "contacts_book_link" .}}</li>{{end}}
-      </ul>
-    </div>
+    <fieldset class="min-w-0 mt-1.5 mb-3">
+      <legend class="max-w-full px-1.5 text-xs font-semibold text-zinc-400 [overflow-wrap:anywhere]">{{if .Origin.Account}}{{template "workspace_origin_badge" .Origin}}{{else}}{{.Name}}{{end}}</legend>
+      {{range .Books}}
+      <label class="contacts-book-choice">
+        <input type="checkbox" id="contacts-book-{{.ID}}" name="book" value="{{.ID}}" {{if .Checked}}checked{{end}}>
+        <span class="min-w-0 [overflow-wrap:anywhere]">
+          {{.Name}}
+          {{if not .Writable}}<span class="block text-xs text-zinc-500">Read-only</span>{{end}}
+          {{if .SyncError}}<span class="block text-xs text-amber-300">Sync issue</span>{{end}}
+        </span>
+      </label>
+      {{end}}
+    </fieldset>
     {{end}}
-  </nav>
+    <noscript><input type="hidden" name="q" value="{{.Query}}"><button type="submit" class="contacts-save">Apply</button></noscript>
+  </form>
   {{template "workspace_sync_mobile" (dict "View" .WorkspaceSync)}}
 </aside>
-{{end}}
-
-{{define "contacts_book_link"}}
-<a href="{{.URL}}" hx-get="{{.RequestURL}}" @click="sidebarOpen = false"
-  data-contacts-book="{{.ID}}" data-contacts-pending="Loading address book…" {{if .Active}}aria-current="page"{{end}}
-  class="contacts-book-link flex min-h-11 items-center gap-2 rounded-md px-2 py-1.5 text-sm md:min-h-8">
-  {{template "workspace_app_icon" "people"}}
-  <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">
-    {{.Name}}
-    {{if and .ID (not .Writable)}}<span class="block text-xs text-zinc-500">Read-only</span>{{end}}
-    {{if .SyncError}}<span class="block text-xs text-amber-300">Sync issue</span>{{end}}
-  </span>
-</a>
 {{end}}
 
 {{define "contacts_request_status"}}

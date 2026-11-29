@@ -76,21 +76,21 @@ func TestDirectoryFormatsSortsAndMatchesContacts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	first, err := s.Directory(t.Context(), 0, "", LastComma, 0, 1)
+	first, err := s.Directory(t.Context(), nil, "", LastComma, 0, 1)
 	if err != nil || len(first.Entries) != 1 || first.Entries[0].DisplayName != "Álvarez, Zoë" || !first.HasNext || first.LetterOffsets["Z"] != 1 {
 		t.Fatalf("first directory page = %+v, err = %v", first, err)
 	}
-	last, err := s.Directory(t.Context(), LocalBookID, "", FirstLast, 1, 10)
+	last, err := s.Directory(t.Context(), []int64{LocalBookID}, "", FirstLast, 1, 10)
 	if err != nil || len(last.Entries) != 2 || last.Entries[0].DisplayName != "Zoë Álvarez" || last.Entries[1].DisplayName != "山田 太郎" || last.HasNext {
 		t.Fatalf("last directory page = %+v, err = %v", last, err)
 	}
 	for _, query := range []string{"alavrez zoe", "zoe alvrez", "alvarez native", "secondary@home", "791234567", "435550102"} {
-		found, err := s.Directory(t.Context(), LocalBookID, query, NameAsSaved, 0, 10)
+		found, err := s.Directory(t.Context(), []int64{LocalBookID}, query, NameAsSaved, 0, 10)
 		if err != nil || len(found.Entries) != 1 || found.Entries[0].DisplayName != "Good friend" {
 			t.Errorf("directory search %q = %+v, err = %v", query, found, err)
 		}
 	}
-	missing, err := s.Directory(t.Context(), 0, "unrelated", LastFirst, 0, 10)
+	missing, err := s.Directory(t.Context(), nil, "unrelated", LastFirst, 0, 10)
 	if err != nil || len(missing.Entries) != 0 {
 		t.Errorf("unrelated search = %+v, err = %v", missing, err)
 	}
