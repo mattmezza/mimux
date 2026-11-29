@@ -65,7 +65,7 @@
           {{if .Calendar.Name}}
           <span class="calendar-invitation-source" title="{{.Calendar.Name}}">
             <span class="calendar-source-dot" data-calendar-color="{{.Calendar.Color}}" aria-hidden="true"></span>
-            {{if .ToggleURL}}<small>If accepted</small>{{end}}<span>{{.Calendar.Name}}</span>
+            {{if and .MailActivity .ToggleURL .Calendar.Writable}}<small>If accepted</small>{{end}}<span>{{.Calendar.Name}}</span>
           </span>
           {{end}}
           {{if .Origin.Account}}<span class="calendar-invitation-source calendar-invitation-account">{{template "workspace_origin_badge" .Origin}}</span>{{end}}

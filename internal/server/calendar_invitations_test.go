@@ -168,10 +168,21 @@ func TestCalendarInvitationListAndGridStatuses(t *testing.T) {
 	if err != nil || message == nil {
 		t.Fatalf("fetch update fixture: %v", err)
 	}
-	if _, err := s.calendar.InviteEvent(t.Context(), message); err != nil {
+	updated, err := s.calendar.InviteEvent(t.Context(), message)
+	if err != nil {
 		t.Fatal(err)
 	}
 	request(http.MethodGet, "/calendar"+query, "calendar-body", nil, http.StatusOK, "New time for sync", `data-calendar-rsvp="ignored"`)
+	if _, err := s.store.DB.Exec(`UPDATE calendar_sources SET writable=0 WHERE id=7;
+		UPDATE calendar_mail SET state='done' WHERE message_id=?`, updatedSyncID); err != nil {
+		t.Fatal(err)
+	}
+	readOnlyDecision := fmt.Sprintf("%s/event/%d/ignore", calendarInvitationsPath, updated.ID)
+	revision := fmt.Sprint(updated.Revision)
+	request(http.MethodPost, readOnlyDecision+query+"&tab=ignored", "calendar-body", url.Values{"ignored": {"0"}, "revision": {revision}}, http.StatusOK,
+		"Invitation moved back to Needs a response.", "No ignored invitations.")
+	request(http.MethodPost, readOnlyDecision+query, "calendar-body", url.Values{"ignored": {"1"}, "revision": {revision}}, http.StatusOK,
+		"Invitation ignored. No response sent.", "You’re all caught up.")
 	active, err := s.calendar.Events(t.Context(), date, date.Add(24*time.Hour))
 	if err != nil || len(active) != 3 {
 		t.Fatalf("automation and conflict projection = %+v, %v, want three active events", active, err)

@@ -39,8 +39,10 @@ func (s *Service) SetEventInvitationIgnored(ctx context.Context, id, revision in
 	if err != nil {
 		return err
 	}
-	if event.Revision != revision || !event.CanRespond || event.Response != "" && event.Response != "needs-action" {
+	version := event.InvitationVersion()
+	if event.Revision != revision || event.Cancelled || version.Account == "" || version.Attendee == "" || version.Organizer == "" ||
+		event.Response != "" && event.Response != "needs-action" {
 		return ErrConflict
 	}
-	return s.store.SetCalendarInvitationIgnored(ctx, event.InvitationVersion(), ignored)
+	return s.store.SetCalendarInvitationIgnored(ctx, version, ignored)
 }
