@@ -62,7 +62,7 @@
 {{$account := .Account}}
 <div class="workspace-sync-detail" data-workspace-sync-state="{{$account.State}}">
   <div class="space-y-2 px-4 pt-4 md:px-5">
-    <h3 class="text-lg font-semibold [overflow-wrap:anywhere]">{{$account.Name}}</h3>
+    <h3 class="flex items-center gap-2 text-lg font-semibold [overflow-wrap:anywhere]">{{if $account.Origin.Account}}{{template "workspace_origin_dot" $account.Origin.Color}}{{end}}{{$account.Name}}</h3>
     <div class="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
       {{if $account.Server}}<span>{{$account.Server}}</span>{{end}}
       <span class="workspace-sync-dot" aria-hidden="true"></span>

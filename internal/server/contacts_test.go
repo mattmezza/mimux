@@ -30,6 +30,11 @@ func TestPeopleSidebarGroupsAddressBooksAndKeepsSearch(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		prefs := st.GetPrefs()
+		prefs.AccountColors["work"] = "#22c55e"
+		if err := st.SavePrefs(prefs); err != nil {
+			t.Fatal(err)
+		}
 	})
 	_, err := s.store.DB.Exec(`INSERT INTO contact_connections (id,name,url,username,password,connection_account) VALUES
 		(10,'Former Work label','https://carddav.example.test/','work@example.test','','work'),
@@ -62,7 +67,7 @@ func TestPeopleSidebarGroupsAddressBooksAndKeepsSearch(t *testing.T) {
 		sidebar := regexp.MustCompile(`(?s)<nav aria-label="Filter by address book".*?</nav>`).FindString(body)
 		for _, want := range []string{
 			`href="/people?q=Bo%2BYang" hx-get="/people"`, "All address books", `>Local</h3>`, "Personal",
-			`>Work Mail</h3>`, "Coworkers", `data-contacts-book="3" data-contacts-pending="Loading address book…" aria-current="page"`,
+			`title="Work Mail"`, `background-color:#22c55e`, "Coworkers", `data-contacts-book="3" data-contacts-pending="Loading address book…" aria-current="page"`,
 			"Directory", "Read-only", "Sync issue", `>Family provider</h3>`, "Relatives",
 			`href="/people?book=4&amp;q=Bo%2BYang" hx-get="/people?book=4"`,
 		} {
@@ -70,7 +75,7 @@ func TestPeopleSidebarGroupsAddressBooksAndKeepsSearch(t *testing.T) {
 				t.Errorf("sidebar missing %q (fragment %t)", want, fragment)
 			}
 		}
-		if strings.Count(sidebar, `>Work Mail</h3>`) != 1 || strings.Count(sidebar, `aria-current="page"`) != 1 {
+		if strings.Count(sidebar, `title="Work Mail"`) != 1 || strings.Count(sidebar, `aria-current="page"`) != 1 {
 			t.Errorf("sidebar should group linked collections together and mark one selection (fragment %t)", fragment)
 		}
 		if !strings.Contains(body, `name="book" value="3"`) || !strings.Contains(body, `id="workspace-sync-mobile"`) {

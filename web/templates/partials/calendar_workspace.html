@@ -15,7 +15,7 @@
         <input type="hidden" name="filter" value="1">
         {{range $p.SourceGroups}}
         <fieldset class="calendar-source-group">
-          <legend class="{{if .HideLabel}}sr-only{{else}}calendar-source-group-title{{end}}">{{.Label}}</legend>
+          <legend class="{{if .HideLabel}}sr-only{{else}}calendar-source-group-title{{end}}">{{if .Origin.Account}}{{template "workspace_origin_badge" .Origin}}{{else}}{{.Label}}{{end}}</legend>
           {{with .Detail}}<p class="calendar-source-group-detail">{{.}}</p>{{end}}
           {{range .Sources}}
           <label class="calendar-source">

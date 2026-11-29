@@ -11,16 +11,17 @@ import (
 
 type calendarSourceGroup struct {
 	Label, Detail string
+	Origin        workspaceMailOrigin
 	HideLabel     bool
 	Sources       []calendarSourceView
 }
 
-func calendarSourceGroups(sources []calendarSourceView, accounts []config.Account) []calendarSourceGroup {
+func calendarSourceGroups(sources []calendarSourceView, accounts []config.Account, origins workspaceOrigins) []calendarSourceGroup {
 	groups := []calendarSourceGroup{{Label: "Local"}}
 	mailGroups := make(map[string]int, len(accounts))
 	for _, account := range accounts {
 		mailGroups[account.Name] = len(groups)
-		groups = append(groups, calendarSourceGroup{Label: account.DisplayLabel()})
+		groups = append(groups, calendarSourceGroup{Label: account.DisplayLabel(), Origin: origins.accounts[account.Name]})
 	}
 	type connection struct{ host, login string }
 	standaloneGroups := make(map[connection]int)
@@ -29,6 +30,9 @@ func calendarSourceGroups(sources []calendarSourceView, accounts []config.Accoun
 		switch {
 		case source.Kind == "ics":
 			subscriptions.Sources = append(subscriptions.Sources, source)
+		case source.Origin.Account != "":
+			index := mailGroups[source.Origin.Account]
+			groups[index].Sources = append(groups[index].Sources, source)
 		case source.ConnectionAccount != "":
 			index, exists := mailGroups[source.ConnectionAccount]
 			if !exists {
@@ -62,7 +66,7 @@ func calendarSourceGroups(sources []calendarSourceView, accounts []config.Accoun
 	groups = slices.DeleteFunc(groups, func(group calendarSourceGroup) bool { return len(group.Sources) == 0 })
 	for i := range groups {
 		group := &groups[i]
-		group.HideLabel = len(group.Sources) == 1 && group.Detail == "" && strings.EqualFold(group.Label, group.Sources[0].Name)
+		group.HideLabel = len(group.Sources) == 1 && group.Origin.Account == "" && group.Detail == "" && strings.EqualFold(group.Label, group.Sources[0].Name)
 	}
 	return groups
 }

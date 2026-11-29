@@ -16,7 +16,7 @@
 {{else}}
 <article class="calendar-event-detail" data-invite-reply-scope>
   <header class="calendar-detail-heading" data-calendar-color="{{$e.Color}}">
-    <div class="calendar-detail-source text-xs text-zinc-400"><span class="calendar-source-dot" aria-hidden="true"></span>{{$e.CalendarName}}{{if $e.ReadOnly}} · Read-only{{end}}{{if $e.Recurring}} · Recurring{{end}}</div>
+    <div class="calendar-detail-source flex-wrap text-xs text-zinc-400">{{template "workspace_origin_badge" $e.Origin}}<span class="inline-flex min-w-0 items-center gap-1.5"><span class="calendar-source-dot" aria-hidden="true"></span><span class="[overflow-wrap:anywhere]">{{$e.CalendarName}}{{if $e.ReadOnly}} · Read-only{{end}}{{if $e.Recurring}} · Recurring{{end}}</span></span></div>
     <h3 class="text-xl font-semibold text-zinc-100 [overflow-wrap:anywhere]">{{$e.Title}}</h3>
     <p class="text-sm text-zinc-300">{{$e.Time}}</p>
   </header>

@@ -18,6 +18,7 @@ import (
 type workspaceSyncAccount struct {
 	dav.SyncAccount
 	ConnectionName string
+	Origin         workspaceMailOrigin
 	URL            string
 	State          string
 	LastSynced     time.Time
@@ -53,10 +54,14 @@ func (s *Server) workspaceSyncStatus(ctx context.Context, area string) workspace
 		view.Error = "Sync status unavailable"
 		return view
 	}
+	origins := s.workspaceOrigins(area)
 	for _, account := range accounts {
 		connectionName := account.Name
-		if account.MailAccount != "" {
-			account.Name = acctLabel(account.MailAccount)
+		origin := origins.find(account.MailAccount, account.Server, account.Login)
+		if origin.Account != "" {
+			account.Name = origin.Label
+		} else if account.MailAccount != "" {
+			account.Name = account.MailAccount
 		} else if area == "calendar" && len(account.Collections) > 1 && account.Server != "" {
 			account.Name = account.Server + " · " + account.Name
 		}
@@ -82,7 +87,7 @@ func (s *Server) workspaceSyncStatus(ctx context.Context, area string) workspace
 		if waiting {
 			oldest = time.Time{}
 		}
-		view.Accounts = append(view.Accounts, workspaceSyncAccount{SyncAccount: account, ConnectionName: connectionName, State: state, LastSynced: oldest,
+		view.Accounts = append(view.Accounts, workspaceSyncAccount{SyncAccount: account, ConnectionName: connectionName, Origin: origin, State: state, LastSynced: oldest,
 			URL: view.Path + "/account/" + strconv.FormatInt(account.ID, 10)})
 	}
 	return view

@@ -19,7 +19,9 @@
       {{if or .Contact.Title .Contact.Organization}}
       <p class="break-words text-sm text-zinc-400">{{.Contact.Title}}{{if and .Contact.Title .Contact.Organization}} · {{end}}{{.Contact.Organization}}</p>
       {{end}}
-      <p class="break-words text-xs text-zinc-500">{{.ContactBook.Name}}{{if not .ContactBook.Writable}} · Read-only{{end}}</p>
+      <div class="flex flex-wrap items-center gap-x-2 gap-y-1 break-words text-xs text-zinc-500">
+        {{template "workspace_origin_badge" .BookLabel.Origin}}<span>{{.BookLabel.Name}}{{if not .ContactBook.Writable}} · Read-only{{end}}</span>
+      </div>
     </div>
   </header>
   {{$allowCompose := .AllowCompose}}

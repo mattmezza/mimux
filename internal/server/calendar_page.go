@@ -72,6 +72,7 @@ type calendarSourceView struct {
 	calendar.Calendar
 	Checked bool
 	Color   int
+	Origin  workspaceMailOrigin
 }
 
 type calendarCard struct {
@@ -128,6 +129,7 @@ type calendarEditor struct {
 type calendarDetail struct {
 	calendar.Event
 	CalendarName, Time, Status, StatusKey string
+	Origin                                workspaceMailOrigin
 	EditURL, RemoveURL, MailURL           string
 	RespondURL, NotifyURL                 string
 	Guests                                []attendeeView
@@ -350,11 +352,15 @@ func (s *Server) renderCalendarWorkspace(w http.ResponseWriter, r *http.Request,
 	}
 	var byID map[int64]calendarSourceView
 	view.Sources, byID = calendarSources(cals, q)
-	if !overlay {
-		view.SourceGroups = calendarSourceGroups(view.Sources, s.accounts())
-	}
-	for _, source := range view.Sources {
+	origins := s.workspaceOrigins("calendar")
+	for i := range view.Sources {
+		source := &view.Sources[i]
+		source.Origin = origins.find(source.ConnectionAccount, source.ConnectionHost, source.ConnectionLogin)
+		byID[source.ID] = *source
 		view.CanCreate = view.CanCreate || source.Writable
+	}
+	if !overlay {
+		view.SourceGroups = calendarSourceGroups(view.Sources, s.accounts(), origins)
 	}
 	if editor != nil {
 		view.Identities = s.calendarIdentities()
@@ -389,7 +395,7 @@ func (s *Server) renderCalendarWorkspace(w http.ResponseWriter, r *http.Request,
 			origin = calendarInvitationSource
 		}
 		view.Event = &calendarDetail{
-			Event: detail, CalendarName: byID[ev.CalendarID].Name, ConfirmRemove: confirmRemove,
+			Event: detail, CalendarName: byID[ev.CalendarID].Name, Origin: byID[ev.CalendarID].Origin, ConfirmRemove: confirmRemove,
 			ReadOnly: !byID[ev.CalendarID].Writable, Color: byID[ev.CalendarID].Color,
 			Time: calendarEventTime(detail, q.displayLocation(), true), Status: calendarStatus(detail), StatusKey: calendarStatusKey(detail),
 			ReplyDelivery: calendarReplyState(q, detail),
@@ -404,6 +410,9 @@ func (s *Server) renderCalendarWorkspace(w http.ResponseWriter, r *http.Request,
 			view.Event.Guests = append(view.Event.Guests, attendeeView{Name: guest.Name, Email: guest.Address, Status: partStatHuman(guest.Response)})
 		}
 		if ev.MessageID > 0 {
+			if view.Event.Origin.Account == "" {
+				view.Event.Origin = origins.accounts[ev.MailAccount]
+			}
 			if msg, err := s.store.MessageByID(ev.MessageID); err == nil && msg != nil {
 				view.Event.MailURL = fmt.Sprintf("/?t=%d&src=%d", msg.ID, msg.FolderID)
 			}

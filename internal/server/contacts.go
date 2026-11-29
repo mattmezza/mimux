@@ -230,6 +230,7 @@ func (s *Server) handleContactsDisconnect(w http.ResponseWriter, r *http.Request
 type contactDetailsView struct {
 	Contact                                contacts.Contact
 	ContactBook                            contacts.Book
+	BookLabel                              contactBookLabel
 	ListURL, EditURL, DeleteURL, ExportURL string
 	AvatarURL                              string
 	DisplayName                            string
@@ -244,7 +245,7 @@ type contactsPageView struct {
 	BookID, SelectedID                int64
 	SelectedBook                      contacts.Book
 	WritableBooks                     []contacts.Book
-	BookNames                         map[int64]string
+	BookLabels                        map[int64]contactBookLabel
 	BookGroups                        []contactBookGroup
 	AllBooks                          contactBookLink
 	WorkspaceSync                     workspaceSyncView
@@ -256,8 +257,14 @@ type contactsPageView struct {
 }
 
 type contactBookGroup struct {
-	Name  string
-	Books []contactBookLink
+	Name   string
+	Origin workspaceMailOrigin
+	Books  []contactBookLink
+}
+
+type contactBookLabel struct {
+	Name   string
+	Origin workspaceMailOrigin
 }
 
 type contactBookLink struct {
@@ -294,6 +301,9 @@ func contactBookGroups(books []contacts.Book, connections []workspaceSyncAccount
 		switch {
 		case book.Kind == "local":
 			index = 0
+		case connection.Origin.Account != "":
+			index = linked[connection.Origin.Account]
+			groups[index].Origin = connection.Origin
 		case connection.MailAccount != "":
 			var exists bool
 			index, exists = linked[connection.MailAccount]
@@ -475,7 +485,7 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 	}
 	v := contactsPageView{
 		CSRF: auth.EnsureCSRF(w, r, s.secure), Mode: mode, Query: loc.query, Error: screen.message, Notice: screen.notice,
-		BookID: loc.book, BookNames: make(map[int64]string, len(books)), Page: loc.page,
+		BookID: loc.book, BookLabels: make(map[int64]contactBookLabel, len(books)), Page: loc.page,
 		contactDetailsView: contactDetailsView{ListURL: loc.link(peoplePath), AllowCompose: len(s.accounts()) > 0},
 		NewURL:             loc.link(peoplePath + "/new"), SaveURL: loc.link(peoplePath),
 		ImportURL:     loc.link(peoplePath + "/import"),
@@ -484,6 +494,11 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 		WorkspaceSync: s.workspaceSyncStatus(ctx, "people"),
 	}
 	v.BookGroups = contactBookGroups(books, v.WorkspaceSync.Accounts, s.accounts(), loc)
+	for _, group := range v.BookGroups {
+		for _, book := range group.Books {
+			v.BookLabels[book.ID] = contactBookLabel{book.Name, group.Origin}
+		}
+	}
 	if previous.ID > 0 {
 		path := peoplePath + "/" + strconv.FormatInt(previous.ID, 10)
 		v.Backdrop = &contactDetailsView{
@@ -498,7 +513,6 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 		v.ImportURL = contactEditorOrigin(v.ImportURL, previous.ID)
 	}
 	for _, b := range books {
-		v.BookNames[b.ID] = b.Name
 		if b.ID == loc.book {
 			v.SelectedBook = b
 		}
@@ -510,9 +524,11 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 		}
 		if selected != nil && b.ID == selected.BookID {
 			v.ContactBook = b
+			v.BookLabel = v.BookLabels[b.ID]
 		}
 		if v.Backdrop != nil && b.ID == previous.BookID {
 			v.Backdrop.ContactBook = b
+			v.Backdrop.BookLabel = v.BookLabels[b.ID]
 		}
 	}
 	if selected != nil {

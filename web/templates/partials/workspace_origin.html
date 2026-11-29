@@ -1,0 +1,7 @@
+{{define "workspace_origin_dot"}}
+<span class="size-2 shrink-0 rounded-full" style="background-color:{{.}}" aria-hidden="true"></span>
+{{end}}
+
+{{define "workspace_origin_badge"}}
+{{if .Account}}<span class="inline-flex max-w-full min-w-0 items-center gap-1.5 text-zinc-400" title="{{.Label}}">{{template "workspace_origin_dot" .Color}}<span class="min-w-0 truncate">{{.Label}}</span></span>{{end}}
+{{end}}

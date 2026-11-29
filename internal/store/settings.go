@@ -495,10 +495,16 @@ func (s *Store) GetPrefs() Prefs {
 			p.UndoSendDelay = n
 		}
 	}
+	p.AccountColors = s.AccountColors()
+	return p
+}
+
+func (s *Store) AccountColors() map[string]string {
+	colors := map[string]string{}
 	rows, err := s.DB.Query(`SELECT key, value FROM app_settings WHERE key LIKE ?`, accountColorPrefix+"%")
 	if err != nil {
 		slog.Error("GetPrefs account colors", "err", err)
-		return p
+		return colors
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
@@ -506,9 +512,9 @@ func (s *Store) GetPrefs() Prefs {
 		if err := rows.Scan(&k, &v); err != nil {
 			continue
 		}
-		p.AccountColors[strings.TrimPrefix(k, accountColorPrefix)] = v
+		colors[strings.TrimPrefix(k, accountColorPrefix)] = v
 	}
-	return p
+	return colors
 }
 
 // SavePrefs writes all preference keys.

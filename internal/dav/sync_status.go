@@ -12,6 +12,7 @@ type SyncAccount struct {
 	Name        string
 	MailAccount string
 	Server      string
+	Login       string
 	Collections []SyncCollection
 }
 

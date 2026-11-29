@@ -15,10 +15,15 @@ import (
 func TestCalendarSidebarGroupsAllSourcesWhileFiltering(t *testing.T) {
 	s := serverWith(t, nil, func(st *store.Store) {
 		for _, account := range []config.Account{{Name: "work", Label: "Work"}, {Name: "home", Label: "Home"}, {Name: "empty-account"}} {
-			account.Email, account.Provider, account.Auth, account.Password = account.Name+"@example.test", "gmail", "password", "fixture-password"
+			account.Email, account.Provider, account.Auth, account.Password = account.Name+"@example.test", "purelymail", "password", "fixture-password"
 			if err := st.UpsertAccount(account); err != nil {
 				t.Fatal(err)
 			}
+		}
+		prefs := st.GetPrefs()
+		prefs.AccountColors["work"] = "#22c55e"
+		if err := st.SavePrefs(prefs); err != nil {
+			t.Fatal(err)
 		}
 	})
 	_, err := s.store.DB.Exec(`INSERT INTO calendar_sources
@@ -30,7 +35,8 @@ func TestCalendarSidebarGroupsAllSourcesWhileFiltering(t *testing.T) {
 		(5,'Public holidays','ics','https://public.example.test/feed.ics','','','',0,0,''),
 		(6,'Shared','caldav','https://dav.example.test/?private=never-display-this','/shared/','opaque-api-user','',1,0,''),
 		(7,'Project','caldav','https://dav.example.test/?private=never-display-this','/project/','opaque-api-user','',1,0,''),
-		(8,'Partner','caldav','https://dav.example.test/','/partner/','partner@example.test','',1,0,'')`)
+		(8,'Partner','caldav','https://dav.example.test/','/partner/','partner@example.test','',1,0,''),
+		(9,'Manually linked','caldav','https://purelymail.com/','/legacy/','work@example.test','',1,0,'')`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,8 +55,8 @@ func TestCalendarSidebarGroupsAllSourcesWhileFiltering(t *testing.T) {
 		groups := regexp.MustCompile(`(?s)<fieldset class="calendar-source-group">(.*?)</fieldset>`).FindAllStringSubmatch(body, -1)
 		want := [][]string{
 			{`>Local</legend>`, `id="calendar-source-1"`},
-			{`>Work</legend>`, `id="calendar-source-2"`, `id="calendar-source-3" name="source" value="3" checked`, "Read-only", "Sync unavailable", "Last synced"},
-			{`<legend class="sr-only">Home</legend>`, `id="calendar-source-4"`},
+			{`title="Work"`, `background-color:#22c55e`, `id="calendar-source-2"`, `id="calendar-source-3" name="source" value="3" checked`, "Read-only", "Sync unavailable", "Last synced", `id="calendar-source-9"`},
+			{`title="Home"`, `background-color:#6366f1`, `id="calendar-source-4"`},
 			{`>dav.example.test</legend>`, `id="calendar-source-6" name="source" value="6" checked`, `id="calendar-source-7"`},
 			{`>dav.example.test</legend>`, `>partner@example.test</p>`, `id="calendar-source-8"`},
 			{`>Subscriptions</legend>`, `id="calendar-source-5"`, "Read-only"},
