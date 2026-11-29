@@ -8,12 +8,13 @@
     <span class="mail-invite-preview-info">
       <span class="mail-invite-preview-title">
         <span class="truncate">{{.Title}}</span>
-        <span class="mail-invite-preview-status{{if .Cancelled}} is-cancelled{{end}}">{{.PreviewStatus}}</span>
+        {{$status := .PreviewStatus}}
+        <span class="mail-invite-preview-status{{if .Cancelled}} is-cancelled{{end}}" {{with $status.Response}}data-rsvp-response="{{.}}"{{end}}>{{$status.Label}}</span>
       </span>
       {{if .When}}<span class="mail-invite-preview-time">{{.When}}</span>{{end}}
     </span>
     <span class="mail-invite-preview-cta">
-      <span class="sr-only">{{if .IncomingReply}}View invitation response{{else}}View invitation{{end}}</span>
+      <span class="sr-only">{{if .IncomingReply.Label}}View invitation response{{else}}View invitation{{end}}</span>
       {{template "ui_icon" (dict "Name" "chevron-right" "Class" "size-4 shrink-0")}}
       <span class="mail-invite-spinner" aria-hidden="true"></span>
     </span>
@@ -32,7 +33,7 @@
 
 {{define "calendar_invite_header"}}
 <header class="mail-invite-header">
-  <h1 id="mail-invite-heading">Invitation{{if .IncomingReply}} response{{end}}</h1>
+  <h1 id="mail-invite-heading">Invitation{{if .IncomingReply.Label}} response{{end}}</h1>
   <a href="{{.BackURL}}" data-mail-invite-close class="mail-invite-close" aria-label="{{.BackLabel}}">
     <span class="mail-invite-back-icon">{{template "ui_icon" (dict "Name" "arrow-left" "Class" "size-5")}}</span>
     <span class="mail-invite-x">{{template "ui_icon" (dict "Name" "x-mark" "Class" "size-5")}}</span>
@@ -62,7 +63,7 @@
       </span>
       <div class="min-w-0">
         <h2>{{.Title}}</h2>
-        {{if .IncomingReply}}<p class="mail-invite-meta">{{.IncomingReply}}</p>{{end}}
+        {{with .IncomingReply.Label}}<p class="mail-invite-meta">{{.}}</p>{{end}}
         {{if .When}}
         {{if .PreviousWhen}}
         <p class="mail-invite-meta"><span class="font-medium">Previous</span> <s>{{.PreviousWhen}}</s></p>
@@ -95,9 +96,9 @@
           <input type="hidden" name="csrf_token" value="{{.CSRF}}">
           <fieldset class="min-w-0" aria-label="Respond to invitation">
             <div class="mail-invite-response-buttons">
-              <button type="submit" name="response" value="accepted" data-rsvp-action="accepted" aria-pressed="{{eq .MyStatus "accepted"}}" class="mail-invite-button workspace-field">{{template "ui_icon" (dict "Name" "check" "Class" "size-4 shrink-0")}} Accept</button>
-              <button type="submit" name="response" value="tentative" data-rsvp-action="tentative" aria-pressed="{{eq .MyStatus "tentative"}}" class="mail-invite-button workspace-field">{{template "ui_icon" (dict "Name" "question-mark-circle" "Class" "size-4 shrink-0")}} Maybe</button>
-              <button type="submit" name="response" value="declined" data-rsvp-action="declined" aria-pressed="{{eq .MyStatus "declined"}}" class="mail-invite-button workspace-field">{{template "ui_icon" (dict "Name" "x-mark" "Class" "size-4 shrink-0")}} Decline</button>
+              <button type="submit" name="response" value="accepted" data-rsvp-response="accepted" aria-pressed="{{eq .MyStatus "accepted"}}" class="mail-invite-button workspace-field">{{template "ui_icon" (dict "Name" "check" "Class" "size-4 shrink-0")}} Accept</button>
+              <button type="submit" name="response" value="tentative" data-rsvp-response="tentative" aria-pressed="{{eq .MyStatus "tentative"}}" class="mail-invite-button workspace-field">{{template "ui_icon" (dict "Name" "question-mark-circle" "Class" "size-4 shrink-0")}} Maybe</button>
+              <button type="submit" name="response" value="declined" data-rsvp-response="declined" aria-pressed="{{eq .MyStatus "declined"}}" class="mail-invite-button workspace-field">{{template "ui_icon" (dict "Name" "x-mark" "Class" "size-4 shrink-0")}} Decline</button>
             </div>
             {{if not .ProviderSchedules}}
             <details {{if .ResponseNote}}open{{end}}>
@@ -133,7 +134,7 @@
           <span class="mail-invite-meta block">{{.OrganizerEmail}}</span>
         {{end}}</dd></div>
         {{end}}
-        {{if .Location}}<div><dt>Location</dt><dd>{{.Location}}</dd></div>{{end}}
+        {{if .Location}}<div><dt>Location</dt><dd>{{template "calendar_location" .Location}}</dd></div>{{end}}
         {{if .Recurrence}}<div><dt>Repeats</dt><dd>{{.Recurrence}}</dd></div>{{end}}
       </dl>
       {{end}}
@@ -244,7 +245,7 @@
       </div>
       {{if or .Location .Organizer}}
       <dl class="mail-invite-facts">
-        {{if .Location}}<div><dt>Location</dt><dd>{{.Location}}</dd></div>{{end}}
+        {{if .Location}}<div><dt>Location</dt><dd>{{template "calendar_location" .Location}}</dd></div>{{end}}
         {{if .Organizer}}<div><dt>Organizer</dt><dd>{{.Organizer}}</dd></div>{{end}}
       </dl>
       {{end}}

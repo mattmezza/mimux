@@ -503,8 +503,8 @@
 .calendar-shell .calendar-card-open:focus-visible { outline: 0 !important; }
 .calendar-card-open:focus-visible::after { box-shadow: inset 0 0 0 2px var(--color-indigo-400); border-radius: .25rem; }
 .calendar-card-link { position: relative; z-index: 2; cursor: pointer; }
-.calendar-card-link, .calendar-location-link { color: var(--color-indigo-300); text-decoration: underline; text-underline-offset: .125em; }
-.calendar-card-link:hover, .calendar-location-link:hover { color: var(--color-indigo-200); }
+.calendar-card-link { color: var(--color-indigo-300); text-decoration: underline; text-underline-offset: .125em; }
+.calendar-card-link:hover { color: var(--color-indigo-200); }
 .calendar-card-compact-link { display: none; flex: none; padding: .175rem .25rem; }
 @container (min-width: 5.75rem) {
   .calendar-card-compact-link { display: inline-grid; place-items: center; }

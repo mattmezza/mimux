@@ -116,7 +116,7 @@ type inviteView struct {
 	Conflicts         []inviteConflict
 	Delivery          string
 	ReplyDelivery     calendarReplyDelivery
-	IncomingReply     string
+	IncomingReply     invitePreviewStatus
 	InitialCalendar   bool
 	Notice            string
 	Error             string
@@ -138,26 +138,38 @@ func invitationOriginPath(q calendarQuery, origin, path string) string {
 	return path
 }
 
-func (v inviteView) PreviewStatus() string {
+type invitePreviewStatus struct {
+	Label, Response string
+}
+
+func invitePreviewRSVP(response string) invitePreviewStatus {
+	label := partStatHuman(response)
+	if response == "tentative" {
+		label = "Maybe"
+	}
+	return invitePreviewStatus{Label: label, Response: response}
+}
+
+func (v inviteView) PreviewStatus() invitePreviewStatus {
 	switch {
 	case v.Cancelled:
-		return "Cancelled"
+		return invitePreviewStatus{Label: "Cancelled"}
 	case v.NewerURL != "":
-		return "Newer version available"
-	case v.IncomingReply != "":
+		return invitePreviewStatus{Label: "Newer version available"}
+	case v.IncomingReply.Label != "":
 		return v.IncomingReply
 	case v.Delivery == "failed":
-		return "Reply delivery failed"
+		return invitePreviewStatus{Label: "Reply delivery failed"}
 	case v.Delivery == "pending":
-		return "Sending response…"
+		return invitePreviewStatus{Label: "Sending response…"}
 	case v.Delivery == "uncertain":
-		return "Reply delivery unconfirmed"
+		return invitePreviewStatus{Label: "Reply delivery unconfirmed"}
 	case v.MyStatus != "":
-		return partStatHuman(v.MyStatus)
+		return invitePreviewRSVP(calendarResponse(v.MyStatus))
 	case v.StatusStrip != "":
-		return v.StatusStrip
+		return invitePreviewStatus{Label: v.StatusStrip}
 	default:
-		return "Calendar invitation"
+		return invitePreviewStatus{Label: "Calendar invitation"}
 	}
 }
 
@@ -242,9 +254,11 @@ func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf strin
 		v.OrganizerName = v.OrganizerEmail
 	}
 	if inv.Method == "REPLY" {
-		v.IncomingReply = "Invitation response"
-		if len(ev.Attendees) == 1 && calendarResponse(ev.Attendees[0].PartStat) != "" {
-			v.IncomingReply = partStatHuman(ev.Attendees[0].PartStat)
+		v.IncomingReply = invitePreviewStatus{Label: "Invitation response"}
+		if len(ev.Attendees) == 1 {
+			if response := calendarResponse(ev.Attendees[0].PartStat); response != "" {
+				v.IncomingReply = invitePreviewRSVP(response)
+			}
 		}
 	}
 

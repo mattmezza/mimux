@@ -47,6 +47,7 @@
   font-size: .6875rem;
 }
 .mail-invite-preview-status.is-cancelled { color: var(--color-red-400); }
+.mail-invite-preview-status[data-rsvp-response] { color: var(--rsvp-color); }
 .mail-invite-preview-time {
   color: var(--color-zinc-400);
   font-size: .75rem;
@@ -204,6 +205,8 @@ dialog.mail-invite-dialog::backdrop { background: #09090b99; backdrop-filter: bl
 .mail-invite-facts { display: grid; gap: .375rem; }
 .mail-invite-facts > div { display: grid; grid-template-columns: 4.75rem minmax(0, 1fr); gap: .5rem; }
 .mail-invite-facts dt { color: var(--color-zinc-400); font-size: .8125rem; }
+.calendar-location-link { color: var(--color-indigo-300); overflow-wrap: anywhere; text-decoration: underline; text-underline-offset: .125em; }
+.calendar-location-link:hover { color: var(--color-indigo-200); }
 .mail-invite-description { white-space: pre-wrap; color: var(--color-zinc-300); }
 .mail-invite-guests { display: grid; gap: .5rem; border-top: 1px solid var(--color-zinc-800); padding-top: .75rem; }
 .mail-invite-guests h3 { font-size: .9375rem; font-weight: 650; }
@@ -274,25 +277,22 @@ dialog.mail-invite-dialog::backdrop { background: #09090b99; backdrop-filter: bl
 }
 .mail-invite-button:not(:disabled):hover { background: var(--color-zinc-700); }
 .mail-invite-button:disabled { opacity: .6; cursor: wait; }
-[data-rsvp-action="accepted"] { --rsvp-color: #6ee7b7; }
-[data-rsvp-action="tentative"] { --rsvp-color: #fcd34d; }
-[data-rsvp-action="declined"] { --rsvp-color: #fda4af; }
-:root[data-theme="light"] [data-rsvp-action="accepted"] { --rsvp-color: #06664f; }
-:root[data-theme="light"] [data-rsvp-action="tentative"] { --rsvp-color: #805009; }
-:root[data-theme="light"] [data-rsvp-action="declined"] { --rsvp-color: #aa173a; }
-.workspace-field[data-rsvp-action] {
+[data-rsvp-response="accepted"] { --rsvp-color: #6ee7b7; }
+[data-rsvp-response="tentative"] { --rsvp-color: #fcd34d; }
+[data-rsvp-response="declined"] { --rsvp-color: #fda4af; }
+:root[data-theme="light"] [data-rsvp-response="accepted"] { --rsvp-color: #06664f; }
+:root[data-theme="light"] [data-rsvp-response="tentative"] { --rsvp-color: #805009; }
+:root[data-theme="light"] [data-rsvp-response="declined"] { --rsvp-color: #aa173a; }
+.workspace-field[data-rsvp-response] {
   gap: .375rem;
   padding-inline: .375rem;
   border: 1px solid transparent;
-  color: var(--rsvp-color);
-  background: color-mix(in srgb, var(--rsvp-color) 10%, var(--color-zinc-900));
 }
-.workspace-field[data-rsvp-action]:hover:not(:disabled),
-.workspace-field[data-rsvp-action][aria-pressed="true"] {
+.workspace-field[data-rsvp-response][aria-pressed="true"] {
   color: var(--rsvp-color);
+  border-color: var(--rsvp-color);
   background: color-mix(in srgb, var(--rsvp-color) 18%, var(--color-zinc-900));
 }
-.workspace-field[data-rsvp-action][aria-pressed="true"] { border-color: var(--rsvp-color); }
 .mail-invite-reply-state {
   display: flex;
   align-items: center;
@@ -303,9 +303,7 @@ dialog.mail-invite-dialog::backdrop { background: #09090b99; backdrop-filter: bl
 }
 .mail-invite-reply-state .mail-invite-spinner { display: inline-block; flex: none; }
 .mail-invite-reply-state time { display: inline-block; margin-inline-start: .375rem; color: var(--color-zinc-400); }
-.mail-invite-reply-state[data-mail-invite-reply-state="sent"] > svg { color: #6ee7b7; }
 .mail-invite-reply-state:is([data-mail-invite-reply-state="failed"], [data-mail-invite-reply-state="uncertain"]) > svg { color: #fcd34d; }
-:root[data-theme="light"] .mail-invite-reply-state[data-mail-invite-reply-state="sent"] > svg { color: #06664f; }
 :root[data-theme="light"] .mail-invite-reply-state:is([data-mail-invite-reply-state="failed"], [data-mail-invite-reply-state="uncertain"]) > svg { color: #805009; }
 [data-mail-invite-rsvp-progress],
 .htmx-request .mail-invite-reply-live [data-mail-invite-reply-state],

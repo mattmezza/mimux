@@ -86,8 +86,8 @@
 </details>
 {{end}}
 <div class="calendar-rsvp-buttons">
-  <button type="submit" name="response" value="accepted" data-rsvp-action="accepted" class="calendar-action-button workspace-field" aria-pressed="{{eq .Response "accepted"}}">{{template "ui_icon" (dict "Name" "check" "Class" "size-4 shrink-0")}} Accept</button>
-  <button type="submit" name="response" value="tentative" data-rsvp-action="tentative" class="calendar-action-button workspace-field" aria-pressed="{{eq .Response "tentative"}}">{{template "ui_icon" (dict "Name" "question-mark-circle" "Class" "size-4 shrink-0")}} Maybe</button>
-  <button type="submit" name="response" value="declined" data-rsvp-action="declined" class="calendar-action-button workspace-field" aria-pressed="{{eq .Response "declined"}}">{{template "ui_icon" (dict "Name" "x-mark" "Class" "size-4 shrink-0")}} Decline</button>
+  <button type="submit" name="response" value="accepted" data-rsvp-response="accepted" class="calendar-action-button workspace-field" aria-pressed="{{eq .Response "accepted"}}">{{template "ui_icon" (dict "Name" "check" "Class" "size-4 shrink-0")}} Accept</button>
+  <button type="submit" name="response" value="tentative" data-rsvp-response="tentative" class="calendar-action-button workspace-field" aria-pressed="{{eq .Response "tentative"}}">{{template "ui_icon" (dict "Name" "question-mark-circle" "Class" "size-4 shrink-0")}} Maybe</button>
+  <button type="submit" name="response" value="declined" data-rsvp-response="declined" class="calendar-action-button workspace-field" aria-pressed="{{eq .Response "declined"}}">{{template "ui_icon" (dict "Name" "x-mark" "Class" "size-4 shrink-0")}} Decline</button>
 </div>
 {{end}}
