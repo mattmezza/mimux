@@ -23,6 +23,7 @@ import (
 
 type Setup struct {
 	Kind, Name, URL, Username, Password string
+	mailAccount                         string
 }
 
 type DiscoveredCalendar struct {
@@ -247,12 +248,12 @@ func discover(ctx context.Context, input Setup) (discovery, error) {
 }
 
 func (s *Service) Preview(ctx context.Context, input Setup) ([]DiscoveredCalendar, error) {
-	d, err := discover(ctx, input)
+	d, err := s.discoverCalendars(ctx, input)
 	return d.calendars, err
 }
 
 func (s *Service) Connect(ctx context.Context, input Setup, paths []string) ([]Calendar, error) {
-	discovered, err := discover(ctx, input)
+	discovered, err := s.discoverCalendars(ctx, input)
 	if err != nil {
 		return nil, err
 	}
@@ -269,6 +270,10 @@ func (s *Service) Connect(ctx context.Context, input Setup, paths []string) ([]C
 	if len(chosen) == 0 || len(selection) > len(chosen) {
 		return nil, fmt.Errorf("%w: select calendars from this server", ErrInvalid)
 	}
+	password := input.Password
+	if input.mailAccount != "" {
+		password = ""
+	}
 	s.mutations.Lock()
 	defer s.mutations.Unlock()
 	tx, err := s.store.DB.BeginTx(ctx, nil)
@@ -282,12 +287,13 @@ func (s *Service) Connect(ctx context.Context, input Setup, paths []string) ([]C
 			c.Name = strings.TrimSpace(input.Name)
 		}
 		connected, err := scanSource(tx.QueryRowContext(ctx, `INSERT INTO calendar_sources
-			(name,kind,endpoint,collection,username,password,writable,auto_schedule,scheduling_addresses)
-			VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(kind,endpoint,collection,username) DO UPDATE SET
-			name=excluded.name,password=excluded.password,writable=excluded.writable,auto_schedule=excluded.auto_schedule,
+			(name,kind,endpoint,collection,username,password,connection_account,writable,auto_schedule,scheduling_addresses)
+			VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(kind,endpoint,collection,username) DO UPDATE SET
+			name=excluded.name,password=excluded.password,connection_account=excluded.connection_account,
+			writable=excluded.writable,auto_schedule=excluded.auto_schedule,
 			scheduling_addresses=excluded.scheduling_addresses,sync_token='',generation=generation+1
 			RETURNING `+sourceColumns, c.Name, input.Kind, discovered.client.Endpoint(), c.Path, input.Username,
-			input.Password, c.Writable, discovered.auto, discovered.addresses))
+			password, input.mailAccount, c.Writable, discovered.auto, discovered.addresses))
 		if err != nil {
 			return nil, err
 		}
@@ -359,7 +365,7 @@ func subscriptionData(ctx context.Context, client *dav.Client, etag string) (*ic
 }
 
 func pullSnapshot(ctx context.Context, src source) (snapshot, error) {
-	client, err := dav.NewClient(src.endpoint, src.username, src.password)
+	client, err := src.davClient()
 	if err != nil {
 		return snapshot{}, err
 	}
@@ -501,7 +507,7 @@ func (s *Service) Sync(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-	if current.generation != src.generation || current.syncToken != src.syncToken {
+	if current.generation != src.generation || current.syncToken != src.syncToken || current.password != src.password {
 		return ErrConflict
 	}
 	tx, err := s.store.DB.BeginTx(ctx, nil)

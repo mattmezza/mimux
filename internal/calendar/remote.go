@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-
-	"github.com/mattmezza/mimux/internal/dav"
 )
 
 func calendarObjectURL(src source, href string) string {
@@ -24,7 +22,7 @@ func putRemote(ctx context.Context, src source, href, etag, data string, creatin
 	if !creating && etag == "" {
 		return "", "", fmt.Errorf("%w: sync the calendar before writing", ErrConflict)
 	}
-	client, err := dav.NewClient(src.endpoint, src.username, src.password)
+	client, err := src.davClient()
 	if err != nil {
 		return "", "", err
 	}
@@ -61,7 +59,7 @@ func deleteRemote(ctx context.Context, src source, href, etag string, notify boo
 	if etag == "" {
 		return fmt.Errorf("%w: sync the calendar before deleting", ErrConflict)
 	}
-	client, err := dav.NewClient(src.endpoint, src.username, src.password)
+	client, err := src.davClient()
 	if err != nil {
 		return err
 	}

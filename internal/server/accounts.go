@@ -70,7 +70,8 @@ func (s *Server) handleAccountSave(w http.ResponseWriter, r *http.Request) {
 	}
 	// Secrets are never sent back to the edit form (not embedded in the page), so
 	// a blank secret on an existing account means "keep the current one".
-	if existing, _ := s.store.GetAccount(a.Name); existing != nil {
+	existing, _ := s.store.GetAccount(a.Name)
+	if existing != nil {
 		if a.Password == "" {
 			a.Password = existing.Password
 		}
@@ -89,6 +90,9 @@ func (s *Server) handleAccountSave(w http.ResponseWriter, r *http.Request) {
 	}
 	s.refreshAccounts()
 	s.mail.Reload()
+	if a.CalDAVEndpoint() != "" || existing != nil && existing.CalDAVEndpoint() != "" {
+		s.calendar.ScheduleRefresh()
+	}
 	s.mail.Toast("Account saved: " + a.DisplayLabel())
 	s.renderAccountsManager(w, r)
 }
@@ -96,6 +100,7 @@ func (s *Server) handleAccountSave(w http.ResponseWriter, r *http.Request) {
 // handleAccountDelete removes an account and all of its synced mail.
 func (s *Server) handleAccountDelete(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
+	existing, _ := s.store.GetAccount(name)
 	if err := s.store.DeleteAccount(name); err != nil {
 		slog.Error("account delete", "err", err)
 		http.Error(w, "Couldn't remove the account.", http.StatusInternalServerError)
@@ -103,6 +108,9 @@ func (s *Server) handleAccountDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	s.refreshAccounts()
 	s.mail.Reload()
+	if existing != nil && existing.CalDAVEndpoint() != "" {
+		s.calendar.ScheduleRefresh()
+	}
 	s.mail.Toast("Account removed: " + name)
 	s.renderAccountsManager(w, r)
 }

@@ -31,11 +31,19 @@ type calendarMailboxDefault struct {
 	CalendarID    int64
 }
 
+type calendarMailAccount struct {
+	Name, Label, Address string
+}
+
 type calendarSettingsView struct {
 	Calendars, Writable   []calendar.Calendar
 	Defaults              []calendarMailboxDefault
 	EventDefaults         calendarEventDefaults
 	Identities            []calendarIdentityView
+	MailAccounts          []calendarMailAccount
+	MailAccountLabels     map[string]string
+	MailAccount           string
+	ManualDiscovery       bool
 	Candidates            []calendar.DiscoveredCalendar
 	Ticket, Error, Notice string
 }
@@ -78,6 +86,7 @@ func (s *Server) calendarEventDefaults(cals []calendar.Calendar, senders []calen
 
 func (s *Server) mountCalendarSettings(r chi.Router) {
 	r.Post(calendarSettingsPath+"/discover", s.handleCalendarDiscover)
+	r.Post(calendarSettingsPath+"/discover-mail", s.handleCalendarMailDiscover)
 	r.Post(calendarSettingsPath+"/connect", s.handleCalendarConnect)
 	r.Post(calendarSettingsPath+"/defaults", s.handleCalendarDefaults)
 	r.Post(calendarSettingsPath+"/event-defaults", s.handleCalendarEventDefaults)
@@ -102,7 +111,12 @@ func (s *Server) calendarSettings(r *http.Request) calendarSettingsView {
 	}
 	v.Identities = s.calendarIdentities()
 	v.EventDefaults = s.calendarEventDefaults(v.Calendars, v.Identities)
+	v.MailAccountLabels = make(map[string]string)
 	for _, account := range s.accounts() {
+		v.MailAccountLabels[account.Name] = account.DisplayLabel()
+		if account.CalDAVEndpoint() != "" {
+			v.MailAccounts = append(v.MailAccounts, calendarMailAccount{account.Name, account.DisplayLabel(), account.Email})
+		}
 		cal, err := s.calendar.DefaultCalendar(r.Context(), account.Name)
 		if err != nil {
 			slog.Error("load default calendar", "err", err)
@@ -121,7 +135,7 @@ func (s *Server) calendarSettings(r *http.Request) calendarSettingsView {
 	case "saved":
 		v.Notice = "Calendar settings saved."
 	case "expired":
-		v.Error = "The setup expired. Enter the calendar address and credentials again."
+		v.Error = "The setup expired. Find your calendars again."
 	case "busy":
 		v.Error = "Too many calendar setups are open. Close a setup or try again in five minutes."
 	case "sync-error":
@@ -133,7 +147,7 @@ func (s *Server) calendarSettings(r *http.Request) calendarSettingsView {
 		if setup, ok := s.calendarSetup(r, ticket, false); ok {
 			v.Ticket, v.Candidates = ticket, setup.candidates
 		} else {
-			v.Error = "The setup expired. Enter the calendar address and credentials again."
+			v.Error = "The setup expired. Find your calendars again."
 		}
 	}
 	return v
@@ -162,21 +176,41 @@ func (s *Server) handleCalendarDiscover(w http.ResponseWriter, r *http.Request) 
 		URL: strings.TrimSpace(r.PostFormValue("url")), Username: strings.TrimSpace(r.PostFormValue("username")),
 		Password: r.PostFormValue("password"),
 	}
+	s.discoverCalendarSettings(w, r, input, "")
+}
+
+func (s *Server) handleCalendarMailDiscover(w http.ResponseWriter, r *http.Request) {
+	name := r.PostFormValue("mail_account")
+	input, err := s.calendar.SetupFromMailAccount(name)
+	if err != nil {
+		view := s.calendarSettings(r)
+		view.Error = "Choose a compatible Mail account or connect a calendar manually."
+		s.renderCalendarSettings(w, r, view)
+		return
+	}
+	s.discoverCalendarSettings(w, r, input, name)
+}
+
+func (s *Server) discoverCalendarSettings(w http.ResponseWriter, r *http.Request, input calendar.Setup, mailAccount string) {
+	session, err := r.Cookie(auth.SessionCookie)
+	if err != nil {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
 	candidates, err := s.calendar.Preview(ctx, input)
 	if err != nil {
 		view := s.calendarSettings(r)
-		view.Error = "Couldn't find calendars. Check the URL and credentials."
-		if errors.Is(err, calendar.ErrInvalid) {
+		view.MailAccount, view.ManualDiscovery = mailAccount, mailAccount == ""
+		if mailAccount != "" {
+			view.Error = "Couldn't find calendars for this Mail account. Check that calendar sync is enabled at your provider, or connect manually with a calendar app password."
+		} else if errors.Is(err, calendar.ErrInvalid) {
 			view.Error = err.Error()
+		} else {
+			view.Error = "Couldn't find calendars. Check the URL and credentials."
 		}
 		s.renderCalendarSettings(w, r, view)
-		return
-	}
-	session, err := r.Cookie(auth.SessionCookie)
-	if err != nil {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
 	token := auth.NewToken()
@@ -221,7 +255,7 @@ func (s *Server) handleCalendarConnect(w http.ResponseWriter, r *http.Request) {
 		view := s.calendarSettings(r)
 		view.Ticket, view.Candidates = token, ticket.candidates
 		view.Error = "Couldn't connect the selected calendars. Check the connection and try again."
-		if errors.Is(err, calendar.ErrInvalid) {
+		if len(paths) == 0 {
 			view.Error = "Select at least one of the calendars below."
 		}
 		s.renderCalendarSettings(w, r, view)

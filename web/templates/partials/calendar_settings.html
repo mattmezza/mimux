@@ -1,6 +1,9 @@
 {{define "calendar_settings_forms"}}
 <form id="calendar-event-defaults" action="/settings/calendar/event-defaults" method="post" hidden><input type="hidden" name="csrf_token" value="{{.CSRF}}"></form>
 <form id="calendar-discover" action="/settings/calendar/discover" method="post" hidden><input type="hidden" name="csrf_token" value="{{.CSRF}}"></form>
+{{if .CalendarSettings.MailAccounts}}
+<form id="calendar-discover-mail" action="/settings/calendar/discover-mail" method="post" hidden><input type="hidden" name="csrf_token" value="{{.CSRF}}"></form>
+{{end}}
 {{if .CalendarSettings.Ticket}}
 <form id="calendar-connect" action="/settings/calendar/connect" method="post" hidden>
   <input type="hidden" name="csrf_token" value="{{.CSRF}}">
@@ -64,6 +67,7 @@
         <div class="text-sm font-medium text-zinc-100 [overflow-wrap:anywhere]">{{.Name}}</div>
         <div class="text-xs text-zinc-500">
           {{if eq .Kind "local"}}On this mimux server{{else if eq .Kind "ics"}}Subscription{{else}}CalDAV{{end}}
+          {{if .ConnectionAccount}} · {{with index $.CalendarSettings.MailAccountLabels .ConnectionAccount}}Mail account {{.}}{{else}}Mail account unavailable{{end}}{{end}}
           · {{if .Writable}}Can edit{{else}}Read-only{{end}}
           {{if not .LastSynced.IsZero}} · Synced {{.LastSynced.Local.Format "Jan 2, 15:04"}}{{end}}
         </div>
@@ -110,6 +114,25 @@
     </div>
     {{else}}
     <h3 class="text-sm font-semibold text-zinc-100">Connect a calendar</h3>
+    {{if .CalendarSettings.MailAccounts}}
+    <p class="text-sm text-zinc-400">Find calendars using a connected Mail account. You can choose which calendars to connect, including shared calendars your provider makes available.</p>
+    <div class="flex flex-wrap items-end gap-2">
+      <label class="min-w-0 grow basis-56 space-y-1">
+        <span class="block text-sm text-zinc-200">Mail account</span>
+        <select form="calendar-discover-mail" name="mail_account" class="workspace-field block min-h-11 w-full text-base" required>
+          {{range .CalendarSettings.MailAccounts}}
+          <option value="{{.Name}}" {{if eq .Name $.CalendarSettings.MailAccount}}selected{{end}}>{{.Label}} · {{.Address}}</option>
+          {{end}}
+        </select>
+      </label>
+      <button form="calendar-discover-mail" class="min-h-11 rounded-md bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-500">Find calendars</button>
+    </div>
+    <details class="border-t border-zinc-800 pt-1" {{if .CalendarSettings.ManualDiscovery}}open{{end}}>
+      <summary class="min-h-11 cursor-pointer py-3 text-sm font-medium text-zinc-300 hover:text-zinc-100">Connect manually</summary>
+      <div class="space-y-3">
+    {{else if .CalendarSettings.Defaults}}
+    <p class="text-sm text-zinc-400">Your connected Mail accounts need a separate calendar connection.</p>
+    {{end}}
     <p class="text-sm text-zinc-400">Use a CalDAV server or shared calendar address for provider calendars. Use an iCalendar feed URL for a read-only subscription.</p>
     <div class="grid gap-3 sm:grid-cols-2">
       <label class="block space-y-1">
@@ -140,6 +163,10 @@
       </label>
     </div>
     <button form="calendar-discover" class="min-h-11 rounded-md bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-500">Find calendars</button>
+    {{if .CalendarSettings.MailAccounts}}
+      </div>
+    </details>
+    {{end}}
     {{end}}
   </div>
 

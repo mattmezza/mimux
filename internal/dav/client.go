@@ -39,6 +39,19 @@ func NewClient(rawURL, username, password string) (*Client, error) {
 			if len(via) >= 5 || !c.sameOrigin(req.URL) {
 				return errors.New("calendar or address book server redirected to another origin or too many times")
 			}
+			// DAV service discovery redirects its PROPFIND to the service
+			// path. net/http changes the method to GET on 301/302/303.
+			original := via[0]
+			if original.Method == "PROPFIND" {
+				req.Method = original.Method
+				if req.Body == nil && original.GetBody != nil {
+					body, err := original.GetBody()
+					if err != nil {
+						return err
+					}
+					req.Body, req.GetBody, req.ContentLength = body, original.GetBody, original.ContentLength
+				}
+			}
 			return nil
 		},
 	}

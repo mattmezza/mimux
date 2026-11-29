@@ -34,6 +34,8 @@ type Calendar struct {
 	Automation bool      `json:"automation"`
 	LastSynced time.Time `json:"last_synced,omitempty"`
 	SyncError  string    `json:"sync_error,omitempty"`
+
+	ConnectionAccount string `json:"-"`
 }
 
 type Event struct {
@@ -109,7 +111,7 @@ type source struct {
 }
 
 const sourceColumns = `id, name, kind, writable, automation, last_synced, sync_error,
-	endpoint, collection, username, password, sync_token, scheduling_addresses, auto_schedule, generation`
+	endpoint, collection, username, password, sync_token, scheduling_addresses, auto_schedule, generation, connection_account`
 
 type scanner interface {
 	Scan(...any) error
@@ -119,7 +121,7 @@ func scanSource(row scanner) (source, error) {
 	var s source
 	var synced int64
 	err := row.Scan(&s.ID, &s.Name, &s.Kind, &s.Writable, &s.Automation, &synced, &s.SyncError,
-		&s.endpoint, &s.collection, &s.username, &s.password, &s.syncToken, &s.schedulingAddresses, &s.autoSchedule, &s.generation)
+		&s.endpoint, &s.collection, &s.username, &s.password, &s.syncToken, &s.schedulingAddresses, &s.autoSchedule, &s.generation, &s.ConnectionAccount)
 	if synced > 0 {
 		s.LastSynced = time.Unix(synced, 0)
 	}
@@ -130,7 +132,17 @@ func scanSource(row scanner) (source, error) {
 }
 
 func (s *Service) source(ctx context.Context, id int64) (source, error) {
-	return scanSource(s.store.DB.QueryRowContext(ctx, "SELECT "+sourceColumns+" FROM calendar_sources WHERE id = ?", id))
+	src, err := scanSource(s.store.DB.QueryRowContext(ctx, "SELECT "+sourceColumns+" FROM calendar_sources WHERE id = ?", id))
+	if err == nil && src.ConnectionAccount != "" {
+		src.password = ""
+		if src.Kind == "caldav" {
+			src.password = s.mailCalendarPassword(src.ConnectionAccount, src.endpoint, src.username)
+		}
+		if src.password == "" {
+			src.Writable = false
+		}
+	}
+	return src, err
 }
 
 func (s *Service) Calendar(ctx context.Context, id int64) (Calendar, error) {

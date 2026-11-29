@@ -41,9 +41,10 @@ func (k *calendarKeyExport) scanArgs() []any {
 
 type calendarLinkExport struct {
 	calendarKeyExport
-	Name       string `json:"name"`
-	Password   string `json:"password,omitempty"`
-	Automation bool   `json:"automation"`
+	Name              string `json:"name"`
+	Password          string `json:"password,omitempty"`
+	ConnectionAccount string `json:"connection_account,omitempty"`
+	Automation        bool   `json:"automation"`
 }
 
 type calendarDestExport struct {
@@ -118,10 +119,10 @@ func (s *Store) exportWorkspace() (*WorkspaceExport, error) {
 		&out.CalendarAutomation, &out.ContactsAutomation); err != nil {
 		return nil, err
 	}
-	out.Calendars, err = portableRows(tx, `SELECT kind,endpoint,collection,username,name,password,automation
+	out.Calendars, err = portableRows(tx, `SELECT kind,endpoint,collection,username,name,password,connection_account,automation
 		FROM calendar_sources WHERE kind<>'local' ORDER BY kind,endpoint,collection,username`,
 		func(rows *sql.Rows, c *calendarLinkExport) error {
-			return rows.Scan(append(c.scanArgs(), &c.Name, &c.Password, &c.Automation)...)
+			return rows.Scan(append(c.scanArgs(), &c.Name, &c.Password, &c.ConnectionAccount, &c.Automation)...)
 		})
 	if err != nil {
 		return nil, err
@@ -207,17 +208,21 @@ func (s *Store) importWorkspace(w *WorkspaceExport, sum *ImportSummary) error {
 		if strings.TrimSpace(c.Name) == "" || !caldav && !feed {
 			return errors.New("import: invalid calendar source")
 		}
+		if c.ConnectionAccount != "" && (!caldav || c.Password != "") {
+			return errors.New("import: invalid calendar Mail account link")
+		}
+		const credentialsChanged = "password<>excluded.password OR connection_account<>excluded.connection_account"
 		if _, err := tx.Exec(`INSERT INTO calendar_sources
-			(kind,endpoint,collection,username,name,password,automation) VALUES(?,?,?,?,?,?,?)
+			(kind,endpoint,collection,username,name,password,connection_account,automation) VALUES(?,?,?,?,?,?,?,?)
 			ON CONFLICT(kind,endpoint,collection,username) DO UPDATE SET name=excluded.name,
-				password=excluded.password,automation=excluded.automation,
-				writable=CASE WHEN password<>excluded.password THEN 0 ELSE writable END,
-				auto_schedule=CASE WHEN password<>excluded.password THEN 0 ELSE auto_schedule END,
-				scheduling_addresses=CASE WHEN password<>excluded.password THEN '' ELSE scheduling_addresses END,
-				sync_token=CASE WHEN password<>excluded.password THEN '' ELSE sync_token END,
-				last_synced=CASE WHEN password<>excluded.password THEN 0 ELSE last_synced END,
-				generation=generation+(password<>excluded.password)`,
-			c.Kind, c.Endpoint, c.Collection, c.Username, c.Name, c.Password, c.Automation); err != nil {
+				password=excluded.password,connection_account=excluded.connection_account,automation=excluded.automation,
+				writable=CASE WHEN `+credentialsChanged+` THEN 0 ELSE writable END,
+				auto_schedule=CASE WHEN `+credentialsChanged+` THEN 0 ELSE auto_schedule END,
+				scheduling_addresses=CASE WHEN `+credentialsChanged+` THEN '' ELSE scheduling_addresses END,
+				sync_token=CASE WHEN `+credentialsChanged+` THEN '' ELSE sync_token END,
+				last_synced=CASE WHEN `+credentialsChanged+` THEN 0 ELSE last_synced END,
+				generation=generation+(`+credentialsChanged+`)`,
+			c.Kind, c.Endpoint, c.Collection, c.Username, c.Name, c.Password, c.ConnectionAccount, c.Automation); err != nil {
 			return err
 		}
 		sum.CalendarSources++
