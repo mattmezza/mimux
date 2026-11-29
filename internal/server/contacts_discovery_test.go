@@ -72,7 +72,7 @@ func TestConnectAddressBooksFromMailSettings(t *testing.T) {
 		handler.ServeHTTP(rec, req)
 		return rec
 	}
-	page := request(http.MethodGet, peopleSettingsPath, "owner-session", nil)
+	page := request(http.MethodGet, peopleSettingsPath+"?connect=1", "owner-session", nil)
 	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Find address books") || !strings.Contains(page.Body.String(), "Connect manually") {
 		t.Fatalf("discovery and manual setup are not available in People settings, status = %d", page.Code)
 	}
@@ -102,7 +102,9 @@ func TestConnectAddressBooksFromMailSettings(t *testing.T) {
 		t.Fatalf("saving the selected address books redirected to %q", got)
 	}
 	page = request(http.MethodGet, peopleSettingsPath, "owner-session", nil)
-	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Uses Mail credentials · Work Mail") {
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Work Mail") ||
+		!strings.Contains(page.Body.String(), "CardDAV · 1 address book") ||
+		strings.Contains(page.Body.String(), "Work contacts") {
 		t.Fatalf("linked Mail account did not appear in People settings, status = %d", page.Code)
 	}
 }

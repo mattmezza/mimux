@@ -81,6 +81,18 @@ func (s *Server) handleSettingsSection(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	switch id {
+	case "calendar":
+		varyWorkspaceSettings(w)
+		s.renderCalendarSettings(w, r, s.calendarSettings(r))
+		return
+	case "people":
+		varyWorkspaceSettings(w)
+		if isWorkspaceSettingsRequest(r) {
+			s.renderWorkspaceSettings(w, r, "contacts_settings_manager", s.contactsSettings(r))
+			return
+		}
+	}
 	data := s.settingsData(w, r)
 	data["Section"] = sec.ID
 	data["Page"] = *sec
@@ -89,9 +101,6 @@ func (s *Server) handleSettingsSection(w http.ResponseWriter, r *http.Request) {
 	}
 	if id == "people" {
 		data["ContactSettings"] = s.contactsSettings(r)
-	}
-	if id == "calendar" {
-		data["CalendarSettings"] = s.calendarSettings(r)
 	}
 	s.renderRequest(w, r, "settings", data)
 }

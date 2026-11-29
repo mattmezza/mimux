@@ -1,205 +1,206 @@
-{{define "calendar_settings_forms"}}
-{{template "calendar_management_forms" .}}
-<form id="calendar-event-defaults" action="/settings/calendar/event-defaults" method="post" hidden><input type="hidden" name="csrf_token" value="{{.CSRF}}"></form>
-<form id="calendar-discover" action="/settings/calendar/discover" method="post" hidden><input type="hidden" name="csrf_token" value="{{.CSRF}}"></form>
-{{if .CalendarSettings.MailAccounts}}
-<form id="calendar-discover-mail" action="/settings/calendar/discover-mail" method="post" hidden><input type="hidden" name="csrf_token" value="{{.CSRF}}"></form>
-{{end}}
-{{if .CalendarSettings.Ticket}}
-<form id="calendar-connect" action="/settings/calendar/connect" method="post" hidden>
-  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-  <input type="hidden" name="setup" value="{{.CalendarSettings.Ticket}}">
-</form>
-{{end}}
-{{range .CalendarSettings.Calendars}}
-{{if ne .Kind "local"}}
-<form id="calendar-sync-{{.ID}}" action="/settings/calendar/{{.ID}}/sync" method="post" hidden><input type="hidden" name="csrf_token" value="{{$.CSRF}}"></form>
-<form id="calendar-disconnect-{{.ID}}" action="/settings/calendar/{{.ID}}/disconnect" method="post" hidden><input type="hidden" name="csrf_token" value="{{$.CSRF}}"></form>
-{{end}}
-{{if $.Pro.Active}}
-<form id="calendar-automation-{{.ID}}" action="/settings/calendar/{{.ID}}/automation" method="post" hidden><input type="hidden" name="csrf_token" value="{{$.CSRF}}"></form>
-{{end}}
-{{end}}
-{{range $i, $account := .CalendarSettings.Defaults}}
-<form id="calendar-default-{{$i}}" action="/settings/calendar/defaults" method="post" hidden>
-  <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
-  <input type="hidden" name="account" value="{{$account.Name}}">
-</form>
-{{end}}
-{{end}}
-
 {{define "calendar_settings"}}
-<section class="space-y-6">
-  <div class="flex flex-wrap items-center justify-between gap-2">
+{{template "calendar_settings_manager" (dict "View" .CalendarSettings "CSRF" .CSRF "Pro" .Pro)}}
+{{end}}
+
+{{define "calendar_settings_manager"}}
+<section id="workspace-settings" class="space-y-6" hx-history="false" hx-boost="true"
+  hx-target="#workspace-settings" hx-swap="outerHTML show:none" hx-sync="#settings-shell:drop"
+  hx-disabled-elt="#workspace-settings button[type='submit']">
+  <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
     <h2 class="text-sm font-semibold text-zinc-100">Calendars</h2>
-    <div class="flex flex-wrap items-center gap-x-4">
-      <a href="/calendar#calendar-display" class="inline-flex min-h-11 items-center text-sm text-indigo-400 hover:underline">Display preferences</a>
-      <a href="/calendar" class="inline-flex min-h-11 items-center text-sm text-indigo-400 hover:underline">Open Calendar</a>
-    </div>
+    <a hx-boost="false" href="/calendar" class="settings-workspace-link">Open Calendar</a>
   </div>
-  {{with .CalendarSettings.Notice}}<p role="status" class="text-sm text-emerald-400">{{.}}</p>{{end}}
-  {{with .CalendarSettings.Error}}<p role="alert" class="text-sm text-red-400">{{.}}</p>{{end}}
-
-  <section class="space-y-3">
-    <h3 class="text-sm font-semibold text-zinc-100">New event defaults</h3>
-    <div class="grid gap-3 sm:grid-cols-2">
-      <label class="block space-y-1">
-        <span class="text-sm text-zinc-200">Default calendar</span>
-        <select form="calendar-event-defaults" name="calendar" class="workspace-field block min-h-11 w-full text-base" {{if not .CalendarSettings.Writable}}disabled{{end}}>
-          {{range .CalendarSettings.Writable}}<option value="{{.ID}}" {{if eq .ID $.CalendarSettings.EventDefaults.CalendarID}}selected{{end}}>{{.Name}}</option>
-          {{else}}<option>No writable calendars</option>{{end}}
-        </select>
-      </label>
-      <label class="block space-y-1">
-        <span class="text-sm text-zinc-200">Send invitations as</span>
-        <select form="calendar-event-defaults" name="identity" class="workspace-field block min-h-11 w-full text-base" {{if not .CalendarSettings.Identities}}disabled{{end}}>
-          {{range .CalendarSettings.Identities}}<option value="{{.Address}}" {{if eq .Address $.CalendarSettings.EventDefaults.Identity}}selected{{end}}>{{.Address}}{{if .Label}} · {{.Label}}{{end}}</option>
-          {{else}}<option>No sending addresses</option>{{end}}
-        </select>
-      </label>
-    </div>
-    <button form="calendar-event-defaults" class="min-h-11 rounded-md bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-500">Save event defaults</button>
-  </section>
-
-  {{template "calendar_create" .}}
-
-  <ul class="divide-y divide-zinc-800 rounded-md border border-zinc-800">
-    {{range $index, $calendar := .CalendarSettings.Calendars}}
-    <li class="space-y-2 px-3 py-3">
-      <div class="flex items-start justify-between gap-2">
-        <div class="min-w-0 space-y-1">
-          <div class="flex items-center gap-2 text-sm font-medium text-zinc-100 [overflow-wrap:anywhere]">
-            <span class="calendar-picker-dot" data-calendar-color="{{.ColorIndex $index}}" aria-hidden="true"></span>
-            <span class="min-w-0">{{.Name}}</span>
-          </div>
-          <div class="text-xs text-zinc-500">
-            {{if eq .Kind "local"}}On this mimux server{{else if eq .Kind "ics"}}Subscription{{else}}CalDAV{{end}}
-            {{if .ConnectionAccount}} · {{with index $.CalendarSettings.MailAccountLabels .ConnectionAccount}}Mail account {{.}}{{else}}Mail account unavailable{{end}}{{end}}
-            · {{if .Writable}}Can edit{{else}}Read-only{{end}}
-            {{if not .LastSynced.IsZero}} · Synced {{.LastSynced.Local.Format "Jan 2, 15:04"}}{{end}}
-          </div>
-        </div>
-        <a href="?manage={{.ID}}#calendar-collection-editor" class="calendar-settings-button" aria-label="Manage {{.Name}}">Manage</a>
-      </div>
-      {{if $.CalendarSettings.Management.Selected}}{{if eq .ID $.CalendarSettings.Management.Selected.ID}}
-      {{template "calendar_collection_editor" $.CalendarSettings.Management}}
-      {{end}}{{end}}
-      {{with .SyncError}}<p class="text-sm text-red-400 [overflow-wrap:anywhere]">{{.}}</p>{{end}}
-      <div class="flex flex-wrap gap-2">
-        {{if ne .Kind "local"}}
-        <button form="calendar-sync-{{.ID}}" class="min-h-11 rounded-md border border-zinc-700 px-3 text-sm text-zinc-200 hover:bg-zinc-800">Sync now</button>
-        {{end}}
-        {{if $.Pro.Active}}
-        <button form="calendar-automation-{{.ID}}" name="automation" value="{{if .Automation}}0{{else}}1{{end}}" class="min-h-11 rounded-md border border-zinc-700 px-3 text-sm text-zinc-200 hover:bg-zinc-800">
-          {{if .Automation}}Disable automation{{else}}Allow automation{{end}}
-        </button>
-        {{end}}
-      </div>
-      {{if ne .Kind "local"}}
-      <details>
-        <summary class="flex min-h-11 cursor-pointer items-center text-sm text-zinc-400 hover:text-zinc-200">Disconnect…</summary>
-        <p class="mb-2 text-sm text-zinc-400">Remove this calendar from mimux? It will stay on the provider.</p>
-        <button form="calendar-disconnect-{{.ID}}" name="confirm" value="1" class="min-h-11 rounded-md border border-red-800 px-3 text-sm text-red-400 hover:bg-red-950">Disconnect calendar</button>
-      </details>
-      {{end}}
-    </li>
-    {{end}}
-  </ul>
+  {{template "workspace_settings_feedback" .View}}
 
   <div class="space-y-3">
-    {{if .CalendarSettings.Ticket}}
-    <h3 class="text-sm font-semibold text-zinc-100">Choose calendars</h3>
-    <fieldset class="space-y-2">
-      <legend class="sr-only">Discovered calendars</legend>
-      {{range .CalendarSettings.Candidates}}
-      <label class="flex min-h-11 items-center gap-3 rounded-md border border-zinc-800 px-3 py-2 text-sm text-zinc-200">
-        <input type="checkbox" form="calendar-connect" name="calendar" value="{{.Path}}" {{if eq (len $.CalendarSettings.Candidates) 1}}checked{{end}}
-          class="size-4 shrink-0 rounded border-zinc-600 bg-zinc-800">
-        <span class="min-w-0 grow [overflow-wrap:anywhere]">{{.Name}}</span>
-        <small class="shrink-0 text-zinc-500">{{if .Writable}}Can edit{{else}}Read-only{{end}}</small>
-      </label>
-      {{end}}
-    </fieldset>
-    <div class="flex flex-wrap gap-2">
-      <button form="calendar-connect" class="min-h-11 rounded-md bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-500">Connect selected</button>
-      <button form="calendar-connect" name="cancel" value="1" class="min-h-11 rounded-md px-3 text-sm text-zinc-300 hover:bg-zinc-800">Cancel</button>
-    </div>
-    {{else}}
-    <h3 class="text-sm font-semibold text-zinc-100">Connect a calendar</h3>
-    {{if .CalendarSettings.MailAccounts}}
-    <p class="text-sm text-zinc-400">Find calendars using a connected Mail account. You can choose which calendars to connect, including shared calendars your provider makes available.</p>
-    <div class="flex flex-wrap items-end gap-2">
-      <label class="min-w-0 grow basis-56 space-y-1">
-        <span class="block text-sm text-zinc-200">Mail account</span>
-        <select form="calendar-discover-mail" name="mail_account" class="workspace-field block min-h-11 w-full text-base" required>
-          {{range .CalendarSettings.MailAccounts}}
-          <option value="{{.Name}}" {{if eq .Name $.CalendarSettings.MailAccount}}selected{{end}}>{{.Label}} · {{.Address}}</option>
+    <div class="settings-workspace-list">
+      {{range .View.Groups}}
+      <section aria-label="{{.Label}}">
+        <div class="settings-workspace-group">
+          {{with .Origin.Color}}{{template "workspace_origin_dot" .}}{{end}}
+          <span class="truncate" title="{{.Label}}">{{.Label}}</span>
+          {{with .Detail}}<span class="truncate font-normal text-zinc-500" title="{{.}}">{{.}}</span>{{end}}
+        </div>
+        <ul class="divide-y divide-zinc-800">
+          {{range .Sources}}
+          <li>
+            <div class="settings-workspace-row">
+              <span class="calendar-picker-dot shrink-0" data-calendar-color="{{.Color}}" aria-hidden="true"></span>
+              <div class="min-w-0 flex-1">
+                <p class="break-words text-zinc-100">{{.Name}}</p>
+                {{if ne .Kind "local"}}
+                <p class="flex flex-wrap items-center gap-x-1.5 text-xs text-zinc-500">
+                  {{if .SyncError}}{{template "workspace_settings_sync_dot" "error"}} Sync issue
+                  {{else if .LastSynced.IsZero}}{{template "workspace_settings_sync_dot" "waiting"}} First sync pending
+                  {{else}}{{template "workspace_settings_sync_dot" "ok"}} Synced {{relTime .LastSynced}}{{end}}
+                  {{if not .Writable}}<span>· Read-only</span>{{end}}
+                </p>
+                {{end}}
+              </div>
+              {{if and $.View.Management.Selected (eq .ID $.View.Management.Selected.ID)}}
+              <a id="calendar-manage-{{.ID}}" href="/settings/calendar" class="settings-workspace-button" aria-expanded="true" aria-label="Close settings for {{.Name}}">Done</a>
+              {{else}}
+              <a id="calendar-manage-{{.ID}}" href="/settings/calendar?manage={{.ID}}" class="settings-workspace-button" aria-expanded="false" aria-label="Manage {{.Name}}">
+                <span class="settings-workspace-idle">Manage</span>
+                <span class="settings-workspace-pending"><span class="settings-workspace-spinner" aria-hidden="true"></span> Opening…</span>
+              </a>
+              {{end}}
+            </div>
+            {{if and $.View.Management.Selected (eq .ID $.View.Management.Selected.ID)}}
+            {{template "calendar_collection_editor" (dict "View" $.View.Management "CSRF" $.CSRF "Pro" $.Pro)}}
+            {{end}}
+          </li>
           {{end}}
-        </select>
-      </label>
-      <button form="calendar-discover-mail" class="min-h-11 rounded-md bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-500">Find calendars</button>
+        </ul>
+      </section>
+      {{else}}
+      <p class="p-3 text-sm text-zinc-500">No calendars.</p>
+      {{end}}
     </div>
-    <details class="border-t border-zinc-800 pt-1" {{if .CalendarSettings.ManualDiscovery}}open{{end}}>
-      <summary class="min-h-11 cursor-pointer py-3 text-sm font-medium text-zinc-300 hover:text-zinc-100">Connect manually</summary>
-      <div class="space-y-3">
-    {{else if .CalendarSettings.Defaults}}
-    <p class="text-sm text-zinc-400">Your connected Mail accounts need a separate calendar connection.</p>
+
+    {{if .View.Ticket}}
+    <section class="settings-workspace-panel space-y-3" aria-labelledby="calendar-connect-heading">
+      <h3 id="calendar-connect-heading" class="text-sm font-semibold text-zinc-100">Choose calendars</h3>
+      <form action="/settings/calendar/connect" method="post" class="space-y-3">
+        {{template "workspace_settings_csrf" .CSRF}}
+        <input type="hidden" name="setup" value="{{.View.Ticket}}">
+        <fieldset class="divide-y divide-zinc-800">
+          <legend class="sr-only">Discovered calendars</legend>
+          {{range .View.Candidates}}
+          <label class="flex min-h-11 items-center gap-3 text-sm text-zinc-200">
+            <input type="checkbox" name="calendar" value="{{.Path}}" {{if eq (len $.View.Candidates) 1}}checked{{end}} class="size-4 shrink-0 accent-indigo-500">
+            <span class="min-w-0 grow break-words">{{.Name}}</span>
+            {{if not .Writable}}<small class="shrink-0 text-zinc-400">Read-only</small>{{end}}
+          </label>
+          {{end}}
+        </fieldset>
+        <div class="flex flex-wrap items-center gap-2">
+          {{template "workspace_settings_submit" (dict "Label" "Connect selected" "Pending" "Connecting…" "Primary" true)}}
+          <button type="submit" name="cancel" value="1" class="settings-workspace-button">Cancel</button>
+        </div>
+      </form>
+    </section>
+    {{else}}
+    <div class="space-y-2">
+      {{if .View.Connect}}
+      {{template "calendar_connect_panel" .}}
+      {{else if not .View.Create}}
+      <div class="flex flex-wrap gap-2">
+        <a href="/settings/calendar?connect=1" class="settings-workspace-button settings-workspace-primary">{{template "ui_icon" (dict "Name" "plus" "Class" "size-4")}} Connect calendar</a>
+        <a href="/settings/calendar?create=1" class="settings-workspace-button">Create calendar</a>
+      </div>
+      {{end}}
+      {{if .View.Create}}{{template "calendar_create" .}}{{end}}
+    </div>
     {{end}}
-    <p class="text-sm text-zinc-400">Use a CalDAV server or shared calendar address for provider calendars. Use an iCalendar feed URL for a read-only subscription.</p>
-    <div class="grid gap-3 sm:grid-cols-2">
-      <label class="block space-y-1">
-        <span class="text-sm text-zinc-200">Connection type</span>
-        <select form="calendar-discover" name="kind" class="block min-h-11 w-full rounded-md border border-zinc-700 bg-zinc-800 px-3 text-base text-zinc-100">
-          <option value="caldav">CalDAV</option>
-          <option value="ics">iCalendar subscription</option>
-        </select>
-      </label>
-      <label class="block space-y-1">
-        <span class="text-sm text-zinc-200">Display name <span class="text-zinc-500">(optional)</span></span>
-        <input form="calendar-discover" name="name" maxlength="120" class="block min-h-11 w-full rounded-md border border-zinc-700 bg-zinc-800 px-3 text-base text-zinc-100">
-      </label>
-      <label class="block space-y-1 sm:col-span-2">
-        <span class="text-sm text-zinc-200">Calendar URL</span>
-        <input form="calendar-discover" name="url" type="url" required maxlength="2048" placeholder="https://" autocapitalize="none" spellcheck="false"
-          class="block min-h-11 w-full rounded-md border border-zinc-700 bg-zinc-800 px-3 text-base text-zinc-100">
-      </label>
-      <label class="block space-y-1">
-        <span class="text-sm text-zinc-200">Username <span class="text-zinc-500">(if required)</span></span>
-        <input form="calendar-discover" name="username" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="320"
-          class="block min-h-11 w-full rounded-md border border-zinc-700 bg-zinc-800 px-3 text-base text-zinc-100">
-      </label>
-      <label class="block space-y-1">
-        <span class="text-sm text-zinc-200">Password or app password</span>
-        <input form="calendar-discover" name="password" type="password" autocomplete="off" maxlength="1024"
-          class="block min-h-11 w-full rounded-md border border-zinc-700 bg-zinc-800 px-3 text-base text-zinc-100">
-      </label>
+  </div>
+
+  <section class="space-y-4 border-t border-zinc-800 pt-4" aria-labelledby="calendar-prefs-heading">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h3 id="calendar-prefs-heading" class="text-sm font-semibold text-zinc-100">New event defaults</h3>
+      <a hx-boost="false" href="/calendar#calendar-display" class="settings-workspace-link">Display preferences</a>
     </div>
-    <button form="calendar-discover" class="min-h-11 rounded-md bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-500">Find calendars</button>
-    {{if .CalendarSettings.MailAccounts}}
+    <form action="/settings/calendar/event-defaults" method="post" class="space-y-3">
+      {{template "workspace_settings_csrf" .CSRF}}
+      <div class="grid gap-3 sm:grid-cols-2">
+        <label class="grid min-w-0 gap-1 text-sm text-zinc-200">
+          <span>Default calendar</span>
+          <select name="calendar" class="workspace-field block min-h-11 w-full text-base" {{if not .View.Writable}}disabled{{end}}>
+            {{range .View.Writable}}<option value="{{.ID}}" {{if eq .ID $.View.EventDefaults.CalendarID}}selected{{end}}>{{.Name}}</option>
+            {{else}}<option>No writable calendars</option>{{end}}
+          </select>
+        </label>
+        <label class="grid min-w-0 gap-1 text-sm text-zinc-200">
+          <span>Send invitations as</span>
+          <select name="identity" class="workspace-field block min-h-11 w-full text-base" {{if not .View.Identities}}disabled{{end}}>
+            {{range .View.Identities}}<option value="{{.Address}}" {{if eq .Address $.View.EventDefaults.Identity}}selected{{end}}>{{.Address}}{{if .Label}} · {{.Label}}{{end}}</option>
+            {{else}}<option>No sending addresses</option>{{end}}
+          </select>
+        </label>
+      </div>
+      {{template "workspace_settings_submit" (dict "Label" "Save event defaults" "Primary" true)}}
+    </form>
+
+    {{if .View.Defaults}}
+    <details>
+      <summary class="settings-workspace-summary">Invitation defaults by mailbox</summary>
+      <div class="space-y-3 pt-2">
+        <p class="text-sm text-zinc-400">Choose where invitations are added when you respond.</p>
+        {{range $mailbox := .View.Defaults}}
+        <form action="/settings/calendar/defaults" method="post" class="flex flex-wrap items-end gap-2">
+          {{template "workspace_settings_csrf" $.CSRF}}
+          <input type="hidden" name="account" value="{{.Name}}">
+          <label class="grid min-w-0 flex-1 gap-1 text-sm text-zinc-200">
+            <span class="break-words">{{.Address}}</span>
+            <select name="calendar_id" class="workspace-field block min-h-11 w-full text-base">
+              {{range $.View.Writable}}<option value="{{.ID}}" {{if eq .ID $mailbox.CalendarID}}selected{{end}}>{{.Name}}</option>{{end}}
+            </select>
+          </label>
+          {{template "workspace_settings_submit" (dict "Label" "Save")}}
+        </form>
+        {{end}}
       </div>
     </details>
     {{end}}
-    {{end}}
-  </div>
+  </section>
+</section>
+{{end}}
 
-  {{if .CalendarSettings.Defaults}}
-  <div class="space-y-3 border-t border-zinc-800 pt-4">
-    <h3 class="text-sm font-semibold text-zinc-100">Invitation defaults</h3>
-    <p class="text-sm text-zinc-400">Choose where invitations for each mailbox are added when you respond.</p>
-    {{range $i, $account := .CalendarSettings.Defaults}}
-    <div class="flex flex-wrap items-end gap-2">
-      <label class="min-w-0 grow basis-56 space-y-1">
-        <span class="block text-sm text-zinc-200 [overflow-wrap:anywhere]">{{$account.Address}}</span>
-        <select form="calendar-default-{{$i}}" name="calendar_id" class="block min-h-11 w-full rounded-md border border-zinc-700 bg-zinc-800 px-3 text-base text-zinc-100">
-          {{range $.CalendarSettings.Writable}}
-          <option value="{{.ID}}" {{if eq .ID $account.CalendarID}}selected{{end}}>{{.Name}}</option>
-          {{end}}
-        </select>
-      </label>
-      <button form="calendar-default-{{$i}}" class="min-h-11 rounded-md border border-zinc-700 px-3 text-sm text-zinc-200 hover:bg-zinc-800">Save</button>
-    </div>
-    {{end}}
+{{define "calendar_connect_panel"}}
+<section class="settings-workspace-panel space-y-3" aria-labelledby="calendar-connect-heading">
+  <div class="flex items-center justify-between gap-2">
+    <h3 id="calendar-connect-heading" class="text-sm font-semibold text-zinc-100">Connect a calendar</h3>
+    {{template "workspace_settings_close" (dict "URL" "/settings/calendar" "Label" "Close calendar setup")}}
   </div>
+  {{if .View.MailAccounts}}
+  <form action="/settings/calendar/discover-mail" method="post" class="flex flex-wrap items-end gap-2">
+    {{template "workspace_settings_csrf" .CSRF}}
+    <label class="min-w-0 grow basis-56 space-y-1">
+      <span class="block text-sm text-zinc-200">Mail account</span>
+      <select name="mail_account" class="workspace-field block min-h-11 w-full text-base" required>
+        {{range .View.MailAccounts}}<option value="{{.Name}}" {{if eq .Name $.View.MailAccount}}selected{{end}}>{{.Label}} · {{.Address}}</option>{{end}}
+      </select>
+    </label>
+    {{template "workspace_settings_submit" (dict "Label" "Find calendars" "Pending" "Finding calendars…" "Primary" true)}}
+  </form>
+  <details {{if .View.ManualDiscovery}}open{{end}}>
+    <summary class="settings-workspace-summary">Connect manually</summary>
+    {{template "calendar_manual_connection" .}}
+  </details>
+  {{else}}
+  {{template "calendar_manual_connection" .}}
   {{end}}
 </section>
+{{end}}
+
+{{define "calendar_manual_connection"}}
+<form action="/settings/calendar/discover" method="post" class="space-y-3">
+  {{template "workspace_settings_csrf" .CSRF}}
+  <div class="grid gap-3 sm:grid-cols-2">
+    <label class="grid min-w-0 gap-1 text-sm text-zinc-200">
+      <span>Connection type</span>
+      <select name="kind" class="workspace-field block min-h-11 w-full text-base">
+        <option value="caldav">CalDAV</option>
+        <option value="ics">iCalendar subscription</option>
+      </select>
+    </label>
+    <label class="grid min-w-0 gap-1 text-sm text-zinc-200">
+      <span>Display name <span class="text-zinc-500">(optional)</span></span>
+      <input name="name" maxlength="120" class="workspace-field block min-h-11 w-full text-base">
+    </label>
+    <label class="grid min-w-0 gap-1 text-sm text-zinc-200 sm:col-span-2">
+      <span>Calendar URL</span>
+      <input name="url" type="url" required maxlength="2048" placeholder="https://" autocapitalize="none" spellcheck="false" class="workspace-field block min-h-11 w-full text-base">
+    </label>
+    <label class="grid min-w-0 gap-1 text-sm text-zinc-200">
+      <span>Username <span class="text-zinc-500">(if required)</span></span>
+      <input name="username" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="320" class="workspace-field block min-h-11 w-full text-base">
+    </label>
+    <label class="grid min-w-0 gap-1 text-sm text-zinc-200">
+      <span>Password or app password</span>
+      <input name="password" type="password" autocomplete="off" maxlength="1024" class="workspace-field block min-h-11 w-full text-base">
+    </label>
+  </div>
+  {{template "workspace_settings_submit" (dict "Label" "Find calendars" "Pending" "Finding calendars…" "Primary" true)}}
+</form>
 {{end}}

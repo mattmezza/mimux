@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -38,12 +39,14 @@ type calendarMailAccount struct {
 
 type calendarSettingsView struct {
 	Calendars, Writable   []calendar.Calendar
+	Groups                []calendarSourceGroup
 	Defaults              []calendarMailboxDefault
 	EventDefaults         calendarEventDefaults
 	Identities            []calendarIdentityView
 	MailAccounts          []calendarMailAccount
-	MailAccountLabels     map[string]string
 	MailAccount           string
+	Connect               bool
+	Create                bool
 	ManualDiscovery       bool
 	Candidates            []calendar.DiscoveredCalendar
 	Ticket, Error, Notice string
@@ -96,7 +99,8 @@ func (s *Server) mountCalendarSettings(r chi.Router) {
 }
 
 func (s *Server) calendarSettings(r *http.Request) calendarSettingsView {
-	var v calendarSettingsView
+	query := r.URL.Query()
+	v := calendarSettingsView{Connect: query.Get("connect") == "1", Create: query.Get("create") == "1"}
 	var err error
 	v.Calendars, err = s.calendar.Calendars(r.Context())
 	if err != nil {
@@ -111,9 +115,17 @@ func (s *Server) calendarSettings(r *http.Request) calendarSettingsView {
 	}
 	v.Identities = s.calendarIdentities()
 	v.EventDefaults = s.calendarEventDefaults(v.Calendars, v.Identities)
-	v.MailAccountLabels = make(map[string]string)
-	for _, account := range s.accounts() {
-		v.MailAccountLabels[account.Name] = account.DisplayLabel()
+	accounts := s.accounts()
+	labels := make(map[string]string, len(accounts))
+	origins := s.workspaceOrigins("calendar")
+	var sources []calendarSourceView
+	for i, src := range v.Calendars {
+		origin := origins.find(src.ConnectionAccount, src.ConnectionHost, src.ConnectionLogin)
+		sources = append(sources, calendarSourceView{Calendar: src, Color: src.ColorIndex(i), Origin: origin})
+	}
+	v.Groups = calendarSourceGroups(sources, accounts, origins)
+	for _, account := range accounts {
+		labels[account.Name] = account.DisplayLabel()
 		if account.CalDAVEndpoint() != "" {
 			v.MailAccounts = append(v.MailAccounts, calendarMailAccount{account.Name, account.DisplayLabel(), account.Email})
 		}
@@ -125,8 +137,19 @@ func (s *Server) calendarSettings(r *http.Request) calendarSettingsView {
 		}
 		v.Defaults = append(v.Defaults, calendarMailboxDefault{account.Name, account.Email, cal.ID})
 	}
-	v.Management = s.calendarManagement(r, v.Calendars, v.MailAccountLabels)
-	switch r.URL.Query().Get("result") {
+	v.Management = s.calendarManagement(r, v.Calendars, labels)
+	v.setResult(query.Get("result"))
+	if ticket := query.Get("setup"); ticket != "" {
+		if setup, ok := s.calendarSetup(r, ticket, false); ok {
+			v.Ticket, v.Candidates = ticket, setup.candidates
+		} else {
+			v.Error = "The setup expired. Find your calendars again."
+		}
+	}
+	return v
+}
+func (v *calendarSettingsView) setResult(result string) {
+	switch result {
 	case "connected":
 		v.Notice = "Calendar connected. Events appear after the first sync."
 	case "synced":
@@ -159,15 +182,11 @@ func (s *Server) calendarSettings(r *http.Request) calendarSettingsView {
 		v.Error = "This action isn't available through this calendar connection. Check your provider's calendar settings."
 	case "manage-error":
 		v.Error = "Couldn't complete the calendar action. If you were creating a calendar, check your provider before trying again."
+	case "no-selection":
+		v.Error = "Select at least one calendar."
+	case "connect-error":
+		v.Error = "Couldn't connect the selected calendars. Check the connection and try again."
 	}
-	if ticket := r.URL.Query().Get("setup"); ticket != "" {
-		if setup, ok := s.calendarSetup(r, ticket, false); ok {
-			v.Ticket, v.Candidates = ticket, setup.candidates
-		} else {
-			v.Error = "The setup expired. Find your calendars again."
-		}
-	}
-	return v
 }
 
 func (s *Server) calendarSetup(r *http.Request, token string, consume bool) (calendarSetupTicket, bool) {
@@ -202,7 +221,7 @@ func (s *Server) handleCalendarMailDiscover(w http.ResponseWriter, r *http.Reque
 	if err != nil {
 		view := s.calendarSettings(r)
 		view.Error = "Choose a compatible Mail account or connect a calendar manually."
-		s.renderCalendarSettings(w, r, view)
+		s.renderCalendarDiscoveryError(w, r, view)
 		return
 	}
 	s.discoverCalendarSettings(w, r, input, name)
@@ -227,14 +246,14 @@ func (s *Server) discoverCalendarSettings(w http.ResponseWriter, r *http.Request
 		} else {
 			view.Error = "Couldn't find calendars. Check the URL and credentials."
 		}
-		s.renderCalendarSettings(w, r, view)
+		s.renderCalendarDiscoveryError(w, r, view)
 		return
 	}
 	token := auth.NewToken()
 	s.calendarSetupMu.Lock()
 	if len(s.calendarSetups) >= 16 {
 		s.calendarSetupMu.Unlock()
-		redirectCalendarSettings(w, r, "busy")
+		s.finishCalendarSettings(w, r, url.Values{"connect": {"1"}}, "busy", true)
 		return
 	}
 	s.calendarSetups[token] = calendarSetupTicket{input, candidates, session.Value}
@@ -244,19 +263,19 @@ func (s *Server) discoverCalendarSettings(w http.ResponseWriter, r *http.Request
 		defer s.calendarSetupMu.Unlock()
 		delete(s.calendarSetups, token)
 	})
-	http.Redirect(w, r, calendarSettingsPath+"?setup="+token, http.StatusSeeOther)
+	s.finishCalendarSettings(w, r, url.Values{"setup": {token}}, "", false)
 }
 
 func (s *Server) handleCalendarConnect(w http.ResponseWriter, r *http.Request) {
 	token := r.PostFormValue("setup")
 	if r.PostFormValue("cancel") == "1" {
 		s.calendarSetup(r, token, true)
-		http.Redirect(w, r, calendarSettingsPath, http.StatusSeeOther)
+		s.finishCalendarSettings(w, r, nil, "", false)
 		return
 	}
 	ticket, ok := s.calendarSetup(r, token, false)
 	if !ok {
-		redirectCalendarSettings(w, r, "expired")
+		s.finishCalendarSettings(w, r, url.Values{"connect": {"1"}}, "expired", false)
 		return
 	}
 	paths := r.PostForm["calendar"]
@@ -269,25 +288,48 @@ func (s *Server) handleCalendarConnect(w http.ResponseWriter, r *http.Request) {
 		_, err = s.calendar.Connect(ctx, ticket.setup, paths)
 	}
 	if err != nil {
-		view := s.calendarSettings(r)
-		view.Ticket, view.Candidates = token, ticket.candidates
-		view.Error = "Couldn't connect the selected calendars. Check the connection and try again."
+		result := "connect-error"
 		if len(paths) == 0 {
-			view.Error = "Select at least one of the calendars below."
+			result = "no-selection"
 		}
-		s.renderCalendarSettings(w, r, view)
+		s.finishCalendarSettings(w, r, url.Values{"setup": {token}}, result, true)
 		return
 	}
 	s.calendarSetup(r, token, true)
-	redirectCalendarSettings(w, r, "connected")
+	s.finishCalendarSettings(w, r, nil, "connected", false)
 }
 
 func (s *Server) renderCalendarSettings(w http.ResponseWriter, r *http.Request, view calendarSettingsView) {
+	if isWorkspaceSettingsRequest(r) {
+		s.renderWorkspaceSettings(w, r, "calendar_settings_manager", view)
+		return
+	}
 	data := s.settingsData(w, r)
 	data["Section"] = "calendar"
 	data["Page"] = *settingsSection("calendar")
 	data["CalendarSettings"] = view
 	s.renderRequest(w, r, "settings", data)
+}
+
+func (s *Server) renderCalendarDiscoveryError(w http.ResponseWriter, r *http.Request, view calendarSettingsView) {
+	if isWorkspaceSettingsRequest(r) {
+		s.renderWorkspaceSettingsFeedback(w, "", view.Error)
+		return
+	}
+	view.Connect = true
+	s.renderCalendarSettings(w, r, view)
+}
+
+func (s *Server) finishCalendarSettings(w http.ResponseWriter, r *http.Request, state url.Values, result string, feedbackOnly bool) {
+	if next := workspaceSettingsResult(w, r, calendarSettingsPath, state, result, feedbackOnly); next != nil {
+		if feedbackOnly {
+			var view calendarSettingsView
+			view.setResult(result)
+			s.renderWorkspaceSettingsFeedback(w, view.Notice, view.Error)
+			return
+		}
+		s.renderCalendarSettings(w, next, s.calendarSettings(next))
+	}
 }
 
 func (s *Server) handleCalendarDefaults(w http.ResponseWriter, r *http.Request) {
@@ -296,10 +338,10 @@ func (s *Server) handleCalendarDefaults(w http.ResponseWriter, r *http.Request) 
 		err = s.calendar.SetDefault(r.Context(), r.PostFormValue("account"), id)
 	}
 	if err != nil {
-		redirectCalendarSettings(w, r, "error")
+		s.finishCalendarSettings(w, r, nil, "error", true)
 		return
 	}
-	redirectCalendarSettings(w, r, "saved")
+	s.finishCalendarSettings(w, r, nil, "saved", true)
 }
 
 func (s *Server) handleCalendarEventDefaults(w http.ResponseWriter, r *http.Request) {
@@ -309,14 +351,14 @@ func (s *Server) handleCalendarEventDefaults(w http.ResponseWriter, r *http.Requ
 		value, err := strconv.ParseInt(id, 10, 64)
 		source, lookupErr := s.calendar.Calendar(r.Context(), value)
 		if err != nil || lookupErr != nil || !source.Writable {
-			redirectCalendarSettings(w, r, "error")
+			s.finishCalendarSettings(w, r, nil, "error", true)
 			return
 		}
 		defaults.CalendarID = value
 	}
 	if address := r.PostFormValue("identity"); address != "" {
 		if _, ok := s.accountForAddress(address); !ok {
-			redirectCalendarSettings(w, r, "error")
+			s.finishCalendarSettings(w, r, nil, "error", true)
 			return
 		}
 		defaults.Identity = address
@@ -327,42 +369,42 @@ func (s *Server) handleCalendarEventDefaults(w http.ResponseWriter, r *http.Requ
 	}
 	if err != nil {
 		slog.Error("save calendar event defaults", "err", err)
-		redirectCalendarSettings(w, r, "error")
+		s.finishCalendarSettings(w, r, nil, "error", true)
 		return
 	}
-	redirectCalendarSettings(w, r, "saved")
+	s.finishCalendarSettings(w, r, nil, "saved", true)
 }
 
 func (s *Server) handleCalendarSourceAction(action string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 		result := "error"
+		state := url.Values{}
 		if err == nil {
+			state.Set("manage", strconv.FormatInt(id, 10))
 			switch action {
 			case "sync":
 				err = s.calendar.Sync(r.Context(), id)
 				result = "synced"
 				if err != nil {
-					redirectCalendarSettings(w, r, "sync-error")
-					return
+					result = "sync-error"
 				}
 			case "disconnect":
 				if r.PostFormValue("confirm") == "1" {
 					err = s.calendar.Disconnect(r.Context(), id)
 					result = "disconnected"
+					if err == nil {
+						state.Del("manage")
+					}
 				}
 			case "automation":
 				err = s.calendar.SetAutomation(r.Context(), id, r.PostFormValue("automation") == "1")
 				result = "saved"
 			}
 		}
-		if err != nil {
+		if err != nil && result != "sync-error" {
 			result = "error"
 		}
-		redirectCalendarSettings(w, r, result)
+		s.finishCalendarSettings(w, r, state, result, false)
 	}
-}
-
-func redirectCalendarSettings(w http.ResponseWriter, r *http.Request, result string) {
-	http.Redirect(w, r, calendarSettingsPath+"?result="+result, http.StatusSeeOther)
 }

@@ -86,15 +86,22 @@ func (s *Server) mountContactRoutes(r chi.Router) {
 }
 
 type contactSettingsView struct {
-	Books             []contacts.Book
-	Connections       []contacts.Connection
-	MailAccounts      []contactMailAccount
-	MailAccountLabels map[string]string
-	Discovery         *contactDiscoveryView
-	ConnectError      bool
-	Notice            string
-	Error             string
-	NameFormat        contacts.NameFormat
+	Books            []contacts.Book
+	Connections      []contactSettingsConnection
+	ManageConnection int64
+	ManageBook       int64
+	MailAccounts     []contactMailAccount
+	Discovery        *contactDiscoveryView
+	Connect          bool
+	ConnectError     bool
+	Notice           string
+	Error            string
+	NameFormat       contacts.NameFormat
+}
+
+type contactSettingsConnection struct {
+	workspaceSyncAccount
+	Books []contacts.Book
 }
 
 func (s *Server) contactsNameFormat() contacts.NameFormat {
@@ -106,22 +113,43 @@ func (s *Server) contactsNameFormat() contacts.NameFormat {
 }
 
 func (s *Server) contactsSettings(r *http.Request) contactSettingsView {
-	v := contactSettingsView{NameFormat: s.contactsNameFormat()}
-	var err error
-	v.Books, err = s.contacts.Books(r.Context())
+	query := r.URL.Query()
+	v := contactSettingsView{NameFormat: s.contactsNameFormat(), Connect: query.Get("connect") == "1"}
+	v.ManageConnection, _ = strconv.ParseInt(query.Get("connection"), 10, 64)
+	v.ManageBook, _ = strconv.ParseInt(query.Get("book"), 10, 64)
+	books, err := s.contacts.Books(r.Context())
 	if err != nil {
 		slog.Error("contacts: list address books", "err", err)
 		v.Error = "Couldn't load address books."
 		return v
 	}
-	v.Connections, err = s.contacts.Connections(r.Context())
-	if err != nil {
-		slog.Error("contacts: list connections", "err", err)
+	status := s.workspaceSyncStatus(r.Context(), "people")
+	if status.Error != "" {
 		v.Error = "Couldn't load CardDAV connections."
-		return v
+	}
+	byID := make(map[int64]contacts.Book, len(books))
+	for _, book := range books {
+		byID[book.ID] = book
+		if book.Kind == "local" {
+			v.Books = append(v.Books, book)
+		}
+	}
+	for _, account := range status.Accounts {
+		connection := contactSettingsConnection{workspaceSyncAccount: account}
+		for _, item := range account.Collections {
+			if book, ok := byID[item.ID]; ok {
+				connection.Books = append(connection.Books, book)
+			}
+		}
+		v.Connections = append(v.Connections, connection)
 	}
 	s.contactDiscoverySettings(r, &v)
-	switch r.URL.Query().Get("result") {
+	v.setResult(query.Get("result"))
+	return v
+}
+
+func (v *contactSettingsView) setResult(result string) {
+	switch result {
 	case "display":
 		v.Notice = "Name display updated."
 	case "display-invalid":
@@ -154,8 +182,19 @@ func (s *Server) contactsSettings(r *http.Request) contactSettingsView {
 		v.Error = "That address book is no longer available."
 	case "save-failed":
 		v.Error = "Couldn't save address book settings."
+	case "mail-discovery-invalid":
+		v.Error = "Choose a compatible Mail account or connect an address book manually."
+	case "mail-discovery-failed":
+		v.Error = "Couldn't find address books for this Mail account. Check that the account's app password allows contacts access, or connect manually."
+	case "mail-setup-busy":
+		v.Error = "Too many address book setups are open. Close a setup or try again in five minutes."
+	case "mail-setup-expired":
+		v.Error = "This setup expired. Find your address books again."
+	case "mail-selection-invalid":
+		v.Error = "Select at least one of the address books below."
+	case "mail-connect-failed":
+		v.Error = "Couldn't connect the selected address books. Check the connection and try again."
 	}
-	return v
 }
 
 func (s *Server) handleContactsDisplay(w http.ResponseWriter, r *http.Request) {
@@ -167,7 +206,7 @@ func (s *Server) handleContactsDisplay(w http.ResponseWriter, r *http.Request) {
 		slog.Error("contacts: save name format", "err", err)
 		result = "display-failed"
 	}
-	contactRedirect(w, r, peopleSettingsPath, result)
+	s.finishPeopleSettings(w, r, nil, result, true)
 }
 
 func (s *Server) handleContactsAutomation(w http.ResponseWriter, r *http.Request) {
@@ -183,7 +222,11 @@ func (s *Server) handleContactsAutomation(w http.ResponseWriter, r *http.Request
 			slog.Error("contacts: save address book access", "err", err)
 		}
 	}
-	http.Redirect(w, r, peopleSettingsPath+"?result="+result, http.StatusSeeOther)
+	state := url.Values{"book": {strconv.FormatInt(id, 10)}}
+	if connection, err := strconv.ParseInt(r.PostFormValue("connection"), 10, 64); err == nil && connection > 0 {
+		state = url.Values{"connection": {strconv.FormatInt(connection, 10)}}
+	}
+	s.finishPeopleSettings(w, r, state, result, false)
 }
 
 func (s *Server) handleContactsConnect(w http.ResponseWriter, r *http.Request) {
@@ -199,12 +242,17 @@ func (s *Server) handleContactsConnect(w http.ResponseWriter, r *http.Request) {
 			result = "invalid-url"
 		}
 	}
-	contactRedirect(w, r, peopleSettingsPath, result)
+	var state url.Values
+	if result != "connected" {
+		state = url.Values{"connect": {"1"}}
+	}
+	s.finishPeopleSettings(w, r, state, result, result != "connected")
 }
 
 func (s *Server) handleContactsSync(w http.ResponseWriter, r *http.Request) {
 	result := "synced"
-	if err := s.contacts.Sync(r.Context(), contactPathID(r, "connectionID")); err != nil {
+	id := contactPathID(r, "connectionID")
+	if err := s.contacts.Sync(r.Context(), id); err != nil {
 		result = "sync-failed"
 		switch {
 		case errors.Is(err, contacts.ErrNotFound):
@@ -213,18 +261,34 @@ func (s *Server) handleContactsSync(w http.ResponseWriter, r *http.Request) {
 			result = "mail-credentials"
 		}
 	}
-	contactRedirect(w, r, peopleSettingsPath, result)
+	s.finishPeopleSettings(w, r, url.Values{"connection": {strconv.FormatInt(id, 10)}}, result, false)
 }
 
 func (s *Server) handleContactsDisconnect(w http.ResponseWriter, r *http.Request) {
 	result := "disconnected"
-	if err := s.contacts.Disconnect(r.Context(), contactPathID(r, "connectionID")); err != nil {
+	id := contactPathID(r, "connectionID")
+	var state url.Values
+	if err := s.contacts.Disconnect(r.Context(), id); err != nil {
 		result = "disconnect-failed"
+		state = url.Values{"connection": {strconv.FormatInt(id, 10)}}
 		if errors.Is(err, contacts.ErrNotFound) {
 			result = "missing-connection"
+			state = nil
 		}
 	}
-	contactRedirect(w, r, peopleSettingsPath, result)
+	s.finishPeopleSettings(w, r, state, result, false)
+}
+
+func (s *Server) finishPeopleSettings(w http.ResponseWriter, r *http.Request, state url.Values, result string, feedbackOnly bool) {
+	if next := workspaceSettingsResult(w, r, peopleSettingsPath, state, result, feedbackOnly); next != nil {
+		if feedbackOnly {
+			var view contactSettingsView
+			view.setResult(result)
+			s.renderWorkspaceSettingsFeedback(w, view.Notice, view.Error)
+			return
+		}
+		s.renderWorkspaceSettings(w, next, "contacts_settings_manager", s.contactsSettings(next))
+	}
 }
 
 type contactDetailsView struct {

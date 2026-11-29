@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -109,18 +110,22 @@ func (s *Server) handleCalendarCreate(w http.ResponseWriter, r *http.Request) {
 	target, targetErr := strconv.ParseInt(r.PostFormValue("target"), 10, 64)
 	color, colorErr := strconv.Atoi(r.PostFormValue("color"))
 	if targetErr != nil || colorErr != nil {
-		redirectCalendarManagement(w, r, "manage-invalid", 0)
+		s.finishCalendarSettings(w, r, url.Values{"create": {"1"}}, "manage-invalid", true)
 		return
 	}
 	src, err := s.calendar.CreateCalendar(r.Context(), target, r.PostFormValue("name"), color, r.PostFormValue("key"))
-	redirectCalendarManagement(w, r, calendarManagementResult("created", err), src.ID)
+	if err != nil {
+		s.finishCalendarSettings(w, r, url.Values{"create": {"1"}}, calendarManagementResult("created", err), true)
+		return
+	}
+	s.finishCalendarSettings(w, r, url.Values{"manage": {strconv.FormatInt(src.ID, 10)}}, "created", false)
 }
 
 func (s *Server) handleCalendarManage(action string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 		if err != nil || id < 1 {
-			redirectCalendarManagement(w, r, "manage-invalid", 0)
+			s.finishCalendarSettings(w, r, nil, "manage-invalid", true)
 			return
 		}
 		var result string
@@ -141,7 +146,7 @@ func (s *Server) handleCalendarManage(action string) http.HandlerFunc {
 			result = "shared"
 			err = s.calendar.ShareCalendar(r.Context(), id, r.PostFormValue("address"), r.PostFormValue("access"))
 		}
-		redirectCalendarManagement(w, r, calendarManagementResult(result, err), id)
+		s.finishCalendarSettings(w, r, url.Values{"manage": {strconv.FormatInt(id, 10)}}, calendarManagementResult(result, err), err != nil)
 	}
 }
 
@@ -158,12 +163,4 @@ func calendarManagementResult(success string, err error) string {
 	default:
 		return "manage-error"
 	}
-}
-
-func redirectCalendarManagement(w http.ResponseWriter, r *http.Request, result string, id int64) {
-	target := calendarSettingsPath + "?result=" + result
-	if id > 0 {
-		target += "&manage=" + strconv.FormatInt(id, 10)
-	}
-	http.Redirect(w, r, target, http.StatusSeeOther) // #nosec G710 -- target always begins with the fixed Calendar settings path
 }

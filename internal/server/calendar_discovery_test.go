@@ -31,7 +31,7 @@ func TestCalendarSettingsOffersCompatibleMailAccounts(t *testing.T) {
 	})
 	s.mountCalendarSettings(router)
 	w := httptest.NewRecorder()
-	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, calendarSettingsPath, nil))
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, calendarSettingsPath+"?connect=1", nil))
 	body := w.Body.String()
 	for _, want := range []string{`action="/settings/calendar/discover-mail"`, "Personal mailbox · me@example.net", "Connect manually"} {
 		if w.Code != http.StatusOK || !strings.Contains(body, want) {

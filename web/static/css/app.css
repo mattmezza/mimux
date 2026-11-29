@@ -921,3 +921,55 @@ textarea.workspace-field[data-md-write] { border-start-start-radius: 0; }
    drop the copy affordance, so nothing looks clickable-but-dead. */
 .no-clipboard [data-copy-addr] { cursor: text; }
 .no-clipboard [data-copy-addr]:hover { color: inherit; text-decoration: none; }
+
+/* Calendar and People account managers share the Mail account list surfaces. */
+@layer components {
+  #workspace-settings-feedback:not(:has(p)) { display: none; }
+
+  .settings-workspace-list,
+  .settings-workspace-panel {
+    @apply overflow-hidden rounded-lg border border-zinc-700 bg-zinc-800/30;
+  }
+
+  .settings-workspace-panel { @apply p-3 sm:p-4; }
+
+  .settings-workspace-group {
+    @apply flex min-w-0 items-center gap-1.5 border-b border-zinc-800 bg-zinc-800/50 px-3 py-1.5 text-xs font-medium text-zinc-300;
+  }
+
+  .settings-workspace-list > section + section { @apply border-t border-zinc-700; }
+  .settings-workspace-row { @apply flex min-w-0 items-center gap-3 px-3 py-2 text-sm; }
+  .settings-workspace-editor { @apply border-t border-zinc-800 bg-zinc-900/60 p-3 sm:p-4; }
+
+  .settings-workspace-button {
+    @apply inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-zinc-700 px-3 py-1 text-sm leading-tight text-zinc-300 transition-colors hover:bg-zinc-700 hover:text-zinc-100 disabled:cursor-wait md:min-h-8;
+  }
+
+  .settings-workspace-primary {
+    @apply border-transparent bg-indigo-500 font-medium text-white hover:bg-indigo-400 hover:text-white;
+  }
+
+  .settings-workspace-danger { @apply text-red-400 hover:text-red-400; }
+
+  .settings-workspace-link {
+    @apply inline-flex min-h-11 items-center gap-1.5 text-sm text-indigo-400 hover:underline md:min-h-8;
+  }
+
+  .settings-workspace-summary {
+    @apply min-h-11 cursor-pointer content-center text-sm text-zinc-400 hover:text-zinc-100 md:min-h-8;
+  }
+
+  .settings-workspace-sync-dot { @apply size-2 rounded-full bg-zinc-600; }
+  .settings-workspace-sync-dot[data-state="ok"] { @apply bg-green-500; }
+  .settings-workspace-sync-dot[data-state="error"] { @apply bg-red-500; }
+  .settings-workspace-sync-dot[data-state="syncing"] { @apply animate-pulse bg-amber-400; }
+
+  .settings-workspace-pending { display: none; }
+  form.htmx-request .settings-workspace-idle,
+  a.htmx-request .settings-workspace-idle { display: none; }
+  form.htmx-request .settings-workspace-pending,
+  a.htmx-request .settings-workspace-pending { display: inline-flex; align-items: center; gap: .375rem; }
+  .settings-workspace-spinner {
+    @apply size-3 shrink-0 animate-spin rounded-full border border-current border-r-transparent motion-reduce:animate-none;
+  }
+}

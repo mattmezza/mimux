@@ -439,8 +439,14 @@ document.addEventListener("alpine:init", () => {
     if (origin) remember(origin);
   }, true);
 
-  const back = document.querySelector("[data-settings-back]");
-  if (back) {
+  function updateSettingsNavigation() {
+    const back = document.querySelector("[data-settings-back]");
+    if (!back) return;
+    const current = document.querySelector("#settings-shell nav [aria-current='page']");
+    const menu = current?.closest("ul");
+    if (menu && menu.scrollWidth > menu.clientWidth) {
+      current.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
     let saved;
     try { saved = workspace(sessionStorage.getItem(storageKey)); } catch {}
     const referrer = workspace(document.referrer);
@@ -454,7 +460,29 @@ document.addEventListener("alpine:init", () => {
       back.setAttribute("aria-label", back.title);
     }
   }
+
+  updateSettingsNavigation();
+  document.addEventListener("htmx:afterSwap", (event) => {
+    if (event.target.id === "settings-shell") updateSettingsNavigation();
+  });
+  document.addEventListener("htmx:historyRestore", updateSettingsNavigation);
 }
+
+// Keep slow workspace settings requests visible without replacing the settings
+// shell or moving the user's scroll position to show feedback above the fold.
+document.addEventListener("htmx:afterSettle", (event) => {
+  if (!["workspace-settings", "workspace-settings-feedback"].includes(event.target.id)) return;
+  const message = document.querySelector("#workspace-settings-feedback p");
+  if (!message) return;
+  const bounds = message.getBoundingClientRect();
+  const pane = document.getElementById("main-content")?.getBoundingClientRect();
+  if (!pane) return;
+  if (bounds.top < pane.top || bounds.bottom > pane.bottom) toast(message.textContent.trim());
+});
+document.addEventListener("htmx:afterRequest", (event) => {
+  if (event.detail.target?.id !== "workspace-settings" || !event.detail.failed) return;
+  toast("Couldn't update settings. Please try again.");
+});
 
 // --- offline banner: sw.js falls back to the last-cached page when a fetch
 // fails, but the user should know they're looking at stale data. ---

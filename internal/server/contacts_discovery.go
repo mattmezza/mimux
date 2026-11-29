@@ -4,6 +4,7 @@ package server
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/mattmezza/mimux/internal/auth"
@@ -27,10 +28,8 @@ type contactSetupTicket struct {
 }
 
 func (s *Server) contactDiscoverySettings(r *http.Request, v *contactSettingsView) {
-	v.MailAccountLabels = make(map[string]string)
 	for _, account := range s.accounts() {
 		label := account.DisplayLabel()
-		v.MailAccountLabels[account.Name] = label
 		if account.CardDAVEndpoint() != "" {
 			v.MailAccounts = append(v.MailAccounts, contactMailAccount{account.Name, label, account.Email})
 		}
@@ -42,20 +41,6 @@ func (s *Server) contactDiscoverySettings(r *http.Request, v *contactSettingsVie
 		} else {
 			v.Error = "This setup expired. Find your address books again."
 		}
-	}
-	switch r.URL.Query().Get("result") {
-	case "mail-discovery-invalid":
-		v.Error = "Choose a compatible Mail account or connect an address book manually."
-	case "mail-discovery-failed":
-		v.Error = "Couldn't find address books for this Mail account. Check that the account's app password allows contacts access, or connect manually."
-	case "mail-setup-busy":
-		v.Error = "Too many address book setups are open. Close a setup or try again in five minutes."
-	case "mail-setup-expired":
-		v.Error = "This setup expired. Find your address books again."
-	case "mail-selection-invalid":
-		v.Error = "Select at least one of the address books below."
-	case "mail-connect-failed":
-		v.Error = "Couldn't connect the selected address books. Check the connection and try again."
 	}
 }
 
@@ -84,12 +69,12 @@ func (s *Server) handleContactsMailDiscover(w http.ResponseWriter, r *http.Reque
 	}
 	cfg, err := s.contacts.SetupFromMailAccount(r.PostFormValue("mail_account"))
 	if err != nil {
-		contactRedirect(w, r, peopleSettingsPath, "mail-discovery-invalid")
+		s.finishPeopleSettings(w, r, url.Values{"connect": {"1"}}, "mail-discovery-invalid", true)
 		return
 	}
 	books, err := s.contacts.Preview(r.Context(), cfg)
 	if err != nil {
-		contactRedirect(w, r, peopleSettingsPath, "mail-discovery-failed")
+		s.finishPeopleSettings(w, r, url.Values{"connect": {"1"}}, "mail-discovery-failed", true)
 		return
 	}
 	token := auth.NewToken()
@@ -102,43 +87,43 @@ func (s *Server) handleContactsMailDiscover(w http.ResponseWriter, r *http.Reque
 	}
 	if len(s.contactSetups) >= 16 {
 		s.contactSetupMu.Unlock()
-		contactRedirect(w, r, peopleSettingsPath, "mail-setup-busy")
+		s.finishPeopleSettings(w, r, url.Values{"connect": {"1"}}, "mail-setup-busy", true)
 		return
 	}
 	s.contactSetups[token] = contactSetupTicket{cfg, books, session.Value, now.Add(5 * time.Minute)}
 	s.contactSetupMu.Unlock()
-	http.Redirect(w, r, peopleSetupURL(token), http.StatusSeeOther)
+	s.finishPeopleSettings(w, r, url.Values{"setup": {token}}, "", false)
 }
 
 func (s *Server) handleContactsMailConnect(w http.ResponseWriter, r *http.Request) {
 	token := r.PostFormValue("setup")
 	if r.PostFormValue("cancel") == "1" {
 		s.contactSetup(r, token, true)
-		http.Redirect(w, r, peopleSettingsPath, http.StatusSeeOther)
+		s.finishPeopleSettings(w, r, nil, "", false)
 		return
 	}
 	ticket, ok := s.contactSetup(r, token, false)
 	if !ok {
-		contactRedirect(w, r, peopleSettingsPath, "mail-setup-expired")
+		s.finishPeopleSettings(w, r, nil, "mail-setup-expired", false)
 		return
 	}
 	selected := r.PostForm["book"]
 	if !validContactSelection(selected, ticket.books) {
-		contactRedirect(w, r, peopleSetupURL(token), "mail-selection-invalid")
+		s.finishPeopleSettings(w, r, url.Values{"setup": {token}}, "mail-selection-invalid", true)
 		return
 	}
 	ticket.config.ReadOnly = r.PostFormValue("read_only") == "1"
 	if _, err := s.contacts.ConnectSelected(r.Context(), ticket.config, selected); err != nil {
 		if errors.Is(err, contacts.ErrMailCredentials) {
 			s.contactSetup(r, token, true)
-			contactRedirect(w, r, peopleSettingsPath, "mail-credentials")
+			s.finishPeopleSettings(w, r, url.Values{"connect": {"1"}}, "mail-credentials", false)
 			return
 		}
-		contactRedirect(w, r, peopleSetupURL(token), "mail-connect-failed")
+		s.finishPeopleSettings(w, r, url.Values{"setup": {token}}, "mail-connect-failed", true)
 		return
 	}
 	s.contactSetup(r, token, true)
-	contactRedirect(w, r, peopleSettingsPath, "connected")
+	s.finishPeopleSettings(w, r, nil, "connected", false)
 }
 
 func validContactSelection(selected []string, books []contacts.DiscoveredBook) bool {
@@ -157,5 +142,3 @@ func validContactSelection(selected []string, books []contacts.DiscoveredBook) b
 	}
 	return true
 }
-
-func peopleSetupURL(token string) string { return peopleSettingsPath + "?setup=" + token }

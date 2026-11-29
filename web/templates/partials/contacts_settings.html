@@ -1,166 +1,223 @@
-{{define "contacts_settings_forms"}}
-<form id="contacts-display-form" method="post" action="/settings/people/display" hidden>
-  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-</form>
-<form id="contacts-connect-form" method="post" action="/settings/people/connect" hidden>
-  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-</form>
-<form id="contacts-discover-mail-form" method="post" action="/settings/people/discover-mail" hidden>
-  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-</form>
-<form id="contacts-connect-mail-form" method="post" action="/settings/people/connect-mail" hidden>
-  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-</form>
+{{define "contacts_settings"}}
+{{template "contacts_settings_manager" (dict "View" .ContactSettings "CSRF" .CSRF)}}
 {{end}}
 
-{{define "contacts_settings"}}
-{{with .ContactSettings}}
-<div class="space-y-4">
-  {{with .Notice}}<p class="text-sm text-emerald-400" role="status">{{.}}</p>{{end}}
-  {{with .Error}}<p class="text-sm text-red-400" role="alert">{{.}}</p>{{end}}
-  <section class="space-y-3" aria-labelledby="contacts-display-heading">
-    <h2 class="text-sm font-semibold text-zinc-100" id="contacts-display-heading">Display</h2>
-    <div class="flex flex-wrap items-end gap-2">
-      <label class="grid min-w-0 flex-1 gap-1 text-sm text-zinc-300">
-        <span>Contact name format</span>
-        <select name="name_format" form="contacts-display-form" class="workspace-field min-h-11 text-base">
-          <option value="saved" {{if eq .NameFormat "saved"}}selected{{end}}>Display name as saved</option>
-          <option value="first-last" {{if eq .NameFormat "first-last"}}selected{{end}}>First Last</option>
-          <option value="last-first" {{if eq .NameFormat "last-first"}}selected{{end}}>Last First</option>
-          <option value="last-comma-first" {{if eq .NameFormat "last-comma-first"}}selected{{end}}>Last, First</option>
-        </select>
-      </label>
-      <button type="submit" form="contacts-display-form" class="min-h-11 rounded-md bg-indigo-500 px-3 font-medium text-white hover:bg-indigo-400">Save display</button>
-    </div>
-    <p class="text-xs text-zinc-400">The contact list sorts by the displayed name.</p>
-  </section>
-  <section class="space-y-4 border-t border-zinc-800 pt-4" aria-labelledby="contacts-settings-heading">
-  <h2 class="text-sm font-semibold text-zinc-100" id="contacts-settings-heading">Address books</h2>
-  <input type="hidden" name="csrf_token" value="{{$.CSRF}}" form="settings-subform">
-  <ul class="space-y-2">
-    {{range .Books}}
-    <li class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-zinc-800 px-3 py-2">
-      <div class="min-w-0">
-        <p class="break-words font-medium text-zinc-100">{{.Name}}</p>
-        <p class="text-xs text-zinc-400">{{if eq .Kind "local"}}Local{{else}}CardDAV{{end}}{{if not .Writable}} · Read-only{{end}} · Pro access {{if .Automation}}enabled{{else}}off{{end}}</p>
-        {{if eq .Kind "carddav"}}
-          {{if .SyncError}}<p class="mt-1 text-xs text-amber-300">{{.SyncError}}</p>{{end}}
-          {{if .LastSynced.IsZero}}
-            {{if not .SyncError}}<p class="mt-1 text-xs text-zinc-400">Waiting for first sync</p>{{end}}
-          {{else}}<p class="mt-1 text-xs text-zinc-400">Synced {{.LastSynced.Format "2006-01-02 15:04 UTC"}}</p>{{end}}
-        {{end}}
-      </div>
-      <button type="submit" form="settings-subform" formaction="/settings/people/books/{{.ID}}/automation" formmethod="post"
-        name="automation" value="{{if .Automation}}0{{else}}1{{end}}"
-        class="min-h-11 rounded-md border border-zinc-700 px-3 text-xs text-zinc-300 hover:bg-zinc-800">
-        {{if .Automation}}Turn off Pro access{{else}}Allow Pro access{{end}}
-      </button>
-    </li>
-    {{end}}
-  </ul>
-  <a class="inline-flex min-h-11 items-center font-medium text-indigo-300 hover:text-indigo-200" href="/people">Open People <span class="ml-1" aria-hidden="true">↗</span></a>
-  </section>
+{{define "contacts_settings_manager"}}
+<section id="workspace-settings" class="space-y-6" hx-history="false" hx-boost="true"
+  hx-target="#workspace-settings" hx-swap="outerHTML show:none" hx-sync="#settings-shell:drop"
+  hx-disabled-elt="#workspace-settings button[type='submit']">
+  <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+    <h2 class="text-sm font-semibold text-zinc-100">Address books</h2>
+    <a hx-boost="false" href="/people" class="settings-workspace-link">Open People</a>
+  </div>
+  {{template "workspace_settings_feedback" .View}}
 
-  <section class="space-y-3 border-t border-zinc-800 pt-4" aria-labelledby="carddav-heading">
-    <h3 class="text-sm font-semibold text-zinc-100" id="carddav-heading">CardDAV connections</h3>
-    {{if .Connections}}
-    <ul class="space-y-2">
-      {{$labels := .MailAccountLabels}}
-      {{range .Connections}}
-      <li class="space-y-2 rounded-md border border-zinc-800 px-3 py-2">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="min-w-0">
-            <p class="break-words text-sm font-medium text-zinc-100">{{.Name}}{{if .ReadOnly}} <span class="text-xs text-zinc-400">· Read-only</span>{{end}}</p>
-            {{with .ConnectionAccount}}
-              <p class="break-words text-xs text-zinc-400">Uses Mail credentials · {{with index $labels .}}{{.}}{{else}}Mail account unavailable{{end}}</p>
-            {{end}}
+  <div class="space-y-3">
+    <ul class="settings-workspace-list divide-y divide-zinc-800">
+      {{range .View.Books}}
+      <li>
+        <div class="settings-workspace-row">
+          {{template "workspace_settings_sync_dot" "local"}}
+          <div class="min-w-0 flex-1">
+            <p class="break-words text-zinc-100">{{.Name}}</p>
+            <p class="text-xs text-zinc-500">Local address book</p>
           </div>
-          <button type="submit" form="settings-subform" formaction="/settings/people/connections/{{.ID}}/sync" formmethod="post"
-            class="min-h-11 rounded-md border border-zinc-700 px-3 text-xs text-zinc-300 hover:bg-zinc-800">Refresh</button>
+          {{if eq .ID $.View.ManageBook}}
+          <a id="people-book-{{.ID}}" href="/settings/people" class="settings-workspace-button" aria-expanded="true" aria-label="Close settings for {{.Name}}">Done</a>
+          {{else}}
+          <a id="people-book-{{.ID}}" href="/settings/people?book={{.ID}}" class="settings-workspace-button" aria-expanded="false" aria-label="Manage {{.Name}}">Manage</a>
+          {{end}}
         </div>
-        <details>
-          <summary class="min-h-11 content-center text-sm text-zinc-400">Disconnect</summary>
-          <p class="mt-1 text-xs text-zinc-400">Remove this connection and its synced contacts from mimux. You can reconnect it later.</p>
-          <button type="submit" form="settings-subform" formaction="/settings/people/connections/{{.ID}}/disconnect" formmethod="post"
-            class="mt-2 min-h-11 rounded-md border border-red-700 px-3 text-xs font-medium text-red-300 hover:bg-red-950">Disconnect {{.Name}}</button>
-        </details>
+        {{if eq .ID $.View.ManageBook}}
+        <div class="settings-workspace-editor">
+          {{template "contacts_book_access" (dict "Book" . "CSRF" $.CSRF)}}
+        </div>
+        {{end}}
+      </li>
+      {{end}}
+      {{range .View.Connections}}
+      <li>
+        <div class="settings-workspace-row">
+          {{template "workspace_settings_sync_dot" .State}}
+          <div class="min-w-0 flex-1">
+            <p class="flex items-center gap-1.5 text-zinc-100">
+              <span class="min-w-0 break-words">{{.Name}}</span>
+              {{with .Origin.Color}}{{template "workspace_origin_dot" .}}{{end}}
+            </p>
+            <p class="text-xs text-zinc-500">
+              CardDAV · {{len .Books}} address {{if eq (len .Books) 1}}book{{else}}books{{end}}{{if eq .State "error"}} · Sync issue{{else if eq .State "waiting"}} · First sync pending{{else if eq .State "syncing"}} · Syncing…{{end}}
+            </p>
+          </div>
+          {{if eq .ID $.View.ManageConnection}}
+          <a id="people-connection-{{.ID}}" href="/settings/people" class="settings-workspace-button" aria-expanded="true" aria-label="Close settings for {{.Name}}">Done</a>
+          {{else}}
+          <a id="people-connection-{{.ID}}" href="/settings/people?connection={{.ID}}" class="settings-workspace-button" aria-expanded="false" aria-label="Manage {{.Name}}">Manage</a>
+          {{end}}
+        </div>
+        {{if eq .ID $.View.ManageConnection}}
+        {{template "contacts_connection_editor" (dict "Connection" . "CSRF" $.CSRF)}}
+        {{end}}
       </li>
       {{end}}
     </ul>
+
+    {{if .View.Discovery}}
+    {{template "contacts_discovery_panel" .}}
+    {{else if .View.Connect}}
+    {{template "contacts_connect_panel" .}}
+    {{else}}
+    <a href="/settings/people?connect=1" class="settings-workspace-button settings-workspace-primary">{{template "ui_icon" (dict "Name" "plus" "Class" "size-4")}} Connect address books</a>
     {{end}}
-    {{if .Discovery}}
-      {{with .Discovery}}
-      <fieldset class="space-y-3 rounded-md border border-zinc-800 px-3 pb-3" aria-describedby="contacts-discovery-help">
-        <legend class="px-1 text-sm font-semibold text-zinc-100">Address books for {{.Name}}</legend>
-        <p class="text-sm text-zinc-400" id="contacts-discovery-help">Choose which address books to connect.</p>
-        <input type="hidden" name="setup" form="contacts-connect-mail-form" value="{{.Token}}">
-        <div class="space-y-1">
-          {{range .Books}}
-          <label class="flex min-h-11 items-center gap-2 rounded-md px-2 text-sm text-zinc-300 hover:bg-zinc-800">
-            <input type="checkbox" name="book" form="contacts-connect-mail-form" value="{{.Path}}"
-              class="size-4 shrink-0 rounded border-zinc-700 accent-indigo-500" checked>
-            <span class="min-w-0 break-words">{{.Name}}{{if not .Writable}} <span class="text-xs text-zinc-400">· Read-only</span>{{end}}</span>
-          </label>
-          {{end}}
-        </div>
-        <label class="flex min-h-11 items-center gap-2 px-2 text-sm text-zinc-300">
-          <input type="checkbox" name="read_only" form="contacts-connect-mail-form" value="1" class="size-4 rounded border-zinc-700 accent-indigo-500">
-          Sync as read-only
-        </label>
-        <div class="flex flex-wrap gap-2">
-          <button type="submit" form="contacts-connect-mail-form" class="min-h-11 rounded-md bg-indigo-500 px-3 text-sm font-medium text-white hover:bg-indigo-400">Connect selected</button>
-          <button type="submit" form="contacts-connect-mail-form" name="cancel" value="1" class="min-h-11 rounded-md border border-zinc-700 px-3 text-sm text-zinc-300 hover:bg-zinc-800">Cancel</button>
-        </div>
-      </fieldset>
-      {{end}}
-    {{else if .MailAccounts}}
-      <div class="space-y-2 rounded-md border border-zinc-800 p-3">
-        <h4 class="text-sm font-semibold text-zinc-100">Connect from Mail</h4>
-        <div class="flex flex-wrap items-end gap-2">
-          <label class="grid min-w-0 flex-1 gap-1 text-sm text-zinc-300">
-            <span>Mail account</span>
-            <select name="mail_account" form="contacts-discover-mail-form" class="workspace-field min-h-11 text-base" required>
-              {{range .MailAccounts}}<option value="{{.Name}}">{{.Label}} · {{.Address}}</option>{{end}}
-            </select>
-          </label>
-          <button type="submit" form="contacts-discover-mail-form" class="min-h-11 rounded-md bg-indigo-500 px-3 text-sm font-medium text-white hover:bg-indigo-400">Find address books</button>
-        </div>
-      </div>
-    {{end}}
-    <details class="rounded-md border border-zinc-800 px-3" {{if .ConnectError}}open{{end}}>
-      <summary class="min-h-11 content-center text-sm font-medium text-indigo-300">Connect manually</summary>
-      <div class="grid gap-3 pb-3 sm:grid-cols-2">
-        <label class="block min-w-0 space-y-1">
-          <span class="block text-xs font-medium text-zinc-300">Connection name</span>
-          <input name="connection_name" form="contacts-connect-form" autocomplete="off" required maxlength="120"
-            class="workspace-field min-h-11 text-base">
-        </label>
-        <label class="block min-w-0 space-y-1 sm:col-span-2">
-          <span class="block text-xs font-medium text-zinc-300">CardDAV URL</span>
-          <input name="url" form="contacts-connect-form" type="url" inputmode="url" autocomplete="off" autocapitalize="none" placeholder="https://"
-            required maxlength="4096" class="workspace-field min-h-11 text-base">
-        </label>
-        <label class="block min-w-0 space-y-1">
-          <span class="block text-xs font-medium text-zinc-300">Username</span>
-          <input name="username" form="contacts-connect-form" autocomplete="username" autocapitalize="none" maxlength="512"
-            class="workspace-field min-h-11 text-base">
-        </label>
-        <label class="block min-w-0 space-y-1">
-          <span class="block text-xs font-medium text-zinc-300">Password or app password</span>
-          <input name="password" form="contacts-connect-form" type="password" autocomplete="current-password" maxlength="1024"
-            class="workspace-field min-h-11 text-base">
-        </label>
-        <label class="flex min-h-11 items-center gap-2 text-sm text-zinc-300 sm:col-span-2">
-          <input name="read_only" form="contacts-connect-form" type="checkbox" value="1" class="size-4 rounded border-zinc-700 accent-indigo-500">
-          Sync as read-only
-        </label>
-        <div class="flex sm:col-span-2">
-          <button type="submit" form="contacts-connect-form"
-            class="min-h-11 rounded-md bg-indigo-500 px-3 font-medium text-white hover:bg-indigo-400">Connect</button>
-        </div>
-      </div>
-    </details>
+  </div>
+
+  <section class="space-y-3 border-t border-zinc-800 pt-4" aria-labelledby="contacts-display-heading">
+    <h3 class="text-sm font-semibold text-zinc-100" id="contacts-display-heading">Display</h3>
+    <form action="/settings/people/display" method="post" class="flex flex-wrap items-end gap-2">
+      {{template "workspace_settings_csrf" .CSRF}}
+      <label class="grid min-w-0 flex-1 basis-48 gap-1 text-sm text-zinc-200">
+        <span>Contact name format</span>
+        <select name="name_format" class="workspace-field block w-full min-h-11 text-base">
+          <option value="saved" {{if eq .View.NameFormat "saved"}}selected{{end}}>Display name as saved</option>
+          <option value="first-last" {{if eq .View.NameFormat "first-last"}}selected{{end}}>First Last</option>
+          <option value="last-first" {{if eq .View.NameFormat "last-first"}}selected{{end}}>Last First</option>
+          <option value="last-comma-first" {{if eq .View.NameFormat "last-comma-first"}}selected{{end}}>Last, First</option>
+        </select>
+      </label>
+      {{template "workspace_settings_submit" (dict "Label" "Save display" "Primary" true)}}
+    </form>
+    <p class="text-xs text-zinc-500">People are sorted by the displayed name.</p>
   </section>
-</div>
+</section>
 {{end}}
+
+{{define "contacts_connection_editor"}}
+<section class="settings-workspace-editor space-y-3" aria-label="Manage {{.Connection.Name}}">
+  {{$connection := .Connection}}
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div class="min-w-0 text-xs text-zinc-400">
+      {{with $connection.Server}}<p class="break-words">{{.}}</p>{{end}}
+      {{if $connection.MailAccount}}<p>Uses Mail credentials · {{$connection.Name}}</p>{{end}}
+      {{if not $connection.LastSynced.IsZero}}<p>Synced {{$connection.LastSynced.Local.Format "Jan 2, 15:04"}}</p>{{end}}
+    </div>
+    <form action="/settings/people/connections/{{$connection.ID}}/sync" method="post">
+      {{template "workspace_settings_csrf" .CSRF}}
+      {{template "workspace_settings_submit" (dict "Label" "Sync now" "Pending" "Syncing…")}}
+    </form>
+  </div>
+  <ul class="divide-y divide-zinc-800 border-y border-zinc-800">
+    {{range $connection.Books}}
+    <li class="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2">
+      <div class="min-w-0">
+        <p class="break-words text-sm text-zinc-100">{{.Name}}{{if not .Writable}} <span class="text-xs text-zinc-400">· Read-only</span>{{end}}</p>
+        {{with .SyncError}}<p class="break-words text-xs text-red-400">{{.}}</p>{{end}}
+      </div>
+      {{template "contacts_book_access" (dict "Book" . "CSRF" $.CSRF "Connection" $connection.ID)}}
+    </li>
+    {{else}}
+    <li class="py-2 text-sm text-zinc-400">No synced address books.</li>
+    {{end}}
+  </ul>
+  <details>
+    <summary class="settings-workspace-summary">Disconnect</summary>
+    <form action="/settings/people/connections/{{$connection.ID}}/disconnect" method="post" class="space-y-2 pt-1">
+      {{template "workspace_settings_csrf" .CSRF}}
+      <p class="text-sm text-zinc-400">Remove this connection and its synced contacts from mimux. Your contacts will stay with the provider.</p>
+      {{template "workspace_settings_submit" (dict "Label" "Disconnect address books" "Pending" "Disconnecting…" "Danger" true)}}
+    </form>
+  </details>
+</section>
+{{end}}
+
+{{define "contacts_book_access"}}
+<form action="/settings/people/books/{{.Book.ID}}/automation" method="post" class="flex flex-wrap items-center gap-2">
+  {{template "workspace_settings_csrf" .CSRF}}
+  {{with .Connection}}<input type="hidden" name="connection" value="{{.}}">{{end}}
+  <input type="hidden" name="automation" value="{{if .Book.Automation}}0{{else}}1{{end}}">
+  <p class="text-xs text-zinc-400">Pro access · {{if .Book.Automation}}On{{else}}Off{{end}}</p>
+  {{if .Book.Automation}}{{template "workspace_settings_submit" (dict "Label" "Turn off access")}}{{else}}{{template "workspace_settings_submit" (dict "Label" "Allow access")}}{{end}}
+</form>
+{{end}}
+
+{{define "contacts_discovery_panel"}}
+<section class="settings-workspace-panel space-y-3" aria-labelledby="people-connect-heading">
+  <h3 id="people-connect-heading" class="text-sm font-semibold text-zinc-100">Choose address books · {{.View.Discovery.Name}}</h3>
+  <form action="/settings/people/connect-mail" method="post" class="space-y-3">
+    {{template "workspace_settings_csrf" .CSRF}}
+    <input type="hidden" name="setup" value="{{.View.Discovery.Token}}">
+    <fieldset class="divide-y divide-zinc-800">
+      <legend class="sr-only">Discovered address books</legend>
+      {{range .View.Discovery.Books}}
+      <label class="flex min-h-11 items-center gap-3 text-sm text-zinc-200">
+        <input type="checkbox" name="book" value="{{.Path}}" class="size-4 shrink-0 accent-indigo-500" checked>
+        <span class="min-w-0 grow break-words">{{.Name}}</span>
+        {{if not .Writable}}<small class="shrink-0 text-zinc-400">Read-only</small>{{end}}
+      </label>
+      {{end}}
+    </fieldset>
+    <label class="flex min-h-11 items-center gap-2 text-sm text-zinc-300">
+      <input type="checkbox" name="read_only" value="1" class="size-4 accent-indigo-500">
+      Sync as read-only
+    </label>
+    <div class="flex flex-wrap gap-2">
+      {{template "workspace_settings_submit" (dict "Label" "Connect selected" "Pending" "Connecting…" "Primary" true)}}
+      <button type="submit" name="cancel" value="1" class="settings-workspace-button">Cancel</button>
+    </div>
+  </form>
+</section>
+{{end}}
+
+{{define "contacts_connect_panel"}}
+<section class="settings-workspace-panel space-y-3" aria-labelledby="people-connect-heading">
+  <div class="flex items-center justify-between gap-2">
+    <h3 id="people-connect-heading" class="text-sm font-semibold text-zinc-100">Connect address books</h3>
+    {{template "workspace_settings_close" (dict "URL" "/settings/people" "Label" "Close address book setup")}}
+  </div>
+  {{if .View.MailAccounts}}
+  <form action="/settings/people/discover-mail" method="post" class="flex flex-wrap items-end gap-2">
+    {{template "workspace_settings_csrf" .CSRF}}
+    <label class="grid min-w-0 flex-1 basis-56 gap-1 text-sm text-zinc-200">
+      <span>Mail account</span>
+      <select name="mail_account" class="workspace-field block w-full min-h-11 text-base" required>
+        {{range .View.MailAccounts}}<option value="{{.Name}}">{{.Label}} · {{.Address}}</option>{{end}}
+      </select>
+    </label>
+    {{template "workspace_settings_submit" (dict "Label" "Find address books" "Pending" "Finding address books…" "Primary" true)}}
+  </form>
+  <details {{if .View.ConnectError}}open{{end}}>
+    <summary class="settings-workspace-summary">Connect manually</summary>
+    {{template "contacts_manual_connection" .}}
+  </details>
+  {{else}}
+  {{template "contacts_manual_connection" .}}
+  {{end}}
+</section>
+{{end}}
+
+{{define "contacts_manual_connection"}}
+<form action="/settings/people/connect" method="post" class="space-y-3">
+  {{template "workspace_settings_csrf" .CSRF}}
+  <div class="grid gap-3 sm:grid-cols-2">
+    <label class="grid min-w-0 gap-1 text-sm text-zinc-200">
+      <span>Connection name</span>
+      <input name="connection_name" autocomplete="off" required maxlength="120" class="workspace-field block w-full min-h-11 text-base">
+    </label>
+    <label class="grid min-w-0 gap-1 text-sm text-zinc-200 sm:col-span-2">
+      <span>CardDAV URL</span>
+      <input name="url" type="url" inputmode="url" autocapitalize="none" placeholder="https://" required maxlength="4096" class="workspace-field block w-full min-h-11 text-base">
+    </label>
+    <label class="grid min-w-0 gap-1 text-sm text-zinc-200">
+      <span>Username</span>
+      <input name="username" autocomplete="username" autocapitalize="none" maxlength="512" class="workspace-field block w-full min-h-11 text-base">
+    </label>
+    <label class="grid min-w-0 gap-1 text-sm text-zinc-200">
+      <span>Password or app password</span>
+      <input name="password" type="password" autocomplete="current-password" maxlength="1024" class="workspace-field block w-full min-h-11 text-base">
+    </label>
+  </div>
+  <label class="flex min-h-11 items-center gap-2 text-sm text-zinc-300">
+    <input name="read_only" type="checkbox" value="1" class="size-4 accent-indigo-500">
+    Sync as read-only
+  </label>
+  {{template "workspace_settings_submit" (dict "Label" "Connect" "Pending" "Connecting…" "Primary" true)}}
+</form>
 {{end}}

@@ -3,7 +3,7 @@
 {{/* One page per section, at /settings/<id>. The section is server-rendered:
      no tab state to restore, no wrong panel painted for a frame, and the Back
      button walks the sections the way it walks every other page. */}}
-<div class="h-dvh flex flex-col min-h-0">
+<div id="settings-shell" class="h-dvh flex flex-col min-h-0">
   <header class="h-12 shrink-0 flex items-center gap-3 px-4 border-b border-zinc-800 bg-zinc-900">
     <a href="/" data-settings-back class="p-1.5 -ml-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors duration-150" title="Back to Mail" aria-label="Back to Mail">
       {{template "ui_icon" (dict "Name" "chevron-left" "Class" "w-5 h-5")}}
@@ -20,9 +20,10 @@
        elt.form — limits each request to its own hx-include. Must sit outside
        the settings form: nested forms are illegal and the parser drops them. */}}
   <form id="settings-subform" hidden></form>
-  {{if eq .Section "calendar"}}{{template "calendar_settings_forms" .}}{{end}}
-  {{if eq .Section "people"}}{{template "contacts_settings_forms" .}}{{end}}
-
+  {{$workspace := or (eq .Section "calendar") (eq .Section "people")}}
+  {{if $workspace}}
+  <div class="flex-1 min-h-0 flex flex-col">
+  {{else}}
   <form method="post" action="/settings" hx-post="/settings" hx-swap="none"
         hx-on::after-request="if (event.detail.successful) { toast('Settings saved'); } else { toast((event.detail.xhr.responseText || &quot;Couldn't save settings — please try again.&quot;).trim()); }"
         class="flex-1 min-h-0 flex flex-col">
@@ -30,6 +31,7 @@
     {{/* Which section's fields this post carries. Everything else in Prefs and
          AppConfig is left exactly as stored — see handleSettingsSave. */}}
     <input type="hidden" name="section" value="{{.Section}}">
+  {{end}}
 
     <div class="flex-1 min-h-0 flex flex-col md:flex-row w-full max-w-4xl mx-auto">
       {{template "settings_nav" .}}
@@ -1342,7 +1344,7 @@
       </div>
     </div>
     {{end}}
-  </form>
+  {{if $workspace}}</div>{{else}}</form>{{end}}
 </div>
 {{end}}
 
