@@ -10,16 +10,18 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/mattmezza/mimux/internal/store"
 )
 
 // One app_settings row keeps display changes atomic and in portable backups.
-const calendarDisplaySetting = "calendar_display"
-const calendarLayoutSetting = "calendar_preferred_layout"
+const calendarDisplaySetting = store.CalendarDisplaySetting
+const calendarLayoutSetting = store.CalendarLayoutSetting
 const calendarLayoutPath = "/calendar/display/layout"
 const calendarDensityPath = "/calendar/display/density"
 
 // Pinning is independent of edits to the display settings.
-const calendarZoneVisibilitySetting = "calendar_secondary_timezones_pinned"
+const calendarZoneVisibilitySetting = store.CalendarZoneVisibilitySetting
 const calendarZoneVisibilityPath = "/calendar/display/zones"
 
 type calendarDisplayPreferences struct {

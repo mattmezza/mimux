@@ -34,6 +34,9 @@ func TestPortableMultipleLocalCalendars(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, hasID := backup.Settings[CalendarEventDefaultsSetting]; hasID || backup.Workspace.EventIdentity != "test@example.net" {
+		t.Fatal("the backup must store the sending identity without the local calendar ID")
+	}
 	dst := open(t)
 	exec(dst, `INSERT INTO calendar_sources(id,name,kind,endpoint) VALUES (2,'Unrelated','ics','https://other.example/feed.ics')`)
 	for i := 0; i < 2; i++ {
@@ -52,6 +55,96 @@ func TestPortableMultipleLocalCalendars(t *testing.T) {
 	var defaults CalendarEventDefaults
 	if err := json.Unmarshal([]byte(raw), &defaults); err != nil || defaults.CalendarID <= 2 || defaults.Identity != "test@example.net" {
 		t.Fatalf("default calendar was not remapped: %+v, %v", defaults, err)
+	}
+}
+
+func TestPortableWorkspacePreferences(t *testing.T) {
+	src, dst := open(t), open(t)
+	seedConfig(t, src)
+	seedConfig(t, dst)
+	settings := map[string]string{
+		CalendarDisplaySetting:        `{"timezone":"Europe/Zurich","secondary_timezones":["America/New_York"],"density":15,"week_start":"sunday","week_numbers":true}`,
+		CalendarLayoutSetting:         "agenda",
+		CalendarZoneVisibilitySetting: "1",
+		ContactsNameFormatSetting:     "last-comma-first",
+	}
+	for key, value := range settings {
+		if err := src.SetSetting(key, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sync := WorkspaceSyncSettings{
+		Default: WorkspaceSyncFrequency{Calendar: 8, People: 9},
+		Accounts: map[string]WorkspaceSyncFrequency{
+			"work": {Calendar: 17, People: 19},
+		},
+	}
+	if err := src.SaveWorkspaceSyncSettings(sync); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dst.DB.Exec(`INSERT INTO calendar_sources (id,name,kind,writable) VALUES(2,'Unrelated','caldav',1);
+		INSERT INTO calendar_defaults(account,calendar_id) VALUES('work',2),('unrelated',2)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := src.SetSetting(CalendarEventDefaultsSetting, `{"calendar_id":2,"identity":"sales@x.com"}`); err != nil {
+		t.Fatal(err)
+	}
+	backup, err := src.Export()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dst.Import(backup); err != nil {
+		t.Fatal(err)
+	}
+	for key, expected := range settings {
+		if value, _ := dst.Setting(key); value != expected {
+			t.Errorf("restored %s = %q, want %q", key, value, expected)
+		}
+	}
+	if got := dst.WorkspaceSyncSettings(); got.Default != sync.Default || got.Accounts["work"] != sync.Accounts["work"] {
+		t.Errorf("restored sync intervals = %+v", got)
+	}
+	var workDefault, unrelatedDefault int64
+	if err := dst.DB.QueryRow(`SELECT (SELECT calendar_id FROM calendar_defaults WHERE account='work'),
+		(SELECT calendar_id FROM calendar_defaults WHERE account='unrelated')`).Scan(&workDefault, &unrelatedDefault); err != nil || workDefault != 1 || unrelatedDefault != 2 {
+		t.Fatalf("restored invitation defaults = %d, %d, err = %v", workDefault, unrelatedDefault, err)
+	}
+	raw, _ := dst.Setting(CalendarEventDefaultsSetting)
+	var defaults CalendarEventDefaults
+	if err := json.Unmarshal([]byte(raw), &defaults); err != nil || defaults.CalendarID != 0 || defaults.Identity != "sales@x.com" {
+		t.Fatalf("restored stale calendar ID or lost the sending identity: %s, err = %v", raw, err)
+	}
+
+	// v5 may also contain an orphaned numeric calendar ID, but its sending
+	// identity still works. Missing v5 preferences retain merge behavior.
+	legacy := ConfigExport{Version: 5, Workspace: &WorkspaceExport{}, Settings: map[string]string{
+		CalendarEventDefaultsSetting: `{"calendar_id":2,"identity":"me@gmail.com"}`,
+	}}
+	if _, err := dst.Import(legacy); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ = dst.Setting(CalendarEventDefaultsSetting)
+	if err := json.Unmarshal([]byte(raw), &defaults); err != nil || defaults.CalendarID != 0 || defaults.Identity != "me@gmail.com" {
+		t.Fatalf("restored invalid v5 defaults: %s, err = %v", raw, err)
+	}
+	if value, _ := dst.Setting(CalendarLayoutSetting); value != settings[CalendarLayoutSetting] {
+		t.Fatalf("legacy import changed a preference it did not contain: %q", value)
+	}
+
+	reset, err := open(t).Export()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dst.Import(reset); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range workspacePreferenceKeys {
+		if value, exists := dst.Setting(key); exists {
+			t.Errorf("restoring the default retained an override for %s: %q", key, value)
+		}
+	}
+	if value, exists := dst.Setting(CalendarEventDefaultsSetting); exists {
+		t.Errorf("restoring the default retained a new-event override: %q", value)
 	}
 }
 
@@ -177,5 +270,47 @@ func TestPortableWorkspaceRoundTrip(t *testing.T) {
 		(SELECT automation FROM contact_books WHERE kind='local')`).Scan(&localCalendar, &localBook)
 	if err != nil || !localCalendar || !localBook {
 		t.Fatalf("older backup changed local automation grants: calendar=%t contacts=%t, err=%v", localCalendar, localBook, err)
+	}
+}
+
+func TestPortableWorkspaceMailAccountLinks(t *testing.T) {
+	src, dst := open(t), open(t)
+	seedConfig(t, src)
+	exec := func(s *Store, query string) {
+		t.Helper()
+		if _, err := s.DB.Exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(src, `INSERT INTO calendar_sources
+		(id,name,kind,endpoint,collection,username,connection_account,writable,automation,palette_color)
+		VALUES (2,'Work calendar','caldav','https://calendar.example/','/work/calendar/','user','work',1,1,5);
+		INSERT INTO calendar_defaults (account,calendar_id) VALUES ('work',2);
+		INSERT INTO contact_connections (id,name,url,username,connection_account)
+		VALUES (1,'Work people','https://people.example/','user','work');
+		INSERT INTO contact_books (connection_id,name,kind,writable,automation,remote_path)
+		VALUES (1,'Customers','carddav',1,1,'/work/customers/'), (1,'Coworkers','carddav',1,0,'/work/team/')`)
+	exec(dst, `INSERT INTO calendar_sources (id,name,kind,endpoint,collection,username,password,writable,sync_token,last_synced)
+		VALUES (3,'Old calendar','caldav','https://calendar.example/','/work/calendar/','user','old-calendar-password',1,'old-token',100);
+		INSERT INTO contact_connections (id,name,url,username,password)
+		VALUES (7,'Old people','https://people.example/','user','old-people-password');
+		INSERT INTO contact_books (connection_id,name,kind,writable,automation,remote_path)
+		VALUES (7,'Customers','carddav',1,0,'/work/customers/'), (7,'Coworkers','carddav',1,1,'/work/team/')`)
+	backup, err := src.Export()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dst.Import(backup); err != nil {
+		t.Fatal(err)
+	}
+	var calendar, books int
+	if err := dst.DB.QueryRow(`SELECT
+		(SELECT COUNT(*) FROM calendar_sources s JOIN calendar_defaults d ON d.calendar_id=s.id
+		 WHERE s.id=3 AND s.connection_account='work' AND s.password='' AND s.name='Work calendar'
+		 AND s.palette_color=5 AND s.automation=1 AND s.writable=0 AND s.sync_token='' AND s.last_synced=0 AND d.account='work'),
+		(SELECT COUNT(*) FROM contact_connections c JOIN contact_books b ON b.connection_id=c.id
+		 WHERE c.id=7 AND c.connection_account='work' AND c.password='' AND c.name='Work people' AND b.writable=0
+		 AND ((b.remote_path='/work/customers/' AND b.automation=1) OR (b.remote_path='/work/team/' AND b.automation=0)))`).Scan(&calendar, &books); err != nil || calendar != 1 || books != 2 {
+		t.Fatalf("restored linked sources = %d calendar, %d address books, err = %v", calendar, books, err)
 	}
 }

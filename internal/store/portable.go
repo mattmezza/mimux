@@ -14,10 +14,10 @@ import (
 // shape changes so future imports can migrate older files. v2 added filters,
 // signatures, templates, saved searches, trusted senders and message labels;
 // v3 added the API tokens and the webhook endpoints; v4 added the per-folder
-// "sync continuously" choices; v5 added local workspaces and DAV connections.
-// Older files still import —
-// the sections they lack are simply absent.
-const ExportVersion = 5
+// "sync continuously" choices; v5 added local workspaces and DAV connections;
+// v6 restores workspace preferences and defaults using portable calendar keys.
+// Older files can still be imported with the settings they contain.
+const ExportVersion = 6
 
 // TokenExport is an OAuth2 token in the portable dump (RFC3339 expiry string).
 type TokenExport struct {
@@ -87,8 +87,8 @@ type FolderSyncExport struct {
 }
 
 // ConfigExport is the full portable config: accounts (incl credentials, aliases
-// and per-account sync overrides), every app_settings row (prefs +
-// translate/AI keys + colors), OAuth tokens, filter rules, signatures with
+// and per-account sync overrides), app settings (prefs + translate/AI keys +
+// colors), OAuth tokens, filter rules, signatures with
 // their identity links, templates, saved searches, trusted senders, the API
 // tokens, the webhook endpoints, local-only message labels, local calendar
 // objects and contacts, and configured calendar and address book connections.
@@ -134,7 +134,10 @@ func (s *Store) Export() (ConfigExport, error) {
 		if err := rows.Scan(&k, &v); err != nil {
 			return ConfigExport{}, err
 		}
-		settings[k] = v
+		// The workspace section carries the event defaults by stable calendar key.
+		if k != CalendarEventDefaultsSetting {
+			settings[k] = v
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return ConfigExport{}, err
@@ -393,7 +396,11 @@ func (s *Store) Import(e ConfigExport) (ImportSummary, error) {
 		}
 		sum.Accounts++
 	}
+	hasWorkspace := e.Version >= 5 && e.Workspace != nil
 	for k, v := range e.Settings {
+		if hasWorkspace && (k == CalendarEventDefaultsSetting || e.Version >= 6 && isWorkspacePreference(k)) {
+			continue
+		}
 		if err := s.setSetting(k, v); err != nil {
 			return sum, err
 		}
@@ -514,8 +521,8 @@ func (s *Store) Import(e ConfigExport) (ImportSummary, error) {
 			sum.Labels++
 		}
 	}
-	if e.Version >= 5 {
-		if err := s.importWorkspace(e.Workspace, &sum); err != nil {
+	if hasWorkspace {
+		if err := s.importWorkspace(e, &sum); err != nil {
 			return sum, err
 		}
 	}

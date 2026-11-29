@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/emersion/go-ical"
@@ -25,6 +26,7 @@ type WorkspaceExport struct {
 	Calendars          []calendarLinkExport  `json:"calendar_sources,omitempty"`
 	LocalCalendars     []localCalendarExport `json:"local_calendars,omitempty"`
 	EventDefault       *calendarKeyExport    `json:"default_event_calendar,omitempty"`
+	EventIdentity      string                `json:"default_event_identity,omitempty"`
 	Defaults           []calendarDestExport  `json:"calendar_defaults,omitempty"`
 	Events             []calendarItemExport  `json:"local_calendar_objects,omitempty"`
 	AddressBooks       []cardDAVLinkExport   `json:"carddav_connections,omitempty"`
@@ -63,7 +65,20 @@ type calendarDestExport struct {
 	Account  string            `json:"account"`
 }
 
-const CalendarEventDefaultsSetting = "calendar_event_defaults"
+const (
+	CalendarEventDefaultsSetting  = "calendar_event_defaults"
+	CalendarDisplaySetting        = "calendar_display"
+	CalendarLayoutSetting         = "calendar_preferred_layout"
+	CalendarZoneVisibilitySetting = "calendar_secondary_timezones_pinned"
+	ContactsNameFormatSetting     = "contacts_name_format"
+)
+
+var workspacePreferenceKeys = [...]string{
+	CalendarDisplaySetting, CalendarLayoutSetting, CalendarZoneVisibilitySetting,
+	ContactsNameFormatSetting, workspaceSyncSetting,
+}
+
+func isWorkspacePreference(key string) bool { return slices.Contains(workspacePreferenceKeys[:], key) }
 
 type CalendarEventDefaults struct {
 	CalendarID int64  `json:"calendar_id"`
@@ -155,9 +170,12 @@ func (s *Store) exportWorkspace() (*WorkspaceExport, error) {
 	if err != nil {
 		return nil, err
 	}
-	if defaults, err := portableEventDefaults(tx); err != nil {
+	defaults, err := portableEventDefaults(tx)
+	if err != nil {
 		return nil, err
-	} else if defaults.CalendarID != 0 {
+	}
+	out.EventIdentity = defaults.Identity
+	if defaults.CalendarID != 0 {
 		var key calendarKeyExport
 		err := tx.QueryRow("SELECT kind,endpoint,collection,username FROM calendar_sources WHERE id=?", defaults.CalendarID).Scan(key.scanArgs()...)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -167,9 +185,9 @@ func (s *Store) exportWorkspace() (*WorkspaceExport, error) {
 			out.EventDefault = &key
 		}
 	}
-	out.Defaults, err = portableRows(tx, `SELECT s.kind,s.endpoint,s.collection,s.username,d.account
-		FROM calendar_defaults d JOIN calendar_sources s ON s.id=d.calendar_id
-		JOIN accounts a ON a.name=d.account ORDER BY d.account`,
+	out.Defaults, err = portableRows(tx, `SELECT s.kind,s.endpoint,s.collection,s.username,a.name
+		FROM accounts a LEFT JOIN calendar_defaults d ON d.account=a.name
+		JOIN calendar_sources s ON s.id=COALESCE(d.calendar_id,1) ORDER BY a.name`,
 		func(rows *sql.Rows, d *calendarDestExport) error {
 			return rows.Scan(append(d.Calendar.scanArgs(), &d.Account)...)
 		})
@@ -229,10 +247,8 @@ func (s *Store) exportWorkspace() (*WorkspaceExport, error) {
 	return &out, tx.Commit()
 }
 
-func (s *Store) importWorkspace(w *WorkspaceExport, sum *ImportSummary) error {
-	if w == nil {
-		return nil
-	}
+func (s *Store) importWorkspace(e ConfigExport, sum *ImportSummary) error {
+	w := e.Workspace
 	tx, err := s.DB.Begin()
 	if err != nil {
 		return err
@@ -284,25 +300,8 @@ func (s *Store) importWorkspace(w *WorkspaceExport, sum *ImportSummary) error {
 			sum.CalendarSources++
 		}
 	}
-	if key := w.EventDefault; key != nil {
-		defaults, err := portableEventDefaults(tx)
-		if err != nil {
-			return err
-		}
-		defaults.CalendarID = 0
-		err = tx.QueryRow("SELECT id FROM calendar_sources WHERE kind=? AND endpoint=? AND collection=? AND username=?",
-			key.Kind, key.Endpoint, key.Collection, key.Username).Scan(&defaults.CalendarID)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		value, err := json.Marshal(defaults)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(`INSERT INTO app_settings (key,value) VALUES(?,?)
-			ON CONFLICT(key) DO UPDATE SET value=excluded.value`, CalendarEventDefaultsSetting, string(value)); err != nil {
-			return err
-		}
+	if err := importWorkspacePreferences(tx, e, sum); err != nil {
+		return err
 	}
 	if _, err := tx.Exec(`UPDATE contact_books SET automation=? WHERE kind='local'`, w.ContactsAutomation); err != nil {
 		return err
@@ -338,6 +337,54 @@ func (s *Store) importWorkspace(w *WorkspaceExport, sum *ImportSummary) error {
 		sum.Contacts++
 	}
 	return tx.Commit()
+}
+
+func importWorkspacePreferences(tx *sql.Tx, e ConfigExport, sum *ImportSummary) error {
+	const save = `INSERT INTO app_settings (key,value) VALUES(?,?)
+		ON CONFLICT(key) DO UPDATE SET value=excluded.value`
+	w := e.Workspace
+	defaults := CalendarEventDefaults{Identity: w.EventIdentity}
+	if e.Version < 6 {
+		raw, ok := e.Settings[CalendarEventDefaultsSetting]
+		if !ok && w.EventDefault == nil {
+			return nil
+		}
+		// v5 included the sender in a raw settings row. Only its calendar key
+		// refers to the same calendar on a different server.
+		_ = json.Unmarshal([]byte(raw), &defaults)
+		defaults.CalendarID = 0
+	} else {
+		for _, key := range workspacePreferenceKeys {
+			if value, ok := e.Settings[key]; ok {
+				if _, err := tx.Exec(save, key, value); err != nil {
+					return err
+				}
+				sum.Settings++
+			} else if _, err := tx.Exec("DELETE FROM app_settings WHERE key=?", key); err != nil {
+				return err
+			}
+		}
+	}
+	if key := w.EventDefault; key != nil {
+		err := tx.QueryRow("SELECT id FROM calendar_sources WHERE kind=? AND endpoint=? AND collection=? AND username=?",
+			key.Kind, key.Endpoint, key.Collection, key.Username).Scan(&defaults.CalendarID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+	}
+	if defaults == (CalendarEventDefaults{}) {
+		_, err := tx.Exec("DELETE FROM app_settings WHERE key=?", CalendarEventDefaultsSetting)
+		return err
+	}
+	value, err := json.Marshal(defaults)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(save, CalendarEventDefaultsSetting, string(value)); err != nil {
+		return err
+	}
+	sum.Settings++
+	return nil
 }
 
 func portableEventDefaults(tx *sql.Tx) (CalendarEventDefaults, error) {
@@ -446,17 +493,20 @@ func importCardDAVLink(tx *sql.Tx, c cardDAVLinkExport) error {
 	if strings.TrimSpace(c.Name) == "" {
 		return errors.New("import: invalid CardDAV connection name")
 	}
+	// A changed login or read-only setting must be checked against the
+	// provider again before existing address books can be used for writes.
+	if _, err := tx.Exec(`UPDATE contact_books SET writable=0 WHERE connection_id IN (
+		SELECT id FROM contact_connections WHERE url=? AND username=?
+		AND (password<>? OR connection_account<>? OR read_only<>? OR read_only=1))`,
+		c.URL, c.Username, c.Password, c.ConnectionAccount, c.ReadOnly); err != nil {
+		return err
+	}
 	var id int64
 	if err := tx.QueryRow(`INSERT INTO contact_connections (url,username,password,name,read_only,connection_account)
 		VALUES(?,?,?,?,?,?) ON CONFLICT(url,username) DO UPDATE SET password=excluded.password,name=excluded.name,
 			read_only=excluded.read_only,connection_account=excluded.connection_account RETURNING id`,
 		c.URL, c.Username, c.Password, c.Name, c.ReadOnly, c.ConnectionAccount).Scan(&id); err != nil {
 		return err
-	}
-	if c.ReadOnly {
-		if _, err := tx.Exec(`UPDATE contact_books SET writable=0 WHERE connection_id=?`, id); err != nil {
-			return err
-		}
 	}
 	for _, b := range c.Books {
 		// A new placeholder book stays read-only until the provider confirms its

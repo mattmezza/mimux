@@ -22,7 +22,7 @@ import (
 )
 
 const contactsPageSize = 250
-const contactsNameFormatSetting = "contacts_name_format"
+const contactsNameFormatSetting = store.ContactsNameFormatSetting
 const peoplePath = "/people"
 const peopleSettingsPath = "/settings/people"
 const legacyContactsPath = "/contacts"
