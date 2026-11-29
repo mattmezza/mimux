@@ -34,8 +34,9 @@ func TestCalendarCollectionOperationsRespectDAVPermissions(t *testing.T) {
 			return
 		}
 		multi := func(props, code string) {
+			w.Header().Set("Content-Type", "application/xml")
 			w.WriteHeader(http.StatusMultiStatus)
-			_, _ = fmt.Fprintf(w, `<D:multistatus xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:response><D:href>%s</D:href><D:propstat><D:prop>%s</D:prop><D:status>HTTP/1.1 %s</D:status></D:propstat></D:response></D:multistatus>`, r.URL.EscapedPath(), props, code)
+			_, _ = fmt.Fprintf(w, `<D:multistatus xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:response><D:href>%s</D:href><D:propstat><D:prop>%s</D:prop><D:status>HTTP/1.1 %s</D:status></D:propstat></D:response></D:multistatus>`, xmlText(r.URL.EscapedPath()), props, code) // #nosec G705 -- fixture XML with escaped href and fixed property fragments
 		}
 		if r.Method == "PROPFIND" {
 			const calendarType = "<D:resourcetype><C:calendar/></D:resourcetype>"
