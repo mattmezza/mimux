@@ -636,9 +636,13 @@ func (s *Store) ConversationSizes() (map[int64]int, error) {
 		return nil, err
 	}
 	size, receivedSize := map[string]int{}, map[string]int{}
+	linked := map[string]bool{}
 	counted := map[string]bool{} // account\x00grouping-key: one message, however many copies
 	invitationCopies := map[string]bool{}
 	for _, r := range rows {
+		if r.Key != r.Conv {
+			linked[r.Conv] = true
+		}
 		if r.CalendarThread.UID != "" && !r.Sent {
 			invitationCopies[r.Key] = true
 		}
@@ -656,6 +660,13 @@ func (s *Store) ConversationSizes() (map[int64]int, error) {
 	}
 	out := make(map[int64]int, len(rows))
 	for _, r := range rows {
+		// A group consisting solely of copies of the same Message-ID has
+		// no conversation link. Its cross-account copies open separately in
+		// the reader, even though the paging scan puts them in the same band.
+		if !linked[r.Conv] {
+			out[r.ID] = 1
+			continue
+		}
 		out[r.ID] = size[r.Conv]
 		if !r.Sent && r.CalendarThread.UID != "" {
 			out[r.ID] = receivedSize[r.Conv]

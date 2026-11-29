@@ -11,6 +11,42 @@ import (
 	"github.com/mattmezza/mimux/internal/store"
 )
 
+func TestConversationSizeMatchesReaderForCrossAccountCopies(t *testing.T) {
+	st := testStore(t)
+	var inboxID int64
+	for i, folder := range []struct{ account, name, use string }{
+		{"guest", "Inbox", "inbox"},
+		{"host", "Archive", "archive"},
+		{"host", "Sent", "sent"},
+	} {
+		fid, err := st.UpsertFolder(folder.account, folder.name, folder.use, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			inboxID = fid
+		}
+		if err := st.UpsertMessage(&store.Message{
+			Account: folder.account, FolderID: fid, UID: 1, MessageID: "same@example.net",
+			Subject: "Test", Date: time.Now(), IsRead: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seed, err := st.MessageByFolderUID(inboxID, 1)
+	if err != nil || seed == nil {
+		t.Fatalf("lookup = %v, %v", seed, err)
+	}
+	sizes, err := st.ConversationSizes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := NewManager(&config.Config{}, st).Conversation(seed.ID)
+	if got == nil || got.Count != 1 || sizes[seed.ID] != got.Count {
+		t.Fatalf("badge = %d, reader = %+v", sizes[seed.ID], got)
+	}
+}
+
 func TestInvitationRevisionsShareListAndReadingThread(t *testing.T) {
 	st := testStore(t)
 	inbox, err := st.UpsertFolder("guest", "INBOX", "inbox", 0)
