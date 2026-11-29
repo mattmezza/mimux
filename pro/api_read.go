@@ -183,25 +183,23 @@ func (a *api) handleListMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Thread annotation, the same cheap way the HTML list does it: thread the
-	// page, stamp each member with its thread's key and whole-conversation size.
-	// thread_size stays whole-conversation because ConversationSizes is scored
-	// over the whole store, not over the page. thread_id is only page-local: a
-	// conversation straddling a page boundary can be rooted differently on each
-	// side, so group by it within a page, not across pages. Message paging makes
-	// that more likely than conversation paging did, not new — a conversation
-	// with an unread member already spanned pages before.
+	// thread_id is a page-local grouping key. thread_size comes from the
+	// conversation each message opens across folders, as in the HTML reader.
 	threadOf := map[int64]int64{}
-	threadSize := map[int64]int{}
-	sizes, _ := a.store.ConversationSizes()
+	ids := make([]int64, len(msgs))
+	for i, msg := range msgs {
+		ids[i] = msg.ID
+	}
+	threadSize, sizeErr := a.mail.ConversationSizes(ids)
+	if sizeErr != nil {
+		threadSize = make(map[int64]int)
+	}
 	for _, t := range mail.BuildThreads(msgs) {
-		size := t.Count
-		if s := sizes[t.RootID()]; s > size {
-			size = s
-		}
 		for _, m := range t.Messages {
 			threadOf[m.ID] = t.RootID()
-			threadSize[m.ID] = size
+			if threadSize[m.ID] == 0 {
+				threadSize[m.ID] = t.Count
+			}
 		}
 	}
 

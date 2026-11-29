@@ -33,11 +33,11 @@ func TestUpsertMessageRefreshesDate(t *testing.T) {
 	}
 }
 
-// TestThreadMessagesClosure: the reading pane's conversation must reach beyond
+// TestConversationCandidates: the reading pane's conversation must reach beyond
 // the inbox list window — the user's Sent reply and an older read member — and
 // must collapse Gmail's INBOX/All Mail/Important copies of one message into a
 // single row, preferring the inbox/sent copy.
-func TestThreadMessagesClosure(t *testing.T) {
+func TestConversationCandidates(t *testing.T) {
 	s := open(t)
 	inbox, _ := s.UpsertFolder("A", "INBOX", "inbox", 0)
 	sent, _ := s.UpsertFolder("A", "Sent", "sent", 1)
@@ -62,10 +62,11 @@ func TestThreadMessagesClosure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	msgs, err := s.ThreadMessages(seed)
-	if err != nil {
-		t.Fatal(err)
+	bands, err := s.ConversationCandidates([]int64{seed.ID})
+	if err != nil || len(bands) != 1 {
+		t.Fatalf("bands = %v, %v, want one band", bands, err)
 	}
+	msgs := bands[0].Messages
 	got := map[string]int64{}
 	for _, m := range msgs {
 		key := m.Account + "/" + m.MessageID
@@ -275,63 +276,6 @@ func TestMessagePage(t *testing.T) {
 	}
 	if len(uni) != 2 || uni[0].MessageID != mid(9) {
 		t.Fatalf("unified page = %+v, want 2 inbox rows newest first", uni)
-	}
-}
-
-// TestConversationSizes: a list row must show the WHOLE conversation's size the
-// way gmail.com does — the Sent reply counts, Gmail's All Mail/Important copies
-// of one message do not — even though the list itself only ever sees the inbox
-// members.
-func TestConversationSizes(t *testing.T) {
-	s := open(t)
-	inbox, _ := s.UpsertFolder("A", "INBOX", "inbox", 0)
-	sent, _ := s.UpsertFolder("A", "Sent", "sent", 1)
-	all, _ := s.UpsertFolder("A", "All Mail", "archive", 2)
-	other, _ := s.UpsertFolder("B", "INBOX", "inbox", 0)
-
-	day := func(d int) time.Time { return time.Date(2026, 7, d, 0, 0, 0, 0, time.UTC) }
-	put := func(acct string, folder int64, uid uint32, msgID, inReplyTo, refs string, d int) {
-		if err := s.UpsertMessage(&Message{Account: acct, FolderID: folder, UID: uid, MessageID: msgID,
-			InReplyTo: inReplyTo, Refs: refs, Subject: "Switching your API", Date: day(d)}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	put("A", inbox, 1, "root@x", "", "", 15)
-	put("A", all, 2, "root@x", "", "", 15) // Gmail duplicate: same message
-	put("A", sent, 3, "reply@x", "root@x", "root@x", 16)
-	put("A", inbox, 4, "last@x", "reply@x", "root@x reply@x", 17)
-	put("A", inbox, 5, "alone@x", "", "", 18) // unrelated single message
-	put("B", other, 6, "root@x", "", "", 15)  // other account: its own conversation
-
-	sizes, err := s.ConversationSizes()
-	if err != nil {
-		t.Fatal(err)
-	}
-	id := func(folder int64, uid uint32) int64 {
-		m, err := s.MessageByFolderUID(folder, uid)
-		if err != nil || m == nil {
-			t.Fatalf("message %d/%d missing: %v", folder, uid, err)
-		}
-		return m.ID
-	}
-	// The list row is the conversation's latest inbox message ("last@x"): 4 —
-	// A's three distinct messages (the All Mail copy collapsed) plus B's row,
-	// exactly what ThreadMessages puts in the reading pane — not the 2 members
-	// the inbox-scoped list can see.
-	if got := sizes[id(inbox, 4)]; got != 4 {
-		t.Errorf("conversation size = %d, want 4", got)
-	}
-	if got := sizes[id(inbox, 1)]; got != 4 {
-		t.Errorf("size seen from the root message = %d, want 4", got)
-	}
-	if got := sizes[id(inbox, 5)]; got != 1 {
-		t.Errorf("standalone message size = %d, want 1", got)
-	}
-	if got := sizes[id(other, 6)]; got != 4 {
-		t.Errorf("other account's same-id message size = %d, want 4", got)
-	}
-	if got := sizes[id(all, 2)]; got != 4 {
-		t.Errorf("size seen from the All Mail copy = %d, want 4", got)
 	}
 }
 

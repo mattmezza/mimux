@@ -437,16 +437,15 @@ func (s *Server) aiThreadContext(orig *store.Message, text string) string {
 	if strings.TrimSpace(text) == "" {
 		text = orig.Snippet
 	}
-	msgs, err := s.store.ThreadMessages(orig)
-	if err != nil {
-		slog.Warn("compose: thread for the assistant's context", "message", orig.ID, "err", err)
-	}
 	var thread []ai.Msg
-	for i := range msgs {
-		if msgs[i].ID == orig.ID {
-			continue
+	if conversation := s.mail.Conversation(orig.ID); conversation != nil {
+		for i := range conversation.Messages {
+			msg := &conversation.Messages[i]
+			if msg.ID == orig.ID || orig.MessageID != "" && msg.MessageID == orig.MessageID {
+				continue
+			}
+			thread = append(thread, aiMsg(msg, msg.Snippet))
 		}
-		thread = append(thread, aiMsg(&msgs[i], msgs[i].Snippet))
 	}
 	return ai.BuildContext(aiMsg(orig, text), thread)
 }

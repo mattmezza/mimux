@@ -286,10 +286,12 @@ func (s *Server) fillList(data map[string]any, folder *store.Folder, unified boo
 	data["Folder"] = folder
 	data["Unified"] = unified
 	threads := mail.BuildThreads(msgs)
-	// The list query is inbox-scoped and windowed, so a thread's own Count misses
-	// the Sent replies gmail.com counts: stamp each row with the whole
-	// conversation's size (one store-wide pass, not one query per row).
-	if sizes, err := s.store.ConversationSizes(); err == nil {
+	ids := make([]int64, len(threads))
+	for i := range threads {
+		ids[i] = threads[i].RootID()
+	}
+	// Use the reader's count, including members outside the list window.
+	if sizes, err := s.mail.ConversationSizes(ids); err == nil {
 		for i := range threads {
 			threads[i].Total = sizes[threads[i].RootID()]
 		}

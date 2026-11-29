@@ -799,11 +799,18 @@ document.addEventListener("htmx:afterSettle", (e) => {
 // state its container actually has.
 document.addEventListener("htmx:afterSettle", (e) => {
   if (!e.target || e.target.id !== "message-list") return;
-  e.target.querySelectorAll("li[id^='sub-']:not(.hidden)").forEach((box) => {
+  e.target.querySelectorAll("li[id^='sub-']").forEach((box) => {
     const btn = box.previousElementSibling?.querySelector(".thread-toggle");
     if (!btn) return;
+    const rows = box.firstElementChild;
+    const stale = rows && rows.childElementCount !== Number(btn.dataset.threadSize);
+    if (box.classList.contains("hidden")) {
+      if (stale) box.replaceChildren();
+      return;
+    }
     btn.setAttribute("aria-expanded", "true");
     btn.firstElementChild.classList.add("rotate-90");
+    if (stale) htmx.trigger(btn, "mimux:thread-refresh");
   });
 });
 // A page appended by the #list-more sentinel can, in one race, repeat a row the

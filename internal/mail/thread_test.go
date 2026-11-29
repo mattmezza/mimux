@@ -37,11 +37,12 @@ func TestConversationSizeMatchesReaderForCrossAccountCopies(t *testing.T) {
 	if err != nil || seed == nil {
 		t.Fatalf("lookup = %v, %v", seed, err)
 	}
-	sizes, err := st.ConversationSizes()
+	mgr := NewManager(&config.Config{}, st)
+	sizes, err := mgr.ConversationSizes([]int64{seed.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := NewManager(&config.Config{}, st).Conversation(seed.ID)
+	got := mgr.Conversation(seed.ID)
 	if got == nil || got.Count != 1 || sizes[seed.ID] != got.Count {
 		t.Fatalf("badge = %d, reader = %+v", sizes[seed.ID], got)
 	}
@@ -82,7 +83,7 @@ func TestInvitationRevisionsShareListAndReadingThread(t *testing.T) {
 	other := put("guest", inbox, 1, "separate@example.net", otherKey)
 	first := put("guest", inbox, 2, "original@example.net", key)
 	last := put("guest", inbox, 3, "update@example.net", key)
-	put("host", sent, 2, first.MessageID, store.CalendarThreadKey{})
+	originalSent := put("host", sent, 2, first.MessageID, store.CalendarThreadKey{})
 	put("host", sent, 3, last.MessageID, store.CalendarThreadKey{})
 
 	msgs, next, err := st.ListUnifiedInboxPage("", 1)
@@ -94,13 +95,51 @@ func TestInvitationRevisionsShareListAndReadingThread(t *testing.T) {
 	if err != nil || next != "" || len(msgs) != 1 || msgs[0].ID != other.ID {
 		t.Fatalf("next page = %v, %q, %v", msgs, next, err)
 	}
-	sizes, err := st.ConversationSizes()
+	mgr := NewManager(&config.Config{}, st)
+	sizes, err := mgr.ConversationSizes([]int64{last.ID})
 	if err != nil || sizes[last.ID] != 2 {
 		t.Fatalf("got inbox thread count %d, %v", sizes[last.ID], err)
 	}
-	got := NewManager(&config.Config{}, st).Conversation(last.ID)
+	got := mgr.Conversation(last.ID)
 	if got == nil || got.Count != 2 || got.Messages[0].ID != first.ID || got.Messages[1].ID != last.ID {
 		t.Fatalf("opened thread = %+v", got)
+	}
+
+	// The organizer's reply joins the received revisions through References,
+	// while the organizer's separate Sent copies stay outside the reader.
+	hostInbox, err := st.UpsertFolder("host", "INBOX", "inbox", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replyMessage := store.Message{
+		Account: "host", FolderID: hostInbox, UID: 1, MessageID: "reply@example.net",
+		InReplyTo: last.MessageID, Refs: last.MessageID, Date: last.Date.Add(time.Minute),
+	}
+	if err := st.UpsertMessage(&replyMessage); err != nil {
+		t.Fatal(err)
+	}
+	reply, err := st.MessageByFolderUID(hostInbox, 1)
+	if err != nil || reply == nil {
+		t.Fatalf("lookup = %v, %v", reply, err)
+	}
+	guestSent, err := st.UpsertFolder("guest", "Sent", "sent", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replyMessage.Account = "guest"
+	replyMessage.FolderID = guestSent
+	if err := st.UpsertMessage(&replyMessage); err != nil {
+		t.Fatal(err)
+	}
+	sizes, err = mgr.ConversationSizes([]int64{reply.ID, last.ID, originalSent.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[int64]int{reply.ID: 3, last.ID: 3, originalSent.ID: 1} {
+		got := mgr.Conversation(id)
+		if got == nil || got.Count != want || sizes[id] != want {
+			t.Errorf("message %d: badge = %d, reader = %+v, want %d", id, sizes[id], got, want)
+		}
 	}
 }
 

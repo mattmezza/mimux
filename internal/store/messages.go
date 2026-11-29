@@ -92,20 +92,12 @@ func (s *Store) UpsertMessage(m *Message) error {
 }
 
 func scanMessage(sc interface{ Scan(...any) error }) (*Message, error) {
-	return scanConversationMessage(sc, false)
-}
-
-func scanConversationMessage(sc interface{ Scan(...any) error }, conversation bool) (*Message, error) {
 	m := &Message{}
 	var date string
 	var structureKnown bool
-	fields := []any{&m.ID, &m.Account, &m.FolderID, &m.UID, &m.MessageID, &m.InReplyTo, &m.Refs,
+	err := sc.Scan(&m.ID, &m.Account, &m.FolderID, &m.UID, &m.MessageID, &m.InReplyTo, &m.Refs,
 		&m.FromName, &m.FromAddress, &m.ToAddresses, &m.CcAddresses, &m.Subject, &date, &m.Size,
-		&m.IsRead, &m.IsStarred, &m.HasAttachment, &m.Snippet, &m.GmThrID, &m.Labels, &structureKnown}
-	if conversation {
-		fields = append(fields, &m.CalendarThread.Account, &m.CalendarThread.Organizer, &m.CalendarThread.UID, &m.CalendarThread.RecurrenceID)
-	}
-	err := sc.Scan(fields...)
+		&m.IsRead, &m.IsStarred, &m.HasAttachment, &m.Snippet, &m.GmThrID, &m.Labels, &structureKnown)
 	if err != nil {
 		return nil, err
 	}
@@ -310,7 +302,7 @@ func splitCursor(c string) (date string, id int64, ok bool) {
 // duplicates rows across exactly that churn.
 //
 // NOTE: one union-find pass over the scope's threading columns per page
-// fetch — the same scan ConversationSizes already runs per render. Persist a
+// fetch — the same scan ConversationCandidates runs across folders. Persist a
 // thread id column if the store ever outgrows that. A page is limit
 // CONVERSATIONS, so it is only as bounded as they are: one pathological
 // conversation (a mailing list where every message References the same root)
@@ -342,10 +334,10 @@ func (s *Store) listPage(where string, args []any, before string, limit int, end
 		if r.CalendarThread.UID != "" {
 			keys[r.ID] = r.CalendarThread
 		}
-		c.unread = c.unread || !r.Read
+		c.unread = c.unread || !r.IsRead
 		// cursorKey compares as a plain string, so the newest member is just the
 		// biggest one.
-		if k := cursorKey(r.Date, r.ID); k > c.key {
+		if k := cursorKey(r.sortDate, r.ID); k > c.key {
 			c.key = k
 		}
 	}
@@ -415,30 +407,29 @@ func (s *Store) listPage(where string, args []any, before string, limit int, end
 // convRow is one message row's threading facts — enough to group a scope into
 // conversations without loading whole messages.
 type convRow struct {
-	ID             int64
-	Account        string
-	Date           string // stored UTC RFC3339, so it sorts as a plain string
-	Read           bool
-	Key            string // this row's own grouping key: its Message-ID, or a row token
-	Conv           string // the conversation it landed in (its union-find root)
-	CalendarThread CalendarThreadKey
-	Sent           bool
+	ID, FolderID                        int64
+	Account, MessageID, Refs, InReplyTo string
+	sortDate                            string // stored UTC RFC3339, so it sorts as a plain string
+	GmThrID                             string
+	CalendarThread                      CalendarThreadKey
+	IsRead                              bool
+	priority                            int
+	Conv                                string // the conversation band's union-find root
 }
 
 // conversationRows groups the messages matching where (a fragment over
 // `messages m JOIN folders f`) into conversations with a union-find over
-// Message-ID/References: the same closure ThreadMessages walks, but once for
-// the whole scope instead of once per row. Coarser than BuildThreads' JWZ pass
-// and deliberately so — a page cut on these groups can never split a thread the
-// finer grouping would keep together.
+// Message-ID/References, invitation keys, and provider thread IDs. These bands
+// can include separate JWZ threads, but a page cut between bands preserves every
+// thread the finer grouping would keep together.
 //
 // The join is what drops rows orphaned by a deleted folder (e.g. an account
 // renamed in config.toml): they are invisible to the reading pane, so they must
 // stay invisible to the list and to the size count too.
 func (s *Store) conversationRows(where string, args ...any) ([]convRow, error) {
 	// #nosec G202 -- where is a fixed fragment from this package; every value is bound.
-	rows, err := s.DB.Query(`SELECT m.id, m.account, m.date, m.is_read, m.message_id, m.refs, m.in_reply_to,
-		f.special_use='sent', `+calendarThreadColumns+`
+	rows, err := s.DB.Query(`SELECT m.id, m.folder_id, m.account, m.date, m.is_read, m.message_id, m.refs, m.in_reply_to,
+		m.gm_thrid, CASE f.special_use WHEN 'inbox' THEN 0 WHEN 'sent' THEN 1 ELSE 2 END, `+calendarThreadColumns+`
 		FROM messages m JOIN folders f ON f.id = m.folder_id `+calendarThreadJoin+` WHERE `+where, args...)
 	if err != nil {
 		return nil, err
@@ -469,33 +460,41 @@ func (s *Store) conversationRows(where string, args ...any) ([]convRow, error) {
 
 	var out []convRow
 	calendarAnchor := map[CalendarThreadKey]string{}
+	providerAnchor := map[string]string{}
 	for rows.Next() {
 		var r convRow
-		var msgID, refs, inReplyTo string
 		ct := &r.CalendarThread
-		if err := rows.Scan(&r.ID, &r.Account, &r.Date, &r.Read, &msgID, &refs, &inReplyTo, &r.Sent,
+		if err := rows.Scan(&r.ID, &r.FolderID, &r.Account, &r.sortDate, &r.IsRead, &r.MessageID, &r.Refs, &r.InReplyTo, &r.GmThrID, &r.priority,
 			&ct.Account, &ct.Organizer, &ct.UID, &ct.RecurrenceID); err != nil {
 			return nil, err
 		}
-		// Grouping runs on the bare Message-ID (ThreadMessages' closure is
-		// deliberately not account-scoped); callers scope the members they count.
-		r.Key = msgID
-		if msgID == "" { // nothing to dedup or link on: stands alone, like BuildThreads
-			r.Key = "\x00row\x00" + strconv.FormatInt(r.ID, 10)
+		// Real references may span accounts. The JWZ pass handles separate
+		// copies across accounts and provider thread IDs stay account-scoped.
+		r.Conv = strings.Trim(strings.TrimSpace(r.MessageID), "<> ")
+		if r.Conv == "" {
+			r.Conv = "\x00row\x00" + strconv.FormatInt(r.ID, 10)
 		}
-		find(r.Key)
-		refIDs := splitIDs(refs)
+		find(r.Conv)
+		refIDs := splitIDs(r.Refs)
 		if len(refIDs) == 0 {
-			refIDs = splitIDs(inReplyTo)
+			refIDs = splitIDs(r.InReplyTo)
 		}
 		for _, rid := range refIDs {
-			union(r.Key, rid)
+			union(r.Conv, rid)
+		}
+		if r.GmThrID != "" {
+			key := r.Account + "\x00" + r.GmThrID
+			if first, ok := providerAnchor[key]; ok {
+				union(r.Conv, first)
+			} else {
+				providerAnchor[key] = r.Conv
+			}
 		}
 		if ct.UID != "" {
 			if first, ok := calendarAnchor[*ct]; ok {
-				union(r.Key, first)
+				union(r.Conv, first)
 			} else {
-				calendarAnchor[*ct] = r.Key
+				calendarAnchor[*ct] = r.Conv
 			}
 		}
 		out = append(out, r)
@@ -505,173 +504,118 @@ func (s *Store) conversationRows(where string, args ...any) ([]convRow, error) {
 	}
 	// Roots only settle once every union is in.
 	for i := range out {
-		out[i].Conv = find(out[i].Key)
+		out[i].Conv = find(out[i].Conv)
 	}
 	return out, nil
 }
 
-// ThreadMessages returns every message of seed's conversation, across ALL
-// folders, found by Message-ID/References closure rather than by scanning a
-// list window: the reading pane must show the Sent replies and the
-// read-and-old members that ListMessages/ListUnifiedInbox never return.
-//
-// Deliberately NOT account-scoped: a genuine reference chain may span accounts
-// in the unified view (mail.TestThreadingAccountScoping, and the /t render
-// test both assert it). BuildThreads applies the account policy for the weak
-// signals — the dedup key here is (account, message_id) so the same newsletter
-// delivered to two accounts stays two rows.
-//
-// Gmail's IMAP publishes one message as separate rows in INBOX, [Gmail]/All
-// Mail and [Gmail]/Important, so those copies are deduped, keeping the
-// inbox/sent one when there is one (that row's folder+UID is the sensible
-// target for replies and flag changes).
-func (s *Store) ThreadMessages(seed *Message) ([]Message, error) {
-	ids := map[string]bool{}
-	var pending []string
-	calendarSeen := map[CalendarThreadKey]bool{}
-	var pendingCalendar []CalendarThreadKey
-	add := func(raw string) {
-		for _, id := range splitIDs(raw) {
-			if !ids[id] {
-				ids[id] = true
-				pending = append(pending, id)
-			}
-		}
-	}
-	add(seed.MessageID)
-	add(seed.Refs)
-	add(seed.InReplyTo)
-
-	best := map[string]int{}
-	found := map[int64]bool{}
-	var out []Message
-	// NOTE: bounded at 5 rounds — converges in 1-2 for real mail; a
-	// pathological reference chain just renders a slightly short thread.
-	for round := 0; round < 5 && (round == 0 || len(pending) > 0 || len(pendingCalendar) > 0); round++ {
-		batch := pending
-		pending = nil
-		where := make([]string, 0, len(batch))
-		var args []any
-		if round == 0 {
-			where = append(where, "m.id = ?")
-			args = append(args, seed.ID)
-		}
-		for _, id := range batch {
-			// Token match on the space-joined refs/in-reply-to columns (no LIKE,
-			// so `_` and `%` inside a Message-ID can't wildcard).
-			where = append(where, `(m.message_id = ? OR instr(' '||m.refs||' ', ' '||?||' ') > 0
-				OR instr(' '||m.in_reply_to||' ', ' '||?||' ') > 0)`)
-			args = append(args, id, id, id)
-		}
-		for _, key := range pendingCalendar {
-			where = append(where, `(cm.account=? AND cm.organizer=? AND cm.uid=? AND cm.recurrence_id=?)`)
-			args = append(args, key.Account, key.Organizer, key.UID, key.RecurrenceID)
-		}
-		pendingCalendar = nil
-		// #nosec G202 -- the concatenated fragment is a fixed template repeated
-		// per id; every Message-ID travels as a bound arg, never as SQL text.
-		rows, err := s.DB.Query(`SELECT `+messageCols+`,cal_account,cal_organizer,cal_uid,cal_recurrence FROM (
-			SELECT m.*, CASE WHEN f.special_use IN ('inbox', 'sent') THEN 0 ELSE 1 END AS pri, `+calendarThreadColumns+`
-			FROM messages m JOIN folders f ON f.id = m.folder_id `+calendarThreadJoin+`
-			WHERE `+strings.Join(where, " OR ")+`
-		) ORDER BY CASE WHEN cal_uid='' THEN 1 ELSE 0 END, pri, id`, args...)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			m, err := scanConversationMessage(rows, true)
-			if err != nil {
-				_ = rows.Close()
-				return nil, err
-			}
-			if ct := m.CalendarThread; ct.UID != "" && !calendarSeen[ct] {
-				calendarSeen[ct] = true
-				pendingCalendar = append(pendingCalendar, ct)
-			}
-			if found[m.ID] {
-				continue
-			}
-			found[m.ID] = true
-			key := m.Account + "\x00" + m.MessageID
-			if i, duplicate := best[key]; m.MessageID != "" && duplicate {
-				// An indexed Inbox sibling may appear in a later round than
-				// its archived copy. Keep the indexed row so the next step can
-				// use the same grouping key as the inbox list.
-				if out[i].CalendarThread.UID == "" && m.CalendarThread.UID != "" {
-					out[i] = *m
-				}
-				continue
-			}
-			best[key] = len(out)
-			out = append(out, *m)
-			add(m.MessageID)
-			add(m.Refs)
-			add(m.InReplyTo)
-		}
-		if err := rows.Err(); err != nil {
-			_ = rows.Close()
-			return nil, err
-		}
-		_ = rows.Close()
-	}
-	return out, nil
+// ConversationBand holds the threading metadata for candidate messages, and
+// maps each requested ID to the copy kept for that account and Message-ID.
+// The mail layer applies the same final grouping for badges and the reader.
+type ConversationBand struct {
+	Messages []Message
+	Members  map[int64]int64
 }
 
-// ConversationSizes returns, for every stored message row, how many messages
-// its whole conversation holds across ALL folders — what gmail.com shows on a
-// list row. The list itself is inbox-scoped and windowed, so a Thread built
-// from it only counts its inbox members (a Sent reply is invisible to it).
-//
-// One conversationRows pass over the whole store — the same grouping the list's
-// paging runs, once for every row instead of once per visible row (~150 queries
-// a render). Sizes count distinct (account, message_id) pairs, so Gmail's
-// INBOX/All Mail/Important copies of one message collapse the way
-// ThreadMessages dedups them, while the same newsletter in two accounts stays
-// two messages.
-//
-// NOTE: full table scan per list render — trivial at a few thousand rows
-// (five small columns, one join). Cache it keyed on the sync generation, or
-// persist a thread id column, if the store ever grows past that.
-func (s *Store) ConversationSizes() (map[int64]int, error) {
-	rows, err := s.conversationRows(`1 = 1`)
+// ConversationCandidates finds the complete bands containing ids in one scan
+// across folders, including Sent and older messages outside the list window.
+func (s *Store) ConversationCandidates(ids []int64) ([]ConversationBand, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := s.conversationRows("1 = 1")
 	if err != nil {
 		return nil, err
 	}
-	size, receivedSize := map[string]int{}, map[string]int{}
-	linked := map[string]bool{}
-	counted := map[string]bool{} // account\x00grouping-key: one message, however many copies
-	invitationCopies := map[string]bool{}
+	requested := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		requested[id] = true
+	}
+	bands := make(map[string][]convRow)
 	for _, r := range rows {
-		if r.Key != r.Conv {
-			linked[r.Conv] = true
-		}
-		if r.CalendarThread.UID != "" && !r.Sent {
-			invitationCopies[r.Key] = true
+		if requested[r.ID] {
+			bands[r.Conv] = nil
 		}
 	}
 	for _, r := range rows {
-		mk := r.Account + "\x00" + r.Key
-		if counted[mk] {
-			continue
-		}
-		counted[mk] = true
-		size[r.Conv]++
-		if !r.Sent || !invitationCopies[r.Key] {
-			receivedSize[r.Conv]++
+		if _, ok := bands[r.Conv]; ok {
+			bands[r.Conv] = append(bands[r.Conv], r)
 		}
 	}
-	out := make(map[int64]int, len(rows))
-	for _, r := range rows {
-		// A group consisting solely of copies of the same Message-ID has
-		// no conversation link. Its cross-account copies open separately in
-		// the reader, even though the paging scan puts them in the same band.
-		if !linked[r.Conv] {
-			out[r.ID] = 1
-			continue
+
+	out := make([]ConversationBand, 0, len(bands))
+	for _, rows := range bands {
+		// Indexed copies take precedence, so a reply referencing an invitation
+		// joins the invitation thread even when a Sent copy shares its ID.
+		// Prefer Inbox, then Sent, as targets for message actions.
+		sort.Slice(rows, func(i, j int) bool {
+			a, b := rows[i], rows[j]
+			if (a.CalendarThread.UID != "") != (b.CalendarThread.UID != "") {
+				return a.CalendarThread.UID != ""
+			}
+			if a.priority != b.priority {
+				return a.priority < b.priority
+			}
+			return a.ID < b.ID
+		})
+		band := ConversationBand{Members: make(map[int64]int64)}
+		copies := make(map[string]int64, len(rows))
+		for _, r := range rows {
+			key := r.Account + "\x00" + r.MessageID
+			representative := copies[key]
+			if r.MessageID == "" || representative == 0 {
+				representative = r.ID
+				copies[key] = r.ID
+				date, _ := time.Parse(time.RFC3339, r.sortDate)
+				band.Messages = append(band.Messages, Message{
+					ID: r.ID, FolderID: r.FolderID, Account: r.Account, Date: date, IsRead: r.IsRead,
+					MessageID: r.MessageID, Refs: r.Refs, InReplyTo: r.InReplyTo, GmThrID: r.GmThrID,
+					CalendarThread: r.CalendarThread,
+				})
+			}
+			if requested[r.ID] {
+				band.Members[r.ID] = representative
+			}
 		}
-		out[r.ID] = size[r.Conv]
-		if !r.Sent && r.CalendarThread.UID != "" {
-			out[r.ID] = receivedSize[r.Conv]
+		out = append(out, band)
+	}
+	return out, nil
+}
+
+// LoadConversationMessages loads the full message rows after grouping the
+// candidates, preserving their calendar keys and order.
+func (s *Store) LoadConversationMessages(candidates []Message) ([]Message, error) {
+	if len(candidates) == 0 {
+		return nil, nil
+	}
+	ids := make([]string, len(candidates))
+	for i, m := range candidates {
+		ids[i] = strconv.FormatInt(m.ID, 10)
+	}
+
+	// #nosec G202 -- the ids are int64 primary keys read out of this table.
+	rows, err := s.DB.Query(`SELECT ` + messageCols + ` FROM messages
+		WHERE id IN (` + strings.Join(ids, ",") + ")")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	messages := make(map[int64]Message, len(candidates))
+	for rows.Next() {
+		m, err := scanMessage(rows)
+		if err != nil {
+			return nil, err
+		}
+		messages[m.ID] = *m
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]Message, 0, len(messages))
+	for _, candidate := range candidates {
+		if m, ok := messages[candidate.ID]; ok {
+			m.CalendarThread = candidate.CalendarThread
+			out = append(out, m)
 		}
 	}
 	return out, nil
