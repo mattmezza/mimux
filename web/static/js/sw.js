@@ -112,6 +112,7 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;
   if (url.pathname === "/events") return; // never intercept SSE
+  if (url.pathname === "/people" && e.request.headers.get("X-Mimux-Contacts-Chunk") === "true") return;
   // Network-first: try the network (fresh), cache a copy, and fall back to the
   // cache only when offline.
   e.respondWith(

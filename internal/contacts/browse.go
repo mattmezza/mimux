@@ -4,8 +4,11 @@ package contacts
 import (
 	"cmp"
 	"context"
+	"encoding/binary"
 	"encoding/json"
+	"hash/fnv"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -54,6 +57,7 @@ type DirectoryPage struct {
 	Entries       []DirectoryEntry
 	LetterOffsets map[string]int
 	HasNext       bool
+	Version       string // Lets clients join chunks only when the filtered directory is unchanged.
 }
 
 const DirectoryLetters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ#"
@@ -66,7 +70,7 @@ func (s *Service) Directory(ctx context.Context, bookIDs []int64, query string, 
 		return DirectoryPage{}, nil
 	}
 	search := newDirectorySearch(query)
-	statement := `SELECT id, book_id, uid, name,
+	statement := `SELECT id, book_id, uid, name, revision,
 		COALESCE(json_extract(fields, '$.given_name'), ''), COALESCE(json_extract(fields, '$.family_name'), ''),
 		COALESCE(json_extract(fields, '$.organization'), ''),
 		COALESCE(json_extract(fields, '$.emails[0]'), ''), COALESCE(json_extract(fields, '$.phones[0]'), ''),
@@ -88,7 +92,7 @@ func (s *Service) Directory(ctx context.Context, bookIDs []int64, query string, 
 	for rows.Next() {
 		var entry DirectoryEntry
 		var email, phone, key, phoneList string
-		if err := rows.Scan(&entry.ID, &entry.BookID, &entry.UID, &entry.Name, &entry.GivenName,
+		if err := rows.Scan(&entry.ID, &entry.BookID, &entry.UID, &entry.Name, &entry.Revision, &entry.GivenName,
 			&entry.FamilyName, &entry.Organization, &email, &phone, &key, &phoneList); err != nil {
 			return DirectoryPage{}, err
 		}
@@ -122,7 +126,13 @@ func (s *Service) Directory(ctx context.Context, bookIDs []int64, query string, 
 		return cmp.Compare(a.ID, b.ID)
 	})
 	result := DirectoryPage{LetterOffsets: make(map[string]int, 27)}
+	version := fnv.New64a()
+	_, _ = version.Write([]byte(format))
+	var identity [2 * binary.MaxVarintLen64]byte
 	for i, row := range matches {
+		encoded := binary.AppendVarint(identity[:0], row.ID)
+		encoded = binary.AppendVarint(encoded, row.Revision)
+		_, _ = version.Write(encoded)
 		if i == 0 || row.Letter != matches[i-1].Letter {
 			result.LetterOffsets[row.Letter] = i
 		}
@@ -131,6 +141,7 @@ func (s *Service) Directory(ctx context.Context, bookIDs []int64, query string, 
 	end := start + min(max(limit, 1), len(matches)-start)
 	result.Entries = matches[start:end]
 	result.HasNext = end < len(matches)
+	result.Version = strconv.FormatUint(version.Sum64(), 16)
 	return result, nil
 }
 

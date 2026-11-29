@@ -35,33 +35,10 @@
         </div>
       </form>
       <div class="contacts-directory">
-      <div id="contacts-results" data-jump-letter="{{.JumpLetter}}" class="relative flex min-h-0 min-w-0 flex-col overflow-y-auto overscroll-contain">
+      <div id="contacts-results" data-jump-letter="{{.JumpLetter}}" data-directory-version="{{.DirectoryVersion}}" class="relative flex min-h-0 min-w-0 flex-col overflow-y-auto overscroll-contain">
+        {{with .PrevURL}}{{template "contacts_list_edge" (dict "URL" . "Direction" "previous")}}{{end}}
         {{if .Sections}}
-        {{range .Sections}}
-        <section aria-labelledby="contact-letter-{{.Letter.ID}}" class="shrink-0">
-        <h2 id="contact-letter-{{.Letter.ID}}" data-contact-section="{{.Letter.ID}}" class="contacts-letter-heading" tabindex="-1">{{.Letter.Label}}</h2>
-        <ul>
-          {{range .Rows}}
-          <li>
-            <a id="contact-row-{{.ID}}" href="{{.URL}}" {{if eq .ID $.SelectedID}}aria-current="page"{{end}}
-              data-contacts-pending="Opening contact…" aria-keyshortcuts="Shift+F10 ContextMenu"
-              data-contacts-export-url="{{.ExportURL}}" {{if .EditURL}}data-contacts-edit-url="{{.EditURL}}" data-contacts-delete-url="{{.DeleteURL}}"{{end}}
-              class="contacts-row flex min-h-14 items-center gap-3 px-3 py-2.5 border-b border-zinc-800/60 hover:bg-zinc-800/60 focus:bg-zinc-800 transition-colors {{if eq .ID $.SelectedID}}bg-indigo-500/10 border-l-2 border-l-indigo-500 !pl-2.5{{end}}">
-              {{template "contacts_avatar" (dict "Contact" .Contact "URL" .AvatarURL "Size" "size-8 text-xs")}}
-              <span class="min-w-0 flex-1">
-                <span class="block truncate font-medium text-zinc-100" data-contacts-row-name>{{.DisplayName}}</span>
-                {{with .Emails}}<span class="block truncate text-xs text-zinc-500">{{index . 0}}</span>{{else}}{{with .Phones}}<span class="block truncate text-xs text-zinc-500">{{index . 0}}</span>{{else}}{{with .Organization}}<span class="block truncate text-xs text-zinc-500">{{.}}</span>{{end}}{{end}}{{end}}
-              </span>
-              {{if not $.BookID}}{{with index $.BookLabels .BookID}}
-                {{if .Origin.Account}}<span class="max-w-24 shrink-0 text-xs">{{template "workspace_origin_badge" .Origin}}</span>
-                {{else}}<span class="hidden sm:block max-w-24 truncate text-right text-xs text-zinc-500">{{.Name}}</span>{{end}}
-              {{end}}{{end}}
-            </a>
-          </li>
-          {{end}}
-        </ul>
-        </section>
-        {{end}}
+        {{template "contacts_list_sections" .}}
         {{else}}
         <div class="empty-state flex flex-1 flex-col items-center justify-center gap-2 p-7 text-center">
           {{template "contacts_book_icon" .}}
@@ -73,8 +50,8 @@
           <p class="text-sm text-zinc-400">Try a different name, email address, or phone number.</p>
           <a href="{{.ClearURL}}" class="inline-flex min-h-11 items-center rounded-md px-2 text-indigo-300 hover:text-indigo-200">Clear search</a>
           {{else if gt .Page 1}}
-          <p class="font-medium text-zinc-200">No contacts on this page</p>
-          <a href="{{.ClearURL}}" class="inline-flex min-h-11 items-center rounded-md px-2 text-indigo-300 hover:text-indigo-200">Go to the first page</a>
+          <p class="font-medium text-zinc-200">No contacts here</p>
+          <a href="{{.ClearURL}}" class="inline-flex min-h-11 items-center rounded-md px-2 text-indigo-300 hover:text-indigo-200">Back to the start</a>
           {{else}}
           <p class="font-medium text-zinc-200">No contacts yet</p>
           {{if .SelectedBook.SyncError}}
@@ -89,14 +66,9 @@
           {{end}}
         </div>
         {{end}}
-        {{if or .PrevURL .NextURL}}
-        <nav aria-label="Contact pages" class="contacts-pages flex shrink-0 items-center justify-between gap-3 px-3 py-1 text-sm">
-          {{with .PrevURL}}<a class="inline-flex min-h-11 items-center text-indigo-300" href="{{.}}">Previous</a>{{end}}
-          <span class="text-zinc-400">Page {{.Page}}</span>
-          {{with .NextURL}}<a class="inline-flex min-h-11 items-center text-indigo-300" href="{{.}}">Next</a>{{end}}
-        </nav>
-        {{end}}
+        {{with .NextURL}}{{template "contacts_list_edge" (dict "URL" . "Direction" "next")}}{{end}}
       </div>
+      <span class="sr-only" role="status" data-contacts-load-announcement></span>
       {{if .Sections}}
       <nav class="contacts-index" aria-label="Jump to contact letter" data-contacts-index>
         {{range .Letters}}
@@ -137,6 +109,49 @@
   {{end}}
   {{if .Sections}}{{template "contacts_row_menu" .}}{{end}}
 </div>
+{{end}}
+
+{{define "contacts_list_edge"}}
+<div class="contacts-list-edge" data-contacts-edge="{{.Direction}}">
+  <span data-contacts-load-message role="status"></span>
+  <a href="{{.URL}}" hx-boost="false" data-contacts-load>{{if eq .Direction "previous"}}Load earlier contacts{{else}}Load more contacts{{end}}</a>
+</div>
+{{end}}
+
+{{define "contacts_list_chunk"}}
+<div data-contacts-chunk="{{.Page}}" data-directory-version="{{.DirectoryVersion}}">
+  {{with .PrevURL}}{{template "contacts_list_edge" (dict "URL" . "Direction" "previous")}}{{end}}
+  {{template "contacts_list_sections" .}}
+  {{with .NextURL}}{{template "contacts_list_edge" (dict "URL" . "Direction" "next")}}{{end}}
+</div>
+{{end}}
+
+{{define "contacts_list_sections"}}
+{{range .Sections}}
+<section aria-labelledby="contact-letter-{{.Letter.ID}}" data-contacts-list-section="{{.Letter.ID}}" class="shrink-0">
+<h2 id="contact-letter-{{.Letter.ID}}" data-contact-section="{{.Letter.ID}}" {{if .Start}}data-contacts-letter-start{{end}} class="contacts-letter-heading" tabindex="-1">{{.Letter.Label}}</h2>
+<ul>
+  {{range .Rows}}
+  <li>
+    <a id="contact-row-{{.ID}}" href="{{.URL}}" {{if eq .ID $.SelectedID}}aria-current="page"{{end}}
+      data-contacts-pending="Opening contact…" aria-keyshortcuts="Shift+F10 ContextMenu"
+      data-contacts-export-url="{{.ExportURL}}" {{if .EditURL}}data-contacts-edit-url="{{.EditURL}}" data-contacts-delete-url="{{.DeleteURL}}"{{end}}
+      class="contacts-row flex min-h-14 items-center gap-3 px-3 py-2.5 border-b border-zinc-800/60 hover:bg-zinc-800/60 focus:bg-zinc-800 transition-colors {{if eq .ID $.SelectedID}}bg-indigo-500/10 border-l-2 border-l-indigo-500 !pl-2.5{{end}}">
+      {{template "contacts_avatar" (dict "Contact" .Contact "URL" .AvatarURL "Size" "size-8 text-xs")}}
+      <span class="min-w-0 flex-1">
+        <span class="block truncate font-medium text-zinc-100" data-contacts-row-name>{{.DisplayName}}</span>
+        {{with .Emails}}<span class="block truncate text-xs text-zinc-500">{{index . 0}}</span>{{else}}{{with .Phones}}<span class="block truncate text-xs text-zinc-500">{{index . 0}}</span>{{else}}{{with .Organization}}<span class="block truncate text-xs text-zinc-500">{{.}}</span>{{end}}{{end}}{{end}}
+      </span>
+      {{if not $.BookID}}{{with index $.BookLabels .BookID}}
+        {{if .Origin.Account}}<span class="max-w-24 shrink-0 text-xs">{{template "workspace_origin_badge" .Origin}}</span>
+        {{else}}<span class="hidden sm:block max-w-24 truncate text-right text-xs text-zinc-500">{{.Name}}</span>{{end}}
+      {{end}}{{end}}
+    </a>
+  </li>
+  {{end}}
+</ul>
+</section>
+{{end}}
 {{end}}
 
 {{define "contacts_row_menu"}}

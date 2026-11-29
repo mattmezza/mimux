@@ -16,6 +16,7 @@
   let indexPointer;
   let indexFrame;
   let rowMenu;
+  let directoryLoader;
   const root = () => document.getElementById("contacts-workspace");
 
   function inViewport(element) {
@@ -135,8 +136,9 @@
     markIndex(list, current?.dataset.contactSection);
   }
 
-  function jumpToLetter(list, letter, focus = false) {
-    const heading = list.querySelector(`[data-contact-section="${letter}"]`);
+  function jumpToLetter(list, letter, focus = false, requireStart = false) {
+    const start = requireStart ? "[data-contacts-letter-start]" : "";
+    const heading = list.querySelector(`[data-contact-section="${letter}"]${start}`);
     if (!heading) return false;
     list.scrollTop = heading.offsetTop;
     indexSelection.set(list, list.scrollTop);
@@ -149,7 +151,136 @@
     const list = workspace?.querySelector("#contacts-results");
     if (!list) return;
     if (!list.dataset.jumpLetter || !jumpToLetter(list, list.dataset.jumpLetter)) markVisibleSection(list);
+    startDirectoryLoader(list);
   }
+
+  function stopDirectoryLoader() {
+    directoryLoader?.observer?.disconnect();
+    directoryLoader?.request?.abort();
+    directoryLoader = undefined;
+  }
+
+  function observeDirectoryEdges(loader) {
+    const { list, observer } = loader;
+    observer?.disconnect();
+    for (const edge of list.querySelectorAll("[data-contacts-edge]:not([data-load-error])")) {
+      if (observer) {
+        edge.dataset.autoLoad = "";
+        observer.observe(edge);
+      }
+    }
+  }
+
+  function startDirectoryLoader(list) {
+    if (directoryLoader?.list === list) return;
+    stopDirectoryLoader();
+    if (!inViewport(list)) return;
+    const loader = directoryLoader = { list };
+    if (typeof IntersectionObserver === "function") {
+      loader.observer = new IntersectionObserver((entries) => {
+        const visible = entries.find((entry) => entry.isIntersecting);
+        if (directoryLoader === loader && visible) loadDirectoryEdge(visible.target);
+      }, { root: list, rootMargin: "360px 0px" });
+    }
+    observeDirectoryEdges(loader);
+  }
+
+  function insertDirectoryChunk(list, edge, chunk) {
+    const direction = edge.dataset.contactsEdge;
+    const earlier = direction === "previous";
+    const sections = [...chunk.querySelectorAll("[data-contacts-list-section]")];
+    const rows = [...chunk.querySelectorAll(".contacts-row")];
+    const anchor = earlier ? list.querySelector(".contacts-row") : null;
+    const anchorTop = anchor?.getBoundingClientRect().top;
+    const boundary = list.querySelector(earlier ? "section:first-of-type" : "section:last-of-type");
+    const adjacent = earlier ? sections.at(-1) : sections[0];
+    const focused = edge.contains(document.activeElement);
+    const pinnedLetter = !focused && indexSelection.get(list) === list.scrollTop;
+    if (adjacent && adjacent.dataset.contactsListSection === boundary?.dataset.contactsListSection) {
+      const items = [...adjacent.querySelector("ul").children];
+      const target = boundary.querySelector("ul");
+      if (earlier) {
+        target.prepend(...items);
+        if (adjacent.querySelector("[data-contacts-letter-start]")) {
+          boundary.querySelector("[data-contact-section]").dataset.contactsLetterStart = "";
+        }
+      } else target.append(...items);
+      for (const item of items) window.htmx?.process(item);
+      if (earlier) sections.pop();
+      else sections.shift();
+    }
+    if (earlier) edge.after(...sections);
+    else edge.before(...sections);
+    for (const section of sections) window.htmx?.process(section);
+    const nextEdge = chunk.querySelector(`[data-contacts-edge="${direction}"]`);
+    if (nextEdge) edge.replaceWith(nextEdge);
+    else edge.remove();
+    if (anchor) list.scrollTop += anchor.getBoundingClientRect().top - anchorTop;
+    if (focused) (earlier ? rows.at(-1) : rows[0])?.focus();
+    const status = list.parentElement.querySelector("[data-contacts-load-announcement]");
+    if (rows.length) status.textContent = `${rows.length} more contacts loaded.`;
+    if (pinnedLetter) indexSelection.set(list, list.scrollTop);
+    else {
+      indexSelection.delete(list);
+      markVisibleSection(list);
+    }
+  }
+
+  async function loadDirectoryEdge(edge) {
+    const loader = directoryLoader;
+    if (!loader || loader.request || pending || !edge.isConnected || !inViewport(loader.list)) return;
+    const { list } = loader;
+    const link = edge.querySelector("[data-contacts-load]");
+    const message = edge.querySelector("[data-contacts-load-message]");
+    const request = loader.request = new AbortController();
+    const url = new URL(link.href);
+    const show = setTimeout(() => { message.textContent = "Loading contacts…"; }, 160);
+    const timeout = setTimeout(() => request.abort(), 30000);
+    delete edge.dataset.loadError;
+    try {
+      const response = await fetch(url, {
+        headers: { "X-Mimux-Contacts-Chunk": "true" },
+        signal: request.signal,
+      });
+      if (!response.ok || response.headers.get("X-Mimux-Contacts-Chunk") !== "true") throw new Error("Chunk unavailable");
+      const template = document.createElement("template");
+      template.innerHTML = await response.text();
+      if (directoryLoader !== loader || !list.isConnected) return;
+      const chunk = template.content.firstElementChild;
+      if (chunk?.dataset.contactsChunk !== (url.searchParams.get("page") || "1")) throw new Error("Unexpected chunk");
+      if (chunk.dataset.directoryVersion !== list.dataset.directoryVersion) {
+        edge.dataset.loadError = "";
+        message.textContent = "Contacts changed while you were browsing.";
+        link.textContent = "Refresh contacts";
+        link.href = location.href;
+        link.dataset.contactsReload = "";
+        loader.observer?.disconnect();
+        return;
+      }
+      insertDirectoryChunk(list, edge, chunk);
+    } catch {
+      if (directoryLoader === loader && list.isConnected) {
+        edge.dataset.loadError = "";
+        message.textContent = "Couldn't load contacts.";
+        link.textContent = "Retry";
+      }
+    } finally {
+      clearTimeout(show);
+      clearTimeout(timeout);
+      if (!edge.hasAttribute("data-load-error")) message.textContent = "";
+      loader.request = undefined;
+      if (directoryLoader === loader && !link.hasAttribute("data-contacts-reload")) observeDirectoryEdges(loader);
+    }
+  }
+
+  document.addEventListener("click", (event) => {
+    const link = event.target.closest?.("[data-contacts-load]:not([data-contacts-reload])");
+    if (!link || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const list = link.closest("#contacts-results");
+    startDirectoryLoader(list);
+    event.preventDefault();
+    loadDirectoryEdge(link.parentElement);
+  });
 
   document.addEventListener("scroll", (event) => {
     const list = event.target;
@@ -163,11 +294,15 @@
   }, { capture: true, passive: true });
 
   document.addEventListener("click", (event) => {
-    const link = event.target.closest?.('[data-contacts-index-letter][hx-boost="false"]');
+    const link = event.target.closest?.("[data-contacts-index-letter]");
     if (!link || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (pending || editorIsDirty()) return;
     const list = link.closest(".contacts-directory").querySelector("#contacts-results");
-    if (jumpToLetter(list, link.dataset.contactsIndexLetter, event.detail === 0)) event.preventDefault();
-  });
+    if (jumpToLetter(list, link.dataset.contactsIndexLetter, event.detail === 0, true)) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, true);
 
   function trackIndexPointer(event) {
     const drag = indexPointer;
@@ -178,12 +313,12 @@
     drag.preview.hidden = false;
     drag.preview.textContent = slot.link.textContent;
     drag.preview.style.setProperty("--contacts-index-preview-top", `${slot.center}px`);
-    if (slot.link.getAttribute("hx-boost") === "false") jumpToLetter(drag.list, slot.link.dataset.contactsIndexLetter);
+    jumpToLetter(drag.list, slot.link.dataset.contactsIndexLetter, false, true);
   }
 
   document.addEventListener("pointerdown", (event) => {
     const rail = event.target.closest?.("[data-contacts-index]");
-    if (!rail || event.pointerType === "mouse" || indexPointer || !event.isPrimary) return;
+    if (!rail || event.pointerType === "mouse" || indexPointer || !event.isPrimary || pending || editorIsDirty()) return;
     event.preventDefault();
     const railTop = rail.getBoundingClientRect().top;
     indexPointer = {
@@ -205,7 +340,8 @@
     if (!drag || drag.id !== event.pointerId) return;
     indexPointer = null;
     drag.preview.hidden = true;
-    if (event.type === "pointerup" && drag.link && drag.link.getAttribute("hx-boost") !== "false") drag.link.click();
+    if (event.type === "pointerup" && drag.link &&
+        !jumpToLetter(drag.list, drag.link.dataset.contactsIndexLetter, false, true)) drag.link.click();
   }
   document.addEventListener("pointerup", finishIndexPointer);
   document.addEventListener("pointercancel", finishIndexPointer);
@@ -273,7 +409,11 @@
     initIndex(root());
     showNotice(root());
   }, { once: true });
-  desktop.addEventListener("change", () => showDialog(root(), false));
+  desktop.addEventListener("change", () => {
+    const workspace = root();
+    showDialog(workspace, false);
+    startDirectoryLoader(workspace?.querySelector("#contacts-results"));
+  });
   document.addEventListener("htmx:historyRestore", () => {
     closeRowMenu();
     markHistoryPosition();
@@ -407,6 +547,7 @@
       return;
     }
     clearTimeout(searchTimer);
+    stopDirectoryLoader();
     const inDialog = elt.closest("#contacts-dialog");
     const status = (inDialog || target)?.querySelector("[data-contacts-status]");
     const progress = status.querySelector("[data-contacts-progress]");
@@ -475,7 +616,9 @@
     delete state.progress.dataset.visible;
     state.progressText.textContent = "";
     state.elt.removeAttribute("aria-busy");
-    if (state.superseded || state.validFragment || !state.target.isConnected) return;
+    if (state.validFragment || !state.target.isConnected) return;
+    startDirectoryLoader(state.target.querySelector("#contacts-results"));
+    if (state.superseded) return;
     if (state.elt.id === "contacts-book-filter") {
       for (const input of state.elt.querySelectorAll('input[type="checkbox"]')) input.checked = input.defaultChecked;
     }
@@ -506,8 +649,10 @@
 
     const query = workspace.querySelector("#contacts-query");
     const list = workspace.querySelector("#contacts-results");
-    if (!list.dataset.jumpLetter && state.scroll != null && state.bookScope === workspace.dataset.bookScope && state.query === query?.value && state.page === workspace.dataset.page) {
-      list.scrollTop = state.scroll;
+    if (!list.dataset.jumpLetter && state.bookScope === workspace.dataset.bookScope && state.query === query?.value) {
+      if (state.scroll != null && state.page === workspace.dataset.page) list.scrollTop = state.scroll;
+      const row = list.querySelector(".contacts-row[aria-current]") || document.getElementById(state.selected);
+      if (inViewport(row)) row.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
     initIndex(workspace);
     if (list.dataset.jumpLetter) {

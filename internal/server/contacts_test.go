@@ -168,6 +168,72 @@ func TestPeopleRowMenuUsesScopedActionsAndBookPermissions(t *testing.T) {
 	}
 }
 
+func TestPeopleDirectoryChunksKeepFiltersAndLetterStarts(t *testing.T) {
+	s := serverWith(t, nil, func(st *store.Store) {
+		_, err := st.DB.Exec(`INSERT INTO contact_books (id,name,kind) VALUES (2,'Work','local'),(3,'Other','local');
+			WITH RECURSIVE fixture(n) AS (
+				SELECT 1 UNION ALL SELECT n+1 FROM fixture WHERE n < 501
+			)
+			INSERT INTO contacts (book_id,uid,name,search_key,fields)
+			SELECT 1+n%2, 'fixture-'||n,
+				CASE WHEN n <= 260 THEN printf('Alice %03d',n)
+					WHEN n < 501 THEN printf('Bob %03d',n)
+					ELSE 'Zebra' END,
+				'fixture','{}'
+			FROM fixture;
+			INSERT INTO contacts (book_id,uid,name,search_key,fields) VALUES
+				(3,'excluded-book','Aaron','fixture','{}'),(1,'excluded-search','Alfie','elsewhere','{}');`)
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+	request := func(path string, chunk bool) string {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		if chunk {
+			req.Header.Set("X-Mimux-Contacts-Chunk", "true")
+		}
+		rec := httptest.NewRecorder()
+		s.handleContactsPage(rec, req)
+		if rec.Code != http.StatusOK || (rec.Header().Get("X-Mimux-Contacts-Chunk") == "true") != chunk ||
+			!strings.Contains(rec.Header().Get("Vary"), "X-Mimux-Contacts-Chunk") || rec.Header().Get("Cache-Control") != "private, no-store" {
+			t.Fatalf("People %s returned status %d, headers %v", path, rec.Code, rec.Header())
+		}
+		return rec.Body.String()
+	}
+	const scope = "/people?book=1&book=2"
+	first := request(scope+"&q=fixture", false)
+	second := request(scope+"&page=2&q=fixture", true)
+	last := request(scope+"&letter=Z&page=3&q=fixture", false)
+	revision := regexp.MustCompile(`data-directory-version="[0-9a-f]+"`)
+	version := revision.FindString(first)
+	if version == "" || version != revision.FindString(second) || version != revision.FindString(last) {
+		t.Fatal("directory pages should share a snapshot identity")
+	}
+	if strings.Contains(first, "Contact pages") || !strings.Contains(first, `href="/people?book=1&amp;book=2&amp;page=2&amp;q=fixture" hx-boost="false" data-contacts-load>Load more contacts`) ||
+		!strings.Contains(first, `href="/people?book=1&amp;book=2&amp;letter=Z&amp;page=3&amp;q=fixture#contact-letter-Z"`) ||
+		strings.Contains(first, "Alice 251") || strings.Contains(first, "Aaron") || strings.Contains(first, "Alfie") {
+		t.Fatal("People should load the first matching chunk with a fallback link and a direct rail jump")
+	}
+	if !strings.Contains(second, `data-contacts-chunk="2"`) || strings.Contains(second, `id="contacts-workspace"`) ||
+		!strings.Contains(second, "Alice 251") || !strings.Contains(second, "Bob 500") ||
+		strings.Contains(second, `data-contact-section="A" data-contacts-letter-start`) ||
+		!strings.Contains(second, `data-contact-section="B" data-contacts-letter-start`) ||
+		!strings.Contains(second, `href="/people/251?book=1&amp;book=2&amp;page=2&amp;q=fixture"`) {
+		t.Fatal("People chunks should keep filtered row URLs and distinguish continued letters")
+	}
+	if !strings.Contains(last, `data-jump-letter="Z"`) || !strings.Contains(last, "Zebra") ||
+		!strings.Contains(last, "Load earlier contacts") || strings.Contains(last, "Load more contacts") {
+		t.Fatal("legacy People links should land directly at the requested letter")
+	}
+	if _, err := s.store.DB.Exec(`UPDATE contacts SET revision=revision+1 WHERE uid='fixture-251'`); err != nil {
+		t.Fatal(err)
+	}
+	if version == revision.FindString(request(scope+"&page=2&q=fixture", true)) {
+		t.Fatal("the snapshot identity should change after a contact update")
+	}
+}
+
 func TestLegacyContactRoutesRedirectToPeople(t *testing.T) {
 	s := serverWith(t, nil, nil)
 	if err := s.store.CreateUser("people", "unused"); err != nil {

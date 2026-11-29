@@ -15,11 +15,43 @@
 
 #contacts-results {
   scrollbar-width: thin;
+  overflow-anchor: none;
 }
 
 .contacts-row,
-.contacts-directory:has(> .contacts-index) .contacts-pages {
+.contacts-directory:has(> .contacts-index) .contacts-list-edge {
   padding-inline-end: calc(.75rem + var(--contacts-index-width) + var(--contacts-index-inset));
+}
+
+.contacts-list-edge {
+  position: relative;
+  flex: none;
+  min-height: 1px;
+  padding-inline-start: .75rem;
+  color: var(--color-zinc-400);
+  font-size: .875rem;
+}
+
+.contacts-list-edge > a {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  color: var(--color-indigo-300);
+}
+
+.contacts-list-edge > span:not(:empty) {
+  display: block;
+  padding-block: .5rem;
+}
+
+.contacts-list-edge[data-auto-load]:not([data-load-error]) > a:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .contacts-row-menu {

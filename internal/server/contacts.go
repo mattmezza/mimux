@@ -318,6 +318,7 @@ type contactsPageView struct {
 	Sections                          []contactSection
 	Letters                           []contactLetter
 	JumpLetter                        string
+	DirectoryVersion                  string
 	Backdrop                          *contactDetailsView
 	Page                              int
 }
@@ -407,6 +408,7 @@ type contactLetter struct {
 type contactSection struct {
 	Letter contactLetter
 	Rows   []contactRow
+	Start  bool
 }
 
 func contactLetterFor(letter string) contactLetter {
@@ -550,7 +552,8 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 		return
 	}
 	nameFormat := s.contactsNameFormat()
-	directory, err := s.contacts.Directory(ctx, loc.books, loc.query, nameFormat, (loc.page-1)*contactsPageSize, contactsPageSize)
+	offset := (loc.page - 1) * contactsPageSize
+	directory, err := s.contacts.Directory(ctx, loc.books, loc.query, nameFormat, offset, contactsPageSize)
 	if err != nil {
 		s.handleContactsError(w, r, err)
 		return
@@ -566,9 +569,10 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 		BookLabels: make(map[int64]contactBookLabel, len(books)), Page: loc.page,
 		contactDetailsView: contactDetailsView{ListURL: loc.link(peoplePath), AllowCompose: len(s.accounts()) > 0},
 		NewURL:             loc.link(peoplePath + "/new"), SaveURL: loc.link(peoplePath),
-		ImportURL:     loc.link(peoplePath + "/import"),
-		ClearURL:      bookScope.link(peoplePath),
-		WorkspaceSync: s.workspaceSyncStatus(ctx, "people"),
+		ImportURL:        loc.link(peoplePath + "/import"),
+		ClearURL:         bookScope.link(peoplePath),
+		WorkspaceSync:    s.workspaceSyncStatus(ctx, "people"),
+		DirectoryVersion: directory.Version,
 	}
 	v.BookGroups = contactBookGroups(books, v.WorkspaceSync.Accounts, s.accounts(), loc)
 	writable := make(map[int64]bool, len(books))
@@ -652,10 +656,10 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 		prev.page--
 		v.PrevURL = prev.link(peoplePath)
 	}
-	for _, c := range directory.Entries {
+	for i, c := range directory.Entries {
 		letter := contactLetterFor(c.Letter)
 		if len(v.Sections) == 0 || v.Sections[len(v.Sections)-1].Letter.ID != letter.ID {
-			v.Sections = append(v.Sections, contactSection{Letter: letter})
+			v.Sections = append(v.Sections, contactSection{Letter: letter, Start: directory.LetterOffsets[c.Letter] == offset+i})
 			if r.URL.Query().Get("letter") == letter.ID {
 				v.JumpLetter = letter.ID
 			}
@@ -667,6 +671,14 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 			row.EditURL, row.DeleteURL = loc.link(path+"/edit"), loc.link(path+"/delete")
 		}
 		section.Rows = append(section.Rows, row)
+	}
+	w.Header().Add("Vary", "HX-Request, HX-Target, HX-History-Restore-Request, X-Mimux-Contacts-Search, X-Mimux-Contacts-Chunk")
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if r.Method == http.MethodGet && r.URL.Path == peoplePath && r.Header.Get("X-Mimux-Contacts-Chunk") == "true" {
+		w.Header().Set("X-Mimux-Contacts-Chunk", "true")
+		s.renderPartial(w, "contacts_list_chunk", v)
+		return
 	}
 	for _, key := range contacts.DirectoryLetters {
 		letter := contactLetterFor(string(key))
@@ -681,9 +693,6 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 		}
 		v.Letters = append(v.Letters, letter)
 	}
-	w.Header().Add("Vary", "HX-Request, HX-Target, HX-History-Restore-Request, X-Mimux-Contacts-Search")
-	w.Header().Set("Cache-Control", "private, no-store")
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	fragment := isContactsFragment(r)
 	if fragment {
 		w.Header().Set("X-Mimux-Contacts-Fragment", "true")
