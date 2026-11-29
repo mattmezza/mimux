@@ -235,7 +235,7 @@ func (s *Service) refreshInvitation(ctx context.Context, r entry, inv invitation
 	links := make(map[entryKey]entryLink)
 	if inv.method == "REQUEST" {
 		if prior != nil && inv.key.recurrence == "" {
-			removeObsoleteInstances(cal, incoming, eventView(prior))
+			removeObsoleteInstances(cal, incoming, eventView(prior), recurrenceDatesChanged(prior, incoming))
 		}
 		mergeInvitationSeries(cal, inv, links, false)
 	}
@@ -542,12 +542,18 @@ func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry
 		cal = newCalendar()
 	}
 	native := component != nil && r.providerManaged(component, inv.attendee)
-	if component == nil && r.id != 0 && r.recurrence == "" && r.providerManaged(eventComponent(cal, r.uid, ""), inv.attendee) {
-		if !inv.generated {
-			return Event{}, fmt.Errorf("%w: refresh the provider calendar before replying to this update", ErrConflict)
+	if component == nil && r.id != 0 && r.recurrence == "" {
+		master := eventComponent(cal, r.uid, "")
+		if inv.generated && newerInvitation(master, inv.component) {
+			return Event{}, ErrConflict
 		}
-		component, native = inv.component, true
-		cal.Children = append(cal.Children, component)
+		if r.providerManaged(master, inv.attendee) {
+			if !inv.generated || newerInvitation(inv.component, master) {
+				return Event{}, fmt.Errorf("%w: refresh the provider calendar before replying to this update", ErrConflict)
+			}
+			component, native = inv.component, true
+			cal.Children = append(cal.Children, component)
+		}
 	}
 	sameSequence := component != nil && sequence(component) == sequence(inv.component) && !newerInvitation(inv.component, component)
 	var existingResponse string
@@ -584,7 +590,7 @@ func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry
 		replacement.Children = inv.component.Children
 		cal.Children = replaceComponent(cal.Children, component, replacement)
 		if component != nil && inv.key.recurrence == "" {
-			removeObsoleteInstances(cal, replacement, eventView(component))
+			removeObsoleteInstances(cal, replacement, eventView(component), recurrenceDatesChanged(component, replacement))
 		}
 		component = replacement
 		mergeTimezones(cal, inv.cal)

@@ -155,6 +155,77 @@ func TestWorkspacePendingInvitationsRequireMailAndCalendarAccess(t *testing.T) {
 	}
 }
 
+func TestWorkspaceAPIAddressesMovedOccurrencesByOriginalKey(t *testing.T) {
+	st := openStore(t)
+	cfg := &config.Config{}
+	manager := mail.NewManager(cfg, st)
+	cal := calendar.New(st, manager)
+	if err := cal.SetAutomation(t.Context(), calendar.LocalID, true); err != nil {
+		t.Fatal(err)
+	}
+	handler := routes(ext.Deps{Mail: manager, Store: st, Cfg: cfg, Calendar: cal}).Handler
+	scope := "calendar:read calendar:write"
+	client := &testAPI{h: handler, st: st, secret: mintToken(t, st, &store.APIToken{Label: scope, Scopes: scope})}
+	exchange := func(method, path string, in, out any, status int) {
+		t.Helper()
+		rec := client.req(t, method, path, in)
+		if rec.Code != status {
+			t.Fatalf("%s %s returned %d, want %d: %s", method, path, rec.Code, status, rec.Body.String())
+		}
+		decodeBody(t, rec, out)
+	}
+
+	start := time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC)
+	in := workspaceEventInput{Title: "Review", Start: start, End: start.Add(time.Hour), RecurrenceRule: "FREQ=DAILY;COUNT=3"}
+	const base = "/v1/calendar/events"
+	var series, single calendar.Event
+	exchange(http.MethodPost, base, in, &series, http.StatusCreated)
+	if series.SeriesID != series.ID || series.ID != 1 {
+		t.Fatalf("series = %+v", series)
+	}
+	const key = "20261128T090000Z"
+	const seriesEndpoint = base + "/1"
+	const occurrenceEndpoint = seriesEndpoint + "?occurrence=" + key
+	exchange(http.MethodGet, occurrenceEndpoint, nil, &single, http.StatusOK)
+	if single.Occurrence != key || !single.Start.Equal(start.AddDate(0, 0, 1)) {
+		t.Fatalf("single occurrence = %+v", single)
+	}
+	edit := workspaceEventInput{Title: "Later review", Start: single.Start.Add(3 * time.Hour), End: single.End.Add(3 * time.Hour),
+		Revision: single.Revision, Occurrence: key}
+	exchange(http.MethodPut, seriesEndpoint, edit, &single, http.StatusOK)
+	if single.ID == series.ID || single.SeriesID != series.ID || single.Occurrence != key || !single.Start.Equal(edit.Start) {
+		t.Fatalf("move changed the original occurrence key: %+v", single)
+	}
+	exchange(http.MethodGet, seriesEndpoint, nil, &series, http.StatusOK)
+	if series.Title != "Review" || !series.Start.Equal(start) {
+		t.Fatalf("occurrence edit unexpectedly changed the master: %+v", series)
+	}
+	exchange(http.MethodDelete, occurrenceEndpoint, nil, &workspaceDeleted{}, http.StatusOK)
+	var list workspaceList[calendar.Event]
+	exchange(http.MethodGet, base+"?from=2026-11-27T00:00:00Z&to=2026-11-30T00:00:00Z", nil, &list, http.StatusOK)
+	if len(list.Data) != 2 || list.Data[0].Occurrence != "20261127T090000Z" || list.Data[1].Occurrence != "20261129T090000Z" {
+		t.Fatalf("occurrence list after deletion = %+v", list)
+	}
+}
+
+func TestWorkspaceMCPRecurringOccurrence(t *testing.T) {
+	cs, api, _ := mcpSession(t, "calendar:read calendar:write")
+	if err := api.deps.Calendar.SetAutomation(t.Context(), calendar.LocalID, true); err != nil {
+		t.Fatal(err)
+	}
+	var series, occurrence calendar.Event
+	structuredOf(t, callTool(t, cs, "create_calendar_event", map[string]any{
+		"title": "Monthly review", "start": "2026-11-10T10:00:00Z", "end": "2026-11-10T11:00:00Z",
+		"recurrence_rule": "FREQ=MONTHLY;BYDAY=2TU;COUNT=3",
+	}), &series)
+	structuredOf(t, callTool(t, cs, "get_calendar_event", map[string]any{
+		"id": series.ID, "occurrence": "20261208T100000Z",
+	}), &occurrence)
+	if occurrence.SeriesID != series.ID || occurrence.Occurrence != "20261208T100000Z" {
+		t.Fatalf("MCP occurrence = %+v", occurrence)
+	}
+}
+
 func TestWorkspaceMCPToolScopes(t *testing.T) {
 	cs, a, _ := mcpSession(t, "calendar:write calendar:rsvp contacts:read")
 	names := toolNames(t, cs)

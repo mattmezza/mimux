@@ -157,7 +157,7 @@ func (s *Service) SaveEvent(ctx context.Context, event Event, notify bool) (Even
 	}
 	setSequence(component, nextMeetingSequence(cal, component))
 	if previous.Recurring && event.RecurrenceID == "" {
-		removeObsoleteInstances(cal, component, previous)
+		removeObsoleteInstances(cal, component, previous, false)
 		updateSeriesAttendees(cal, previous, event, component)
 	}
 	ensureRecurrenceTimezone(cal, component)

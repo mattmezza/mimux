@@ -4,6 +4,7 @@ package calendar
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -151,9 +152,18 @@ func clearRecurrence(c *ical.Component) {
 	}
 }
 
-func removeObsoleteInstances(cal *ical.Calendar, master *ical.Component, previous Event) {
+func recurrenceDatesChanged(previous, current *ical.Component) bool {
+	for _, name := range []string{ical.PropExceptionDates, ical.PropRecurrenceDates} {
+		if !reflect.DeepEqual(previous.Props.Values(name), current.Props.Values(name)) {
+			return true
+		}
+	}
+	return false
+}
+
+func removeObsoleteInstances(cal *ical.Calendar, master *ical.Component, previous Event, datesChanged bool) {
 	series := eventView(master)
-	if series.Recurring && series.AllDay == previous.AllDay && series.RecurrenceRule == previous.RecurrenceRule &&
+	if !datesChanged && series.Recurring && series.AllDay == previous.AllDay && series.RecurrenceRule == previous.RecurrenceRule &&
 		series.Start.Equal(previous.Start) && series.TimeZone == previous.TimeZone {
 		return
 	}
