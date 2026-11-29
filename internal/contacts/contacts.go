@@ -21,10 +21,11 @@ import (
 )
 
 var (
-	ErrNotFound = errors.New("contact or address book not found")
-	ErrReadOnly = errors.New("address book is read-only")
-	ErrInvalid  = errors.New("invalid contact or address book")
-	ErrConflict = errors.New("contact changed since it was opened")
+	ErrNotFound           = errors.New("contact or address book not found")
+	ErrReadOnly           = errors.New("address book is read-only")
+	ErrInvalid            = errors.New("invalid contact or address book")
+	ErrConflict           = errors.New("contact changed since it was opened")
+	ErrVersionUnavailable = errors.New("the CardDAV provider did not supply a usable contact version")
 )
 
 const LocalBookID int64 = 1

@@ -17,12 +17,27 @@ func vcardFixture(uid, name string) string {
 }
 
 func TestCardDAVMirrorsAndWritesWithRevision(t *testing.T) {
+	for _, tc := range []struct {
+		name                          string
+		first, second, changed, saved string
+	}{
+		{"quoted ETags", `"one"`, `"two"`, `"changed"`, `"saved"`},
+		{"Zoho timestamp ETags", "2026-11-20T14:20:06Z", "2026-11-20T14:30:04Z", "2026-11-22T09:00:00Z", "2026-11-29T14:30:00Z"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testCardDAVMirrorsAndWritesWithRevision(t, tc.first, tc.second, tc.changed, tc.saved)
+		})
+	}
+}
+
+func testCardDAVMirrorsAndWritesWithRevision(t *testing.T, first, second, changed, saved string) {
+	t.Helper()
 	ctx := t.Context()
 	s := openTestService(t)
 	type resource struct{ raw, etag string }
 	resources := map[string]resource{
-		"/user/personal/one.vcf": {vcardFixture("one", "Ada"), `"one"`},
-		"/user/personal/two.vcf": {vcardFixture("two", "Berta"), `"two"`},
+		"/user/personal/one.vcf": {vcardFixture("one", "Ada"), first},
+		"/user/personal/two.vcf": {vcardFixture("two", "Berta"), second},
 	}
 	var mutex sync.Mutex
 	partial := false
@@ -76,8 +91,8 @@ func TestCardDAVMirrorsAndWritesWithRevision(t *testing.T) {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			resources[r.URL.Path] = resource{string(data), `"saved"`}
-			w.Header().Set("ETag", `"saved"`)
+			resources[r.URL.Path] = resource{string(data), saved}
+			w.Header().Set("ETag", saved)
 			w.WriteHeader(http.StatusCreated)
 		case http.MethodDelete:
 			old, exists := resources[r.URL.Path]
@@ -114,13 +129,22 @@ func TestCardDAVMirrorsAndWritesWithRevision(t *testing.T) {
 		t.Fatalf("contacts after initial sync = %+v, err = %v", got, err)
 	}
 	ada := got[0]
+	if err := s.Sync(ctx, link.ID); err != nil {
+		t.Fatal(err)
+	}
+	if refreshed, err := s.Get(ctx, ada.ID); err != nil || refreshed.Revision != ada.Revision {
+		t.Fatalf("an unchanged sync replaced the open revision: %+v, err = %v", refreshed, err)
+	}
 	mutex.Lock()
-	resources["/user/personal/one.vcf"] = resource{vcardFixture("one", "Ada revised"), `"provider"`}
+	resources["/user/personal/one.vcf"] = resource{vcardFixture("one", "Ada revised"), changed}
 	delete(resources, "/user/personal/two.vcf")
 	partial = true
 	mutex.Unlock()
 	if _, err := s.Save(ctx, ada); !errors.Is(err, ErrConflict) {
 		t.Fatalf("stale write = %v", err)
+	}
+	if err := s.DeleteRevision(ctx, ada.ID, ada.Revision); !errors.Is(err, ErrConflict) {
+		t.Fatalf("stale delete = %v", err)
 	}
 	if err := s.Sync(ctx, link.ID); err == nil {
 		t.Fatal("partial collection unexpectedly succeeded")
@@ -151,26 +175,48 @@ func TestCardDAVMirrorsAndWritesWithRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeleteRevision(ctx, created.ID, created.Revision); err != nil {
+	if err := s.DeleteRevision(ctx, ada.ID, ada.Revision); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE contacts SET etag=? WHERE id=?`, `W/"weak"`, created.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Save(ctx, created); !errors.Is(err, ErrVersionUnavailable) {
+		t.Fatalf("weak version edit = %v", err)
+	}
+	if err := s.DeleteRevision(ctx, created.ID, created.Revision); !errors.Is(err, ErrVersionUnavailable) {
+		t.Fatalf("weak version delete = %v", err)
 	}
 	cfg.ReadOnly = true
 	if _, err := s.Connect(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Delete(ctx, ada.ID); !errors.Is(err, ErrReadOnly) {
+	if err := s.Delete(ctx, created.ID); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("delete from read-only book = %v", err)
 	}
 	if err := s.Disconnect(ctx, link.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Get(ctx, ada.ID); !errors.Is(err, ErrNotFound) {
+	if _, err := s.Get(ctx, created.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("disconnected contact = %v", err)
 	}
 	mutex.Lock()
 	defer mutex.Unlock()
 	if len(resources) != 1 {
 		t.Fatalf("remote collection after disconnect = %+v", resources)
+	}
+}
+
+func TestCardDAVWriteETagRequiresOneUsableVersion(t *testing.T) {
+	for _, value := range []string{`"tag"`, `"opaque,tag"`, "2026-11-29T14:30:00Z", "2026-11-29T14:30:00.123456+01:00"} {
+		if !validWriteETag(value) {
+			t.Errorf("valid provider version %q rejected", value)
+		}
+	}
+	for _, value := range []string{"", "*", `W/"weak"`, `"first","second"`, "2026-11-29T14:30:00Z,*", "\"broken\r\n\""} {
+		if validWriteETag(value) {
+			t.Errorf("invalid provider version %q accepted", value)
+		}
 	}
 }
 

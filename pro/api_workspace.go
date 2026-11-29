@@ -50,6 +50,8 @@ func workspaceFailure(err error) (int, string, string) {
 		return http.StatusForbidden, "read_only", "This resource is read-only."
 	case errors.Is(err, calendar.ErrConflict), errors.Is(err, contacts.ErrConflict):
 		return http.StatusConflict, "conflict", "The resource changed. Read it again before retrying."
+	case errors.Is(err, contacts.ErrVersionUnavailable):
+		return http.StatusBadGateway, "provider_error", "The CardDAV provider did not supply a version for this contact. Sync the address book and try again."
 	case errors.Is(err, calendar.ErrInvalid), errors.Is(err, contacts.ErrInvalid):
 		if _, reason, ok := strings.Cut(err.Error(), ": "); ok {
 			return http.StatusBadRequest, "invalid_request", reason

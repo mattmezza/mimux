@@ -683,8 +683,8 @@ func (s *Service) saveRemote(ctx context.Context, b bookRecord, r contactRecord)
 	create := r.ID == 0
 	if create {
 		r.remotePath = strings.TrimRight(b.remotePath, "/") + "/" + r.UID + ".vcf"
-	} else if !strongETag(r.etag) {
-		return Contact{}, fmt.Errorf("%w: refresh this address book to get a version for editing", ErrConflict)
+	} else if !validWriteETag(r.etag) {
+		return Contact{}, ErrVersionUnavailable
 	}
 	res, err := remote.request(ctx, http.MethodPut, r.remotePath, r.raw, r.etag, create)
 	if err != nil {
@@ -692,7 +692,7 @@ func (s *Service) saveRemote(ctx context.Context, b bookRecord, r contactRecord)
 	}
 	r.etag = res.Header.Get("ETag")
 	_ = res.Body.Close()
-	if r.etag == "" {
+	if !validWriteETag(r.etag) {
 		if updated, err := remote.fetch(ctx, r.remotePath, r.BookID); err == nil && updated.UID == r.UID {
 			updated.ID, updated.Revision = r.ID, r.Revision
 			r = updated
@@ -702,8 +702,8 @@ func (s *Service) saveRemote(ctx context.Context, b bookRecord, r contactRecord)
 }
 
 func (s *Service) deleteRemote(ctx context.Context, b bookRecord, r contactRecord) error {
-	if !strongETag(r.etag) {
-		return fmt.Errorf("%w: refresh this address book to get a version for deletion", ErrConflict)
+	if !validWriteETag(r.etag) {
+		return ErrVersionUnavailable
 	}
 	connection, err := s.connection(ctx, b.connectionID)
 	if err != nil {
@@ -721,6 +721,18 @@ func (s *Service) deleteRemote(ctx context.Context, b bookRecord, r contactRecor
 	return nil
 }
 
-func strongETag(etag string) bool {
-	return len(etag) >= 2 && strings.HasPrefix(etag, `"`) && strings.HasSuffix(etag, `"`)
+func validWriteETag(etag string) bool {
+	if len(etag) >= 2 && etag[0] == '"' && etag[len(etag)-1] == '"' {
+		for i := 1; i < len(etag)-1; i++ {
+			if etag[i] == '"' || etag[i] < '!' || etag[i] == 0x7f {
+				return false
+			}
+		}
+		return true
+	}
+	// Zoho CardDAV also returns bare RFC3339 timestamps in DAV:getetag.
+	// Use the provider's exact value in If-Match, without admitting weak
+	// validators, wildcards or a list of alternatives.
+	_, err := time.Parse(time.RFC3339Nano, etag)
+	return err == nil
 }

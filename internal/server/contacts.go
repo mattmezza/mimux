@@ -828,6 +828,8 @@ func contactMutationError(err error) (string, int) {
 		return "This address book is read-only.", http.StatusForbidden
 	case errors.Is(err, contacts.ErrConflict):
 		return "This contact changed. Reopen it before trying again.", http.StatusConflict
+	case errors.Is(err, contacts.ErrVersionUnavailable):
+		return "The CardDAV provider didn’t supply a version for this contact. Sync the address book and try again.", http.StatusBadGateway
 	case errors.Is(err, contacts.ErrNotFound):
 		return "This contact or address book is no longer available.", http.StatusNotFound
 	case errors.Is(err, contacts.ErrMailCredentials):
