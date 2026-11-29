@@ -30,7 +30,6 @@ type invitationIdentity struct {
 
 type pendingCalendarInvitation struct {
 	request *calendar.Event
-	start   time.Time
 }
 
 func calendarInvitationIdentity(event calendar.Event) invitationIdentity {
@@ -50,7 +49,6 @@ func calendarWorkspaceInvitations(view *calendarPageView, schedule calendar.Sche
 		key := calendarInvitationIdentity(event)
 		if pending, ok := byIdentity[key]; ok && !event.Cancelled {
 			pending.request.CalendarID = event.CalendarID
-			pending.start = event.Start
 			byIdentity[key] = pending
 			continue
 		}
@@ -72,21 +70,52 @@ func calendarWorkspaceInvitations(view *calendarPageView, schedule calendar.Sche
 	if len(mail) == 0 {
 		return schedule.Events
 	}
+	loc := view.Query.displayLocation()
+	from, to := calendarDateBoundary(visible.Start, loc), calendarDateBoundary(visible.End, loc)
+	requests := make(map[invitationIdentity]calendar.Event)
+	specific := make(map[invitationIdentity]bool)
+	var order []invitationIdentity
+	for _, request := range mail {
+		for _, event := range request.Occurrences(from, to) {
+			key := calendarInvitationIdentity(event)
+			if event.Occurrence != "" {
+				key.occurrence = event.Occurrence
+			}
+			specific[key] = specific[key] || request.RecurrenceID != ""
+			if _, already := requests[key]; !already {
+				order = append(order, key)
+				requests[key] = event
+			} else if request.RecurrenceID != "" {
+				// A separately delivered instance update takes precedence
+				// over the same slot projected from a pending series.
+				requests[key] = event
+			}
+		}
+	}
 	events := schedule.Events[:0]
 	for _, event := range schedule.Events {
-		// Keep the remaining occurrences of a saved series. The new
-		// request replaces the first one at its updated time.
-		if pending, ok := byIdentity[calendarInvitationIdentity(event)]; ok &&
-			(!event.Recurring || event.Start.Equal(pending.start) || event.Start.Equal(pending.request.Start)) {
+		key := calendarInvitationIdentity(event)
+		if event.Occurrence != "" {
+			key.occurrence = event.Occurrence
+		}
+		request, pending := requests[key]
+		if pending && (event.RecurrenceID == "" || specific[key] && request.MessageID != event.MessageID || calendarStatusKey(event) == "needs-action") {
 			continue
+		}
+		if pending {
+			delete(requests, key)
+		}
+		if !pending && event.Recurring && event.RecurrenceID == "" {
+			key.occurrence = ""
+			if _, updatedSeries := byIdentity[key]; updatedSeries {
+				continue
+			}
 		}
 		events = append(events, event)
 	}
-	loc := view.Query.displayLocation()
-	for _, request := range mail {
-		start, end := eventDisplayTimes(request.Event, loc)
-		if calendarCivil(start).Before(visible.End) && !calendarCivil(end).Before(visible.Start) {
-			events = append(events, request.Event)
+	for _, key := range order {
+		if event, ok := requests[key]; ok {
+			events = append(events, event)
 		}
 	}
 	slices.SortStableFunc(events, func(a, b calendar.Event) int { return a.Start.Compare(b.Start) })

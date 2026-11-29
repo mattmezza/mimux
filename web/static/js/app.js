@@ -1034,8 +1034,9 @@ function closeReadingPane() {
   // Opening a thread pushes ?t=<id>&src=<src> (bookmarkable); drop it now so a
   // refresh on the list reloads the list, not the closed message.
   const p = new URLSearchParams(location.search);
-  if (p.has("t")) {
+  if (p.has("t") || (location.pathname === "/" && p.has("m"))) {
     p.delete("t");
+    p.delete("m");
     p.delete("src");
     const qs = p.toString();
     history.replaceState(history.state, "", location.pathname + (qs ? "?" + qs : ""));
@@ -3034,17 +3035,18 @@ document.addEventListener("scroll", (e) => {
   if (d && Date.now() - d.dataset.at > 250 && !e.target.closest?.("#row-ctx-menu")) closeRowMenu();
 }, true);
 
-// Restore a bookmarked open thread (?t=<id>&src=<src>) into the reading pane on
-// full page load. The list itself is rendered server-side (handleInbox reads
-// src); here we just open the thread and highlight its row.
+// Open a bookmarked thread or a specific email in the Mail reading pane.
 document.addEventListener("DOMContentLoaded", () => {
+  if (location.pathname !== "/" || !window.htmx) return;
   const p = new URLSearchParams(location.search);
-  const t = p.get("t");
-  if (!t || !window.htmx) return;
+  const message = p.get("m");
+  const id = message || p.get("t");
+  if (!/^\d+$/.test(id || "")) return;
   const src = p.get("src") || "u";
+  const path = message ? `/messages/${id}` : `/t/${id}?src=${encodeURIComponent(src)}`;
   // source, not just target — see openCompose above for why.
-  htmx.ajax("GET", `/t/${t}?src=${encodeURIComponent(src)}`, { source: "#reading-pane", target: "#reading-pane", swap: "innerHTML" });
-  document.getElementById(`msg-${t}`)?.classList.add("bg-zinc-800");
+  htmx.ajax("GET", path, { source: "#reading-pane", target: "#reading-pane", swap: "innerHTML" });
+  document.getElementById(`msg-${id}`)?.classList.add("bg-zinc-800");
 });
 
 // Mark-as-read-after-N-seconds: when the server defers read-marking (a delay is

@@ -4,6 +4,7 @@ package server
 import (
 	"bytes"
 	"encoding/gob"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -86,6 +87,7 @@ func TestMailInvitationPreviewAndActivity(t *testing.T) {
 		"Forward invite", "Show 1 more", `id="invite-guests-more-1" class="mail-invite-guests-list" hidden`,
 		`data-mail-invite-sheet="forward"`, `name="recipients" type="email" multiple required`, "Queueing forward",
 		`href="https://meet.example.com/planning" target="_blank" rel="noopener noreferrer"`,
+		"View invitation email", fmt.Sprintf(`href="/?m=%d&amp;src=%d"`, msg.ID, msg.FolderID),
 	} {
 		if !strings.Contains(modal, expected) {
 			t.Errorf("activity dialog missing %q: %s", expected, modal)

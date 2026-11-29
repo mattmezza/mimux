@@ -81,6 +81,9 @@ func (s *Server) queueInviteForward(r *http.Request, msg *store.Message, view in
 		return "Keep your message to 2,000 characters."
 	}
 	data, err := s.mail.CalendarData(r.Context(), msg)
+	if view.Occurrence != "" {
+		data, err = s.calendar.InvitationOccurrenceData(r.Context(), msg, view.Occurrence)
+	}
 	if err != nil || len(data) == 0 || len(data) > mail.MaxAttachTotal {
 		return "Couldn’t attach the calendar event."
 	}

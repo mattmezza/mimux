@@ -71,6 +71,7 @@
         {{else}}<p class="mail-invite-time">{{.When}}</p>{{end}}
         {{if .OrigTZ}}<p class="mail-invite-meta">Event time zone {{.OrigTZ}}</p>{{end}}
         {{end}}
+        {{if and .Recurrence (ne .Scope "This occurrence")}}<p class="mail-invite-meta">{{.Recurrence}}</p>{{end}}
         {{if .Conflicts}}
         <button type="button" class="mail-invite-conflict-button" data-mail-invite-sheet-open="overlaps" aria-haspopup="dialog">
           {{template "ui_icon" (dict "Name" "exclamation-circle" "Class" "size-4 shrink-0")}}
@@ -78,7 +79,7 @@
         </button>
         {{end}}
       </div>
-      {{if or .ForwardFrom .Copies .EmailOrganizerURL .OpenURL .CopyURL}}{{template "calendar_invite_other_actions" .}}{{end}}
+      {{if or .MailURL .ForwardFrom .Copies .EmailOrganizerURL .OpenURL .CopyURL}}{{template "calendar_invite_other_actions" .}}{{end}}
     </div>
   </section>
 
@@ -89,6 +90,12 @@
       {{if .ShowButtons}}
       <section class="mail-invite-action-group" aria-labelledby="mail-invite-respond-title">
         <h3 id="mail-invite-respond-title">Your response</h3>
+        {{if .Scope}}
+          <p class="mail-invite-meta">{{.Scope}}
+            {{if and .SeriesURL (eq .Scope "This occurrence")}} · <a class="mail-invite-link" href="{{.SeriesURL}}" hx-boost="false" data-mail-invite-latest>Respond to the entire series</a>{{end}}
+            {{if and .OccurrenceURL (eq .Scope "Entire series")}} · <a class="mail-invite-link" href="{{.OccurrenceURL}}" hx-boost="false" data-mail-invite-latest>Respond to the first occurrence</a>{{end}}
+          </p>
+        {{end}}
         <p class="mail-invite-meta">Reply as {{.ReplyAs}}{{if .Calendar}} · <span class="inline-flex items-center gap-1"><span class="calendar-picker-dot" data-calendar-color="{{.CalendarColor}}" aria-hidden="true"></span>{{.Calendar}}</span>{{end}}</p>
         <form method="post" action="{{.RSVPAction}}" hx-post="{{.RSVPAction}}" data-mail-invite-rsvp
               hx-target="closest [data-mail-invite-content]" hx-swap="innerHTML show:none"
@@ -100,14 +107,12 @@
               <button type="submit" name="response" value="tentative" data-rsvp-response="tentative" aria-pressed="{{eq .MyStatus "tentative"}}" class="mail-invite-button workspace-field">{{template "ui_icon" (dict "Name" "question-mark-circle" "Class" "size-4 shrink-0")}} Maybe</button>
               <button type="submit" name="response" value="declined" data-rsvp-response="declined" aria-pressed="{{eq .MyStatus "declined"}}" class="mail-invite-button workspace-field">{{template "ui_icon" (dict "Name" "x-mark" "Class" "size-4 shrink-0")}} Decline</button>
             </div>
-            {{if not .ProviderSchedules}}
             <details {{if .ResponseNote}}open{{end}}>
               <summary class="mail-invite-disclosure">Add a message</summary>
               <label class="sr-only" for="invite-note-{{.MsgID}}">Message to the organizer</label>
               <textarea id="invite-note-{{.MsgID}}" name="note" rows="2" maxlength="2000" data-autogrow class="workspace-field w-full"
                         placeholder="Message to the organizer (optional)">{{.ResponseNote}}</textarea>
             </details>
-            {{end}}
           </fieldset>
           <div role="status" class="mail-invite-reply-live">
             <p class="mail-invite-reply-state" data-mail-invite-rsvp-progress><span class="mail-invite-spinner" aria-hidden="true"></span> {{if .ProviderSchedules}}Submitting response…{{else}}Sending response…{{end}}</p>
@@ -192,6 +197,7 @@
     {{template "ui_icon" (dict "Name" "ellipsis-horizontal" "Class" "size-5")}}
   </summary>
   <div class="msg-actions-more-menu">
+    {{if .MailURL}}<a href="{{.MailURL}}" hx-boost="false">{{template "ui_icon" (dict "Name" "envelope" "Class" "size-4 shrink-0")}} View invitation email</a>{{end}}
     {{if .OpenURL}}<a href="{{.OpenURL}}" hx-boost="false">{{template "ui_icon" (dict "Name" "calendar-days" "Class" "size-4 shrink-0")}} Open in Calendar</a>{{end}}
     {{if .CopyURL}}<a href="{{.CopyURL}}" hx-boost="false">{{template "ui_icon" (dict "Name" "calendar-days" "Class" "size-4 shrink-0")}} Open calendar copy</a>{{end}}
     {{if .ForwardFrom}}
