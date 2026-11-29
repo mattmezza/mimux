@@ -58,33 +58,43 @@
 {{end}}
 
 {{define "calendar_card"}}
-{{$c := .Card}}{{$kind := .Kind}}
-<a class="{{if eq $kind "time"}}calendar-time-event{{else if eq $kind "all-day"}}calendar-all-day-event{{else}}calendar-month-event{{end}}"
-  {{if eq $kind "time"}}style="{{$c.Style}}"{{end}} data-calendar-event data-calendar-color="{{$c.Color}}"
+{{$c := .Card}}{{$kind := .Kind}}{{$locationURL := calendarLocationURL $c.Location}}
+<div class="{{if eq $kind "time"}}calendar-time-event{{else if eq $kind "all-day"}}calendar-all-day-event{{else}}calendar-month-event{{end}}"
+  {{if eq $kind "time"}}style="{{$c.Style}}"{{end}} data-calendar-color="{{$c.Color}}"
   {{if $c.StatusKey}}data-calendar-rsvp="{{$c.StatusKey}}"{{end}}
   {{if $c.GridEditURL}}draggable="false" data-calendar-grid-edit="{{$c.GridEditURL}}" data-calendar-revision="{{$c.Revision}}"
     data-calendar-start="{{$c.GridStart}}" data-calendar-end="{{$c.GridEnd}}" {{if $c.AllDay}}data-calendar-all-day{{end}}
-    {{if and $c.ProviderSchedules $c.Attendees}}data-calendar-notifies-guests{{end}}{{end}}
-  href="{{$c.URL}}" {{if $c.MailActivity}}hx-boost="false"{{else}}hx-get="{{$c.URL}}" hx-target="#calendar-overlay" data-calendar-open{{end}}
-  {{if $c.Selected}}aria-current="true"{{end}}
-  aria-label="{{if $c.CanEdit}}Edit {{end}}{{$c.Title}}, {{$c.Time}}, {{$c.CalendarName}}{{if $c.Status}}, {{$c.Status}}{{end}}"
-  title="{{$c.Title}} · {{$c.Time}} · {{$c.CalendarName}}{{if $c.Status}} · {{$c.Status}}{{end}}">
-  <span class="calendar-card-heading">{{if $c.StatusKey}}{{template "calendar_status_icon" $c.StatusKey}}{{end}}<strong>{{$c.Title}}</strong></span>
+    {{if and $c.ProviderSchedules $c.Attendees}}data-calendar-notifies-guests{{end}}{{end}}>
+  <a class="calendar-card-open" data-calendar-event draggable="false" href="{{$c.URL}}"
+    {{if $c.MailActivity}}hx-boost="false" data-mail-invite-calendar-open{{else}}hx-get="{{$c.URL}}" hx-target="#calendar-overlay" data-calendar-open{{end}}
+    {{if $c.Selected}}aria-current="true"{{end}}
+    aria-label="{{if $c.CanEdit}}Edit {{end}}{{$c.Title}}, {{$c.Time}}, {{$c.CalendarName}}{{if $c.Status}}, {{$c.Status}}{{end}}"
+    title="{{$c.Title}} · {{$c.Time}} · {{$c.CalendarName}}{{if $c.Status}} · {{$c.Status}}{{end}}">
+    <span class="calendar-card-heading">{{if $c.StatusKey}}{{template "calendar_status_icon" $c.StatusKey}}{{end}}<strong>{{$c.Title}}</strong></span>
+  </a>
   {{if eq $kind "time"}}
   <span class="calendar-card-time">{{$c.Time}}</span>
   {{if $c.Status}}<span class="calendar-card-status">{{$c.Status}}</span>{{end}}
   {{if or $c.Location $c.Description}}
   <div class="calendar-card-extra">
-    {{if $c.Location}}<span class="calendar-card-location"><svg class="size-3 shrink-0" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 10c0 4.5-7 10-7 10s-7-5.5-7-10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2"/></svg>{{$c.Location}}</span>{{end}}
+    {{if $locationURL}}
+    <a class="calendar-card-location calendar-card-link" data-calendar-location-link href="{{$locationURL}}" target="_blank" rel="noopener noreferrer" hx-boost="false" title="{{$c.Location}}" aria-label="Open location for {{$c.Title}}">{{template "ui_icon" (dict "Name" "link" "Class" "size-3")}}{{$c.Location}}</a>
+    {{else if $c.Location}}<span class="calendar-card-location"><svg class="size-3 shrink-0" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 10c0 4.5-7 10-7 10s-7-5.5-7-10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2"/></svg>{{$c.Location}}</span>{{end}}
     {{if $c.Description}}<p class="calendar-card-description">{{$c.Description}}</p>{{end}}
   </div>
   {{end}}
+  {{else if $locationURL}}
+  <a class="calendar-card-compact-link calendar-card-link" data-calendar-location-link href="{{$locationURL}}" target="_blank" rel="noopener noreferrer" hx-boost="false" title="{{$c.Location}}" aria-label="Open location for {{$c.Title}}">{{template "ui_icon" (dict "Name" "link" "Class" "size-3")}}</a>
   {{end}}
   {{if and $c.GridEditURL (ne $kind "month")}}
     {{if $c.ResizeStart}}<span class="calendar-resize-grip" data-calendar-resize="start" aria-hidden="true"></span>{{end}}
     {{if $c.ResizeEnd}}<span class="calendar-resize-grip" data-calendar-resize="end" aria-hidden="true"></span>{{end}}
   {{end}}
-</a>
+</div>
+{{end}}
+
+{{define "calendar_location"}}
+{{if $url := calendarLocationURL .}}<a class="calendar-location-link" href="{{$url}}" target="_blank" rel="noopener noreferrer" hx-boost="false">{{.}} {{template "ui_icon" (dict "Name" "link" "Class" "inline size-3")}}</a>{{else}}{{.}}{{end}}
 {{end}}
 
 {{define "calendar_months"}}
@@ -156,14 +166,14 @@
               {{template "calendar_chevron_icon" .}}
             </summary>
             <div class="calendar-agenda-details">
-              {{if .Location}}<p class="text-xs text-zinc-400 [overflow-wrap:anywhere]">{{.Location}}</p>{{end}}
+              {{if .Location}}<p class="text-xs text-zinc-400 [overflow-wrap:anywhere]">{{template "calendar_location" .Location}}</p>{{end}}
               {{if .Description}}<p class="line-clamp-3 whitespace-pre-wrap [overflow-wrap:anywhere]">{{.Description}}</p>{{end}}
-              <a class="calendar-action-button workspace-field" href="{{.DetailURL}}" {{if .MailActivity}}hx-boost="false"{{else}}hx-get="{{.DetailURL}}" hx-target="#calendar-overlay" data-calendar-open{{end}}>{{if .MailActivity}}Review invitation{{else}}Event details{{end}}
+              <a class="calendar-action-button workspace-field" href="{{.DetailURL}}" {{if .MailActivity}}hx-boost="false" data-mail-invite-calendar-open{{else}}hx-get="{{.DetailURL}}" hx-target="#calendar-overlay" data-calendar-open{{end}}>{{if .MailActivity}}Review invitation{{else}}Event details{{end}}
                 <svg class="size-4 text-zinc-400" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m9 18 6-6-6-6"/></svg>
               </a>
             </div>
           </details>
-          <a class="calendar-agenda-edit" href="{{.URL}}" {{if .MailActivity}}hx-boost="false"{{else}}hx-get="{{.URL}}" hx-target="#calendar-overlay" data-calendar-open{{end}} data-calendar-event
+          <a class="calendar-agenda-edit" href="{{.URL}}" {{if .MailActivity}}hx-boost="false" data-mail-invite-calendar-open{{else}}hx-get="{{.URL}}" hx-target="#calendar-overlay" data-calendar-open{{end}} data-calendar-event
             aria-label="{{if .CanEdit}}Edit{{else}}Open{{end}} {{.Title}}" title="{{if .CanEdit}}Edit event{{else}}Open event{{end}}">
             {{if .CanEdit}}
             <svg class="size-4" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m15 5 4 4M5 19l4-.5L20 7a2.8 2.8 0 0 0-4-4L5 14z"/></svg>

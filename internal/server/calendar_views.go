@@ -18,6 +18,15 @@ const calendarDateLayout = time.DateOnly
 const calendarDefaultDensity = 30
 const calendarMaxSecondaryZones = 3
 
+func calendarLocationURL(location string) string {
+	location = strings.TrimSpace(location)
+	u, err := url.Parse(location)
+	if err != nil || u.Hostname() == "" || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") {
+		return ""
+	}
+	return u.String()
+}
+
 type calendarQuery struct {
 	Date                 time.Time // UTC midnight represents the selected civil date.
 	Layout               string

@@ -27,7 +27,7 @@
 
   {{if or $e.Location $e.Description}}
   <div class="calendar-detail-notes">
-    {{if $e.Location}}<p class="[overflow-wrap:anywhere]"><span class="text-xs text-zinc-400">Location</span><br>{{$e.Location}}</p>{{end}}
+    {{if $e.Location}}<p class="[overflow-wrap:anywhere]"><span class="text-xs text-zinc-400">Location</span><br>{{template "calendar_location" $e.Location}}</p>{{end}}
     {{if $e.Description}}<p class="whitespace-pre-wrap [overflow-wrap:anywhere]">{{$e.Description}}</p>{{end}}
   </div>
   {{end}}
