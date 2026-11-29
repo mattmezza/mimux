@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/emersion/go-ical"
@@ -18,6 +19,9 @@ type PendingInvitation struct {
 	Event
 	key               entryKey
 	account, attendee string
+	recurrenceData    string
+	legacyRecurrence  bool
+	cancelled         map[string]bool
 }
 
 func (s *Service) PendingInvitations(ctx context.Context) ([]PendingInvitation, error) {
@@ -70,11 +74,17 @@ func (s *Service) MailInvitations(ctx context.Context) ([]PendingInvitation, err
 
 func (s *Service) queryPendingInvitations(ctx context.Context, recentOnly bool, limit int) ([]PendingInvitation, error) {
 	rows, err := s.store.DB.QueryContext(ctx, `SELECT m.id,m.folder_id,i.title,i.organizer,i.starts,i.ends,i.all_day,
-		i.account,i.attendee,i.uid,i.recurrence_id,COALESCE(src.id,?)
+		i.account,i.attendee,i.uid,i.recurrence_id,COALESCE(src.id,?),COALESCE(i.recurrence_data,''),i.recurrence_data IS NULL,
+		COALESCE((SELECT group_concat(DISTINCT c.recurrence_id) FROM calendar_mail c WHERE c.account=i.account
+			AND c.uid=i.uid AND c.organizer=i.organizer AND c.method='CANCEL' AND c.recurrence_id<>''
+			AND (c.sequence,c.stamp)>=(i.sequence,i.stamp) AND NOT EXISTS
+			(SELECT 1 FROM calendar_mail u WHERE u.account=c.account AND u.uid=c.uid AND u.organizer=c.organizer
+			AND u.recurrence_id=c.recurrence_id AND u.method='REQUEST' AND u.attendee=i.attendee
+			AND (u.sequence,u.stamp)>(c.sequence,c.stamp))), '')
 		FROM calendar_mail i JOIN messages m ON m.id=i.message_id
 		LEFT JOIN calendar_defaults d ON d.account=i.account
 		LEFT JOIN calendar_sources src ON src.id=d.calendar_id AND src.writable=1
-		WHERE i.state='pending' AND (NOT ? OR i.ends >= unixepoch()-86400)
+		WHERE i.state='pending' AND (NOT ? OR i.ends >= unixepoch()-86400 OR i.recurrence_data<>'')
 		ORDER BY i.starts,i.message_id LIMIT ?`, LocalID, recentOnly, limit)
 	if err != nil {
 		return nil, err
@@ -84,16 +94,86 @@ func (s *Service) queryPendingInvitations(ctx context.Context, recentOnly bool, 
 	for rows.Next() {
 		var inv PendingInvitation
 		var start, end int64
+		var cancelled string
 		if err := rows.Scan(&inv.MessageID, &inv.FolderID, &inv.Title, &inv.Organizer, &start, &end, &inv.AllDay,
-			&inv.account, &inv.attendee, &inv.key.uid, &inv.key.recurrence, &inv.CalendarID); err != nil {
+			&inv.account, &inv.attendee, &inv.key.uid, &inv.key.recurrence, &inv.CalendarID, &inv.recurrenceData, &inv.legacyRecurrence, &cancelled); err != nil {
 			return nil, err
 		}
 		inv.Start, inv.End = time.Unix(start, 0).UTC(), time.Unix(end, 0).UTC()
 		inv.Event.MessageID, inv.MailAccount, inv.InvitationAttendee = inv.MessageID, inv.account, inv.attendee
 		inv.UID, inv.RecurrenceID, inv.Response = inv.key.uid, inv.key.recurrence, "needs-action"
+		inv.Occurrence = inv.RecurrenceID
+		if cancelled != "" && inv.key.recurrence == "" {
+			inv.cancelled = make(map[string]bool)
+			for key := range strings.SplitSeq(cancelled, ",") {
+				inv.cancelled[key] = true
+			}
+		}
 		invitations = append(invitations, inv)
 	}
-	return invitations, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	_ = rows.Close()
+	for i := range invitations {
+		item := &invitations[i]
+		if item.key.recurrence == "" && item.legacyRecurrence && s.mail != nil {
+			// Older pending rows predate the indexed series payload.
+			item.recurrenceData = string(s.mail.CachedCalendarData(item.MessageID))
+		}
+		if item.recurrenceData == "" {
+			continue
+		}
+		if cal, err := parseCalendar([]byte(item.recurrenceData)); err == nil {
+			if master := eventComponent(cal, item.UID, ""); master != nil {
+				series := eventView(master)
+				item.Recurring, item.RecurrenceRule, item.CustomRecurrence = series.Recurring, series.RecurrenceRule, series.CustomRecurrence
+			}
+		}
+	}
+	return invitations, nil
+}
+
+func (inv PendingInvitation) Occurrences(from, to time.Time) []Event {
+	if !inv.Recurring || inv.RecurrenceID != "" {
+		if overlaps(inv.Event, from, to) {
+			return []Event{inv.Event}
+		}
+		return nil
+	}
+	cal, err := parseCalendar([]byte(inv.recurrenceData))
+	if err != nil {
+		return nil
+	}
+	master := eventComponent(cal, inv.UID, "")
+	if master == nil {
+		return nil
+	}
+	exceptions := make(map[string]bool)
+	for key := range inv.cancelled {
+		exceptions[key] = true
+	}
+	var result []Event
+	decorate := func(event Event) Event {
+		event.MessageID, event.CalendarID, event.MailAccount = inv.MessageID, inv.CalendarID, inv.MailAccount
+		event.Response, event.InvitationAttendee = inv.Response, inv.InvitationAttendee
+		return event
+	}
+	for _, c := range cal.Children {
+		if c.Name != ical.CompEvent || field(c.Props, ical.PropUID) != inv.UID || inviter(c) != inv.Organizer {
+			continue
+		}
+		item := eventView(c)
+		if item.RecurrenceID == "" {
+			continue
+		}
+		if !item.Cancelled && !exceptions[item.RecurrenceID] && attendeeProp(c, inv.attendee) != nil && overlaps(item, from, to) {
+			item.Occurrence, item.Recurring = item.RecurrenceID, true
+			result = append(result, decorate(item))
+		}
+		exceptions[item.RecurrenceID] = true
+	}
+	return append(result, occurrences(master, decorate(eventView(master)), from, to, exceptions)...)
 }
 
 func (s *Service) startCalendarMail(ctx context.Context) {
@@ -330,21 +410,25 @@ type calendarMailUpdater interface {
 
 func writeCalendarMail(ctx context.Context, db calendarMailUpdater, inv invitation, organizer, state string, onlyMissing bool) (sql.Result, error) {
 	ev := eventView(inv.component)
+	var recurrenceData string
+	if state == "pending" && ev.Recurring {
+		recurrenceData, _ = encodeCalendar(inv.cal)
+	}
 	return db.ExecContext(ctx, `INSERT INTO calendar_mail
-		(message_id,state,account,uid,recurrence_id,organizer,method,attendee,sequence,stamp,title,starts,ends,all_day)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		(message_id,state,account,uid,recurrence_id,organizer,method,attendee,sequence,stamp,title,starts,ends,all_day,recurrence_data)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(message_id) DO UPDATE SET state=excluded.state, account=excluded.account,
 		uid=excluded.uid, recurrence_id=excluded.recurrence_id, organizer=excluded.organizer, method=excluded.method,
 		attendee=excluded.attendee, sequence=excluded.sequence, stamp=excluded.stamp, title=excluded.title,
-		starts=excluded.starts, ends=excluded.ends, all_day=excluded.all_day
+		starts=excluded.starts, ends=excluded.ends, all_day=excluded.all_day, recurrence_data=excluded.recurrence_data
 		WHERE NOT ? OR (calendar_mail.state='done' AND calendar_mail.uid='')`,
 		inv.messageID, state, inv.account, inv.key.uid, inv.key.recurrence, organizer, inv.method, inv.attendee,
-		sequence(inv.component), invitationStamp(inv.component), ev.Title, ev.Start.Unix(), ev.End.Unix(), ev.AllDay, onlyMissing)
+		sequence(inv.component), invitationStamp(inv.component), ev.Title, ev.Start.Unix(), ev.End.Unix(), ev.AllDay, recurrenceData, onlyMissing)
 }
 
 func clearPendingInvitation(ctx context.Context, db calendarMailUpdater, inv invitation) error {
 	n := sequence(inv.component)
-	_, err := db.ExecContext(ctx, `UPDATE calendar_mail SET state='done'
+	_, err := db.ExecContext(ctx, `UPDATE calendar_mail SET state='done',recurrence_data=''
 		WHERE state='pending' AND account=? AND uid=? AND (recurrence_id=? OR ?)
 		AND organizer=? AND (attendee=? OR ?) AND (sequence<? OR (sequence=? AND stamp<=?))`,
 		inv.account, inv.key.uid, inv.key.recurrence, inv.method == "CANCEL" && inv.key.recurrence == "",

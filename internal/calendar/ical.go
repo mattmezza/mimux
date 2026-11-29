@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/emersion/go-ical"
-	"github.com/teambition/rrule-go"
 )
 
 func parseCalendar(data []byte) (*ical.Calendar, error) {
@@ -112,7 +111,8 @@ func eventView(component *ical.Component) Event {
 		RecurrenceID:   recurrenceKey(props.Get(ical.PropRecurrenceID)),
 		RecurrenceRule: propValue(props, ical.PropRecurrenceRule),
 	}
-	event.Recurring = event.RecurrenceRule != "" || props.Get(ical.PropRecurrenceDates) != nil
+	event.CustomRecurrence = props.Get(ical.PropRecurrenceDates) != nil
+	event.Recurring = event.RecurrenceRule != "" || event.CustomRecurrence
 	if start := props.Get(ical.PropDateTimeStart); start != nil {
 		event.Start, _ = parseTime(start, time.Local)
 		event.AllDay = len(start.Value) == 8
@@ -167,22 +167,20 @@ func updateContent(component *ical.Component, event Event) error {
 		props.SetDate(ical.PropDateTimeStart, event.Start)
 		props.SetDate(ical.PropDateTimeEnd, event.End)
 		props.Del("X-MIMUX-TIMEZONE")
-	case event.TimeZone != "" && (event.Recurring || event.RecurrenceRule != ""):
+	case event.TimeZone != "" && (event.Recurring || event.RecurrenceRule != "" || event.RecurrenceID != ""):
 		loc, err := time.LoadLocation(event.TimeZone)
 		if err != nil {
 			return fmt.Errorf("%w: unknown time zone", ErrInvalid)
 		}
 		props.SetDateTime(ical.PropDateTimeStart, event.Start.In(loc))
 		props.SetDateTime(ical.PropDateTimeEnd, event.End.In(loc))
+		props.Del("X-MIMUX-TIMEZONE")
 	default:
 		props.SetDateTime(ical.PropDateTimeStart, event.Start.UTC())
 		props.SetDateTime(ical.PropDateTimeEnd, event.End.UTC())
 		setText(props, "X-MIMUX-TIMEZONE", event.TimeZone)
 	}
 	if event.RecurrenceRule != "" {
-		if _, err := rrule.StrToROption(event.RecurrenceRule); err != nil {
-			return fmt.Errorf("%w: invalid recurrence rule", ErrInvalid)
-		}
 		p := ical.NewProp(ical.PropRecurrenceRule)
 		p.Value = event.RecurrenceRule
 		props.Set(p)
@@ -236,54 +234,18 @@ func occurrences(component *ical.Component, event Event, from, to time.Time, exc
 		}
 		return nil
 	}
-	set := &rrule.Set{}
-	set.DTStart(event.Start)
-	if event.RecurrenceRule != "" {
-		o, err := rrule.StrToROptionInLocation(event.RecurrenceRule, event.Start.Location())
-		if err == nil {
-			o.Dtstart = event.Start
-			// Limit high-frequency recurrence rules before iterating.
-			if o.Freq <= rrule.DAILY {
-				rule, err := rrule.NewRRule(*o)
-				if err == nil {
-					set.RRule(rule)
-				}
-			}
-		}
-	}
-	set.RDate(event.Start)
-	for _, name := range []string{ical.PropExceptionDates, ical.PropRecurrenceDates} {
-		for _, original := range component.Props.Values(name) {
-			for _, value := range strings.Split(original.Value, ",") {
-				prop := original
-				prop.Value = strings.SplitN(value, "/", 2)[0]
-				if at, err := parseTime(&prop, event.Start.Location()); err == nil {
-					if name == ical.PropExceptionDates {
-						set.ExDate(at)
-					} else {
-						set.RDate(at)
-					}
-				}
-			}
-		}
-	}
 	var result []Event
+	set, periods := recurrenceSet(component, event)
 	next := set.Iterator()
-	duration := event.End.Sub(event.Start)
 	for n := 0; n < 100000; n++ {
 		start, ok := next()
 		if !ok || start.After(to.Add(24*time.Hour)) {
 			break
 		}
-		key := start.UTC().Format("20060102T150405Z")
-		if event.AllDay {
-			key = start.Format("20060102")
-		}
-		if exceptions[key] {
+		occurrence := occurrenceView(event, start, periods)
+		if exceptions[occurrence.Occurrence] {
 			continue
 		}
-		occurrence := event
-		occurrence.Start, occurrence.End = start, start.Add(duration)
 		if overlaps(occurrence, from, to) {
 			result = append(result, occurrence)
 			if len(result) == 512 {

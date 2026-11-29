@@ -51,6 +51,8 @@ type Event struct {
 	Revision          int64           `json:"revision"`
 	UID               string          `json:"uid"`
 	RecurrenceID      string          `json:"recurrence_id,omitempty"`
+	SeriesID          int64           `json:"series_id,omitempty"`
+	Occurrence        string          `json:"occurrence,omitempty"`
 	Title             string          `json:"title"`
 	Description       string          `json:"description,omitempty"`
 	Location          string          `json:"location,omitempty"`
@@ -60,6 +62,7 @@ type Event struct {
 	Response          string          `json:"response,omitempty"`
 	ScheduleStatus    string          `json:"schedule_status,omitempty"`
 	RecurrenceRule    string          `json:"recurrence_rule,omitempty"`
+	CustomRecurrence  bool            `json:"custom_recurrence,omitempty"`
 	Start             time.Time       `json:"start"`
 	End               time.Time       `json:"end"`
 	AllDay            bool            `json:"all_day"`
@@ -73,6 +76,7 @@ type Event struct {
 	GuestResponses    []GuestResponse `json:"guest_responses,omitempty"`
 
 	InvitationAttendee  string    `json:"-"`
+	ClearRecurrence     bool      `json:"-"`
 	ScheduleSentAt      time.Time `json:"-"`
 	ProviderRespondedAt time.Time `json:"-"`
 }

@@ -65,7 +65,11 @@ func (s *Service) SaveEvent(ctx context.Context, event Event, notify bool) (Even
 	var old entry
 	var cal *ical.Calendar
 	var component *ical.Component
+	var generated bool
 	if event.ID == 0 {
+		if event.Occurrence != "" || event.ClearRecurrence {
+			return Event{}, fmt.Errorf("%w: the recurrence operation needs an existing event", ErrInvalid)
+		}
 		if event.CalendarID == 0 {
 			event.CalendarID = LocalID
 		}
@@ -83,12 +87,12 @@ func (s *Service) SaveEvent(ctx context.Context, event Event, notify bool) (Even
 		if event.CalendarID != 0 && event.CalendarID != old.calendarID {
 			return Event{}, fmt.Errorf("%w: select the current calendar when editing", ErrInvalid)
 		}
-		if event.Revision != 0 && event.Revision != old.revision {
-			return Event{}, ErrConflict
-		}
-		cal, component, err = old.calendarData()
+		old, cal, component, generated, err = s.occurrenceData(ctx, old, event.Occurrence)
 		if err != nil {
 			return Event{}, err
+		}
+		if event.Revision != 0 && event.Revision != old.revision {
+			return Event{}, ErrConflict
 		}
 		accounts, err := s.store.ListAccounts()
 		if err != nil {
@@ -98,11 +102,26 @@ func (s *Service) SaveEvent(ctx context.Context, event Event, notify bool) (Even
 		if !previous.CanEdit {
 			return Event{}, ErrReadOnly
 		}
-		event.CalendarID, event.UID, event.RecurrenceID = old.calendarID, old.uid, old.recurrence
+		if previous.Cancelled {
+			return Event{}, ErrReadOnly
+		}
+		event.CalendarID, event.UID, event.RecurrenceID = old.calendarID, old.uid, previous.RecurrenceID
 		if previous.Organizer != "" {
 			event.Organizer, event.MailAccount = previous.Organizer, previous.MailAccount
 		}
 		event.Recurring = previous.Recurring
+	}
+	if event.RecurrenceID != "" && (event.RecurrenceRule != "" || event.ClearRecurrence) {
+		return Event{}, fmt.Errorf("%w: edit the whole series to change its recurrence", ErrInvalid)
+	}
+	if event.RecurrenceRule != previous.RecurrenceRule {
+		if err := validateRecurrence(event); err != nil {
+			return Event{}, err
+		}
+	}
+	if event.ClearRecurrence && previous.Recurring {
+		clearRecurrence(component)
+		event.Recurring = false
 	}
 	src, err := s.source(ctx, event.CalendarID)
 	if err != nil {
@@ -128,7 +147,15 @@ func (s *Service) SaveEvent(ctx context.Context, event Event, notify bool) (Even
 	if err := updateContent(component, event); err != nil {
 		return Event{}, err
 	}
-	setSequence(component, sequence(component)+1)
+	if generated {
+		cal.Children = append(cal.Children, component)
+	}
+	setSequence(component, nextMeetingSequence(cal, component))
+	if previous.Recurring && event.RecurrenceID == "" {
+		removeObsoleteInstances(cal, component, previous)
+		updateSeriesAttendees(cal, previous, event, component)
+	}
+	ensureRecurrenceTimezone(cal, component)
 	now := time.Now().UTC()
 	component.Props.SetDateTime(ical.PropDateTimeStamp, now)
 	component.Props.SetDateTime(ical.PropLastModified, now)
@@ -188,30 +215,38 @@ func (s *Service) DeleteEvent(ctx context.Context, id int64, notify bool) error 
 }
 
 func (s *Service) DeleteEventRevision(ctx context.Context, id, revision int64, notify bool) error {
+	return s.DeleteEventOccurrence(ctx, id, revision, "", notify)
+}
+
+func (s *Service) DeleteEventOccurrence(ctx context.Context, id, revision int64, occurrence string, notify bool) error {
 	s.mutations.Lock()
 	defer s.mutations.Unlock()
 	r, err := s.entry(ctx, id)
 	if err != nil {
 		return err
 	}
-	if revision != 0 && revision != r.revision {
-		return ErrConflict
-	}
-	cal, component, err := r.calendarData()
+	r, cal, component, _, err := s.occurrenceData(ctx, r, occurrence)
 	if err != nil {
 		return err
+	}
+	if revision != 0 && revision != r.revision {
+		return ErrConflict
 	}
 	accounts, err := s.store.ListAccounts()
 	if err != nil {
 		return err
 	}
 	event := r.view(component, accounts)
-	if !event.CanEdit && (r.kind != "local" || r.attendee == "" || notify) {
+	if event.Cancelled || !event.CanEdit && (r.kind != "local" || r.attendee == "" || notify) {
 		return ErrReadOnly
 	}
 	src, err := s.source(ctx, r.calendarID)
 	if err != nil {
 		return err
+	}
+	removeWhole := event.RecurrenceID == ""
+	if removeWhole {
+		event.Attendees = cancellationRecipients(cal, event)
 	}
 	native := r.providerManaged(component, event.Organizer)
 	if native && !notify && len(event.Attendees) > 0 {
@@ -222,11 +257,15 @@ func (s *Service) DeleteEventRevision(ctx context.Context, id, revision int64, n
 	}
 	cancel := ical.NewComponent(ical.CompEvent)
 	cancel.Props = cloneProps(component.Props)
-	setSequence(cancel, sequence(component)+1)
+	setSequence(cancel, nextMeetingSequence(cal, component))
 	cancel.Props.SetDateTime(ical.PropDateTimeStamp, time.Now().UTC())
 	cancel.Props.SetText(ical.PropStatus, "CANCELLED")
+	for _, addr := range event.Attendees {
+		if attendeeProp(cancel, addr) == nil {
+			cancel.Props.Add(&ical.Prop{Name: ical.PropAttendee, Value: "mailto:" + addr})
+		}
+	}
 	var raw string
-	removeWhole := r.recurrence == ""
 	if !removeWhole {
 		// Retain a cancelled override so the master doesn't re-create it.
 		cal.Children = replaceComponent(cal.Children, component, cancel)
@@ -252,6 +291,14 @@ func (s *Service) DeleteEventRevision(ctx context.Context, id, revision int64, n
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	id = r.id
+	if !removeWhole {
+		ids, err := persistObject(ctx, tx, src, r.href, r.etag, raw, cal, nil, true, "mimux")
+		if err != nil {
+			return err
+		}
+		id = ids[entryKey{r.uid, event.RecurrenceID}]
+	}
 	if notify && !native && len(event.Attendees) > 0 {
 		job := meetingJob(id, src, event, "CANCEL", event.Attendees)
 		job.operation = fmt.Sprintf("cancel:%d:%d", id, r.revision)
@@ -265,18 +312,77 @@ func (s *Service) DeleteEventRevision(ctx context.Context, id, revision int64, n
 		}
 	}
 	if removeWhole {
-		err = removeObject(ctx, tx, src, r.href, "mimux", true)
-	} else {
-		_, err = persistObject(ctx, tx, src, r.href, r.etag, raw, cal, nil, true, "mimux")
-	}
-	if err != nil {
-		return err
+		if err := removeObject(ctx, tx, src, r.href, "mimux", true); err != nil {
+			return err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
 	s.wakeScheduler()
 	return nil
+}
+
+func nextMeetingSequence(cal *ical.Calendar, component *ical.Component) int {
+	uid := field(component.Props, ical.PropUID)
+	highest := sequence(component)
+	single := component.Props.Get(ical.PropRecurrenceID) != nil
+	for _, c := range cal.Children {
+		if c.Name == ical.CompEvent && field(c.Props, ical.PropUID) == uid &&
+			(!single || c.Props.Get(ical.PropRecurrenceID) == nil) {
+			highest = max(highest, sequence(c))
+		}
+	}
+	return highest + 1
+}
+
+func cancellationRecipients(cal *ical.Calendar, event Event) []string {
+	seen := make(map[string]bool)
+	var recipients []string
+	for _, c := range cal.Children {
+		if c.Name != ical.CompEvent || field(c.Props, ical.PropUID) != event.UID {
+			continue
+		}
+		for _, p := range c.Props.Values(ical.PropAttendee) {
+			if address := mailbox(p.Value); address != "" && !seen[address] {
+				seen[address] = true
+				recipients = append(recipients, address)
+			}
+		}
+	}
+	return recipients
+}
+
+func updateSeriesAttendees(cal *ical.Calendar, previous, event Event, master *ical.Component) {
+	old, current := make(map[string]bool), make(map[string]bool)
+	for _, addr := range previous.Attendees {
+		old[addr] = true
+	}
+	for _, addr := range event.Attendees {
+		current[addr] = true
+	}
+	for _, c := range cal.Children {
+		if c.Name != ical.CompEvent || c == master || field(c.Props, ical.PropUID) != event.UID || eventView(c).Cancelled {
+			continue
+		}
+		props := c.Props.Values(ical.PropAttendee)
+		c.Props.Del(ical.PropAttendee)
+		present := make(map[string]bool)
+		for _, p := range props {
+			addr := mailbox(p.Value)
+			if !old[addr] || current[addr] {
+				present[addr] = true
+				c.Props.Add(&p)
+			}
+		}
+		for _, addr := range event.Attendees {
+			if !old[addr] && !present[addr] {
+				if prop := attendeeProp(master, addr); prop != nil {
+					c.Props.Add(prop)
+				}
+			}
+		}
+	}
 }
 
 func queueMeetingUpdates(ctx context.Context, tx *sql.Tx, id int64, src source, event, previous Event, cal *ical.Calendar, component *ical.Component) error {

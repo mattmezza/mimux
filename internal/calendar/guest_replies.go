@@ -28,13 +28,24 @@ func (s *Service) applyGuestReply(ctx context.Context, inv invitation, sender st
 	if err != nil {
 		return nil
 	}
-	matches, err := s.entries(ctx, ` WHERE e.uid=? AND e.recurrence_id=? AND e.mail_account=? AND e.attendee='' AND s.writable=1`,
+	matches, err := s.entries(ctx, ` WHERE e.uid=? AND (e.recurrence_id=? OR e.recurrence_id='') AND e.mail_account=?
+		AND e.attendee='' AND s.writable=1 ORDER BY e.recurrence_id DESC`,
 		inv.key.uid, inv.key.recurrence, inv.account)
 	if err != nil {
 		return err
 	}
 	for _, record := range matches {
-		cal, c, err := record.calendarData()
+		_, base, err := record.calendarData()
+		if err != nil {
+			return err
+		}
+		if inviter(base) != organizer || record.providerManaged(base, organizer) {
+			continue
+		}
+		record, cal, c, generated, err := s.occurrenceData(ctx, record, inv.key.recurrence)
+		if err == ErrNotFound {
+			continue
+		}
 		if err != nil {
 			return err
 		}
@@ -43,7 +54,12 @@ func (s *Service) applyGuestReply(ctx context.Context, inv invitation, sender st
 			continue
 		}
 		if applyGuestStatus(c, sender, response, invitationStamp(inv.component)) {
-			return s.saveGuestReply(ctx, record, cal)
+			var links map[entryKey]entryLink
+			if generated {
+				cal.Children = append(cal.Children, c)
+				links = map[entryKey]entryLink{inv.key: {account: record.account}}
+			}
+			return s.saveGuestReply(ctx, record, cal, links)
 		}
 	}
 	return nil
@@ -69,7 +85,7 @@ func applyGuestStatus(c *ical.Component, sender, response string, stamp int64) b
 	return false
 }
 
-func (s *Service) saveGuestReply(ctx context.Context, e entry, cal *ical.Calendar) error {
+func (s *Service) saveGuestReply(ctx context.Context, e entry, cal *ical.Calendar, links map[entryKey]entryLink) error {
 	src, err := s.source(ctx, e.calendarID)
 	if err != nil {
 		return err
@@ -89,7 +105,7 @@ func (s *Service) saveGuestReply(ctx context.Context, e entry, cal *ical.Calenda
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := persistObject(ctx, tx, src, e.href, e.etag, raw, cal, nil, true, "mail"); err != nil {
+	if _, err := persistObject(ctx, tx, src, e.href, e.etag, raw, cal, links, true, "mail"); err != nil {
 		return err
 	}
 	return tx.Commit()

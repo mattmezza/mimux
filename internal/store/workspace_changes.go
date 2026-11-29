@@ -12,6 +12,8 @@ import (
 type WorkspaceChange struct {
 	ID, SourceID, ResourceID, OccurredAt int64
 	Event, Origin                        string
+	SeriesID                             int64
+	Occurrence                           string
 }
 
 func RecordWorkspaceChange(ctx context.Context, tx *sql.Tx, event string, sourceID, resourceID int64, origin string) error {
@@ -20,8 +22,18 @@ func RecordWorkspaceChange(ctx context.Context, tx *sql.Tx, event string, source
 	return err
 }
 
+func RecordCalendarChange(ctx context.Context, tx *sql.Tx, event string, sourceID, resourceID int64, origin string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO workspace_changes(event, source_id, resource_id, origin, series_id, occurrence)
+		VALUES (?, ?, ?, ?, COALESCE((SELECT master.id FROM calendar_entries e JOIN calendar_entries master
+			ON master.object_id=e.object_id AND master.uid=e.uid AND master.recurrence_id=''
+			WHERE e.id=? AND e.recurrence_id<>''),0),
+			COALESCE((SELECT recurrence_id FROM calendar_entries WHERE id=?),''))`,
+		event, sourceID, resourceID, origin, resourceID, resourceID)
+	return err
+}
+
 func (s *Store) WorkspaceChangesAfter(ctx context.Context, after int64, limit int) ([]WorkspaceChange, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, event, source_id, resource_id, origin, occurred_at
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, event, source_id, resource_id, origin, occurred_at, series_id, occurrence
 		FROM workspace_changes WHERE id > ? ORDER BY id LIMIT ?`, after, limit)
 	if err != nil {
 		return nil, err
@@ -30,7 +42,7 @@ func (s *Store) WorkspaceChangesAfter(ctx context.Context, after int64, limit in
 	var changes []WorkspaceChange
 	for rows.Next() {
 		var c WorkspaceChange
-		if err := rows.Scan(&c.ID, &c.Event, &c.SourceID, &c.ResourceID, &c.Origin, &c.OccurredAt); err != nil {
+		if err := rows.Scan(&c.ID, &c.Event, &c.SourceID, &c.ResourceID, &c.Origin, &c.OccurredAt, &c.SeriesID, &c.Occurrence); err != nil {
 			return nil, err
 		}
 		changes = append(changes, c)

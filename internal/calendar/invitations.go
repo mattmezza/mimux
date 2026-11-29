@@ -26,6 +26,7 @@ type invitation struct {
 	attendee  string
 	messageID int64
 	message   *store.Message
+	generated bool
 }
 
 func (s *Service) readInvitation(ctx context.Context, msg *store.Message) (invitation, error) {
@@ -86,7 +87,28 @@ func (inv invitation) canReply() bool {
 // locateInvitation reconciles the email with a provider-owned event or a
 // previously saved invitation. UID alone is insufficient for a shared calendar.
 func (s *Service) locateInvitation(ctx context.Context, inv invitation) (entry, error) {
-	return s.findInvitation(ctx, inv.key, inv.account, inv.attendee, inviter(inv.component), inv.method == "CANCEL")
+	r, err := s.findInvitation(ctx, inv.key, inv.account, inv.attendee, inviter(inv.component), inv.method == "CANCEL")
+	if errors.Is(err, ErrNotFound) && inv.key.recurrence == "" && eventView(inv.component).Recurring {
+		return s.findSeriesMember(ctx, inv.key.uid, inv.account, inv.attendee, inviter(inv.component))
+	}
+	return r, err
+}
+
+func (s *Service) findSeriesMember(ctx context.Context, uid, account, attendee, organizer string) (entry, error) {
+	if organizer == "" || attendee == "" {
+		return entry{}, ErrNotFound
+	}
+	rows, err := s.entries(ctx, ` WHERE e.uid=? AND e.recurrence_id<>'' AND e.mail_account=? AND e.attendee=? ORDER BY e.id`,
+		uid, account, attendee)
+	if err != nil {
+		return entry{}, err
+	}
+	for _, r := range rows {
+		if _, c, err := r.calendarData(); err == nil && inviter(c) == organizer {
+			return r, nil
+		}
+	}
+	return entry{}, ErrNotFound
 }
 
 func (s *Service) findInvitation(ctx context.Context, key entryKey, account, attendee, organizer string, cancellation bool) (entry, error) {
@@ -116,11 +138,26 @@ func (s *Service) findInvitation(ctx context.Context, key entryKey, account, att
 // InvitationCalendar resolves the source an RSVP would affect. Automation uses
 // it to check the source's permission before performing any side effects.
 func (s *Service) InvitationCalendar(ctx context.Context, msg *store.Message) (Calendar, error) {
+	return s.InvitationOccurrenceCalendar(ctx, msg, "")
+}
+
+func (s *Service) InvitationOccurrenceCalendar(ctx context.Context, msg *store.Message, occurrence string) (Calendar, error) {
 	inv, err := s.readInvitation(ctx, msg)
 	if err != nil {
 		return Calendar{}, err
 	}
-	return s.invitationDestination(ctx, inv.key, inv.account, inv.attendee, inviter(inv.component))
+	if occurrence != "" {
+		inv, err = invitationOccurrence(inv, occurrence)
+		if err != nil {
+			return Calendar{}, err
+		}
+	}
+	if r, err := s.locateInvitation(ctx, inv); err == nil {
+		return s.Calendar(ctx, r.calendarID)
+	} else if !errors.Is(err, ErrNotFound) {
+		return Calendar{}, err
+	}
+	return s.DefaultCalendar(ctx, inv.account)
 }
 
 func (s *Service) invitationDestination(ctx context.Context, key entryKey, account, attendee, organizer string) (Calendar, error) {
@@ -135,6 +172,10 @@ func (s *Service) invitationDestination(ctx context.Context, key entryKey, accou
 }
 
 func (s *Service) InviteEvent(ctx context.Context, msg *store.Message) (Event, error) {
+	return s.InviteEventOccurrence(ctx, msg, "")
+}
+
+func (s *Service) InviteEventOccurrence(ctx context.Context, msg *store.Message, occurrence string) (Event, error) {
 	inv, err := s.readInvitation(ctx, msg)
 	if err != nil {
 		return Event{}, err
@@ -150,10 +191,10 @@ func (s *Service) InviteEvent(ctx context.Context, msg *store.Message) (Event, e
 		if id, err := s.refreshInvitation(ctx, r, inv); err != nil {
 			return Event{}, err
 		} else if id != 0 {
-			return s.Event(ctx, id)
+			return s.EventOccurrence(ctx, id, occurrence)
 		}
 	}
-	return s.Event(ctx, r.id)
+	return s.EventOccurrence(ctx, r.id, occurrence)
 }
 
 func (s *Service) refreshInvitation(ctx context.Context, r entry, inv invitation) (int64, error) {
@@ -191,6 +232,13 @@ func (s *Service) refreshInvitation(ctx context.Context, r entry, inv invitation
 	}
 	cal.Children = replaceComponent(cal.Children, prior, incoming)
 	mergeTimezones(cal, inv.cal)
+	links := make(map[entryKey]entryLink)
+	if inv.method == "REQUEST" {
+		if prior != nil && inv.key.recurrence == "" {
+			removeObsoleteInstances(cal, incoming, eventView(prior))
+		}
+		mergeInvitationSeries(cal, inv, links, false)
+	}
 	src, err := s.source(ctx, r.calendarID)
 	if err != nil {
 		return 0, err
@@ -205,7 +253,8 @@ func (s *Service) refreshInvitation(ctx context.Context, r entry, inv invitation
 	}
 	defer func() { _ = tx.Rollback() }()
 	link := entryLink{account: inv.account, attendee: r.attendee, messageID: inv.messageID}
-	ids, err := persistObject(ctx, tx, src, r.href, r.etag, raw, cal, map[entryKey]entryLink{inv.key: link}, true, "mail")
+	links[inv.key] = link
+	ids, err := persistObject(ctx, tx, src, r.href, r.etag, raw, cal, links, true, "mail")
 	if err != nil {
 		return 0, err
 	}
@@ -223,6 +272,30 @@ func mergeTimezones(dst, src *ical.Calendar) {
 		if c.Name == ical.CompTimezone && !zones[field(c.Props, ical.PropTimezoneID)] {
 			dst.Children = append(dst.Children, c)
 		}
+	}
+}
+
+func mergeInvitationSeries(cal *ical.Calendar, inv invitation, links map[entryKey]entryLink, clientScheduling bool) {
+	for _, c := range inv.cal.Children {
+		if c.Name != ical.CompEvent || field(c.Props, ical.PropUID) != inv.key.uid ||
+			inviter(c) != inviter(inv.component) || attendeeProp(c, inv.attendee) == nil {
+			continue
+		}
+		key := entryKey{inv.key.uid, recurrenceKey(c.Props.Get(ical.PropRecurrenceID))}
+		if key == inv.key {
+			continue
+		}
+		prior := eventComponent(cal, key.uid, key.recurrence)
+		if prior != nil {
+			continue
+		}
+		clone := ical.NewComponent(ical.CompEvent)
+		clone.Props, clone.Children = cloneProps(c.Props), c.Children
+		if clientScheduling {
+			disableProviderScheduling(clone)
+		}
+		cal.Children = append(cal.Children, clone)
+		links[key] = entryLink{account: inv.account, attendee: inv.attendee, messageID: inv.messageID}
 	}
 }
 
@@ -246,6 +319,10 @@ func (s *Service) RespondToMessage(ctx context.Context, msg *store.Message, resp
 // RespondToMessageWithNote includes an optional iTIP COMMENT addressed to the
 // organizer. It travels in the reply, not in the saved event.
 func (s *Service) RespondToMessageWithNote(ctx context.Context, msg *store.Message, response, note string) (Event, error) {
+	return s.RespondToMessageOccurrence(ctx, msg, "", response, note)
+}
+
+func (s *Service) RespondToMessageOccurrence(ctx context.Context, msg *store.Message, occurrence, response, note string) (Event, error) {
 	response, err := normalizeResponse(response)
 	if err != nil {
 		return Event{}, err
@@ -259,15 +336,17 @@ func (s *Service) RespondToMessageWithNote(ctx context.Context, msg *store.Messa
 	}
 	s.mutations.Lock()
 	defer s.mutations.Unlock()
-	if cancelled, err := s.cancellationReceived(ctx, inv); err != nil {
+	if err := s.ensureCurrentInvitation(ctx, inv); err != nil {
 		return Event{}, err
-	} else if cancelled {
-		return Event{}, ErrConflict
 	}
-	if newerID, _, err := s.newerRequestReceived(ctx, inv); err != nil {
-		return Event{}, err
-	} else if newerID != 0 {
-		return Event{}, ErrConflict
+	if occurrence != "" {
+		inv, err = invitationOccurrence(inv, occurrence)
+		if err != nil {
+			return Event{}, err
+		}
+		if err := s.ensureCurrentInvitation(ctx, inv); err != nil {
+			return Event{}, err
+		}
 	}
 	r, err := s.locateInvitation(ctx, inv)
 	if err != nil && !errors.Is(err, ErrNotFound) {
@@ -278,12 +357,26 @@ func (s *Service) RespondToMessageWithNote(ctx context.Context, msg *store.Messa
 		if err != nil {
 			return Event{}, err
 		}
-		if inv.key.recurrence == r.recurrence && (newerInvitation(c, inv.component) ||
-			eventView(c).Cancelled && !newerInvitation(inv.component, c)) {
+		if (inv.key.recurrence == r.recurrence && newerInvitation(c, inv.component)) ||
+			(eventView(c).Cancelled && (r.recurrence == "" || !newerInvitation(inv.component, c))) {
 			return Event{}, ErrConflict
 		}
 	}
 	return s.respondInvitation(ctx, inv, r, response, note)
+}
+
+func (s *Service) ensureCurrentInvitation(ctx context.Context, inv invitation) error {
+	if cancelled, err := s.cancellationReceived(ctx, inv); err != nil {
+		return err
+	} else if cancelled {
+		return ErrConflict
+	}
+	if newerID, _, err := s.newerRequestReceived(ctx, inv); err != nil {
+		return err
+	} else if newerID != 0 {
+		return ErrConflict
+	}
+	return nil
 }
 
 func (s *Service) Respond(ctx context.Context, id int64, response string) (Event, error) {
@@ -291,6 +384,10 @@ func (s *Service) Respond(ctx context.Context, id int64, response string) (Event
 }
 
 func (s *Service) RespondWithNote(ctx context.Context, id int64, response, note string) (Event, error) {
+	return s.RespondOccurrenceWithNote(ctx, id, "", response, note)
+}
+
+func (s *Service) RespondOccurrenceWithNote(ctx context.Context, id int64, occurrence, response, note string) (Event, error) {
 	response, err := normalizeResponse(response)
 	if err != nil {
 		return Event{}, err
@@ -301,7 +398,7 @@ func (s *Service) RespondWithNote(ctx context.Context, id int64, response, note 
 	if err != nil {
 		return Event{}, err
 	}
-	cal, c, err := r.calendarData()
+	r, cal, c, generated, err := s.occurrenceData(ctx, r, occurrence)
 	if err != nil {
 		return Event{}, err
 	}
@@ -313,6 +410,9 @@ func (s *Service) RespondWithNote(ctx context.Context, id int64, response, note 
 	if !view.CanRespond {
 		return Event{}, ErrReadOnly
 	}
+	if master := eventComponent(cal, r.uid, ""); master != nil && eventView(master).Cancelled {
+		return Event{}, ErrReadOnly
+	}
 	if r.attendee == "" {
 		account, err := s.account(view.MailAccount)
 		if err != nil {
@@ -320,11 +420,87 @@ func (s *Service) RespondWithNote(ctx context.Context, id int64, response, note 
 		}
 		r.attendee = matchedAttendee(c, account)
 	}
-	inv := invitation{cal: cal, component: c, key: r.entryKey, account: view.MailAccount, attendee: r.attendee, messageID: r.messageID}
+	inv := invitation{cal: cal, component: c, key: entryKey{r.uid, view.RecurrenceID}, account: view.MailAccount,
+		attendee: r.attendee, messageID: r.messageID, generated: generated}
 	if inv.messageID != 0 {
 		inv.message, _ = s.store.MessageByID(inv.messageID)
 	}
 	return s.respondInvitation(ctx, inv, r, response, note)
+}
+
+func invitationOccurrence(inv invitation, key string) (invitation, error) {
+	master := eventView(inv.component)
+	at, err := occurrenceTime(key, master)
+	if err != nil {
+		return invitation{}, err
+	}
+	key = occurrenceKey(at, master.AllDay)
+	if inv.key.recurrence != "" && inv.key.recurrence != key {
+		return invitation{}, ErrNotFound
+	}
+	if c := eventComponent(inv.cal, inv.key.uid, key); c != nil {
+		if eventView(c).Cancelled || inviter(c) != master.Organizer || attendeeProp(c, inv.attendee) == nil {
+			return invitation{}, ErrNotFound
+		}
+		inv.component = c
+	} else {
+		item, err := generatedOccurrence(inv.component, master, at)
+		if err != nil {
+			return invitation{}, err
+		}
+		inv.component, inv.generated = instanceComponent(inv.component, item), true
+	}
+	inv.key.recurrence = key
+	return inv, nil
+}
+
+// InvitationOccurrence can preview an instance before the series or any
+// response has been saved to a calendar.
+func (s *Service) InvitationOccurrence(ctx context.Context, msg *store.Message, key string) (Event, error) {
+	inv, err := s.readInvitation(ctx, msg)
+	if err != nil {
+		return Event{}, err
+	}
+	inv, err = invitationOccurrence(inv, key)
+	if err != nil {
+		return Event{}, err
+	}
+	item := eventView(inv.component)
+	item.CanRespond, item.Occurrence = inv.canReply(), inv.key.recurrence
+	return item, nil
+}
+
+func (s *Service) InvitationOccurrenceData(ctx context.Context, msg *store.Message, key string) ([]byte, error) {
+	inv, err := s.readInvitation(ctx, msg)
+	if err != nil {
+		return nil, err
+	}
+	inv, err = invitationOccurrence(inv, key)
+	if err != nil {
+		return nil, err
+	}
+	out := newCalendar()
+	setText(out.Props, ical.PropMethod, inv.method)
+	mergeTimezones(out, inv.cal)
+	out.Children = append(out.Children, inv.component)
+	raw, err := encodeCalendar(out)
+	return []byte(raw), err
+}
+
+func (s *Service) SeriesInvitationMessage(ctx context.Context, msg *store.Message) (int64, error) {
+	inv, err := s.readInvitation(ctx, msg)
+	if err != nil {
+		return 0, err
+	}
+	if inv.key.recurrence == "" {
+		return inv.messageID, nil
+	}
+	var id int64
+	err = s.store.DB.QueryRowContext(ctx, `SELECT message_id FROM calendar_mail
+		WHERE account=? AND uid=? AND organizer=? AND attendee=? AND recurrence_id='' AND method='REQUEST'
+		ORDER BY sequence DESC, stamp DESC, message_id DESC LIMIT 1`,
+		inv.account, inv.key.uid, inviter(inv.component), inv.attendee).Scan(&id)
+	return id, err
 }
 
 func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry, response, note string) (Event, error) {
@@ -366,8 +542,12 @@ func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry
 		cal = newCalendar()
 	}
 	native := component != nil && r.providerManaged(component, inv.attendee)
-	if native && note != "" {
-		return Event{}, fmt.Errorf("%w: reply by email to send a message for a provider-managed invitation", ErrInvalid)
+	if component == nil && r.id != 0 && r.recurrence == "" && r.providerManaged(eventComponent(cal, r.uid, ""), inv.attendee) {
+		if !inv.generated {
+			return Event{}, fmt.Errorf("%w: refresh the provider calendar before replying to this update", ErrConflict)
+		}
+		component, native = inv.component, true
+		cal.Children = append(cal.Children, component)
 	}
 	sameSequence := component != nil && sequence(component) == sequence(inv.component) && !newerInvitation(inv.component, component)
 	var existingResponse string
@@ -376,7 +556,7 @@ func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry
 			existingResponse = strings.ToLower(p.Params.Get(ical.ParamParticipationStatus))
 		}
 	}
-	sameReply := sameSequence && (r.response == response || native && existingResponse == response)
+	sameReply := sameSequence && r.entryKey == inv.key && (r.response == response || native && existingResponse == response)
 	if sameReply && note != "" {
 		lastNote, err := s.latestReplyNote(ctx, r.id, inv.key)
 		if err != nil {
@@ -403,8 +583,15 @@ func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry
 		replacement.Props = cloneProps(inv.component.Props)
 		replacement.Children = inv.component.Children
 		cal.Children = replaceComponent(cal.Children, component, replacement)
+		if component != nil && inv.key.recurrence == "" {
+			removeObsoleteInstances(cal, replacement, eventView(component))
+		}
 		component = replacement
 		mergeTimezones(cal, inv.cal)
+	}
+	links := make(map[entryKey]entryLink)
+	if !native {
+		mergeInvitationSeries(cal, inv, links, src.Kind == "caldav")
 	}
 	for i := range component.Props[ical.PropAttendee] {
 		p := &component.Props[ical.PropAttendee][i]
@@ -413,7 +600,12 @@ func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry
 			p.Params.Del(ical.ParamRSVP)
 		}
 	}
-	if src.Kind == "caldav" && !native {
+	if native && note != "" {
+		// CalDAV automatic replies have no note field. Delegate delivery of
+		// this component to Mimux so only one iTIP reply reaches the organizer.
+		component.Props.Get(ical.PropOrganizer).Params.Set("SCHEDULE-AGENT", "CLIENT")
+		native = false
+	} else if src.Kind == "caldav" && !native {
 		disableProviderScheduling(component)
 	}
 	raw, err := encodeCalendar(cal)
@@ -436,7 +628,8 @@ func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry
 	}
 	defer func() { _ = tx.Rollback() }()
 	link := entryLink{inv.account, inv.attendee, response, inv.messageID}
-	ids, err := persistObject(ctx, tx, src, href, etag, raw, cal, map[entryKey]entryLink{inv.key: link}, true, "mimux")
+	links[inv.key] = link
+	ids, err := persistObject(ctx, tx, src, href, etag, raw, cal, links, true, "mimux")
 	if err != nil {
 		return Event{}, err
 	}
@@ -529,6 +722,8 @@ func replyComponent(original *ical.Component, attendee, response string) *ical.C
 		if prop := copyProps.Get(name); prop != nil {
 			p := *prop
 			p.Params.Del("SCHEDULE-AGENT")
+			p.Params.Del("SCHEDULE-STATUS")
+			p.Params.Del("SCHEDULE-FORCE-SEND")
 			out.Props.Set(&p)
 		}
 	}

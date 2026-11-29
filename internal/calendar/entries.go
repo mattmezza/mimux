@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"time"
 
@@ -174,11 +175,15 @@ func (r entry) providerManaged(c *ical.Component, address string) bool {
 }
 
 func (s *Service) Event(ctx context.Context, id int64) (Event, error) {
+	return s.EventOccurrence(ctx, id, "")
+}
+
+func (s *Service) EventOccurrence(ctx context.Context, id int64, occurrence string) (Event, error) {
 	r, err := s.entry(ctx, id)
 	if err != nil {
 		return Event{}, err
 	}
-	_, component, err := r.calendarData()
+	r, cal, component, generated, err := s.occurrenceData(ctx, r, occurrence)
 	if err != nil {
 		return Event{}, err
 	}
@@ -186,7 +191,30 @@ func (s *Service) Event(ctx context.Context, id int64) (Event, error) {
 	if err != nil {
 		return Event{}, err
 	}
-	return r.view(component, accounts), nil
+	item := r.view(component, accounts)
+	if master := eventComponent(cal, r.uid, ""); master != nil {
+		if r.recurrence == "" {
+			if item.Recurring || generated {
+				item.SeriesID = r.id
+			}
+		} else {
+			series, err := s.relatedEntry(ctx, r, "")
+			if err != nil {
+				return Event{}, err
+			}
+			item.SeriesID = series.id
+		}
+		item.Cancelled = item.Cancelled || eventView(master).Cancelled
+	}
+	item.Occurrence = item.RecurrenceID
+	item.Recurring = item.Recurring || item.SeriesID != 0
+	if generated {
+		item.ScheduleStatus, item.ScheduleSentAt, item.ProviderRespondedAt = "", time.Time{}, time.Time{}
+	}
+	if item.Cancelled {
+		item.CanRespond = false
+	}
+	return item, nil
 }
 
 func (s *Service) Events(ctx context.Context, from, to time.Time) ([]Event, error) {
@@ -231,6 +259,7 @@ func (s *Service) projectEvents(ctx context.Context, from, to time.Time, include
 	objects := make(map[objectKey]map[entryKey]*ical.Component)
 	exceptions := make(map[seriesKey]map[string]bool)
 	cancelled := make(map[seriesKey]bool)
+	masters := make(map[seriesKey]int64)
 	for _, r := range entries {
 		if err := ctx.Err(); err != nil {
 			return Schedule{}, err
@@ -258,6 +287,8 @@ func (s *Service) projectEvents(ctx context.Context, from, to time.Time, include
 				exceptions[key] = make(map[string]bool)
 			}
 			exceptions[key][r.recurrence] = true
+		} else {
+			masters[key] = r.id
 		}
 	}
 	result := Schedule{Events: make([]Event, 0)}
@@ -271,7 +302,15 @@ func (s *Service) projectEvents(ctx context.Context, from, to time.Time, include
 		}
 		event := r.view(component, accounts)
 		key := seriesKey{r.calendarID, r.uid, r.href}
+		if event.Recurring || r.recurrence != "" {
+			event.SeriesID = masters[key]
+			event.Recurring = event.Recurring || event.SeriesID != 0
+			event.Occurrence = r.recurrence
+		}
 		event.Cancelled = event.Cancelled || cancelled[key]
+		if event.Cancelled {
+			event.CanRespond = false
+		}
 		if includeInvitations && (r.attendee != "" || event.CanRespond) {
 			result.Invitations = append(result.Invitations, event)
 		}
@@ -290,7 +329,7 @@ func (s *Service) projectEvents(ctx context.Context, from, to time.Time, include
 func persistObject(ctx context.Context, tx *sql.Tx, src source, href, etag, raw string, cal *ical.Calendar,
 	links map[entryKey]entryLink, emit bool, origin string,
 ) (map[entryKey]int64, error) {
-	components := make(map[entryKey]struct{})
+	components := make(map[entryKey]*ical.Component)
 	var ordered []entryKey
 	for _, c := range cal.Children {
 		if c.Name != ical.CompEvent {
@@ -303,7 +342,7 @@ func persistObject(ctx context.Context, tx *sql.Tx, src source, href, etag, raw 
 		if _, exists := components[key]; exists {
 			return nil, fmt.Errorf("%w: calendar object contains a duplicate occurrence", ErrInvalid)
 		}
-		components[key] = struct{}{}
+		components[key] = c
 		ordered = append(ordered, key)
 	}
 	if len(components) == 0 {
@@ -352,6 +391,20 @@ func persistObject(ctx context.Context, tx *sql.Tx, src source, href, etag, raw 
 	}
 
 	ids := make(map[entryKey]int64)
+	previousComponents := make(map[entryKey]*ical.Component)
+	if emit && src.Automation && raw != oldData && oldData != "" {
+		if previous, err := parseCalendar([]byte(oldData)); err == nil {
+			for _, c := range previous.Children {
+				if c.Name == ical.CompEvent {
+					previousComponents[entryKey{field(c.Props, ical.PropUID), recurrenceKey(c.Props.Get(ical.PropRecurrenceID))}] = c
+				}
+			}
+		}
+	}
+	var changes []struct {
+		id   int64
+		name string
+	}
 	for _, key := range ordered {
 		id := old[key]
 		link, updateLink := links[key]
@@ -378,14 +431,36 @@ func persistObject(ctx context.Context, tx *sql.Tx, src source, href, etag, raw 
 			if _, err := tx.ExecContext(ctx, `UPDATE calendar_entries SET revision=revision+1 WHERE id=?`, id); err != nil {
 				return nil, err
 			}
-			change = "updated"
+			if !reflect.DeepEqual(components[key], previousComponents[key]) {
+				change = "updated"
+			}
 		}
 		if emit && change != "" {
-			if err := recordChange(ctx, tx, src, "calendar.event."+change, id, origin); err != nil {
+			if key.recurrence != "" && strings.EqualFold(propValue(components[key].Props, ical.PropStatus), "CANCELLED") &&
+				(previousComponents[key] == nil || !strings.EqualFold(propValue(previousComponents[key].Props, ical.PropStatus), "CANCELLED")) {
+				change = "deleted"
+			}
+			changes = append(changes, struct {
+				id   int64
+				name string
+			}{id, change})
+		}
+		ids[key] = id
+	}
+	for _, change := range changes {
+		if err := recordChange(ctx, tx, src, "calendar.event."+change.name, change.id, origin); err != nil {
+			return nil, err
+		}
+	}
+	for key, id := range old {
+		if _, ok := ids[key]; ok {
+			continue
+		}
+		if emit {
+			if err := recordChange(ctx, tx, src, "calendar.event.deleted", id, origin); err != nil {
 				return nil, err
 			}
 		}
-		ids[key] = id
 	}
 	for key, id := range old {
 		if _, ok := ids[key]; ok {
@@ -393,11 +468,6 @@ func persistObject(ctx context.Context, tx *sql.Tx, src source, href, etag, raw 
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM calendar_entries WHERE id = ?`, id); err != nil {
 			return nil, err
-		}
-		if emit {
-			if err := recordChange(ctx, tx, src, "calendar.event.deleted", id, origin); err != nil {
-				return nil, err
-			}
 		}
 	}
 	return ids, invalidateSnapshot(ctx, tx, src, origin)
@@ -449,5 +519,5 @@ func recordChange(ctx context.Context, tx *sql.Tx, src source, event string, id 
 	if !src.Automation {
 		return nil
 	}
-	return store.RecordWorkspaceChange(ctx, tx, event, src.ID, id, origin)
+	return store.RecordCalendarChange(ctx, tx, event, src.ID, id, origin)
 }
