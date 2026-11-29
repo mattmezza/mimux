@@ -17,9 +17,10 @@ import (
 
 type workspaceSyncAccount struct {
 	dav.SyncAccount
-	URL        string
-	State      string
-	LastSynced time.Time
+	ConnectionName string
+	URL            string
+	State          string
+	LastSynced     time.Time
 }
 
 type workspaceSyncView struct {
@@ -53,6 +54,7 @@ func (s *Server) workspaceSyncStatus(ctx context.Context, area string) workspace
 		return view
 	}
 	for _, account := range accounts {
+		connectionName := account.Name
 		if account.MailAccount != "" {
 			account.Name = acctLabel(account.MailAccount)
 		} else if area == "calendar" && len(account.Collections) > 1 && account.Server != "" {
@@ -80,7 +82,7 @@ func (s *Server) workspaceSyncStatus(ctx context.Context, area string) workspace
 		if waiting {
 			oldest = time.Time{}
 		}
-		view.Accounts = append(view.Accounts, workspaceSyncAccount{SyncAccount: account, State: state, LastSynced: oldest,
+		view.Accounts = append(view.Accounts, workspaceSyncAccount{SyncAccount: account, ConnectionName: connectionName, State: state, LastSynced: oldest,
 			URL: view.Path + "/account/" + strconv.FormatInt(account.ID, 10)})
 	}
 	return view
