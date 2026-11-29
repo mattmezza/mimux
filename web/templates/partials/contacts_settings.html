@@ -83,7 +83,7 @@
           <option value="last-comma-first" {{if eq .View.NameFormat "last-comma-first"}}selected{{end}}>Last, First</option>
         </select>
       </label>
-      {{template "workspace_settings_submit" (dict "Label" "Save display" "Primary" true)}}
+      {{template "workspace_settings_submit" (dict "Label" "Save display" "Primary" true "MatchField" true)}}
     </form>
     <p class="text-xs text-zinc-500">People are sorted by the displayed name.</p>
   </section>

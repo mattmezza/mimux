@@ -6,7 +6,7 @@
 {{end}}
 
 {{define "workspace_settings_submit"}}
-<button type="submit" class="settings-workspace-button{{if .Primary}} settings-workspace-primary{{end}}{{if .Danger}} settings-workspace-danger{{end}}">
+<button type="submit" class="settings-workspace-button{{if .Primary}} settings-workspace-primary{{end}}{{if .Danger}} settings-workspace-danger{{end}}{{if .MatchField}} md:min-h-11{{end}}">
   <span class="settings-workspace-idle">{{.Label}}</span>
   <span class="settings-workspace-pending"><span class="settings-workspace-spinner" aria-hidden="true"></span> {{or .Pending "Saving…"}}</span>
 </button>

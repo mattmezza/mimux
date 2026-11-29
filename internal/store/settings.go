@@ -478,16 +478,7 @@ func (s *Store) GetPrefs() Prefs {
 	if v, ok := s.getSetting("keybindings"); ok {
 		var saved map[string]string
 		if json.Unmarshal([]byte(v), &saved) == nil {
-			merged := DefaultKeybindings()
-			for id, binding := range saved {
-				action, known := KeybindingByID(id)
-				if known && ValidateKeybinding(binding) == nil && strings.Contains(binding, " ") == action.Sequence() {
-					merged[id] = binding
-				}
-			}
-			if ValidateKeybindings(merged) == nil {
-				p.Keybindings = merged
-			}
+			p.Keybindings = mergeKeybindings(saved)
 		}
 	}
 	if v, ok := s.getSetting("undo_send_delay"); ok {

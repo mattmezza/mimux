@@ -58,11 +58,17 @@ func TestKeybindingsSaveAndValidation(t *testing.T) {
 	r := settingsRouter(s)
 	form := keybindingForm()
 	form.Set("binding:archive", "x")
+	form.Set("binding:goto_contacts", "g a")
+	form.Set("binding:new_calendar_event", "n j")
+	form.Set("binding:new_contact", "")
 	if rec := postSettings(t, r, form); rec.Code != http.StatusSeeOther {
 		t.Fatalf("save = %d: %s", rec.Code, rec.Body.String())
 	}
-	if got := s.store.GetPrefs().Keybindings["archive"]; got != "x" {
-		t.Fatalf("archive = %q", got)
+	bindings := s.store.GetPrefs().Keybindings
+	for id, want := range map[string]string{"archive": "x", "goto_contacts": "g a", "new_calendar_event": "n j", "new_contact": ""} {
+		if bindings[id] != want {
+			t.Errorf("%s = %q, want %q", id, bindings[id], want)
+		}
 	}
 
 	for name, mutate := range map[string]func(url.Values){

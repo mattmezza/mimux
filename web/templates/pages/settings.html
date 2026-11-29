@@ -328,7 +328,7 @@
                   <label for="binding-{{.ID}}" class="block text-sm text-zinc-200">{{.Label}}</label>
                   <p class="text-xs text-zinc-500">{{.Description}}</p>
                 </div>
-                <input id="binding-{{.ID}}" name="binding:{{.ID}}" readonly value="{{index $.Prefs.Keybindings .ID}}"
+                <input id="binding-{{.ID}}" name="binding:{{.ID}}" readonly value="{{index $.Prefs.Keybindings .ID}}" placeholder="Unassigned"
                   data-keybinding-input data-label="{{.Label}}" data-default="{{.Binding}}" data-sequence="{{if .Sequence}}1{{else}}0{{end}}"
                   onclick="beginKeyRecording(this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();beginKeyRecording(this)}"
                   aria-describedby="keybinding-instructions" class="w-24 cursor-pointer rounded-md bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-center font-mono text-sm text-zinc-100 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500">

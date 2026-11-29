@@ -16,6 +16,26 @@ type Keybinding struct {
 
 func (k Keybinding) Sequence() bool { return strings.Contains(k.Binding, " ") }
 
+func (k Keybinding) canBeUnassigned() bool {
+	return k.ID == "new_calendar_event" || k.ID == "new_contact"
+}
+
+func (k Keybinding) validate(binding string) error {
+	if binding == "" && k.canBeUnassigned() {
+		return nil
+	}
+	if err := ValidateKeybinding(binding); err != nil {
+		return fmt.Errorf("%s: %w", k.Label, err)
+	}
+	if strings.Contains(binding, " ") != k.Sequence() {
+		if k.Sequence() {
+			return fmt.Errorf("%s requires a two-key sequence", k.Label)
+		}
+		return fmt.Errorf("%s requires one key", k.Label)
+	}
+	return nil
+}
+
 var AllKeybindings = []Keybinding{
 	{"focus_list", "Focus message list", "Move keyboard focus to the message list", "Navigation", "h"},
 	{"focus_reading", "Focus reading pane", "Move keyboard focus to the open message", "Navigation", "l"},
@@ -38,12 +58,14 @@ var AllKeybindings = []Keybinding{
 	{"reply", "Reply", "Reply to the open message", "Compose", "R"},
 	{"reply_all", "Reply all", "Reply to everyone on the open message", "Compose", "A"},
 	{"forward", "Forward", "Forward the open message", "Compose", "F"},
+	{"new_calendar_event", "New event", "Open the Calendar event editor", "Calendar and People", "n e"},
+	{"new_contact", "New contact", "Open the People contact editor", "Calendar and People", "n p"},
 	{"goto_inbox", "Go to inbox", "Open the current account's inbox", "Go to", "g i"},
 	{"goto_sent", "Go to sent", "Open the first account's Sent folder", "Go to", "g t"},
 	{"goto_starred", "Go to starred", "Search starred messages", "Go to", "g s"},
 	{"goto_drafts", "Go to drafts", "Open drafts", "Go to", "g d"},
 	{"goto_calendar", "Go to calendar", "Open the calendar", "Go to", "g c"},
-	{"goto_contacts", "Go to People", "Open the People workspace", "Go to", "g a"},
+	{"goto_contacts", "Go to People", "Open the People workspace", "Go to", "g p"},
 	{"goto_unified", "Go to unified inbox", "Open all inboxes", "Go to", "0"},
 	{"goto_account_1", "Go to account 1", "Open the first account inbox", "Accounts", "1"},
 	{"goto_account_2", "Go to account 2", "Open the second account inbox", "Accounts", "2"},
@@ -63,6 +85,44 @@ func DefaultKeybindings() map[string]string {
 		out[b.ID] = b.Binding
 	}
 	return out
+}
+
+func mergeKeybindings(saved map[string]string) map[string]string {
+	merged := DefaultKeybindings()
+	for _, action := range AllKeybindings {
+		if action.canBeUnassigned() {
+			merged[action.ID] = ""
+		}
+	}
+	for id, binding := range saved {
+		if action, known := KeybindingByID(id); known && action.validate(binding) == nil {
+			merged[id] = binding
+		}
+	}
+	if ValidateKeybindings(merged) != nil {
+		return DefaultKeybindings()
+	}
+	tryDefault := func(id, binding string) {
+		previous := merged[id]
+		merged[id] = binding
+		if ValidateKeybindings(merged) != nil {
+			merged[id] = previous
+		}
+	}
+	// Older saves stored the full keymap, including the former People default.
+	// Once the new creation shortcuts have been saved, g a is a user choice.
+	_, hasEvent := saved["new_calendar_event"]
+	_, hasContact := saved["new_contact"]
+	if !hasEvent && !hasContact && merged["goto_contacts"] == "g a" {
+		action, _ := KeybindingByID("goto_contacts")
+		tryDefault(action.ID, action.Binding)
+	}
+	for _, action := range AllKeybindings {
+		if _, saved := saved[action.ID]; action.canBeUnassigned() && !saved {
+			tryDefault(action.ID, action.Binding)
+		}
+	}
+	return merged
 }
 
 func KeybindingIDs() map[string]bool {
@@ -121,11 +181,11 @@ func ValidateKeybindings(bindings map[string]string) error {
 		if !ok {
 			return fmt.Errorf("missing %s", action.Label)
 		}
-		if err := ValidateKeybinding(binding); err != nil {
-			return fmt.Errorf("%s: %w", action.Label, err)
+		if err := action.validate(binding); err != nil {
+			return err
 		}
-		if strings.Contains(binding, " ") != action.Sequence() {
-			return fmt.Errorf("%s has the wrong binding shape", action.Label)
+		if binding == "" {
+			continue
 		}
 		if other := used[binding]; other != "" {
 			return fmt.Errorf("%s and %s both use %q", other, action.Label, binding)

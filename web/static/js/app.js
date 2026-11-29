@@ -21,7 +21,7 @@ function bindingConflict(input, value) {
 window.beginKeyRecording = function (input) {
 	if (recordingKeybinding === input && input.hasAttribute("data-recording")) return;
   if (recordingKeybinding) {
-    recordingKeybinding.value = recordingKeybinding.dataset.beforeRecording || recordingKeybinding.defaultValue;
+    recordingKeybinding.value = recordingKeybinding.dataset.beforeRecording ?? recordingKeybinding.defaultValue;
     recordingKeybinding.removeAttribute("data-recording");
   }
   recordingKeybinding = input;
@@ -55,7 +55,7 @@ document.addEventListener("keydown", (e) => {
   e.stopImmediatePropagation();
 	if (e.repeat) return;
   if (e.key === "Escape") {
-    input.value = input.dataset.beforeRecording || input.defaultValue;
+    input.value = input.dataset.beforeRecording ?? input.defaultValue;
     input.removeAttribute("data-recording");
     recordingKeybinding = null;
     keybindingError("Recording cancelled. Escape is reserved for closing dialogs and panes.");
@@ -89,7 +89,7 @@ document.addEventListener("keydown", (e) => {
 }, true);
 document.addEventListener("submit", () => {
   if (!recordingKeybinding) return;
-  recordingKeybinding.value = recordingKeybinding.dataset.beforeRecording || recordingKeybinding.defaultValue;
+  recordingKeybinding.value = recordingKeybinding.dataset.beforeRecording ?? recordingKeybinding.defaultValue;
   recordingKeybinding.removeAttribute("data-recording");
   recordingKeybinding = null;
   recordingKeys = [];
@@ -3541,12 +3541,25 @@ function readingScroller() {
     .find((e) => e && e.scrollHeight > e.clientHeight + 4) || null;
 }
 
+function openWorkspaceEditor(workspace, fallbackURL) {
+  if (document.querySelector("dialog[open], #help-overlay:not([hidden]), #accounts-overlay:not([hidden]), #about-overlay:not([hidden]), #compose-root > [data-layout]:not([data-layout='popup'])")) {
+    return false;
+  }
+  const links = document.getElementById(workspace)?.querySelectorAll("[data-workspace-new]");
+  const trigger = links && [...links].find((link) => link.getClientRects().length);
+  if (trigger) trigger.click();
+  else window.location.assign(fallbackURL);
+  return true;
+}
+
 const actionKeymap = {
   focus_list: () => focusSection(-1),
   focus_reading: () => focusSection(1),
   search: () => window.focusMailSearch?.(),
   help: () => toggleHelp(),
   compose: () => openCompose(""),
+  new_calendar_event: () => openWorkspaceEditor("calendar-body", "/calendar/events/new"),
+  new_contact: () => openWorkspaceEditor("contacts-workspace", "/people/new"),
   next: () => moveSelection(1),
   previous: () => moveSelection(-1),
   last: () => jumpEdge(1),
@@ -3591,7 +3604,7 @@ const sequenceKeymap = {};
 const sequencePrefixes = new Set();
 Object.entries(window.SM_KEYBINDINGS || {}).forEach(([action, binding]) => {
   const fn = actionKeymap[action];
-  if (!fn || typeof binding !== "string") return;
+  if (!fn || typeof binding !== "string" || !binding) return;
   if (binding.includes(" ")) {
     sequenceKeymap[binding] = fn;
     sequencePrefixes.add(binding.split(" ")[0]);
@@ -3599,6 +3612,7 @@ Object.entries(window.SM_KEYBINDINGS || {}).forEach(([action, binding]) => {
 });
 let pendingSequence = "";
 let pendingSequenceTimer = 0;
+function hasPendingKeySequence() { return pendingSequence !== ""; }
 // f cycles the quick filters (All → Unread → Starred). Clicks the sidebar
 // buttons so Alpine keeps owning the state (persistence, ?filter= in the URL).
 function cycleFilter() {
@@ -3734,6 +3748,10 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.key === "Enter") { if (openSelected()) e.preventDefault(); return; }
   const key = e.key === " " ? "Space" : e.key;
+  if (e.repeat && (pendingSequence || sequencePrefixes.has(key))) {
+    e.preventDefault();
+    return;
+  }
   if (pendingSequence) {
     const fn = sequenceKeymap[`${pendingSequence} ${key}`];
     pendingSequence = "";

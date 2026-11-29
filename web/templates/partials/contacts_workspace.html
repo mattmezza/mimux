@@ -15,7 +15,7 @@
       <header class="flex shrink-0 items-center gap-2 border-b border-zinc-800 bg-zinc-900 px-3 py-1">
         <h1 tabindex="-1" data-contacts-focus class="min-w-0 flex-1 truncate font-semibold text-zinc-100">{{if .SelectedBook.ID}}{{.SelectedBook.Name}}{{else}}People{{end}}</h1>
         <a href="{{.ImportURL}}" class="inline-flex min-h-11 items-center rounded-md px-2 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800">Import</a>
-        <a href="{{.NewURL}}" id="contacts-new" data-contacts-pending="Opening editor…"
+        <a href="{{.NewURL}}" id="contacts-new" data-workspace-new data-contacts-pending="Opening editor…"
           class="hidden min-h-9 items-center gap-1.5 px-2.5 rounded-md bg-indigo-500 hover:bg-indigo-400 text-white font-medium md:inline-flex">
           <svg aria-hidden="true" class="size-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>New contact
         </a>
@@ -126,7 +126,7 @@
     {{end}}
   </div>
   {{if not .Mode}}
-  <a href="{{.NewURL}}" class="workspace-fab" title="New contact" aria-label="New contact" data-contacts-pending="Opening editor…">
+  <a href="{{.NewURL}}" class="workspace-fab" title="New contact" aria-label="New contact" data-workspace-new data-contacts-pending="Opening editor…">
     {{template "workspace_add_icon" .}}
   </a>
   {{end}}

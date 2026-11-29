@@ -11,7 +11,7 @@
       {{$category := ""}}{{range .KeybindingActions}}
       {{if ne .Category $category}}<div class="sm:col-span-2 mt-2 border-b border-zinc-700 pb-1 text-[11px] font-semibold uppercase tracking-wide text-zinc-500">{{.Category}}</div>{{$category = .Category}}{{end}}
       <div class="grid grid-cols-[5.5rem_1fr] items-baseline gap-3">
-        <dt class="font-mono text-zinc-100"><kbd class="inline-block rounded bg-zinc-700 px-1.5 py-0.5">{{index $.Keybindings .ID}}</kbd></dt>
+        <dt>{{with index $.Keybindings .ID}}<kbd class="inline-block rounded bg-zinc-700 px-1.5 py-0.5 font-mono text-zinc-100">{{.}}</kbd>{{else}}<span class="text-zinc-400">Unassigned</span>{{end}}</dt>
         <dd><span class="text-zinc-300">{{.Label}}</span><span class="block text-zinc-500">{{.Description}}</span></dd>
       </div>
       {{end}}

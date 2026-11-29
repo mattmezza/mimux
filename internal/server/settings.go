@@ -534,33 +534,11 @@ func parseKeybindings(r *http.Request) (map[string]string, error) {
 		}
 	}
 	out := make(map[string]string, len(store.AllKeybindings))
-	used := map[string]string{}
-	prefixes := map[string]string{}
 	for _, action := range store.AllKeybindings {
-		binding := r.PostFormValue("binding:" + action.ID)
-		if err := store.ValidateKeybinding(binding); err != nil {
-			return nil, fmt.Errorf("%s: %w", action.Label, err)
-		}
-		if strings.Contains(binding, " ") != action.Sequence() {
-			if action.Sequence() {
-				return nil, fmt.Errorf("%s must remain a two-key sequence", action.Label)
-			}
-			return nil, fmt.Errorf("%s uses one key, not a sequence", action.Label)
-		}
-		if other := used[binding]; other != "" {
-			return nil, fmt.Errorf("%s and %s cannot both use %q", other, action.Label, binding)
-		}
-		parts := strings.Split(binding, " ")
-		if len(parts) == 2 {
-			if other := used[parts[0]]; other != "" {
-				return nil, fmt.Errorf("%s uses %q, which is also the prefix for %s", other, parts[0], action.Label)
-			}
-			prefixes[parts[0]] = action.Label
-		} else if other := prefixes[binding]; other != "" {
-			return nil, fmt.Errorf("%s uses %q as a sequence prefix", other, binding)
-		}
-		used[binding] = action.Label
-		out[action.ID] = binding
+		out[action.ID] = r.PostFormValue("binding:" + action.ID)
+	}
+	if err := store.ValidateKeybindings(out); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

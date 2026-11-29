@@ -81,7 +81,7 @@
     {{end}}
   </main>
   {{if and $p.CanCreate (not $p.Invitations)}}
-    <a class="workspace-fab" href="{{$p.NewURL}}" hx-get="{{$p.NewURL}}" hx-target="#calendar-overlay" data-calendar-open aria-label="New event" title="New event">
+    <a class="workspace-fab" href="{{$p.NewURL}}" hx-get="{{$p.NewURL}}" hx-target="#calendar-overlay" data-calendar-open data-workspace-new aria-label="New event" title="New event">
       {{template "workspace_add_icon" .}}
     </a>
   {{end}}
@@ -161,7 +161,7 @@
       </dialog>
     </details>
     {{if $p.CanCreate}}
-      <a class="calendar-control calendar-primary calendar-new" href="{{$p.NewURL}}" hx-get="{{$p.NewURL}}" hx-target="#calendar-overlay" data-calendar-open>
+      <a class="calendar-control calendar-primary calendar-new" href="{{$p.NewURL}}" hx-get="{{$p.NewURL}}" hx-target="#calendar-overlay" data-calendar-open data-workspace-new>
         <svg class="size-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>
         New event
       </a>

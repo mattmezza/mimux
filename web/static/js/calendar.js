@@ -716,6 +716,7 @@
       return;
     }
     const keys = window.SM_KEYBINDINGS || {};
+    if (hasPendingKeySequence()) return;
     const delta = event.key === (keys.next || "j") ? 1 : event.key === (keys.previous || "k") ? -1 : 0;
     if (!delta) return;
     const items = [...root.querySelectorAll("[data-calendar-event]")].filter(item => item.getClientRects().length);
