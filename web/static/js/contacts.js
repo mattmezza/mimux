@@ -15,11 +15,86 @@
   let backdropPressed = false;
   let indexPointer;
   let indexFrame;
+  let rowMenu;
   const root = () => document.getElementById("contacts-workspace");
 
   function inViewport(element) {
     return element && element.getClientRects().length !== 0;
   }
+
+  function closeRowMenu(restoreFocus = false) {
+    if (!rowMenu) return;
+    const { menu, row } = rowMenu;
+    rowMenu = null;
+    menu.hidden = true;
+    if (restoreFocus && row.isConnected) row.focus({ preventScroll: true });
+  }
+
+  function openRowMenu(event) {
+    const row = event.target.closest?.("[data-contacts-export-url]");
+    const menu = row?.closest("#contacts-workspace")?.querySelector("#contacts-row-menu");
+    if (!menu || event.defaultPrevented || pending?.mutation) return;
+    event.preventDefault();
+    closeRowMenu();
+    const items = [];
+    for (const item of menu.querySelectorAll("[data-contacts-action]")) {
+      const href = row.dataset[item.dataset.contactsAction];
+      item.hidden = !href;
+      if (href) {
+        item.setAttribute("href", href);
+        items.push(item);
+      } else item.removeAttribute("href");
+    }
+    menu.setAttribute("aria-label", `Actions for ${row.querySelector("[data-contacts-row-name]").textContent}`);
+    window.htmx?.process(menu);
+    menu.hidden = false;
+    const rect = row.getBoundingClientRect();
+    const pointer = event.type === "contextmenu" && (event.clientX || event.clientY);
+    const x = pointer ? event.clientX : rect.left;
+    const y = pointer ? event.clientY : rect.bottom;
+    menu.style.left = `${Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8))}px`;
+    menu.style.top = `${Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8))}px`;
+    rowMenu = { menu, row, items };
+    items[0].focus({ preventScroll: true });
+  }
+
+  document.addEventListener("contextmenu", openRowMenu);
+  document.addEventListener("keydown", (event) => {
+    if (!rowMenu?.menu.contains(event.target)) {
+      if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) openRowMenu(event);
+      return;
+    }
+    if (event.key === "Tab") {
+      closeRowMenu(true);
+      return;
+    }
+    const { items } = rowMenu;
+    const index = items.indexOf(document.activeElement);
+    let next;
+    switch (event.key) {
+      case "Escape": closeRowMenu(true); break;
+      case " ": document.activeElement.click(); break;
+      case "ArrowDown": next = (index + 1) % items.length; break;
+      case "ArrowUp": next = (index + items.length - 1) % items.length; break;
+      case "Home": next = 0; break;
+      case "End": next = items.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    items[next]?.focus({ preventScroll: true });
+  }, true);
+
+  function dismissOutsideMenu(event) {
+    if (rowMenu && !rowMenu.menu.contains(event.target)) closeRowMenu();
+  }
+
+  document.addEventListener("pointerdown", dismissOutsideMenu, true);
+  document.addEventListener("focusin", dismissOutsideMenu);
+  document.addEventListener("click", (event) => {
+    if (rowMenu?.menu.contains(event.target) && event.target.closest?.("[data-contacts-action]")) closeRowMenu(true);
+  });
+  window.addEventListener("resize", () => closeRowMenu(true));
 
   function markIndex(list, letter) {
     const rail = list.parentElement.querySelector("[data-contacts-index]");
@@ -60,7 +135,9 @@
 
   document.addEventListener("scroll", (event) => {
     const list = event.target;
-    if (list.id !== "contacts-results" || indexFrame) return;
+    if (list.id !== "contacts-results") return;
+    closeRowMenu(true);
+    if (indexFrame) return;
     indexFrame = requestAnimationFrame(() => {
       indexFrame = undefined;
       if (list.isConnected && !indexPointer) markVisibleSection(list);
@@ -179,6 +256,7 @@
   }, { once: true });
   desktop.addEventListener("change", () => showDialog(root(), false));
   document.addEventListener("htmx:historyRestore", () => {
+    closeRowMenu();
     markHistoryPosition();
     showDialog(root(), true);
     initIndex(root());
@@ -342,6 +420,7 @@
     // values and a visible explanation. Keep transport errors outside swaps.
     event.detail.shouldSwap = true;
     event.detail.isError = false;
+    closeRowMenu();
     state.validFragment = true;
     if (xhr.status >= 400 && state.elt === editor?.form) state.editorBaseline = editor.baseline;
     const list = state.target.querySelector("#contacts-results");

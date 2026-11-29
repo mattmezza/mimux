@@ -89,6 +89,40 @@ func TestPeopleSidebarGroupsAddressBooksAndKeepsSearch(t *testing.T) {
 	}
 }
 
+func TestPeopleRowMenuUsesScopedActionsAndBookPermissions(t *testing.T) {
+	s := serverWith(t, nil, nil)
+	local, err := s.contacts.Save(t.Context(), contacts.Contact{Name: "Mira Local"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.store.DB.Exec(`INSERT INTO contact_books (id, name, kind, writable) VALUES (2, 'Read-only book', 'carddav', 0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.store.DB.Exec(`INSERT INTO contacts (book_id, uid, name, search_key, fields)
+		VALUES (2, 'mira-remote', 'Mira Remote', 'mira remote', '{"name":"Mira Remote"}')`); err != nil {
+		t.Fatal(err)
+	}
+	if local.ID != 1 {
+		t.Fatalf("unexpected fixture ID %d", local.ID)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/people?q=mira", nil)
+	rec := httptest.NewRecorder()
+	s.handleContactsPage(rec, req)
+	body := rec.Body.String()
+	links := regexp.MustCompile(`(?s)<a id="contact-row-[12]"[^>]*>`).FindAllString(body, -1)
+	if rec.Code != http.StatusOK || len(links) != 2 || strings.Count(body, `id="contacts-row-menu"`) != 1 {
+		t.Fatalf("People should render one menu shared by its two rows, got status %d and %d rows", rec.Code, len(links))
+	}
+	for _, want := range []string{`data-contacts-export-url="/people/1/export"`, `data-contacts-edit-url="/people/1/edit?q=mira"`, `data-contacts-delete-url="/people/1/delete?q=mira"`} {
+		if !strings.Contains(links[0], want) {
+			t.Errorf("writable row lacks %s", want)
+		}
+	}
+	if !strings.Contains(links[1], `data-contacts-export-url="/people/2/export"`) || strings.Contains(links[1], `data-contacts-edit-url`) || strings.Contains(links[1], `data-contacts-delete-url`) {
+		t.Error("read-only row should only offer export")
+	}
+}
+
 func TestLegacyContactRoutesRedirectToPeople(t *testing.T) {
 	s := serverWith(t, nil, nil)
 	if err := s.store.CreateUser("people", "unused"); err != nil {

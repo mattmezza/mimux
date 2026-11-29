@@ -402,7 +402,8 @@ func contactBookGroups(books []contacts.Book, connections []workspaceSyncAccount
 
 type contactRow struct {
 	contacts.DirectoryEntry
-	URL, AvatarURL string
+	URL, AvatarURL                string
+	EditURL, DeleteURL, ExportURL string
 }
 
 type contactLetter struct {
@@ -558,6 +559,7 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 		WorkspaceSync: s.workspaceSyncStatus(ctx, "people"),
 	}
 	v.BookGroups = contactBookGroups(books, v.WorkspaceSync.Accounts, s.accounts(), loc)
+	writable := make(map[int64]bool, len(books))
 	for _, group := range v.BookGroups {
 		for _, book := range group.Books {
 			v.BookLabels[book.ID] = contactBookLabel{book.Name, group.Origin}
@@ -581,6 +583,7 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 			v.SelectedBook = b
 		}
 		if b.Writable {
+			writable[b.ID] = true
 			v.WritableBooks = append(v.WritableBooks, b)
 			if mode == "new" && b.ID == loc.book {
 				v.Contact.BookID = b.ID
@@ -646,9 +649,12 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 			}
 		}
 		section := &v.Sections[len(v.Sections)-1]
-		section.Rows = append(section.Rows, contactRow{
-			DirectoryEntry: c, URL: loc.link(peoplePath + "/" + strconv.FormatInt(c.ID, 10)), AvatarURL: contactAvatarURL(c.Contact),
-		})
+		path := peoplePath + "/" + strconv.FormatInt(c.ID, 10)
+		row := contactRow{DirectoryEntry: c, URL: loc.link(path), AvatarURL: contactAvatarURL(c.Contact), ExportURL: path + "/export"}
+		if writable[c.BookID] {
+			row.EditURL, row.DeleteURL = loc.link(path+"/edit"), loc.link(path+"/delete")
+		}
+		section.Rows = append(section.Rows, row)
 	}
 	for _, key := range contacts.DirectoryLetters {
 		letter := contactLetterFor(string(key))
