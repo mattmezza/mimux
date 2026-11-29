@@ -13,11 +13,11 @@
         <span class="truncate">{{$account}}</span>
       </span>
       {{end}}
+      <span id="list-syncing" class="shrink-0 items-center gap-1 whitespace-nowrap text-[11px] text-zinc-500" title="Syncing" role="status" aria-label="Syncing">
+        {{template "ui_icon" (dict "Name" "loader" "Class" "size-3 animate-spin")}}
+        <span class="hidden md:inline">Syncing…</span>
+      </span>
       <div class="ml-auto flex shrink-0 items-center">
-        <span id="list-syncing" class="items-center gap-1 px-1 text-[11px] text-zinc-500" title="Syncing" role="status" aria-label="Syncing">
-          {{template "ui_icon" (dict "Name" "loader" "Class" "size-3 animate-spin")}}
-          <span class="hidden md:inline">Syncing…</span>
-        </span>
         {{template "mail_search_button" .}}
         {{template "mail_scroll_top_button" .}}
         <button type="button" data-mail-date-open class="mail-list-icon" title="Jump to date" aria-label="Jump to date" aria-haspopup="dialog">
