@@ -161,7 +161,7 @@
         {{range .View.MailAccounts}}<option value="{{.Name}}" {{if eq .Name $.View.MailAccount}}selected{{end}}>{{.Label}} · {{.Address}}</option>{{end}}
       </select>
     </label>
-    {{template "workspace_settings_submit" (dict "Label" "Find calendars" "Pending" "Finding calendars…" "Primary" true)}}
+    {{template "workspace_settings_submit" (dict "Label" "Find calendars" "Pending" "Finding calendars…" "Primary" true "MatchField" true)}}
   </form>
   <details {{if .View.ManualDiscovery}}open{{end}}>
     <summary class="settings-workspace-summary">Connect manually</summary>
@@ -201,6 +201,6 @@
       <input name="password" type="password" autocomplete="off" maxlength="1024" class="workspace-field block min-h-11 w-full text-base">
     </label>
   </div>
-  {{template "workspace_settings_submit" (dict "Label" "Find calendars" "Pending" "Finding calendars…" "Primary" true)}}
+  {{template "workspace_settings_submit" (dict "Label" "Find calendars" "Pending" "Finding calendars…" "Primary" true "MatchField" true)}}
 </form>
 {{end}}

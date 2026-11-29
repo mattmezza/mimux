@@ -181,7 +181,7 @@
         {{range .View.MailAccounts}}<option value="{{.Name}}">{{.Label}} · {{.Address}}</option>{{end}}
       </select>
     </label>
-    {{template "workspace_settings_submit" (dict "Label" "Find address books" "Pending" "Finding address books…" "Primary" true)}}
+    {{template "workspace_settings_submit" (dict "Label" "Find address books" "Pending" "Finding address books…" "Primary" true "MatchField" true)}}
   </form>
   <details {{if .View.ConnectError}}open{{end}}>
     <summary class="settings-workspace-summary">Connect manually</summary>
