@@ -357,7 +357,7 @@
     requests.set(info.xhr, state);
     syncPageLeaveGuard();
     const action = mutation || (info.target.id === "calendar-overlay" ? "Opening event"
-      : info.elt?.matches("#calendar-invitations-link, [data-calendar-invitation-tab]") ? "Loading invitations" : "Loading calendar");
+      : info.elt?.matches("#calendar-invitations-link, [data-calendar-invitation-tab], [data-calendar-invitation-page]") ? "Loading invitations" : "Loading calendar");
     if (mutation) renderActivity(state, action + "…");
     else state.timer = setTimeout(() => renderActivity(state, action + "…"), 140);
     state.slow = setTimeout(() => renderActivity(state, mutation ? action + "… Waiting for confirmation." : action + "… Still waiting for the server."), 2200);
@@ -404,6 +404,9 @@
       root.querySelector("[data-calendar-invitations-title]")?.focus({ preventScroll: true });
     } else if (requestConfig?.elt?.matches("[data-calendar-invitations-back]")) {
       root.querySelector("#calendar-invitations-link")?.focus({ preventScroll: true });
+    } else if (requestConfig?.elt?.matches("[data-calendar-invitation-page]")) {
+      const page = root.querySelector("[data-calendar-invitation-page-status]") ?? root.querySelector("[data-calendar-invitation-tab][aria-current]");
+      page?.focus({ preventScroll: true });
     } else if (requestConfig?.elt?.matches("[data-calendar-invitation-tab], [data-calendar-invitation-toggle]")) {
       root.querySelector("[data-calendar-invitation-tab][aria-current]")?.focus({ preventScroll: true });
     }

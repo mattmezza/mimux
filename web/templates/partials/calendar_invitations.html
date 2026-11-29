@@ -47,6 +47,23 @@
     {{end}}
   </section>
 </div>
+{{if gt $p.Invitations.Pages 1}}
+<div class="calendar-invitation-pagination-bar">
+  <nav class="calendar-invitation-pagination" aria-label="Invitation pages">
+    {{with $p.Invitations.PreviousURL}}
+    <a href="{{.}}" rel="prev" class="calendar-control" hx-sync="#calendar-body:replace" data-calendar-invitation-page aria-label="Previous page">
+      {{template "ui_icon" (dict "Name" "chevron-left" "Class" "size-4 shrink-0")}}Previous
+    </a>
+    {{end}}
+    <span data-calendar-invitation-page-status tabindex="-1">Page {{$p.Invitations.Page}} of {{$p.Invitations.Pages}}</span>
+    {{with $p.Invitations.NextURL}}
+    <a href="{{.}}" rel="next" class="calendar-control" hx-sync="#calendar-body:replace" data-calendar-invitation-page aria-label="Next page">
+      Next{{template "ui_icon" (dict "Name" "chevron-right" "Class" "size-4 shrink-0")}}
+    </a>
+    {{end}}
+  </nav>
+</div>
+{{end}}
 {{end}}
 
 {{define "calendar_invitation_rows"}}

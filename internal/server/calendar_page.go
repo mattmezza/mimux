@@ -320,9 +320,7 @@ func (s *Server) renderCalendarWorkspace(w http.ResponseWriter, r *http.Request,
 	}
 	q.applyView(&view, layout, visible)
 	view.ScheduleURL = view.BackURL
-	view.InvitationsURL = q.invitationPath(calendarInvitationsPath)
 	if q.Invitations {
-		view.BackURL = view.InvitationsURL
 		view.Invitations = &calendarInvitationList{}
 	}
 	view.Notice = calendarNotice(r.URL.Query().Get("notice"))
@@ -361,6 +359,22 @@ func (s *Server) renderCalendarWorkspace(w http.ResponseWriter, r *http.Request,
 			view.Error = "Couldn’t load invitations. Try refreshing."
 		}
 		status = http.StatusInternalServerError
+	}
+	requestedPage := q.InvitationPage
+	q = view.Query
+	view.InvitationsURL = q.invitationPath(calendarInvitationsPath)
+	if q.Invitations {
+		view.BackURL = view.InvitationsURL
+		if status == http.StatusOK && q.InvitationPage != requestedPage {
+			// An action can empty the last page. Keep the address and the
+			// rendered page in sync while still showing the action's notice.
+			if calendarFragment(r) == calendarBodyTemplate {
+				w.Header().Set("HX-Replace-Url", view.InvitationsURL)
+			} else if r.Method == http.MethodGet && r.URL.Path == calendarInvitationsPath {
+				http.Redirect(w, r, q.invitationPath(calendarInvitationsPath, "notice", r.URL.Query().Get("notice")), http.StatusFound)
+				return
+			}
+		}
 	}
 	if editor != nil {
 		view.Identities = s.calendarIdentities()

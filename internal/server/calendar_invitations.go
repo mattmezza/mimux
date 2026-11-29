@@ -2,7 +2,6 @@
 package server
 
 import (
-	"cmp"
 	"net/http"
 	"slices"
 	"strconv"
@@ -15,8 +14,9 @@ import (
 )
 
 const (
-	calendarInvitationsPath  = "/calendar/invitations"
-	calendarInvitationSource = "calendar-invitations"
+	calendarInvitationsPath    = "/calendar/invitations"
+	calendarInvitationSource   = "calendar-invitations"
+	calendarInvitationPageSize = 50
 )
 
 type calendarInvitationRow struct {
@@ -33,6 +33,8 @@ type calendarInvitationList struct {
 	Tabs                        []calendarInvitationTab
 	Rows                        []calendarInvitationRow
 	ActiveLabel                 string
+	Page, Pages                 int
+	PreviousURL, NextURL        string
 }
 
 type calendarInvitationTab struct {
@@ -57,12 +59,24 @@ func calendarInvitationTabKey(raw string) string {
 	return "pending"
 }
 
+func calendarInvitationPageNumber(raw string) int {
+	page, err := strconv.Atoi(raw)
+	if err != nil || page < 1 {
+		return 1
+	}
+	return page
+}
+
 func (q calendarQuery) invitationPath(path string, extra ...string) string {
 	tab := ""
 	if q.InvitationTab == "responded" || q.InvitationTab == "ignored" {
 		tab = q.InvitationTab
 	}
-	return q.path(path, append([]string{"tab", tab}, extra...)...)
+	page := ""
+	if q.InvitationPage > 1 {
+		page = strconv.Itoa(q.InvitationPage)
+	}
+	return q.path(path, append([]string{"tab", tab, "page", page}, extra...)...)
 }
 
 func calendarInvitationIdentity(event calendar.Event) invitationIdentity {
@@ -90,8 +104,7 @@ func calendarWorkspaceInvitations(view *calendarPageView, schedule calendar.Sche
 		view.addInvitation(event, sources[event.CalendarID], origins, ignored[event.InvitationVersion()])
 	}
 	if view.Invitations != nil {
-		view.Invitations.sort(time.Now())
-		view.Invitations.selectTab(view.Query)
+		view.Invitations.selectPage(&view.Query, time.Now())
 		return nil
 	}
 	if len(mail) == 0 && len(ignored) == 0 {
@@ -167,7 +180,7 @@ func (view *calendarPageView) addInvitation(event calendar.Event, source calenda
 	if key == "needs-action" && !ignored {
 		view.PendingInvitationCount++
 	}
-	list, q := view.Invitations, view.Query
+	list := view.Invitations
 	if list == nil {
 		return
 	}
@@ -178,23 +191,13 @@ func (view *calendarPageView) addInvitation(event calendar.Event, source calenda
 	if event.Title == "" {
 		event.Title = "Untitled invitation"
 	}
-	start, _ := eventDisplayTimes(event, q.displayLocation())
 	row := calendarInvitationRow{Event: event, Status: status, StatusKey: key,
-		Month: start.Format("Jan"), Day: start.Format("2"), When: invitationEventTime(event, q.displayLocation()),
 		MailActivity: event.ID == 0, Calendar: source, Origin: origins.accounts[event.MailAccount],
 	}
 	if row.Origin.Account == "" {
 		row.Origin = source.Origin
 	}
-	kind, id := "event", event.ID
-	if row.MailActivity {
-		kind, id = "mail", event.MessageID
-		row.URL = q.invitationPath(invitationActivityPath(id), "from", calendarInvitationSource)
-	} else {
-		row.URL = q.eventURL(id, "", "")
-	}
 	if key == "needs-action" {
-		row.ToggleURL = q.invitationPath(calendarInvitationsPath + "/" + kind + "/" + strconv.FormatInt(id, 10) + "/ignore")
 		if ignored {
 			row.Ignored, row.Status, row.StatusKey = true, "Ignored", "ignored"
 			list.Ignored = append(list.Ignored, row)
@@ -206,23 +209,26 @@ func (view *calendarPageView) addInvitation(event calendar.Event, source calenda
 	}
 }
 
-func (list *calendarInvitationList) sort(now time.Time) {
-	order := func(a, b calendarInvitationRow) int {
-		aPast, bPast := a.End.Before(now), b.End.Before(now)
-		if aPast && bPast {
-			return b.Start.Compare(a.Start)
-		}
-		if aPast != bPast {
-			return cmp.Compare(b.End.Unix(), a.End.Unix())
-		}
-		return a.Start.Compare(b.Start)
+func (row *calendarInvitationRow) prepare(q calendarQuery) {
+	loc := q.displayLocation()
+	start, _ := eventDisplayTimes(row.Event, loc)
+	row.Month, row.Day = start.Format("Jan"), start.Format("2")
+	row.When = invitationEventTime(row.Event, loc)
+
+	kind, id := "event", row.ID
+	if row.MailActivity {
+		kind, id = "mail", row.MessageID
+		row.URL = q.invitationPath(invitationActivityPath(id), "from", calendarInvitationSource)
+	} else {
+		row.URL = q.eventURL(id, "", "")
 	}
-	slices.SortStableFunc(list.Pending, order)
-	slices.SortStableFunc(list.Responded, order)
-	slices.SortStableFunc(list.Ignored, order)
+	if row.StatusKey == "needs-action" || row.Ignored {
+		row.ToggleURL = q.invitationPath(calendarInvitationsPath + "/" + kind + "/" + strconv.FormatInt(id, 10) + "/ignore")
+	}
 }
 
-func (list *calendarInvitationList) selectTab(q calendarQuery) {
+func (list *calendarInvitationList) selectPage(q *calendarQuery, now time.Time) {
+	var rows []calendarInvitationRow
 	for _, group := range []struct {
 		key, label string
 		rows       []calendarInvitationRow
@@ -232,13 +238,42 @@ func (list *calendarInvitationList) selectTab(q calendarQuery) {
 		{"ignored", "Ignored", list.Ignored},
 	} {
 		selected := q.InvitationTab == group.key
-		link := q
+		link := *q
 		link.InvitationTab = group.key
+		link.InvitationPage = 1
 		list.Tabs = append(list.Tabs, calendarInvitationTab{group.key, group.label, link.invitationPath(calendarInvitationsPath), len(group.rows), selected})
 		if selected {
-			list.Rows = group.rows
+			rows = group.rows
 			list.ActiveLabel = group.label
 		}
+	}
+	list.Pages = max(1, (len(rows)+calendarInvitationPageSize-1)/calendarInvitationPageSize)
+	list.Page = min(max(1, q.InvitationPage), list.Pages)
+	q.InvitationPage = list.Page
+	if list.Page > 1 {
+		link := *q
+		link.InvitationPage--
+		list.PreviousURL = link.invitationPath(calendarInvitationsPath)
+	}
+	if list.Page < list.Pages {
+		link := *q
+		link.InvitationPage++
+		list.NextURL = link.invitationPath(calendarInvitationsPath)
+	}
+	slices.SortStableFunc(rows, func(a, b calendarInvitationRow) int {
+		aPast, bPast := a.End.Before(now), b.End.Before(now)
+		if aPast && bPast {
+			return b.Start.Compare(a.Start)
+		}
+		if aPast != bPast {
+			return b.End.Compare(a.End)
+		}
+		return a.Start.Compare(b.Start)
+	})
+	start := (list.Page - 1) * calendarInvitationPageSize
+	list.Rows = rows[start:min(start+calendarInvitationPageSize, len(rows))]
+	for i := range list.Rows {
+		list.Rows[i].prepare(*q)
 	}
 }
 

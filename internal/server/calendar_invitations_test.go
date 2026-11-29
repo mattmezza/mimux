@@ -14,8 +14,101 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/mattmezza/mimux/internal/calendar"
 	"github.com/mattmezza/mimux/internal/store"
 )
+
+func TestCalendarInvitationPagination(t *testing.T) {
+	s := testServer(t)
+	folder, err := s.store.UpsertFolder("Personal", "Inbox", "inbox", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	var lastID int64
+	for i := 1; i <= calendarInvitationPageSize+1; i++ {
+		title := fmt.Sprintf("Invitation %03d", i)
+		uid := uint32(i)
+		if err := s.store.UpsertMessage(&store.Message{Account: "Personal", FolderID: folder, UID: uid, Date: now, Subject: title}); err != nil {
+			t.Fatal(err)
+		}
+		msg, err := s.store.MessageByFolderUID(folder, uid)
+		if err != nil || msg == nil {
+			t.Fatalf("seed invitation %d: %v", i, err)
+		}
+		start := now.Add(time.Duration(i) * time.Hour)
+		if _, err := s.store.DB.Exec(`INSERT INTO calendar_mail(message_id,state,account,uid,organizer,attendee,method,stamp,title,starts,ends)
+			VALUES(?,'pending','Personal',?,'organizer@example.net','me@gmail.com','REQUEST',?,?,?,?)`,
+			msg.ID, title, now.Unix(), title, start.Unix(), start.Add(time.Hour).Unix()); err != nil {
+			t.Fatal(err)
+		}
+		lastID = msg.ID
+	}
+	router := chi.NewRouter()
+	s.mountCalendarRoutes(router)
+	request := func(method, path, body string, hx bool, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		if hx {
+			req.Header.Set("HX-Request", "true")
+			req.Header.Set("HX-Target", "calendar-body")
+		}
+		if body != "" {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		if w.Code != status {
+			t.Fatalf("%s %s got status %d, want %d", method, path, w.Code, status)
+		}
+		return w
+	}
+	const query = "?date=2026-12-02&filter=1&source=1"
+	const row = `class="calendar-invitation-item"`
+	first := request(http.MethodGet, calendarInvitationsPath+query, "", true, http.StatusOK).Body.String()
+	if strings.Count(first, row) != calendarInvitationPageSize || !strings.Contains(first, "Page 1 of 2") || !strings.Contains(first, `aria-label="51 invitations"`) || strings.Contains(first, `rel="prev"`) {
+		t.Fatal("first page should show 50 rows, the full tab count and a next-page link only")
+	}
+	second := request(http.MethodGet, calendarInvitationsPath+query+"&page=2", "", true, http.StatusOK).Body.String()
+	if strings.Count(second, row) != 1 || !strings.Contains(second, "Page 2 of 2") || !strings.Contains(second, "Invitation 051") || strings.Contains(second, `rel="next"`) {
+		t.Fatal("second page should show the last row and a previous-page link only")
+	}
+	if !strings.Contains(second, invitationActivityPath(lastID)+`?date=2026-12-02&amp;filter=1&amp;from=calendar-invitations&amp;page=2&amp;source=1`) {
+		t.Fatal("opening the invitation should carry the page and source filter")
+	}
+	invalid := request(http.MethodGet, calendarInvitationsPath+query+"&page=500", "", false, http.StatusFound)
+	if want := calendarInvitationsPath + "?date=2026-12-02&filter=1&page=2&source=1"; invalid.Header().Get("Location") != want {
+		t.Errorf("out-of-range page redirected to %q, want %q", invalid.Header().Get("Location"), want)
+	}
+	post := request(http.MethodPost, fmt.Sprintf("%s/mail/%d/ignore", calendarInvitationsPath, lastID)+query+"&page=2", "ignored=1", true, http.StatusOK)
+	if post.Header().Get("HX-Replace-Url") != calendarInvitationsPath+query || strings.Contains(post.Body.String(), `aria-label="Invitation pages"`) || strings.Count(post.Body.String(), row) != calendarInvitationPageSize {
+		t.Fatal("ignoring the only item on page two should fall back to page one and hide pagination")
+	}
+}
+
+func TestCalendarInvitationPaginationPerTab(t *testing.T) {
+	for _, tab := range []string{"pending", "responded", "ignored"} {
+		t.Run(tab, func(t *testing.T) {
+			now := time.Now()
+			rows := make([]calendarInvitationRow, calendarInvitationPageSize+1)
+			for i := range rows {
+				start := now.Add(time.Duration(len(rows)-i) * time.Hour)
+				rows[i].Event = calendar.Event{ID: int64(i + 1), Start: start, End: start.Add(time.Hour)}
+			}
+			list := calendarInvitationList{Pending: rows, Responded: rows, Ignored: rows}
+			q := calendarQuery{Date: now, Invitations: true, InvitationTab: tab, InvitationPage: 2}
+			list.selectPage(&q, now)
+			if list.Page != 2 || len(list.Rows) != 1 || list.Rows[0].ID != 1 || !strings.Contains(list.Rows[0].URL, "page=2") {
+				t.Fatal("second page should show the last row after sorting and keep its page in the detail link")
+			}
+			for _, item := range list.Tabs {
+				if strings.Contains(item.URL, "page=") || item.Count != len(rows) {
+					t.Fatal("tabs should link to their first page and show the full count")
+				}
+			}
+		})
+	}
+}
 
 func TestCalendarInvitationListAndGridStatuses(t *testing.T) {
 	s := testServer(t)

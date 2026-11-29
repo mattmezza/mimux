@@ -264,6 +264,14 @@
 .calendar-invitation-tabs a:focus-visible { outline-offset: -2px !important; }
 .calendar-invitations-scroll { overflow: auto; overscroll-behavior: contain; flex: 1; padding: 1rem .875rem 2rem; min-height: 0; }
 .calendar-invitation-group { max-width: 45rem; margin: 0 auto; }
+.calendar-invitation-pagination-bar { flex: none; border-block-start: 1px solid var(--calendar-border); padding: .4375rem .875rem; }
+.calendar-invitation-pagination {
+  max-width: 45rem; margin-inline: auto; display: grid; grid-template-columns: 1fr auto 1fr;
+  align-items: center; gap: .5rem; color: var(--color-zinc-400); font-size: .8125rem;
+}
+.calendar-invitation-pagination [rel="prev"] { grid-column: 1; justify-self: start; }
+.calendar-invitation-pagination [rel="next"] { grid-column: 3; justify-self: end; }
+.calendar-invitation-pagination [data-calendar-invitation-page-status] { grid-column: 2; }
 .calendar-invitation-rows, .calendar-invitations-empty {
   border: 1px solid var(--calendar-border); border-radius: .625rem;
   background: var(--color-zinc-900);
