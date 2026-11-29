@@ -1,4 +1,5 @@
-{{define "title"}}{{if .Calendar.Invitations}}Invitations{{else}}Calendar{{end}} — mimux{{end}}
+{{define "title"}}{{if .Calendar.Invitation}}Invitation{{else if .Calendar.Invitations}}Invitations{{else}}Calendar{{end}} — mimux{{end}}
+{{define "invite_initial"}}{{with .Calendar.Invitation}}{{template "calendar_invite_dialog" .}}{{end}}{{end}}
 {{define "content"}}
 <link rel="stylesheet" href="/static/css/calendar.css">
 <link rel="stylesheet" href="/static/css/workspace_sync.css">

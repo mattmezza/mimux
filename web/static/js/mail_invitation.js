@@ -2,6 +2,7 @@
 (() => {
   const desktop = matchMedia("(min-width: 768px)");
   const root = () => document.getElementById("mail-invite-root");
+  const initialDialog = root()?.querySelector("[data-calendar-invite-initial]");
   const pageURL = () => location.pathname + location.search + location.hash;
   const activityLinks = "[data-mail-invite-open], [data-mail-invite-calendar-open]";
   let opening;
@@ -130,6 +131,11 @@
       else history.pushState(state, "", request.href);
     }
     active = request;
+    showActivityDialog(dialog, goBack);
+  }
+
+  function showActivityDialog(dialog, dismiss) {
+    const backLink = dialog.querySelector("[data-mail-invite-close]");
     dialog.addEventListener("keydown", (event) => {
       // The Mail reading pane owns its own shortcut set, including Escape.
       // Native dialog cancellation still runs unless a control consumes it.
@@ -144,7 +150,7 @@
     dialog.addEventListener("cancel", (event) => {
       if (event.target !== dialog) return;
       event.preventDefault();
-      goBack();
+      dismiss();
     });
     let backdropPressed = false;
     function onBackdrop(event) {
@@ -157,15 +163,17 @@
       const back = event.target.closest("[data-mail-invite-close]");
       if (back && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
         event.preventDefault();
-        goBack();
+        dismiss();
       } else if (backdropPressed && onBackdrop(event)) {
-        goBack();
+        dismiss();
       }
       backdropPressed = false;
     });
     dialog.showModal();
-    dialog.querySelector("[data-mail-invite-close]")?.focus({ preventScroll: true });
-    restoreSheet(dialog.querySelector("[data-mail-invite-content]"));
+    backLink?.focus({ preventScroll: true });
+    const content = dialog.querySelector("[data-mail-invite-content]");
+    if (history.state?.mimuxInviteSheet) restoreSheet(content);
+    else showSheet(content?.querySelector("[data-mail-invite-sheet-reopen]"));
   }
 
   function isSheetBackdrop(event) {
@@ -270,7 +278,18 @@
       mountActivity(target, request);
     } else if (target?.id === "compose-root" && xhr === emailingOrganizer) {
       emailingOrganizer = undefined;
-      if (target.firstElementChild) goBack(false);
+      if (!target.firstElementChild) return;
+      if (active) goBack(false);
+      else if (initialDialog?.open) {
+        initialDialog.close();
+        const observer = new MutationObserver(() => {
+          if (target.firstElementChild) return;
+          observer.disconnect();
+          initialDialog.showModal();
+          initialDialog.querySelector("[data-mail-invite-more] > summary")?.focus();
+        });
+        observer.observe(target, { childList: true });
+      }
     } else if (target?.matches?.("[data-mail-invite-content]")) {
       const retry = target.querySelector("[data-mail-invite-sheet-reopen]");
       if (sheet?.kind === "save-copy" && retry) {
@@ -364,7 +383,7 @@
     }
     if (state?.mimuxInviteSheet) {
       const content = document.querySelector("[data-mail-invite-content]");
-      if (content?.closest(".mail-invite-page")) {
+      if (content?.closest(".mail-invite-page, [data-calendar-invite-initial]")) {
         event.stopImmediatePropagation();
         restoreSheet(content);
         return;
@@ -392,6 +411,10 @@
     window.htmx.ajax("GET", now, { source: mount, target: mount, swap: "innerHTML show:none" }).catch(() => {});
   }, true);
 
+  if (initialDialog) {
+    initialDialog.close();
+    showActivityDialog(initialDialog, () => location.assign(initialDialog.querySelector("[data-mail-invite-close]").href));
+  }
   const standalone = document.querySelector(".mail-invite-page [data-mail-invite-content]");
   if (standalone) {
     if (history.state?.mimuxInviteSheet) restoreSheet(standalone);

@@ -117,6 +117,7 @@ type inviteView struct {
 	Delivery          string
 	ReplyDelivery     calendarReplyDelivery
 	IncomingReply     string
+	InitialCalendar   bool
 	Notice            string
 	Error             string
 	Copies            []calendarSourceView
@@ -447,8 +448,9 @@ func (s *Server) handleInviteActivity(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) renderInvite(w http.ResponseWriter, r *http.Request, msg *store.Message, inv *mail.Invite, notice, problem string) {
 	hx := r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-History-Restore-Request") != "true"
+	origin := r.URL.Query().Get("from")
 	if !hx && r.Method == http.MethodPost && problem == "" {
-		path := invitationOriginPath(s.calendarQueryFor(r), r.URL.Query().Get("from"), invitationActivityPath(msg.ID))
+		path := invitationOriginPath(s.calendarQueryFor(r), origin, invitationActivityPath(msg.ID))
 		http.Redirect(w, r, path, http.StatusSeeOther)
 		return
 	}
@@ -471,6 +473,11 @@ func (s *Server) renderInvite(w http.ResponseWriter, r *http.Request, msg *store
 		}
 	}
 	switch {
+	case !hx && (origin == "calendar" || origin == calendarInvitationSource):
+		q := s.calendarQueryFor(r)
+		q.Invitations = origin == calendarInvitationSource
+		view.InitialCalendar = true
+		s.renderCalendarWorkspace(w, r, q, nil, nil, false, http.StatusOK, "", &view)
 	case !hx:
 		s.renderRequest(w, r, "invitation", map[string]any{"CSRF": view.CSRF, "Invitation": view})
 	case r.Method == http.MethodGet:

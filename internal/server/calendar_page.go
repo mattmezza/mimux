@@ -149,6 +149,7 @@ type calendarPageView struct {
 	Identities                                                             []calendarIdentityView
 	Event                                                                  *calendarDetail
 	Editor                                                                 *calendarEditor
+	Invitation                                                             *inviteView
 	Title, CompactTitle, TimeZone, Error, Notice, EmptyMessage             string
 	BackURL, TodayURL, PreviousURL, NextURL, WeekURL, AgendaURL            string
 	PreviousLabel, NextLabel, NewURL                                       string
@@ -290,9 +291,13 @@ func layoutCalendarDay(cards []calendarCard) {
 }
 
 func (s *Server) renderCalendarPage(w http.ResponseWriter, r *http.Request, q calendarQuery, ev *calendar.Event, editor *calendarEditor, confirmRemove bool, status int, problem string) {
+	s.renderCalendarWorkspace(w, r, q, ev, editor, confirmRemove, status, problem, nil)
+}
+
+func (s *Server) renderCalendarWorkspace(w http.ResponseWriter, r *http.Request, q calendarQuery, ev *calendar.Event, editor *calendarEditor, confirmRemove bool, status int, problem string, invitation *inviteView) {
 	layout := calendarLayoutFor(q.Layout)
 	visible := layout.visible(q.Date, q.WeekStart)
-	view := calendarPageView{Query: q, Editor: editor, Error: problem}
+	view := calendarPageView{Query: q, Editor: editor, Invitation: invitation, Error: problem}
 	view.Display = calendarDisplayPreferences{
 		TimeZone: q.TimeZone, SecondaryZones: q.SecondaryZones, Density: q.Density,
 		SecondaryZonesPinned: q.SecondaryZonesPinned,
@@ -412,7 +417,13 @@ func (s *Server) renderCalendarPage(w http.ResponseWriter, r *http.Request, q ca
 		}
 	}
 	view.OverlayError = overlay && status >= http.StatusBadRequest && view.Event == nil && view.Editor == nil
-	s.renderCalendarResponse(w, r, status, view, auth.EnsureCSRF(w, r, s.secure))
+	csrf := ""
+	if invitation == nil {
+		csrf = auth.EnsureCSRF(w, r, s.secure)
+	} else {
+		csrf = invitation.CSRF
+	}
+	s.renderCalendarResponse(w, r, status, view, csrf)
 }
 
 func (s *Server) calendarEventsForRange(r *http.Request, visible calendarRange, q calendarQuery) (calendar.Schedule, error) {

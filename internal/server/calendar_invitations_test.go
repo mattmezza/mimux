@@ -105,7 +105,8 @@ func TestCalendarInvitationListAndGridStatuses(t *testing.T) {
 	}
 	const origin = query + "&from=" + calendarInvitationSource
 	request(http.MethodGet, invitationActivityPath(pendingID)+origin, "", nil, http.StatusOK,
-		`aria-label="Back to invitations"`, `&amp;from=calendar-invitations`, "Pending workshop")
+		`aria-label="Back to invitations"`, `&amp;from=calendar-invitations`, "Pending workshop",
+		`data-calendar-workspace`, `open data-calendar-invite-initial`, `id="calendar-body"`)
 	request(http.MethodGet, calendarEventPath(acceptedID)+origin, "calendar-overlay", nil, http.StatusOK,
 		"Back to invitations", "Accepted sync", "Accepted")
 	response := request(http.MethodPost, fmt.Sprintf("/messages/%d/rsvp", pendingID)+origin, "", url.Values{"response": {"accepted"}}, http.StatusSeeOther)

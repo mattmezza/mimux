@@ -90,6 +90,7 @@ dialog.mail-invite-dialog {
   box-shadow: 0 1rem 5rem #0006;
 }
 dialog.mail-invite-dialog[open] { display: flex; }
+dialog.mail-invite-dialog[data-calendar-invite-initial][open]:not(:modal) { z-index: 60; box-shadow: 0 0 0 100vmax #09090b99; }
 dialog.mail-invite-dialog::backdrop { background: #09090b99; backdrop-filter: blur(5px); }
 .mail-invite-page { height: 100dvh; overflow: hidden; }
 .mail-invite-page > .mail-invite-surface {

@@ -24,7 +24,7 @@
 {{end}}
 
 {{define "calendar_invite_dialog"}}
-<dialog class="mail-invite-dialog mail-invite-surface" data-mail-invite-dialog aria-labelledby="mail-invite-heading">
+<dialog class="mail-invite-dialog mail-invite-surface" data-mail-invite-dialog aria-labelledby="mail-invite-heading" {{if .InitialCalendar}}open data-calendar-invite-initial{{end}}>
   {{template "calendar_invite_header" .}}
   {{template "calendar_invite_activity" .}}
 </dialog>
