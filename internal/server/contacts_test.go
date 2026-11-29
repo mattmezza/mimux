@@ -233,6 +233,9 @@ func TestContactsEditorPreservesSearchAndProvidesAddressSuggestions(t *testing.T
 	if !strings.Contains(detail.Body.String(), "second@example.net") || !strings.Contains(detail.Body.String(), "Back to People") {
 		t.Fatalf("contact detail missing saved fields or back link: %s", detail.Body.String())
 	}
+	if !strings.Contains(detail.Body.String(), `<noscript data-contacts-notice="Contact saved.">`) {
+		t.Fatal("redirected save should include the success toast message and no-script fallback")
+	}
 	const primaryAvatar = `src="https://gravatar.com/avatar/e81c76cb385b65d78536b57bfb3fe908d7c0634c40ca36ed78396905f71d5dc8?s=96&amp;d=404"`
 	if strings.Count(detail.Body.String(), primaryAvatar) != 2 || strings.Count(detail.Body.String(), `src="https://gravatar.com/avatar/`) != 2 {
 		t.Fatalf("contact list and detail should use the same normalized primary email avatar")
@@ -369,7 +372,7 @@ func TestContactsHTMXReturnsRoutableScreensAndKeepsRejectedInput(t *testing.T) {
 	saved := request(http.MethodPost, "/people?q=mira", form, cookies[0], true)
 	path := saved.Header().Get("HX-Replace-Url")
 	if saved.Code != http.StatusOK || !strings.HasPrefix(path, "/people/") || !strings.HasSuffix(path, "?q=mira") ||
-		!strings.Contains(saved.Body.String(), "Contact saved.") || !strings.Contains(saved.Body.String(), "mira@example.net") {
+		!strings.Contains(saved.Body.String(), `<noscript data-contacts-notice="Contact saved.">`) || !strings.Contains(saved.Body.String(), "mira@example.net") {
 		t.Fatalf("HTMX save did not return a routable contact: %d %q, %s", saved.Code, path, saved.Body.String())
 	}
 	id := strings.TrimPrefix(strings.SplitN(path, "?", 2)[0], "/people/")

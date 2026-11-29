@@ -3,7 +3,7 @@
   hx-swap="outerHTML" hx-push-url="true" hx-sync="#contacts-workspace:drop"
   class="relative flex flex-1 flex-col min-h-0 min-w-0">
   {{template "contacts_request_status" .}}
-  {{with .Notice}}<p class="shrink-0 border-b border-emerald-500/25 bg-emerald-500/5 px-3 py-2 text-sm text-emerald-400 md:px-4" role="status">{{.}}</p>{{end}}
+  {{with .Notice}}<noscript data-contacts-notice="{{.}}"><p class="shrink-0 border-b border-emerald-500/25 bg-emerald-500/5 px-3 py-2 text-sm text-emerald-400 md:px-4" role="status">{{.}}</p></noscript>{{end}}
   {{if and .Error (not .Mode)}}
   <p class="shrink-0 border-b border-red-500/25 bg-red-500/5 px-3 py-2 text-sm text-red-400 md:px-4" role="alert" tabindex="-1" data-contacts-focus>{{.Error}}</p>
   {{end}}

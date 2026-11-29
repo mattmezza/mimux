@@ -22,6 +22,24 @@
     return element && element.getClientRects().length !== 0;
   }
 
+  function showNotice(workspace) {
+    const notice = workspace?.querySelector("[data-contacts-notice]");
+    if (!notice || typeof window.toast !== "function") return;
+    window.toast(notice.dataset.contactsNotice);
+    notice.remove();
+    // Full-page form redirects carry the result in the URL. Once announced,
+    // keep only the contact and list state so a refresh won't repeat it.
+    const url = new URL(location.href);
+    const result = url.searchParams.get("result");
+    if (!result) return;
+    url.searchParams.delete("result");
+    if (result === "imported") {
+      url.searchParams.delete("count");
+      url.searchParams.delete("skipped");
+    }
+    history.replaceState(history.state, "", url);
+  }
+
   function closeRowMenu(restoreFocus = false) {
     if (!rowMenu) return;
     const { menu, row } = rowMenu;
@@ -253,6 +271,7 @@
   window.addEventListener("DOMContentLoaded", () => {
     showDialog(root(), true);
     initIndex(root());
+    showNotice(root());
   }, { once: true });
   desktop.addEventListener("change", () => showDialog(root(), false));
   document.addEventListener("htmx:historyRestore", () => {
@@ -468,6 +487,7 @@
     if (!state?.validFragment) return;
     const workspace = root();
     showDialog(workspace, true, state.editorBaseline);
+    showNotice(workspace);
     if (workspace?.querySelector("#contacts-results")?.dataset.jumpLetter) initIndex(workspace);
   });
 
