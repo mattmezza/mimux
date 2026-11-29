@@ -38,19 +38,23 @@ type discovery struct {
 	addresses string
 }
 
-const collectionProps = `<D:propfind xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:prop><D:resourcetype/><D:current-user-privilege-set/><C:calendar-user-address-set/></D:prop></D:propfind>`
+const collectionProps = `<D:propfind xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:prop><D:resourcetype/><D:displayname/><D:current-user-privilege-set/><C:calendar-user-address-set/></D:prop></D:propfind>`
 
 type davProperties struct {
 	Href      string `xml:"DAV: href"`
 	PropStats []struct {
 		Status string `xml:"DAV: status"`
 		Prop   struct {
+			Name     string `xml:"DAV: displayname"`
 			Resource struct {
 				Calendar *struct{} `xml:"urn:ietf:params:xml:ns:caldav calendar"`
 			} `xml:"DAV: resourcetype"`
 			Privileges []struct {
-				Write *struct{} `xml:"DAV: write"`
-				All   *struct{} `xml:"DAV: all"`
+				Write           *struct{} `xml:"DAV: write"`
+				All             *struct{} `xml:"DAV: all"`
+				Bind            *struct{} `xml:"DAV: bind"`
+				WriteProperties *struct{} `xml:"DAV: write-properties"`
+				Share           *struct{} `xml:"DAV: share"`
 			} `xml:"DAV: current-user-privilege-set>privilege"`
 			AddressSet struct {
 				Hrefs []string `xml:"DAV: href"`
@@ -60,8 +64,8 @@ type davProperties struct {
 }
 
 type collectionInfo struct {
-	calendar, writable bool
-	addresses, href    string
+	calendar, writable, bind, writeProperties, share bool
+	addresses, href, name                            string
 }
 
 func probeCollection(ctx context.Context, client *dav.Client, path string) (collectionInfo, error) {
@@ -103,8 +107,14 @@ func probeCollection(ctx context.Context, client *dav.Client, path string) (coll
 				info.calendar = true
 				info.href = item.Href
 			}
+			if status.Prop.Name != "" {
+				info.name = status.Prop.Name
+			}
 			for _, p := range status.Prop.Privileges {
 				info.writable = info.writable || p.Write != nil || p.All != nil
+				info.bind = info.bind || p.Bind != nil || p.Write != nil || p.All != nil
+				info.writeProperties = info.writeProperties || p.WriteProperties != nil || p.Write != nil || p.All != nil
+				info.share = info.share || p.Share != nil
 			}
 			for _, href := range status.Prop.AddressSet.Hrefs {
 				if address := mailbox(href); address != "" {

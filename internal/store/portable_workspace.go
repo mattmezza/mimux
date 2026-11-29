@@ -12,6 +12,7 @@ import (
 
 	"github.com/emersion/go-ical"
 	"github.com/emersion/go-vcard"
+	"github.com/google/uuid"
 
 	"github.com/mattmezza/mimux/internal/dav"
 )
@@ -19,13 +20,15 @@ import (
 // WorkspaceExport is the user-owned workspace and provider configuration.
 // Local resources travel with stable keys. Remote resources are synced again.
 type WorkspaceExport struct {
-	CalendarAutomation bool                 `json:"personal_calendar_automation"`
-	ContactsAutomation bool                 `json:"personal_contacts_automation"`
-	Calendars          []calendarLinkExport `json:"calendar_sources,omitempty"`
-	Defaults           []calendarDestExport `json:"calendar_defaults,omitempty"`
-	Events             []calendarItemExport `json:"local_calendar_objects,omitempty"`
-	AddressBooks       []cardDAVLinkExport  `json:"carddav_connections,omitempty"`
-	Contacts           []contactItemExport  `json:"local_contacts,omitempty"`
+	CalendarAutomation bool                  `json:"personal_calendar_automation"`
+	ContactsAutomation bool                  `json:"personal_contacts_automation"`
+	Calendars          []calendarLinkExport  `json:"calendar_sources,omitempty"`
+	LocalCalendars     []localCalendarExport `json:"local_calendars,omitempty"`
+	EventDefault       *calendarKeyExport    `json:"default_event_calendar,omitempty"`
+	Defaults           []calendarDestExport  `json:"calendar_defaults,omitempty"`
+	Events             []calendarItemExport  `json:"local_calendar_objects,omitempty"`
+	AddressBooks       []cardDAVLinkExport   `json:"carddav_connections,omitempty"`
+	Contacts           []contactItemExport   `json:"local_contacts,omitempty"`
 }
 
 type calendarKeyExport struct {
@@ -45,6 +48,14 @@ type calendarLinkExport struct {
 	Password          string `json:"password,omitempty"`
 	ConnectionAccount string `json:"connection_account,omitempty"`
 	Automation        bool   `json:"automation"`
+	Color             int    `json:"palette_color,omitempty"`
+}
+
+type localCalendarExport struct {
+	Key        string `json:"key,omitempty"`
+	Name       string `json:"name"`
+	Automation bool   `json:"automation"`
+	Color      int    `json:"palette_color,omitempty"`
 }
 
 type calendarDestExport struct {
@@ -52,10 +63,18 @@ type calendarDestExport struct {
 	Account  string            `json:"account"`
 }
 
+const CalendarEventDefaultsSetting = "calendar_event_defaults"
+
+type CalendarEventDefaults struct {
+	CalendarID int64  `json:"calendar_id"`
+	Identity   string `json:"identity"`
+}
+
 type calendarItemExport struct {
-	Href    string                `json:"href"`
-	Data    string                `json:"icalendar"`
-	Entries []calendarEntryExport `json:"entries"`
+	Calendar string                `json:"calendar,omitempty"`
+	Href     string                `json:"href"`
+	Data     string                `json:"icalendar"`
+	Entries  []calendarEntryExport `json:"entries"`
 }
 
 type calendarEntryExport struct {
@@ -115,18 +134,38 @@ func (s *Store) exportWorkspace() (*WorkspaceExport, error) {
 	defer func() { _ = tx.Rollback() }()
 	var out WorkspaceExport
 	if err := tx.QueryRow(`SELECT
-		(SELECT automation FROM calendar_sources WHERE kind='local'),
+		(SELECT automation FROM calendar_sources WHERE id=1),
 		(SELECT automation FROM contact_books WHERE kind='local')`).Scan(
 		&out.CalendarAutomation, &out.ContactsAutomation); err != nil {
 		return nil, err
 	}
-	out.Calendars, err = portableRows(tx, `SELECT kind,endpoint,collection,username,name,password,connection_account,automation
+	out.Calendars, err = portableRows(tx, `SELECT kind,endpoint,collection,username,name,password,connection_account,automation,palette_color
 		FROM calendar_sources WHERE kind<>'local' ORDER BY kind,endpoint,collection,username`,
 		func(rows *sql.Rows, c *calendarLinkExport) error {
-			return rows.Scan(append(c.scanArgs(), &c.Name, &c.Password, &c.ConnectionAccount, &c.Automation)...)
+			return rows.Scan(append(c.scanArgs(), &c.Name, &c.Password, &c.ConnectionAccount, &c.Automation, &c.Color)...)
 		})
 	if err != nil {
 		return nil, err
+	}
+	out.LocalCalendars, err = portableRows(tx, `SELECT collection,name,automation,palette_color
+		FROM calendar_sources WHERE kind='local' ORDER BY collection`,
+		func(rows *sql.Rows, c *localCalendarExport) error {
+			return rows.Scan(&c.Key, &c.Name, &c.Automation, &c.Color)
+		})
+	if err != nil {
+		return nil, err
+	}
+	if defaults, err := portableEventDefaults(tx); err != nil {
+		return nil, err
+	} else if defaults.CalendarID != 0 {
+		var key calendarKeyExport
+		err := tx.QueryRow("SELECT kind,endpoint,collection,username FROM calendar_sources WHERE id=?", defaults.CalendarID).Scan(key.scanArgs()...)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		if err == nil {
+			out.EventDefault = &key
+		}
 	}
 	out.Defaults, err = portableRows(tx, `SELECT s.kind,s.endpoint,s.collection,s.username,d.account
 		FROM calendar_defaults d JOIN calendar_sources s ON s.id=d.calendar_id
@@ -137,9 +176,9 @@ func (s *Store) exportWorkspace() (*WorkspaceExport, error) {
 	if err != nil {
 		return nil, err
 	}
-	out.Events, err = portableRows(tx, `SELECT o.href,o.data FROM calendar_objects o
-		JOIN calendar_sources s ON s.id=o.calendar_id WHERE s.kind='local' ORDER BY o.href`,
-		func(rows *sql.Rows, o *calendarItemExport) error { return rows.Scan(&o.Href, &o.Data) })
+	out.Events, err = portableRows(tx, `SELECT s.collection,o.href,o.data FROM calendar_objects o
+		JOIN calendar_sources s ON s.id=o.calendar_id WHERE s.kind='local' ORDER BY s.collection,o.href`,
+		func(rows *sql.Rows, o *calendarItemExport) error { return rows.Scan(&o.Calendar, &o.Href, &o.Data) })
 	if err != nil {
 		return nil, err
 	}
@@ -147,11 +186,11 @@ func (s *Store) exportWorkspace() (*WorkspaceExport, error) {
 		o := &out.Events[i]
 		o.Entries, err = portableRows(tx, `SELECT e.uid,e.recurrence_id,e.mail_account,e.attendee,e.response
 			FROM calendar_entries e JOIN calendar_objects o ON o.id=e.object_id
-			JOIN calendar_sources s ON s.id=o.calendar_id WHERE s.kind='local' AND o.href=?
+			JOIN calendar_sources s ON s.id=o.calendar_id WHERE s.kind='local' AND s.collection=? AND o.href=?
 			ORDER BY e.uid,e.recurrence_id`,
 			func(rows *sql.Rows, e *calendarEntryExport) error {
 				return rows.Scan(&e.UID, &e.RecurrenceID, &e.MailAccount, &e.Attendee, &e.Response)
-			}, o.Href)
+			}, o.Calendar, o.Href)
 		if err != nil {
 			return nil, err
 		}
@@ -214,22 +253,56 @@ func (s *Store) importWorkspace(w *WorkspaceExport, sum *ImportSummary) error {
 		}
 		const credentialsChanged = "password<>excluded.password OR connection_account<>excluded.connection_account"
 		if _, err := tx.Exec(`INSERT INTO calendar_sources
-			(kind,endpoint,collection,username,name,password,connection_account,automation) VALUES(?,?,?,?,?,?,?,?)
+			(kind,endpoint,collection,username,name,password,connection_account,automation,palette_color) VALUES(?,?,?,?,?,?,?,?,?)
 			ON CONFLICT(kind,endpoint,collection,username) DO UPDATE SET name=excluded.name,
-				password=excluded.password,connection_account=excluded.connection_account,automation=excluded.automation,
+				password=excluded.password,connection_account=excluded.connection_account,automation=excluded.automation,palette_color=excluded.palette_color,
 				writable=CASE WHEN `+credentialsChanged+` THEN 0 ELSE writable END,
 				auto_schedule=CASE WHEN `+credentialsChanged+` THEN 0 ELSE auto_schedule END,
 				scheduling_addresses=CASE WHEN `+credentialsChanged+` THEN '' ELSE scheduling_addresses END,
 				sync_token=CASE WHEN `+credentialsChanged+` THEN '' ELSE sync_token END,
 				last_synced=CASE WHEN `+credentialsChanged+` THEN 0 ELSE last_synced END,
 				generation=generation+(`+credentialsChanged+`)`,
-			c.Kind, c.Endpoint, c.Collection, c.Username, c.Name, c.Password, c.ConnectionAccount, c.Automation); err != nil {
+			c.Kind, c.Endpoint, c.Collection, c.Username, c.Name, c.Password, c.ConnectionAccount, c.Automation, c.Color); err != nil {
 			return err
 		}
 		sum.CalendarSources++
 	}
-	if _, err := tx.Exec(`UPDATE calendar_sources SET automation=? WHERE kind='local'`, w.CalendarAutomation); err != nil {
+	if _, err := tx.Exec(`UPDATE calendar_sources SET automation=? WHERE id=1`, w.CalendarAutomation); err != nil {
 		return err
+	}
+	for _, c := range w.LocalCalendars {
+		if strings.TrimSpace(c.Name) == "" || !validLocalCalendarKey(c.Key) {
+			return errors.New("import: invalid local calendar")
+		}
+		if _, err := tx.Exec(`INSERT INTO calendar_sources (kind,collection,name,writable,automation,palette_color)
+			VALUES('local',?,?,1,?,?) ON CONFLICT(kind,endpoint,collection,username) DO UPDATE SET
+			name=excluded.name,automation=excluded.automation,palette_color=excluded.palette_color`,
+			c.Key, c.Name, c.Automation, c.Color); err != nil {
+			return err
+		}
+		if c.Key != "" {
+			sum.CalendarSources++
+		}
+	}
+	if key := w.EventDefault; key != nil {
+		defaults, err := portableEventDefaults(tx)
+		if err != nil {
+			return err
+		}
+		defaults.CalendarID = 0
+		err = tx.QueryRow("SELECT id FROM calendar_sources WHERE kind=? AND endpoint=? AND collection=? AND username=?",
+			key.Kind, key.Endpoint, key.Collection, key.Username).Scan(&defaults.CalendarID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		value, err := json.Marshal(defaults)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO app_settings (key,value) VALUES(?,?)
+			ON CONFLICT(key) DO UPDATE SET value=excluded.value`, CalendarEventDefaultsSetting, string(value)); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.Exec(`UPDATE contact_books SET automation=? WHERE kind='local'`, w.ContactsAutomation); err != nil {
 		return err
@@ -267,9 +340,35 @@ func (s *Store) importWorkspace(w *WorkspaceExport, sum *ImportSummary) error {
 	return tx.Commit()
 }
 
+func portableEventDefaults(tx *sql.Tx) (CalendarEventDefaults, error) {
+	var defaults CalendarEventDefaults
+	var value string
+	err := tx.QueryRow("SELECT value FROM app_settings WHERE key=?", CalendarEventDefaultsSetting).Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return defaults, nil
+	}
+	if err != nil {
+		return defaults, err
+	}
+	_ = json.Unmarshal([]byte(value), &defaults)
+	return defaults, nil
+}
+
 func isDAVPath(value string) bool {
 	u, err := url.Parse(value)
 	return err == nil && strings.HasPrefix(value, "/") && u.Host == "" && u.RawQuery == "" && u.Fragment == ""
+}
+
+func validLocalCalendarKey(key string) bool {
+	if key == "" {
+		return true
+	}
+	if !strings.HasPrefix(key, "/local/") || !strings.HasSuffix(key, "/") {
+		return false
+	}
+	value := strings.TrimSuffix(strings.TrimPrefix(key, "/local/"), "/")
+	id, err := uuid.Parse(value)
+	return err == nil && id.String() == value
 }
 
 func importCalendarObject(tx *sql.Tx, o calendarItemExport) error {
@@ -294,11 +393,11 @@ func importCalendarObject(tx *sql.Tx, o calendarItemExport) error {
 	var id int64
 	var oldData string
 	err = tx.QueryRow(`SELECT o.id,o.data FROM calendar_objects o JOIN calendar_sources s ON s.id=o.calendar_id
-		WHERE s.kind='local' AND o.href=?`, o.Href).Scan(&id, &oldData)
+		WHERE s.kind='local' AND s.collection=? AND o.href=?`, o.Calendar, o.Href).Scan(&id, &oldData)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		if err := tx.QueryRow(`INSERT INTO calendar_objects (calendar_id,href,data)
-			SELECT id,?,? FROM calendar_sources WHERE kind='local' RETURNING id`, o.Href, o.Data).Scan(&id); err != nil {
+			SELECT id,?,? FROM calendar_sources WHERE kind='local' AND collection=? RETURNING id`, o.Href, o.Data, o.Calendar).Scan(&id); err != nil {
 			return err
 		}
 	case err != nil:

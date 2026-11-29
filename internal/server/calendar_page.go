@@ -252,7 +252,7 @@ func calendarSources(cals []calendar.Calendar, q calendarQuery) (views []calenda
 	}
 	byID = make(map[int64]calendarSourceView, len(cals))
 	for i, source := range cals {
-		view := calendarSourceView{Calendar: source, Color: i % 6, Checked: !q.Filtered || checked[source.ID]}
+		view := calendarSourceView{Calendar: source, Color: source.ColorIndex(i), Checked: !q.Filtered || checked[source.ID]}
 		views = append(views, view)
 		byID[source.ID] = view
 	}

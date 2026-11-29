@@ -3,9 +3,57 @@ package store
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
+
+func TestPortableMultipleLocalCalendars(t *testing.T) {
+	const key = "/local/4f22d5fb-067b-4a4a-a74f-20bbd2886290/"
+	src := open(t)
+	exec := func(st *Store, query string, values ...any) {
+		t.Helper()
+		if _, err := st.DB.Exec(query, values...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(src, "UPDATE calendar_sources SET name='Personal renamed',palette_color=7 WHERE id=1")
+	exec(src, `INSERT INTO calendar_sources(id,kind,collection,name,writable,palette_color,automation)
+		VALUES (2,'local',?,'Volunteering',1,10,1)`, key)
+	if err := src.SetSetting(CalendarEventDefaultsSetting, `{"calendar_id":2,"identity":"test@example.net"}`); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int{1, 2} {
+		uid := fmt.Sprintf("event-%d", id)
+		data := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//mimux fixture//EN\r\nBEGIN:VEVENT\r\nUID:" + uid +
+			"\r\nDTSTAMP:20261127T000000Z\r\nDTSTART:20261201T093000Z\r\nSUMMARY:Test\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+		exec(src, "INSERT INTO calendar_objects (id,calendar_id,href,data) VALUES (?,?,'same.ics',?)", id, id, data)
+		exec(src, "INSERT INTO calendar_entries (object_id,uid) VALUES (?,?)", id, uid)
+	}
+	backup, err := src.Export()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := open(t)
+	exec(dst, `INSERT INTO calendar_sources(id,name,kind,endpoint) VALUES (2,'Unrelated','ics','https://other.example/feed.ics')`)
+	for i := 0; i < 2; i++ {
+		if _, err := dst.Import(backup); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var total int
+	if err := dst.DB.QueryRow(`SELECT COUNT(*) FROM calendar_sources c
+		JOIN calendar_objects o ON o.calendar_id=c.id JOIN calendar_entries e ON e.object_id=o.id
+		WHERE (c.id=1 AND c.name='Personal renamed' AND c.palette_color=7 AND e.uid='event-1')
+		OR (c.id>2 AND c.collection=? AND c.name='Volunteering' AND c.palette_color=10 AND c.automation=1 AND e.uid='event-2')`, key).Scan(&total); err != nil || total != 2 {
+		t.Fatalf("local calendar metadata and event mapping count: %d, %v", total, err)
+	}
+	raw, _ := dst.Setting(CalendarEventDefaultsSetting)
+	var defaults CalendarEventDefaults
+	if err := json.Unmarshal([]byte(raw), &defaults); err != nil || defaults.CalendarID <= 2 || defaults.Identity != "test@example.net" {
+		t.Fatalf("default calendar was not remapped: %+v, %v", defaults, err)
+	}
+}
 
 func TestPortableWorkspaceRoundTrip(t *testing.T) {
 	src := open(t)

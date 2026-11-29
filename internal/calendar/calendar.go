@@ -30,13 +30,14 @@ var (
 const LocalID int64 = 1
 
 type Calendar struct {
-	ID         int64     `json:"id"`
-	Name       string    `json:"name"`
-	Kind       string    `json:"kind"`
-	Writable   bool      `json:"writable"`
-	Automation bool      `json:"automation"`
-	LastSynced time.Time `json:"last_synced,omitempty"`
-	SyncError  string    `json:"sync_error,omitempty"`
+	ID           int64     `json:"id"`
+	Name         string    `json:"name"`
+	Kind         string    `json:"kind"`
+	Writable     bool      `json:"writable"`
+	Automation   bool      `json:"automation"`
+	LastSynced   time.Time `json:"last_synced,omitempty"`
+	SyncError    string    `json:"sync_error,omitempty"`
+	PaletteColor int       `json:"palette_color,omitempty"`
 
 	ConnectionAccount string `json:"-"`
 	ConnectionHost    string `json:"-"`
@@ -119,7 +120,7 @@ type source struct {
 }
 
 const sourceColumns = `id, name, kind, writable, automation, last_synced, sync_error,
-	endpoint, collection, username, password, sync_token, scheduling_addresses, auto_schedule, generation, connection_account`
+	endpoint, collection, username, password, sync_token, scheduling_addresses, auto_schedule, generation, connection_account, palette_color`
 
 type scanner interface {
 	Scan(...any) error
@@ -129,7 +130,7 @@ func scanSource(row scanner) (source, error) {
 	var s source
 	var synced int64
 	err := row.Scan(&s.ID, &s.Name, &s.Kind, &s.Writable, &s.Automation, &synced, &s.SyncError,
-		&s.endpoint, &s.collection, &s.username, &s.password, &s.syncToken, &s.schedulingAddresses, &s.autoSchedule, &s.generation, &s.ConnectionAccount)
+		&s.endpoint, &s.collection, &s.username, &s.password, &s.syncToken, &s.schedulingAddresses, &s.autoSchedule, &s.generation, &s.ConnectionAccount, &s.PaletteColor)
 	if synced > 0 {
 		s.LastSynced = time.Unix(synced, 0)
 	}
@@ -182,7 +183,7 @@ func (s *Service) Calendars(ctx context.Context) ([]Calendar, error) {
 	}
 	result := make([]Calendar, 0, len(sources))
 	for _, item := range sources {
-		if item.Kind == "caldav" && item.ConnectionAccount == "" {
+		if item.Kind == "caldav" {
 			if endpoint, err := url.Parse(item.endpoint); err == nil {
 				item.ConnectionHost = strings.ToLower(endpoint.Host)
 			}
@@ -229,15 +230,19 @@ func (s *Service) SetAutomation(ctx context.Context, id int64, allowed bool) err
 }
 
 func (s *Service) Disconnect(ctx context.Context, id int64) error {
-	if id == LocalID {
-		return ErrReadOnly
-	}
 	s.mutations.Lock()
 	defer s.mutations.Unlock()
 	result, err := s.store.DB.ExecContext(ctx, "DELETE FROM calendar_sources WHERE id = ?", id)
 	return requireUpdated(result, err)
 }
 
+	src, err := s.source(ctx, id)
+	if err != nil {
+		return err
+	}
+	if src.Kind == "local" {
+		return ErrReadOnly
+	}
 func requireUpdated(result sql.Result, err error) error {
 	if err != nil {
 		return err

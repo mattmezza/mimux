@@ -1,0 +1,114 @@
+{{define "calendar_management_forms"}}
+<form id="calendar-create" action="/settings/calendar/create" method="post" hidden>
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+  <input type="hidden" name="key" value="{{.CalendarSettings.Management.CreateKey}}">
+</form>
+{{with .CalendarSettings.Management.Selected}}
+<form id="calendar-rename" action="/settings/calendar/{{.ID}}/rename" method="post" hidden><input type="hidden" name="csrf_token" value="{{$.CSRF}}"></form>
+<form id="calendar-color" action="/settings/calendar/{{.ID}}/color" method="post" hidden><input type="hidden" name="csrf_token" value="{{$.CSRF}}"></form>
+<form id="calendar-share" action="/settings/calendar/{{.ID}}/share" method="post" hidden><input type="hidden" name="csrf_token" value="{{$.CSRF}}"></form>
+{{end}}
+{{end}}
+
+{{define "calendar_color_choices"}}
+<fieldset class="calendar-palette">
+  <legend class="text-sm text-zinc-200">Calendar color</legend>
+  <div class="calendar-palette-choices">
+    <label class="calendar-palette-choice" title="Automatic">
+      <input type="radio" name="color" form="{{.Form}}" value="0" {{if eq .Current 0}}checked{{end}}>
+      <span class="calendar-palette-disc calendar-palette-auto" aria-hidden="true">
+        {{template "ui_icon" (dict "Name" "sparkles" "Class" "size-4")}}
+      </span>
+      <span class="sr-only">Automatic</span>
+    </label>
+    {{range .Colors}}
+    <label class="calendar-palette-choice" title="{{.Name}}" data-calendar-color="{{.Index}}">
+      <input type="radio" name="color" form="{{$.Form}}" value="{{.Value}}" {{if eq .Value $.Current}}checked{{end}}>
+      <span class="calendar-palette-disc" aria-hidden="true"></span>
+      <span class="sr-only">{{.Name}}</span>
+    </label>
+    {{end}}
+  </div>
+</fieldset>
+{{end}}
+
+{{define "calendar_create"}}
+<details class="rounded-md border border-zinc-800">
+  <summary class="min-h-11 cursor-pointer px-3 py-3 text-sm font-medium text-zinc-100 hover:bg-zinc-800/50">Create a calendar</summary>
+  <div class="space-y-3 border-t border-zinc-800 p-3">
+    <label class="block space-y-1">
+      <span class="text-sm text-zinc-200">Calendar name</span>
+      <input name="name" form="calendar-create" required maxlength="120" placeholder="e.g. Projects" class="workspace-field block min-h-11 w-full text-base">
+    </label>
+    {{with .CalendarSettings.Management.Targets}}
+    <label class="block space-y-1">
+      <span class="text-sm text-zinc-200">Create in</span>
+      <select name="target" form="calendar-create" class="workspace-field block min-h-11 w-full text-base">
+        <option value="0">On this mimux server</option>
+        {{range .}}<option value="{{.ID}}">{{.Label}}</option>{{end}}
+      </select>
+    </label>
+    {{else}}
+    <input type="hidden" name="target" form="calendar-create" value="0">
+    <p class="text-sm text-zinc-400">On this mimux server</p>
+    {{end}}
+    {{template "calendar_color_choices" (dict "Form" "calendar-create" "Current" 0 "Colors" .CalendarSettings.Management.Colors)}}
+    <button form="calendar-create" class="calendar-settings-button calendar-settings-primary">Create calendar</button>
+    {{with .CalendarSettings.Management.CreateLinks}}
+    <p class="text-sm text-zinc-400">To create a calendar with your provider, open its calendar settings and then connect the new calendar here.</p>
+    <div class="flex flex-wrap gap-2">
+      {{range .}}<a class="calendar-settings-button" href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{.Label}} {{template "ui_icon" (dict "Name" "arrow-right" "Class" "size-4")}}</a>{{end}}
+    </div>
+    {{end}}
+  </div>
+</details>
+{{end}}
+
+{{define "calendar_collection_editor"}}
+<section id="calendar-collection-editor" class="space-y-4 rounded-md border border-zinc-700 p-3" aria-label="Manage {{.Selected.Name}}">
+  {{if .Permissions.Rename}}
+  <div class="space-y-1">
+    <label for="calendar-rename-name" class="text-sm text-zinc-200">{{if eq .Selected.Kind "ics"}}Display name in mimux{{else}}Calendar name{{end}}</label>
+    <div class="flex flex-wrap gap-2">
+      <input id="calendar-rename-name" name="name" form="calendar-rename" value="{{.Selected.Name}}" required maxlength="120" class="workspace-field min-h-11 min-w-0 grow basis-36 text-base">
+      <button form="calendar-rename" class="calendar-settings-button">Rename</button>
+    </div>
+  </div>
+  {{else if eq .Selected.Kind "caldav"}}
+  <p class="text-sm text-zinc-400">{{if .Unavailable}}Couldn't check the provider's permissions.{{else}}The provider hasn't granted permission to rename this calendar.{{end}}</p>
+  {{end}}
+  <div class="space-y-2">
+    {{template "calendar_color_choices" (dict "Form" "calendar-color" "Current" .Selected.PaletteColor "Colors" .Colors)}}
+    {{if ne .Selected.Kind "local"}}<p class="text-sm text-zinc-400">This color is used in mimux.</p>{{end}}
+    <button form="calendar-color" class="calendar-settings-button">Save color</button>
+  </div>
+  {{if .Permissions.Share}}
+  <section class="space-y-2 border-t border-zinc-800 pt-3">
+    <h4 class="text-sm font-semibold text-zinc-100">Sharing</h4>
+    <p class="text-sm text-zinc-400">Set or revoke calendar access for an address on your provider.</p>
+    <label class="block space-y-1">
+      <span class="text-sm text-zinc-200">Email address</span>
+      <input type="email" name="address" form="calendar-share" required maxlength="320" autocomplete="off" placeholder="name@example.com" class="workspace-field block min-h-11 w-full text-base">
+    </label>
+    <label class="block space-y-1">
+      <span class="text-sm text-zinc-200">Access</span>
+      <select name="access" form="calendar-share" class="workspace-field block min-h-11 w-full text-base">
+        <option value="read">Can view</option>
+        <option value="read-write">Can edit</option>
+        <option value="no-access">Remove access</option>
+      </select>
+    </label>
+    <button form="calendar-share" class="calendar-settings-button calendar-settings-primary">Save access</button>
+  </section>
+  {{else if eq .Selected.Kind "caldav"}}
+  <section class="space-y-2 border-t border-zinc-800 pt-3">
+    <h4 class="text-sm font-semibold text-zinc-100">Sharing</h4>
+    <p class="text-sm text-zinc-400">Check your provider’s calendar settings for sharing options.</p>
+    {{if and .Provider.URL (ne .Provider.Label "Purelymail")}}
+    <a href="{{.Provider.URL}}" target="_blank" rel="noopener noreferrer" class="calendar-settings-button">Open {{.Provider.Label}} {{template "ui_icon" (dict "Name" "arrow-right" "Class" "size-4")}}</a>
+    {{end}}
+  </section>
+  {{end}}
+  <a href="/settings/calendar" class="calendar-settings-button">Done</a>
+</section>
+{{end}}

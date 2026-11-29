@@ -15,10 +15,11 @@ import (
 
 	"github.com/mattmezza/mimux/internal/auth"
 	"github.com/mattmezza/mimux/internal/calendar"
+	"github.com/mattmezza/mimux/internal/store"
 )
 
 const calendarSettingsPath = "/settings/calendar"
-const calendarEventDefaultsSetting = "calendar_event_defaults"
+const calendarEventDefaultsSetting = store.CalendarEventDefaultsSetting
 
 type calendarSetupTicket struct {
 	setup      calendar.Setup
@@ -46,12 +47,10 @@ type calendarSettingsView struct {
 	ManualDiscovery       bool
 	Candidates            []calendar.DiscoveredCalendar
 	Ticket, Error, Notice string
+	Management            calendarManagementView
 }
 
-type calendarEventDefaults struct {
-	CalendarID int64  `json:"calendar_id"`
-	Identity   string `json:"identity"`
-}
+type calendarEventDefaults = store.CalendarEventDefaults
 
 func (s *Server) calendarIdentities() []calendarIdentityView {
 	var usable []calendarIdentityView
@@ -85,6 +84,7 @@ func (s *Server) calendarEventDefaults(cals []calendar.Calendar, senders []calen
 }
 
 func (s *Server) mountCalendarSettings(r chi.Router) {
+	s.mountCalendarManagement(r)
 	r.Post(calendarSettingsPath+"/discover", s.handleCalendarDiscover)
 	r.Post(calendarSettingsPath+"/discover-mail", s.handleCalendarMailDiscover)
 	r.Post(calendarSettingsPath+"/connect", s.handleCalendarConnect)
@@ -125,6 +125,7 @@ func (s *Server) calendarSettings(r *http.Request) calendarSettingsView {
 		}
 		v.Defaults = append(v.Defaults, calendarMailboxDefault{account.Name, account.Email, cal.ID})
 	}
+	v.Management = s.calendarManagement(r, v.Calendars, v.MailAccountLabels)
 	switch r.URL.Query().Get("result") {
 	case "connected":
 		v.Notice = "Calendar connected. Events appear after the first sync."
@@ -142,6 +143,22 @@ func (s *Server) calendarSettings(r *http.Request) calendarSettingsView {
 		v.Error = "Couldn't refresh the calendar. Check its connection details below."
 	case "error":
 		v.Error = "Couldn't save calendar settings."
+	case "created":
+		v.Notice = "Calendar created."
+	case "renamed":
+		v.Notice = "Calendar renamed."
+	case "recolored":
+		v.Notice = "Calendar color saved."
+	case "shared":
+		v.Notice = "Sharing permissions saved by the provider."
+	case "manage-invalid":
+		v.Error = "Check the name, color, or sharing details and try again."
+	case "manage-read-only":
+		v.Error = "Your calendar provider or account permissions don't allow this action."
+	case "manage-unsupported":
+		v.Error = "This action isn't available through this calendar connection. Check your provider's calendar settings."
+	case "manage-error":
+		v.Error = "Couldn't complete the calendar action. If you were creating a calendar, check your provider before trying again."
 	}
 	if ticket := r.URL.Query().Get("setup"); ticket != "" {
 		if setup, ok := s.calendarSetup(r, ticket, false); ok {

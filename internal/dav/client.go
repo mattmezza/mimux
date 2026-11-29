@@ -75,6 +75,18 @@ func (c *Client) Resolve(path string) (string, error) {
 }
 
 func (c *Client) Do(req *http.Request) (*http.Response, error) {
+	return c.do(req, c.http)
+}
+
+// DoUnredirected keeps a provider mutation on the exact resource whose
+// permissions were checked. It also preserves the response to a redirected POST.
+func (c *Client) DoUnredirected(req *http.Request) (*http.Response, error) {
+	client := *c.http
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return c.do(req, &client)
+}
+
+func (c *Client) do(req *http.Request, client *http.Client) (*http.Response, error) {
 	if !c.sameOrigin(req.URL) {
 		return nil, errors.New("calendar or address book request is outside its server")
 	}
@@ -82,7 +94,7 @@ func (c *Client) Do(req *http.Request) (*http.Response, error) {
 	if c.username != "" || c.password != "" {
 		request.SetBasicAuth(c.username, c.password)
 	}
-	response, err := c.http.Do(request) // #nosec G704 -- authenticated user configured this destination and requests/redirects are restricted to its origin
+	response, err := client.Do(request) // #nosec G704 -- authenticated user configured this destination and requests/redirects are restricted to its origin
 	if err != nil {
 		// net/http errors can include a private subscription URL or token.
 		return nil, errors.New("could not reach the calendar or address book server")

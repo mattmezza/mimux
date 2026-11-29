@@ -1,4 +1,5 @@
 {{define "calendar_settings_forms"}}
+{{template "calendar_management_forms" .}}
 <form id="calendar-event-defaults" action="/settings/calendar/event-defaults" method="post" hidden><input type="hidden" name="csrf_token" value="{{.CSRF}}"></form>
 <form id="calendar-discover" action="/settings/calendar/discover" method="post" hidden><input type="hidden" name="csrf_token" value="{{.CSRF}}"></form>
 {{if .CalendarSettings.MailAccounts}}
@@ -60,18 +61,29 @@
     <button form="calendar-event-defaults" class="min-h-11 rounded-md bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-500">Save event defaults</button>
   </section>
 
+  {{template "calendar_create" .}}
+
   <ul class="divide-y divide-zinc-800 rounded-md border border-zinc-800">
-    {{range .CalendarSettings.Calendars}}
+    {{range $index, $calendar := .CalendarSettings.Calendars}}
     <li class="space-y-2 px-3 py-3">
-      <div class="min-w-0">
-        <div class="text-sm font-medium text-zinc-100 [overflow-wrap:anywhere]">{{.Name}}</div>
-        <div class="text-xs text-zinc-500">
-          {{if eq .Kind "local"}}On this mimux server{{else if eq .Kind "ics"}}Subscription{{else}}CalDAV{{end}}
-          {{if .ConnectionAccount}} · {{with index $.CalendarSettings.MailAccountLabels .ConnectionAccount}}Mail account {{.}}{{else}}Mail account unavailable{{end}}{{end}}
-          · {{if .Writable}}Can edit{{else}}Read-only{{end}}
-          {{if not .LastSynced.IsZero}} · Synced {{.LastSynced.Local.Format "Jan 2, 15:04"}}{{end}}
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0 space-y-1">
+          <div class="flex items-center gap-2 text-sm font-medium text-zinc-100 [overflow-wrap:anywhere]">
+            <span class="calendar-picker-dot" data-calendar-color="{{.ColorIndex $index}}" aria-hidden="true"></span>
+            <span class="min-w-0">{{.Name}}</span>
+          </div>
+          <div class="text-xs text-zinc-500">
+            {{if eq .Kind "local"}}On this mimux server{{else if eq .Kind "ics"}}Subscription{{else}}CalDAV{{end}}
+            {{if .ConnectionAccount}} · {{with index $.CalendarSettings.MailAccountLabels .ConnectionAccount}}Mail account {{.}}{{else}}Mail account unavailable{{end}}{{end}}
+            · {{if .Writable}}Can edit{{else}}Read-only{{end}}
+            {{if not .LastSynced.IsZero}} · Synced {{.LastSynced.Local.Format "Jan 2, 15:04"}}{{end}}
+          </div>
         </div>
+        <a href="?manage={{.ID}}#calendar-collection-editor" class="calendar-settings-button" aria-label="Manage {{.Name}}">Manage</a>
       </div>
+      {{if $.CalendarSettings.Management.Selected}}{{if eq .ID $.CalendarSettings.Management.Selected.ID}}
+      {{template "calendar_collection_editor" $.CalendarSettings.Management}}
+      {{end}}{{end}}
       {{with .SyncError}}<p class="text-sm text-red-400 [overflow-wrap:anywhere]">{{.}}</p>{{end}}
       <div class="flex flex-wrap gap-2">
         {{if ne .Kind "local"}}
