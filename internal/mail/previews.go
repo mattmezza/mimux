@@ -12,20 +12,22 @@ import (
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
 	"github.com/emersion/go-message"
+	"github.com/mattmezza/mimux/internal/store"
 )
 
 func bodyPreview(plain, html string) string {
-	if preview := snippetText([]byte(plain), "", "text/plain"); preview != "" {
+	if preview := snippetText([]byte(html), "", "text/html"); preview != "" {
 		return preview
 	}
-	return snippetText([]byte(html), "", "text/html")
+	return snippetText([]byte(plain), "", "text/plain")
 }
 
-func (m *Manager) saveMissingPreview(id int64, body *messageBody) bool {
+func (m *Manager) saveMissingPreview(msg *store.Message, body *messageBody) bool {
 	if preview := bodyPreview(body.textContent, body.htmlContent); preview != "" {
-		changed, _ := m.st.FillMessagePreview(id, preview)
+		changed, _ := m.st.FillMessagePreview(msg, preview)
 		return changed
 	}
+	_ = m.st.MarkCachedPreviewChecked(msg)
 	return false
 }
 
@@ -35,29 +37,31 @@ func (m *Manager) repairCachedPreviews(ctx context.Context) {
 	const batch = 64
 	var cursor int64
 	for ctx.Err() == nil {
-		ids, err := m.st.CachedBodiesWithoutPreview(ctx, cursor, batch)
-		if err != nil || len(ids) == 0 {
+		messages, err := m.st.CachedBodiesWithoutPreview(ctx, cursor, batch)
+		if err != nil || len(messages) == 0 {
 			return
 		}
 		changed := false
-		for _, id := range ids {
+		for i := range messages {
 			if ctx.Err() != nil {
 				return
 			}
-			blob, ok, _ := m.st.GetMessageBody(id)
+			msg := &messages[i]
+			blob, ok, _ := m.st.GetMessageBody(msg.ID)
 			if !ok {
 				continue
 			}
 			var body struct{ Text, HTML string }
 			if err := gob.NewDecoder(bytes.NewReader(blob)).Decode(&body); err != nil {
+				_ = m.st.MarkCachedPreviewChecked(msg)
 				continue
 			}
-			changed = m.saveMissingPreview(id, &messageBody{textContent: body.Text, htmlContent: body.HTML}) || changed
+			changed = m.saveMissingPreview(msg, &messageBody{textContent: body.Text, htmlContent: body.HTML}) || changed
 		}
 		if changed {
 			m.Broadcast("new-mail", "")
 		}
-		cursor = ids[len(ids)-1]
+		cursor = messages[len(messages)-1].ID
 	}
 }
 

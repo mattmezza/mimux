@@ -58,7 +58,8 @@ func TestRepairCachedPreviewsFillsOnlyMissingText(t *testing.T) {
 	const existing = "Already extracted"
 	for i, tc := range []struct{ preview, plain, html, want string }{
 		{"", "", `<html><body>A cached preview</body></html>`, "A cached preview"},
-		{"", "Readable plain text", "<p>HTML counterpart</p>", "Readable plain text"},
+		{"", "Readable plain text", "", "Readable plain text"},
+		{"", "Named text attachment cached by an old version", "<p>Visible body</p>", "Visible body"},
 		{existing, "Different text", "", existing},
 		{"", "", "", ""},
 	} {
@@ -86,5 +87,40 @@ func TestRepairCachedPreviewsFillsOnlyMissingText(t *testing.T) {
 		if err != nil || updated.Snippet != tc.want {
 			t.Fatalf("UID %d: updated = %+v, want preview %q, error = %v", uid, updated, tc.want, err)
 		}
+	}
+	pending, err := st.CachedBodiesWithoutPreview(context.Background(), 0, 20)
+	if err != nil || len(pending) != 0 {
+		t.Fatalf("cached preview repairs still pending = %v, %v", pending, err)
+	}
+}
+
+func TestPreviewSkipsNamedAndMultipartAttachments(t *testing.T) {
+	raw := strings.ReplaceAll(`Content-Type: multipart/mixed; boundary=outer
+
+--outer
+Content-Type: text/plain; name=readme.txt
+
+Named text attachment
+--outer
+Content-Type: multipart/alternative; boundary=attached
+Content-Disposition: attachment
+
+--attached
+Content-Type: text/plain
+
+Nested text attachment
+--attached--
+--outer
+Content-Type: text/html
+
+<p>Visible body</p>
+--outer--
+`, "\n", "\r\n")
+	parsed := parseBody([]byte(raw))
+	if parsed.textContent != "" || bodyPreview(parsed.textContent, parsed.htmlContent) != "Visible body" {
+		t.Fatal("a raw cached body included an attachment")
+	}
+	if text := nestedSnippet([]byte(raw)); text != "Visible body" {
+		t.Fatalf("nested preview = %q, want the visible body", text)
 	}
 }

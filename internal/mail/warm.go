@@ -200,7 +200,7 @@ func (a *account) warmFetch(c *imapclient.Client, msgs []store.Message) (int, er
 			continue
 		}
 		if msg.Snippet == "" {
-			a.m.saveMissingPreview(msg.ID, body)
+			a.m.saveMissingPreview(msg, body)
 		}
 		saved++
 		// Deliberately NOT m.bodies.put: the LRU holds 32 entries and is shared

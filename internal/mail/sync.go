@@ -260,7 +260,7 @@ func (a *account) syncFolder(ctx context.Context, c *imapclient.Client, f *store
 	if err != nil {
 		return false, err
 	}
-	changed = a.retryStructures(ctx, f, due) || newCount > 0
+	changed = newCount > 0
 
 	// Yield before the rest of the pass: whatever is queued — an interactive body
 	// open, a server-side search — gets the connection here rather than after the
@@ -350,7 +350,8 @@ func (a *account) syncFolder(ctx context.Context, c *imapclient.Client, f *store
 	}
 	_ = a.m.st.RecountUnread(f.ID)
 
-	return changed, nil
+	repaired, err := a.retryStructures(ctx, c, f, condstore, due)
+	return changed || repaired, err
 }
 
 // windowStartUID returns the lowest UID to fetch so the newest
@@ -573,7 +574,7 @@ func (a *account) connectStructure(f *store.Folder) (*imapclient.Client, error) 
 	return c, nil
 }
 
-func (a *account) retryStructures(ctx context.Context, f *store.Folder, due []uint32) bool {
+func (a *account) retryStructures(ctx context.Context, main *imapclient.Client, f *store.Folder, condstore bool, due []uint32) (bool, error) {
 	var c *imapclient.Client
 	defer func() {
 		if c != nil {
@@ -587,6 +588,9 @@ func (a *account) retryStructures(ctx context.Context, f *store.Folder, due []ui
 		}
 		if !a.m.st.StructureRetryDue(f.ID, uid, time.Now()) {
 			continue
+		}
+		if err := a.yieldFolder(ctx, main, f, condstore); err != nil {
+			return changed, err
 		}
 		if c == nil {
 			var err error
@@ -604,7 +608,7 @@ func (a *account) retryStructures(ctx context.Context, f *store.Folder, due []ui
 			changed = true
 		}
 	}
-	return changed
+	return changed, nil
 }
 
 func (a *account) enrichStructureOn(c *imapclient.Client, f *store.Folder, uid uint32, snippet []byte) error {
