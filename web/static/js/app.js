@@ -98,15 +98,19 @@ document.addEventListener("submit", () => {
 // Templates live outside the htmx swap target, so this keeps working after
 // every message/thread response replaces the pane's inner HTML.
 document.addEventListener("htmx:beforeRequest", (e) => {
-  if (e.detail?.target?.id !== "reading-pane") return;
-  const path = e.detail.requestConfig?.path || "";
-  const template = document.getElementById(path.startsWith("/t/") ? "reading-skeleton-thread" : "reading-skeleton-single");
-  if (template && /^\/(?:messages|t)\//.test(path)) e.detail.target.replaceChildren(template.content.cloneNode(true));
-  armReadingWait(e.detail.target, e.detail.xhr);
+  const { target, requestConfig, xhr } = e.detail;
+  if (target?.id !== "reading-pane" || requestConfig?.verb !== "get") return;
+  const match = /^\/(messages|t)\/(\d+)(?:\?|$)/.exec(requestConfig.path);
+  if (!match) return;
+  const row = document.getElementById(`msg-${match[2]}`);
+  const thread = match[1] === "t" && (!row || row.querySelector("[data-thread-size]"));
+  const template = document.getElementById(thread ? "reading-skeleton-thread" : "reading-skeleton-single");
+  if (template) target.replaceChildren(template.content.cloneNode(true));
+  armReadingWait(target, xhr);
 });
 document.addEventListener("htmx:afterRequest", (e) => {
   const pane = e.detail?.target;
-  if (pane?.id !== "reading-pane") return;
+  if (pane?.id !== "reading-pane" || e.detail.requestConfig?.verb !== "get") return;
   clearReadingWait(e.detail.xhr);
   if (!e.detail.failed || !pane.querySelector("[data-reading-skeleton]")) return;
   pane.innerHTML = '<div role="alert" class="m-auto p-6 text-center text-sm text-red-300">Couldn\'t load this message. Please try again.</div>';
