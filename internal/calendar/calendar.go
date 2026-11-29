@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mattmezza/mimux/internal/config"
+	"github.com/mattmezza/mimux/internal/dav"
 	mimuxmail "github.com/mattmezza/mimux/internal/mail"
 	"github.com/mattmezza/mimux/internal/store"
 )
@@ -93,6 +94,7 @@ type Service struct {
 	mutations sync.Mutex
 	notify    chan struct{}
 	syncWake  chan struct{}
+	syncing   dav.SyncActivity
 }
 
 func New(st *store.Store, mail mailer) *Service {

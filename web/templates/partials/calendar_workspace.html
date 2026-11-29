@@ -3,6 +3,7 @@
 <div id="calendar-body" class="calendar-body" data-calendar-date="{{$p.Query.Date.Format "2006-01-02"}}" data-calendar-view="{{$p.Query.Layout}}"
   hx-boost="true" hx-push-url="true" hx-target="#calendar-body" hx-swap="outerHTML show:none">
   <aside class="calendar-sources" id="calendar-sources" aria-label="Calendars">
+    <div class="calendar-source-list">
     <div class="calendar-source-heading">
       <h2 class="font-semibold text-zinc-100">Calendars</h2>
       <a href="/settings/calendar" hx-boost="false" class="calendar-source-settings" data-settings-link aria-label="Manage calendars" title="Manage calendars">
@@ -25,6 +26,8 @@
       {{end}}
       {{if $p.Sources}}<noscript><button type="submit" class="calendar-control">Apply</button></noscript>{{end}}
     </form>
+    </div>
+    {{template "workspace_sync_mobile" (dict "View" .WorkspaceSync)}}
   </aside>
   <button type="button" class="calendar-sidebar-backdrop" data-calendar-sidebar-toggle aria-label="Close calendar list" tabindex="-1"></button>
 

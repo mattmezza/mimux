@@ -480,7 +480,10 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 		s.renderPartial(w, "contacts_workspace", v)
 		return
 	}
-	s.renderRequest(w, r, "contacts", map[string]any{"CSRF": v.CSRF, "Workspace": "contacts", "Contacts": v})
+	s.renderRequest(w, r, "contacts", map[string]any{
+		"CSRF": v.CSRF, "Workspace": "contacts", "Contacts": v,
+		"WorkspaceSync": s.workspaceSyncStatus(r.Context(), "contacts"),
+	})
 }
 
 func isContactsFragment(r *http.Request) bool {

@@ -288,6 +288,7 @@ func (s *Server) Handler() http.Handler {
 		s.mountContactRoutes(r)
 		s.mountCalendarRoutes(r)
 		s.mountCalendarSettings(r)
+		s.mountWorkspaceSync(r)
 		r.Get("/", s.handleInbox)
 		r.Get("/events", s.handleEvents)
 		r.Get("/search", s.handleSearch)

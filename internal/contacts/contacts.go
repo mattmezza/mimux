@@ -16,6 +16,7 @@ import (
 	"unicode"
 
 	"github.com/google/uuid"
+	"github.com/mattmezza/mimux/internal/dav"
 	"github.com/mattmezza/mimux/internal/store"
 )
 
@@ -65,6 +66,7 @@ type Service struct {
 	// Changes to a book and provider refreshes share a lock so a slow
 	// snapshot cannot overwrite a more recent successful write.
 	mutations sync.Mutex
+	syncing   dav.SyncActivity
 }
 
 func New(st *store.Store) *Service { return &Service{db: st.DB, refresh: make(chan struct{}, 1)} }

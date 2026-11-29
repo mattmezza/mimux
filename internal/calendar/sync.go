@@ -488,6 +488,7 @@ func (s *Service) Sync(ctx context.Context, id int64) error {
 	if err != nil || src.Kind == "local" {
 		return err
 	}
+	defer s.syncing.Begin(id)()
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	snap, err := pullSnapshot(ctx, src)

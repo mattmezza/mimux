@@ -38,6 +38,9 @@ func (s *Server) renderCalendarResponse(w http.ResponseWriter, r *http.Request, 
 		w.WriteHeader(status)
 	}
 	payload := map[string]any{"CSRF": csrf, "Workspace": "calendar", "Calendar": view}
+	if fragment != calendarOverlayTemplate {
+		payload["WorkspaceSync"] = s.workspaceSyncStatus(r.Context(), "calendar")
+	}
 	if fragment == "" {
 		s.renderRequest(w, r, "calendar", payload)
 		return

@@ -233,6 +233,7 @@ func (s *Service) Sync(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
+	defer s.syncing.Begin(id)()
 	remote, err := newRemoteBook(connection.ConnectionConfig)
 	if err != nil {
 		return err
