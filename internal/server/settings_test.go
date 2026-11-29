@@ -192,14 +192,18 @@ func TestSectionSaveLeavesOtherSectionsAlone(t *testing.T) {
 
 	// Now save Reading, which posts neither of those fields.
 	if rec := postSettings(t, r, url.Values{
-		"section":         {"reading"},
-		"mark_read_delay": {"7"},
+		"section":            {"reading"},
+		"mark_read_delay":    {"7"},
+		"close_on_mark_read": {"1"},
 	}); rec.Code != http.StatusSeeOther {
 		t.Fatalf("reading save = %d: %s", rec.Code, rec.Body.String())
 	}
 	p := s.store.GetPrefs()
 	if p.MarkReadDelay != 7 {
 		t.Errorf("MarkReadDelay = %d, want the value just saved", p.MarkReadDelay)
+	}
+	if !p.CloseOnMarkRead {
+		t.Error("CloseOnMarkRead was not saved")
 	}
 	if p.NtfyURL != "https://ntfy.sh/mimux-test" {
 		t.Errorf("NtfyURL = %q, wiped by a save from another section", p.NtfyURL)

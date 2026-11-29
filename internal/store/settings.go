@@ -17,6 +17,7 @@ import (
 // defaultPrefs(); missing keys fall back to those.
 type Prefs struct {
 	MarkReadDelay   int // seconds; 0 = immediately on open
+	CloseOnMarkRead bool
 	SyncIntervalMin int // minutes between syncs (default 5)
 	// Message preview (the snippet line under the subject in list rows) is
 	// enabled and sized separately for desktop and mobile — the server can't
@@ -360,6 +361,9 @@ func (s *Store) GetPrefs() Prefs {
 			p.MarkReadDelay = n
 		}
 	}
+	if v, ok := s.getSetting("close_on_mark_read"); ok {
+		p.CloseOnMarkRead = v == "1"
+	}
 	if v, ok := s.getSetting("sync_interval_min"); ok {
 		if n, err := strconv.Atoi(v); err == nil {
 			p.SyncIntervalMin = n
@@ -513,6 +517,7 @@ func (s *Store) SavePrefs(p Prefs) error {
 	bindings, _ := json.Marshal(p.Keybindings)
 	kv := map[string]string{
 		"mark_read_delay":       strconv.Itoa(p.MarkReadDelay),
+		"close_on_mark_read":    boolStr(p.CloseOnMarkRead),
 		"sync_interval_min":     strconv.Itoa(p.SyncIntervalMin),
 		"preview_desktop":       boolStr(p.PreviewDesktop),
 		"preview_desktop_lines": strconv.Itoa(p.PreviewDesktopLines),

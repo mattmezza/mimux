@@ -2626,10 +2626,27 @@ function markRead(id, read, thread, offerUndo = false) {
 function toggleMessageRead(btn, id) {
   const block = btn.closest("[data-thread-msg]");
   const pane = document.getElementById("message-detail");
-  const read = block ? block.hasAttribute("data-unread") : pane?.dataset.isRead !== "1";
-  return markRead(id, read, false);
+  const row = block || (btn.closest("#row-ctx-menu") && rowsFor(id, false)[0]);
+  const read = row ? row.hasAttribute("data-unread") : pane?.dataset.isRead !== "1";
+  return markReadByUser(id, read, false);
 }
 window.toggleMessageRead = toggleMessageRead;
+
+function markReadByUser(id, read, thread, offerUndo = false) {
+  const result = markRead(id, read, thread, offerUndo);
+  if (!read) return result;
+  const pane = document.getElementById("message-detail");
+  if (!pane?.closest("[data-close-on-mark-read]")) return result;
+  const target = String(id);
+  const parent = thread ? document.getElementById(`msg-${target}`) : null;
+  const members = parent?.dataset.members?.trim().split(/\s+/) ?? [target];
+  const matches = pane.dataset.threadId
+    ? (thread && pane.dataset.threadId === target) ||
+      [...pane.querySelectorAll("[data-thread-msg].expanded")].some((item) => members.includes(item.dataset.msgId))
+    : members.includes(pane.dataset.messageId);
+  if (matches) closeReadingPane();
+  return result;
+}
 
 // Rows remain in the DOM for instant undo; the Unread filter removes them
 // from layout immediately. No network completion controls their visibility.
@@ -2751,19 +2768,22 @@ function markThreadRead(read, btn) {
   // row gestures do) and flip the row.
   const ctx = btn && btn.closest("#row-ctx-menu");
   if (ctx) {
-    markRead(ctx.dataset.mid, read, true);
+    markReadByUser(ctx.dataset.mid, read, true);
     return;
   }
   const pane = document.getElementById("message-detail");
   if (!pane) return;
+  let changed = false;
   pane.querySelectorAll("[data-thread-msg]").forEach((block) => {
     if (read === !block.hasAttribute("data-unread")) return; // already in desired state
     const id = block.dataset.msgId;
     if (!id) return;
+    changed = true;
     setThreadMsgRead(block, read);
     markRead(id, read, false);
   });
   syncThreadRow(pane);
+  if (read && changed && pane.closest("[data-close-on-mark-read]")) closeReadingPane();
 }
 
 window.markThreadRead = markThreadRead;
@@ -2779,7 +2799,7 @@ function toggleRowRead(row) {
   // X-Mimux-Thread tells the server this is a thread-level toggle: EVERY message in
   // the thread gets marked, not just the row's latest (the row id is the thread
   // root). Otherwise a refresh leaves the thread partially unread.
-  markRead(id, makeRead, !row.dataset.mid, true);
+  markReadByUser(id, makeRead, !row.dataset.mid, true);
 }
 
 // --- row gestures (double-click/tap + swipe) ------------------------------

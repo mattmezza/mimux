@@ -168,6 +168,12 @@
                 class="w-28 rounded-md bg-zinc-800 border border-zinc-700 px-3 py-1.5 text-zinc-100 focus:outline-none focus:border-indigo-500">
             </label>
 
+            <label class="flex items-start gap-2 text-sm text-zinc-200">
+              <input type="checkbox" name="close_on_mark_read" value="1" {{if .Prefs.CloseOnMarkRead}}checked{{end}}
+                class="mt-0.5 rounded border-zinc-600 bg-zinc-800 text-indigo-500 focus:ring-indigo-500">
+              <span>Close the open message when I mark it as read<span class="mt-1 block text-xs text-zinc-500">Applies when you mark a message or conversation as read yourself.</span></span>
+            </label>
+
             <label class="block space-y-1">
               <span class="text-sm text-zinc-200">Message order in a conversation</span>
               <select name="thread_order"

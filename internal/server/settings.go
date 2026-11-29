@@ -343,6 +343,7 @@ func (s *Server) applyReading(p *store.Prefs, r *http.Request) {
 	if p.MarkReadDelay < 0 {
 		p.MarkReadDelay = 0
 	}
+	p.CloseOnMarkRead = r.PostFormValue("close_on_mark_read") != ""
 	p.PreviewDesktop = r.PostFormValue("preview_desktop") != ""
 	p.PreviewDesktopLines = clampPreviewLines(atoiDefault(r.PostFormValue("preview_desktop_lines"), 1))
 	p.PreviewMobile = r.PostFormValue("preview_mobile") != ""
