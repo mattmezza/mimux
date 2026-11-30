@@ -33,37 +33,43 @@
     {{end}}
   </nav>
 </div>
-<div class="calendar-invitations-scroll">
-  <section aria-label="{{$p.Invitations.ActiveLabel}}" class="calendar-invitation-group">
-    {{if $p.Invitations.Rows}}
-      {{template "calendar_invitation_rows" (dict "Rows" $p.Invitations.Rows "CSRF" .CSRF)}}
-    {{else if not $p.Error}}
-    <p class="calendar-invitations-empty">
-      {{if $p.Query.Filtered}}No invitations here for the selected calendars.
-      {{else if eq $p.Query.InvitationTab "ignored"}}No ignored invitations.
-      {{else if eq $p.Query.InvitationTab "responded"}}No responses yet.
-      {{else}}{{template "calendar_status_icon" "accepted"}}You’re all caught up.{{end}}
-    </p>
-    {{end}}
-  </section>
+<div class="calendar-invitations-content">
+  <div class="calendar-invitations-network" data-calendar-invitations-network hidden role="status">
+    <span class="calendar-spinner" aria-hidden="true"></span>
+    <span data-calendar-network-message></span>
+  </div>
+  <div class="calendar-invitations-scroll">
+    <section aria-label="{{$p.Invitations.ActiveLabel}}" class="calendar-invitation-group">
+      {{if $p.Invitations.Rows}}
+        {{template "calendar_invitation_rows" (dict "Rows" $p.Invitations.Rows "CSRF" .CSRF)}}
+      {{else if not $p.Error}}
+      <p class="calendar-invitations-empty">
+        {{if $p.Query.Filtered}}No invitations here for the selected calendars.
+        {{else if eq $p.Query.InvitationTab "ignored"}}No ignored invitations.
+        {{else if eq $p.Query.InvitationTab "responded"}}No responses yet.
+        {{else}}{{template "calendar_status_icon" "accepted"}}You’re all caught up.{{end}}
+      </p>
+      {{end}}
+    </section>
+  </div>
+  {{if gt $p.Invitations.Pages 1}}
+  <div class="calendar-invitation-pagination-bar">
+    <nav class="calendar-invitation-pagination" aria-label="Invitation pages">
+      {{with $p.Invitations.PreviousURL}}
+      <a href="{{.}}" rel="prev" class="calendar-control" hx-sync="#calendar-body:replace" data-calendar-invitation-page aria-label="Previous page">
+        {{template "ui_icon" (dict "Name" "chevron-left" "Class" "size-4 shrink-0")}}Previous
+      </a>
+      {{end}}
+      <span data-calendar-invitation-page-status tabindex="-1">Page {{$p.Invitations.Page}} of {{$p.Invitations.Pages}}</span>
+      {{with $p.Invitations.NextURL}}
+      <a href="{{.}}" rel="next" class="calendar-control" hx-sync="#calendar-body:replace" data-calendar-invitation-page aria-label="Next page">
+        Next{{template "ui_icon" (dict "Name" "chevron-right" "Class" "size-4 shrink-0")}}
+      </a>
+      {{end}}
+    </nav>
+  </div>
+  {{end}}
 </div>
-{{if gt $p.Invitations.Pages 1}}
-<div class="calendar-invitation-pagination-bar">
-  <nav class="calendar-invitation-pagination" aria-label="Invitation pages">
-    {{with $p.Invitations.PreviousURL}}
-    <a href="{{.}}" rel="prev" class="calendar-control" hx-sync="#calendar-body:replace" data-calendar-invitation-page aria-label="Previous page">
-      {{template "ui_icon" (dict "Name" "chevron-left" "Class" "size-4 shrink-0")}}Previous
-    </a>
-    {{end}}
-    <span data-calendar-invitation-page-status tabindex="-1">Page {{$p.Invitations.Page}} of {{$p.Invitations.Pages}}</span>
-    {{with $p.Invitations.NextURL}}
-    <a href="{{.}}" rel="next" class="calendar-control" hx-sync="#calendar-body:replace" data-calendar-invitation-page aria-label="Next page">
-      Next{{template "ui_icon" (dict "Name" "chevron-right" "Class" "size-4 shrink-0")}}
-    </a>
-    {{end}}
-  </nav>
-</div>
-{{end}}
 {{end}}
 
 {{define "calendar_invitation_rows"}}

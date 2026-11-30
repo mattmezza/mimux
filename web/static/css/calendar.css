@@ -262,6 +262,16 @@
 .calendar-invitation-tabs a:hover { color: var(--color-zinc-100); background: var(--color-zinc-800); }
 .calendar-invitation-tabs a[aria-current] { color: var(--color-indigo-300); border-block-end-color: var(--color-indigo-400); }
 .calendar-invitation-tabs a:focus-visible { outline-offset: -2px !important; }
+.calendar-invitations-content { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.calendar-invitations-network:not([hidden]) { display: flex; align-items: center; gap: .625rem; padding: .75rem; color: var(--color-zinc-300); }
+.calendar-invitations-network:not([hidden]):not([data-error]) {
+  position: absolute; inset: 0; flex-direction: column; justify-content: center;
+  font-size: .875rem; text-align: center;
+}
+.calendar-invitations-network:not([hidden]):not([data-error]) ~ * { visibility: hidden; }
+.calendar-invitations-network .calendar-spinner { width: 1.5rem; height: 1.5rem; }
+.calendar-invitations-network[data-error] { color: var(--color-red-400); border-block-end: 1px solid var(--calendar-border); }
+.calendar-invitations-network[data-error] .calendar-spinner { display: none; }
 .calendar-invitations-scroll { overflow: auto; overscroll-behavior: contain; flex: 1; padding: 1rem .875rem 2rem; min-height: 0; }
 .calendar-invitation-group { max-width: 45rem; margin: 0 auto; }
 .calendar-invitation-pagination-bar { flex: none; border-block-start: 1px solid var(--calendar-border); padding: .4375rem .875rem; }

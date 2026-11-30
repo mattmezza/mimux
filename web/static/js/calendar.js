@@ -337,8 +337,10 @@
       xhr.abort();
     }
     const dialog = root.querySelector("dialog[open]:has([data-calendar-modal-network])");
-    const indicator = dialog?.querySelector("[data-calendar-modal-network]") || root.querySelector("[data-calendar-network]");
-    const busy = form || info.target;
+    const invitationPage = info.elt?.matches("[data-calendar-invitation-tab], [data-calendar-invitation-page]");
+    const inline = invitationPage ? root.querySelector("[data-calendar-invitations-network]") : null;
+    const indicator = inline || dialog?.querySelector("[data-calendar-modal-network]") || root.querySelector("[data-calendar-network]");
+    const busy = form || (inline && root.querySelector(".calendar-invitations-scroll")) || info.target;
     const buttons = form ? [...form.querySelectorAll("button[type=submit]:enabled")] : [];
     const pin = form?.matches("[data-calendar-zone-pin]") ? form : null;
     const editorFields = form?.querySelector(".calendar-editor-fields");
@@ -357,7 +359,7 @@
     requests.set(info.xhr, state);
     syncPageLeaveGuard();
     const action = mutation || (info.target.id === "calendar-overlay" ? "Opening event"
-      : info.elt?.matches("#calendar-invitations-link, [data-calendar-invitation-tab], [data-calendar-invitation-page]") ? "Loading invitations" : "Loading calendar");
+      : invitationPage || info.elt?.id === "calendar-invitations-link" ? "Loading invitations" : "Loading calendar");
     if (mutation) renderActivity(state, action + "…");
     else state.timer = setTimeout(() => renderActivity(state, action + "…"), 140);
     state.slow = setTimeout(() => renderActivity(state, mutation ? action + "… Waiting for confirmation." : action + "… Still waiting for the server."), 2200);
