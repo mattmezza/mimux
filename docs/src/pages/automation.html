@@ -195,11 +195,12 @@ description: mimux pro — the REST API, MCP server, CLI and webhooks. API token
 <h3 id="workspace-access">Calendar and People access</h3>
 
 <p>
-  Calendar and People have a second permission check for each collection.
-  In <strong>Settings → Calendar</strong> choose <strong>Allow automation</strong>
-  for the calendar. In <strong>Settings → People</strong> choose
-  <strong>Allow Pro access</strong> for the address book. Local sources also
-  start with access off. This controls REST, MCP, CLI, and webhook visibility.
+  With Pro active, open <strong>Settings → Calendar</strong> or
+  <strong>Settings → People</strong>. Choose <strong>Manage</strong> beside
+  the calendar, Personal address book or CardDAV connection. Choose
+  <strong>Allow access</strong> under <strong>Pro access</strong> for each
+  calendar or address book the integration needs. Access starts off for local
+  and connected collections. This controls REST, MCP, CLI and webhook visibility.
   Provider permissions still determine whether the collection can be written.
 </p>
 
@@ -208,7 +209,8 @@ description: mimux pro — the REST API, MCP server, CLI and webhooks. API token
   collections the integration needs to modify. A <code>404 not_found</code>
   for a known ID can mean that collection has automation off. Webhook endpoint
   subscriptions are configured separately in Settings → Webhooks. See the
-  <a href="../interfaces/#calendar-and-people">workspace setup</a> and
+  <a href="../calendar/#connect">Calendar setup</a>,
+  <a href="../people/#connect">People setup</a> and
   <a href="../webhooks/#workspace-events">workspace webhook events</a>.
 </p>
 

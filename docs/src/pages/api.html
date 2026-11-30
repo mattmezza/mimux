@@ -24,10 +24,9 @@ description: A prose companion to the mimux OpenAPI reference — base URL, bear
 <pre><code>https://mail.example.com/api/v1/...</code></pre>
 
 <p>
-  The binary serves its own spec at <code>/api/v1/openapi.json</code> —
-  unauthenticated, because a client that cannot yet authenticate is exactly the
-  one that needs to read it. That file is the same one this site renders, so the
-  documentation can never describe a different API than the one you are running.
+  The binary serves its own spec at <code>/api/v1/openapi.json</code> without
+  requiring authentication. Read that copy to check which operations and fields
+  are available on the version you are running.
 </p>
 
 <h2>Authentication</h2>
@@ -312,7 +311,8 @@ POST /v1/filters        # mail:modify</code></pre>
 <p>
   Enable Pro access for each calendar or address book before using these
   endpoints. Use scoped tokens and the IDs returned by the list endpoints.
-  See <a href="../automation/#workspace-access">workspace access</a>.
+  See <a href="../automation/#workspace-access">workspace access</a> and the
+  setup guides for <a href="../calendar/">Calendar</a> and <a href="../people/">People</a>.
 </p>
 
 <div class="table-wrap">
@@ -351,7 +351,17 @@ POST /v1/filters        # mail:modify</code></pre>
   Match an invitation to its updates using the event <code>uid</code>,
   organizer, and occurrence. When inspecting an invitation email, check
   <code>current</code> and <code>event.can_respond</code> before sending an RSVP.
+  Include an optional <code>note</code> in the RSVP body when mimux sends the
+  reply by email. Use <code>schedule_status</code> to track email delivery.
+  <code>schedule_sent_at</code> records when the SMTP server accepted the reply.
+  For a provider-managed RSVP, <code>provider_responded_at</code> records when
+  the provider accepted the response.
 </p>
+
+<pre><code>curl -s "$BASE/api/v1/messages/42/calendar-rsvp" \
+  -H "Authorization: Bearer $MIMUX_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"response":"tentative","note":"I can confirm tomorrow."}'</code></pre>
 
 <p>
   Create a series by adding <code>recurrence_rule</code>, for example
@@ -361,6 +371,13 @@ POST /v1/filters        # mail:modify</code></pre>
   with the occurrence key to target one date. Reads, deletes, and sends use
   a query parameter. Updates and RSVPs use the JSON body. Send
   <code>clear_recurrence: true</code> on the series to make it a single event.
+</p>
+
+<p>
+  Subscribe to <a href="../webhooks/#workspace-events">Calendar and People webhook events</a>
+  for changes made through the web app or detected during sync. For incoming
+  invitations, the webhook includes the message ID to use with the invitation
+  endpoint.
 </p>
 
 <h2>Health</h2>

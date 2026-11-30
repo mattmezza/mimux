@@ -41,6 +41,8 @@
 <p class="nav-group">Using mimux</p>
 <ul>
 <li><a href="../interfaces/">Web UI, PWA, notifications</a></li>
+<li><a href="../calendar/">Calendar</a></li>
+<li><a href="../people/">People</a></li>
 <li><a href="../cli/">Command line</a></li>
 </ul>
 <p class="nav-group">Automation (pro)</p>
@@ -272,6 +274,14 @@ Authorization: Bearer mimux_pat_...</code></pre>
   an RSVP.
 </p>
 
+<p>
+  A recurring event can carry a <code>series_id</code> and an
+  <code>occurrence</code> key. Pass the series ID and original occurrence key
+  to act on one date. To respond to one date from an email, pass the message ID
+  and its occurrence key. The RSVP tools accept an optional <code>note</code>
+  for email-delivered replies.
+</p>
+
 <h2>The inbox summary resource</h2>
 
 <pre><code>mimux://inbox/summary</code></pre>
@@ -315,8 +325,8 @@ uv run triage.py</code></pre>
 </p>
 </main>
         <footer class="site-footer">
-  <p>mimux is a self-hosted email client. The client is AGPL-3.0; the automation
-  layer in <code>pro/</code> is Elastic Licence 2.0 &mdash; see
+  <p>mimux is a self-hosted client for mail, calendars and contacts. The client uses
+  AGPL-3.0 and the automation layer in <code>pro/</code> uses Elastic Licence 2.0. See
   <a href="https://github.com/mattmezza/mimux/blob/main/LICENSING.md">LICENSING.md</a>.</p>
   <p><a href="https://mimux.dev/">mimux.dev</a> &middot;
   <a href="https://github.com/mattmezza/mimux">Source</a> &middot;

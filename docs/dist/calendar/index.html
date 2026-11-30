@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Calendar — mimux docs</title>
+    <meta name="description" content="Set up local calendars, CalDAV and iCalendar subscriptions in mimux, create recurring events, send invitations and respond from Calendar or Mail." />
+    <link rel="stylesheet" href="../style.css" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='115' fill='%2318181b'/%3E%3Cpath fill='%234ade80' d='M255 270 C 245 170 290 95 398 72 C 392 180 340 250 255 270 Z'/%3E%3Cpath fill='%236366f1' d='M64 400 L64 258 Q64 216 104 226 L240 338 Q256 352 272 338 L408 226 Q448 216 448 258 L448 400 Q448 448 402 448 L110 448 Q64 448 64 400 Z'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-header">
+      <nav aria-label="Main">
+        <a class="brand" href="../">
+          <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='115' fill='%2318181b'/%3E%3Cpath fill='%234ade80' d='M255 270 C 245 170 290 95 398 72 C 392 180 340 250 255 270 Z'/%3E%3Cpath fill='%236366f1' d='M64 400 L64 258 Q64 216 104 226 L240 338 Q256 352 272 338 L408 226 Q448 216 448 258 L448 400 Q448 448 402 448 L110 448 Q64 448 64 400 Z'/%3E%3C/svg%3E" alt="" width="26" height="26" />
+          <span>mimux</span>
+          <small>docs</small>
+        </a>
+        <ul>
+          <li class="hide-sm"><a href="https://mimux.dev/agents/">Automation</a></li>
+          <li class="hide-sm"><a href="https://mimux.dev/pricing/">Pricing</a></li>
+          <li><a href="https://github.com/mattmezza/mimux">GitHub</a></li>
+          <li><a class="cta" href="https://mimux.dev/#install">Get mimux</a></li>
+        </ul>
+      </nav>
+    </header>
+
+    <div class="layout">
+      <nav class="sidebar" aria-label="Documentation">
+<p class="nav-group">Start here</p>
+<ul>
+<li><a href="../">Overview</a></li>
+<li><a href="../how-it-works/">How mimux works</a></li>
+<li><a href="../architecture/">Architecture</a></li>
+<li><a href="../install/">Installation</a></li>
+</ul>
+<p class="nav-group">Using mimux</p>
+<ul>
+<li><a href="../interfaces/">Web UI, PWA, notifications</a></li>
+<li><a href="../calendar/" class="here" aria-current="page">Calendar</a></li>
+<li><a href="../people/">People</a></li>
+<li><a href="../cli/">Command line</a></li>
+</ul>
+<p class="nav-group">Automation (pro)</p>
+<ul>
+<li><a href="../automation/">The automation layer</a></li>
+<li><a href="../api/">REST API guide</a></li>
+<li><a href="../reference/">API reference</a></li>
+<li><a href="../mcp/">MCP server</a></li>
+<li><a href="../webhooks/">Webhooks</a></li>
+</ul>
+</nav>
+      <div class="content">
+        <main class="prose" id="content">
+<h1>Calendar</h1>
+<p class="lede">
+  Plan across your own calendars, work calendars and shared calendars. Send
+  invitations and keep track of responses from the same app you use for Mail.
+</p>
+
+<h2 id="connect">Connect a calendar</h2>
+
+<p>
+  <strong>Personal</strong> is ready to use. Its events live on your mimux
+  server and are available wherever you sign in to that instance. To see or
+  edit the same events in another calendar app, save them to a connected
+  CalDAV calendar that the other app also uses. mimux connects as a CalDAV
+  client, with Personal accessible through mimux.
+</p>
+
+<ol>
+  <li>Open <strong>Settings → Calendar → Connect calendar</strong>.</li>
+  <li>If a compatible Mail account appears, select it and choose <strong>Find
+    calendars</strong>. mimux uses the account’s existing credentials. Mail
+    discovery supports password-based accounts configured with Fastmail,
+    Purelymail or supported Zoho regional servers. The password or app
+    password must also grant access to the calendars.</li>
+  <li>For a separate calendar account or subscription, choose <strong>Connect
+    manually</strong> if shown. Select <strong>CalDAV</strong> or
+    <strong>iCalendar subscription</strong>, enter the provider’s URL and any
+    required credentials, then choose <strong>Find calendars</strong>.</li>
+  <li>Select the calendars you want and choose <strong>Connect selected</strong>.</li>
+</ol>
+
+<p>
+  For a shared calendar, use its CalDAV collection URL and credentials with
+  access to it. A CalDAV calendar can be writable or read-only, depending on
+  the server. An iCalendar subscription is always read-only, including a
+  private feed that requires credentials. Use the provider’s calendar or
+  feed URL. A link to the calendar’s page in a browser may be a different URL.
+  Google and Microsoft connections depend on whether the provider exposes a
+  compatible CalDAV endpoint and supports the supplied credentials. A feed
+  URL is another option for read-only viewing.
+</p>
+
+<h2 id="manage-calendars">Manage calendars and sharing</h2>
+
+<p>
+  Use <strong>Settings → Calendar → Create calendar</strong> to make another
+  local calendar. A compatible CalDAV provider can also appear under
+  <strong>Create in</strong> if your account can create calendars there.
+  Otherwise, create the calendar in the provider’s interface and connect it
+  afterward.
+</p>
+
+<p>
+  Select <strong>Manage</strong> beside a calendar to set its color in mimux,
+  rename it where permitted, or view its sync status. If your CalDAV provider
+  supports sharing through mimux and grants your account permission, use
+  <strong>Sharing</strong> to grant view or edit access to an email address or
+  remove access. For other providers, manage sharing at the provider.
+  Disconnecting a remote calendar removes it from mimux and leaves it at the
+  provider.
+</p>
+
+<h2 id="views">Views and controls</h2>
+
+<p>
+  Calendar starts in <strong>Week</strong> view. Choose Day, 3 days, Weekend,
+  Workweek, Week, Month, Year or Agenda from the view menu. Use the
+  <strong>Calendars</strong> sidebar to show or hide individual sources.
+  <strong>Today</strong> brings the current date into view, and the date heading
+  opens <strong>Jump to date</strong>. On desktop, use the left and right arrow
+  keys to move between periods. On a phone, swipe across the schedule. At
+  the edge of a horizontally scrolling view, keep swiping until the period
+  cue indicates you can release.
+</p>
+
+<p>
+  <strong>Display</strong> controls time-grid density, the start of the week,
+  week numbers, the primary time zone and up to three additional time zones.
+  On desktop, hover over the primary zone to reveal the others or click to
+  pin them. On mobile, tap the primary zone to show or hide them. Pinch on
+  a touch screen or hold <kbd>Ctrl</kbd> while scrolling over the time grid
+  to change density. Your preferred view and display settings are saved on
+  the server and follow you across devices. The mobile time-zone toggle is
+  temporary.
+</p>
+
+<h2 id="events">Create and edit events</h2>
+
+<ol>
+  <li>Choose <strong>New event</strong> or drag over a range in the calendar.
+    On a touch screen, press and hold before dragging.</li>
+  <li>Pick a writable calendar and enter the title and times. Choose
+    <strong>All day</strong> for an event without start and end times. The
+    editor shows the time zone and lets you change it for a timed event.</li>
+  <li>Use <strong>Save event</strong> for a regular event. If you add invitees,
+    choose a sending identity and use <strong>Save and send invitations</strong>,
+    or choose <strong>Save draft</strong> to save the event without emailing
+    them. Under <strong>Settings → Calendar → New event defaults</strong>, you
+    can set the initial calendar and sending identity.</li>
+</ol>
+
+<p>
+  Select an event to edit it or open its details. Drag a writable event in the
+  time grid to move it, or drag its start or end handle to resize it. Right-click
+  an event to see the actions available for that event. For meetings you organize,
+  you can send updates and, when removing the event, send a cancellation. A
+  CalDAV server that manages scheduling can require notifying invitees when
+  you change the meeting.
+</p>
+
+<h3 id="recurrence">Repeating events</h3>
+
+<p>
+  Open <strong>Repeat</strong> in the event editor. Choose a daily, weekly,
+  monthly or yearly pattern and an interval. Weekly events can repeat on
+  selected weekdays. Monthly events can repeat on a day of the month or on a
+  weekday such as the second Tuesday or the last Friday. Choose whether the
+  series ends on a date, after a number of events, or never. An imported
+  schedule outside these editor options can appear as <strong>Custom
+  schedule</strong> to preserve its rule.
+</p>
+
+<p>
+  Open a date in the series and use <strong>This occurrence</strong> or
+  <strong>Entire series</strong> to choose the scope. An organizer can edit,
+  reschedule or cancel one occurrence or the series. An invited attendee can
+  respond at either scope when both are available. Scope also applies to
+  notifications sent for a change.
+</p>
+
+<h2 id="invitations">Send and respond to invitations</h2>
+
+<p>
+  You can send a meeting invitation from Personal with a connected Mail
+  account as the sending identity. Recipients can RSVP in their usual calendar
+  app. When an email reply arrives and matches the event and invitee, mimux
+  updates the response under <strong>Invitees</strong> in the event details.
+  Some CalDAV providers send and receive scheduling updates themselves.
+</p>
+
+<p>
+  When an invitation arrives in Mail, open its calendar card, or choose
+  <strong>Review invitations</strong> or <strong>View invitations</strong> in
+  Calendar. The invitation shows your reply identity and destination calendar.
+  A newer version can show the previous and new times, and the overlap button
+  opens the conflicting events when there are any. When your connected address
+  or an alias is an attendee, choose <strong>Accept</strong>,
+  <strong>Maybe</strong> or <strong>Decline</strong>. Use <strong>Add a
+  message</strong> to include a note when mimux sends the RSVP by email. If your
+  provider sends the RSVP, use <strong>Email the organizer</strong> when
+  available. The response status distinguishes an in-progress send from a sent
+  response or delivery problem.
+</p>
+
+<p>
+  In <strong>Settings → Calendar → Invitation defaults by mailbox</strong>,
+  choose where to put invitations for each receiving address. If an invitation
+  already matches an event on a connected calendar, mimux uses that event when
+  possible. The <strong>Other actions</strong> menu offers
+  <strong>View invitation email</strong>, <strong>Forward invite</strong> and
+  <strong>Save without replying</strong> where available. Saving without
+  replying puts a separate copy on a writable calendar without sending an RSVP.
+</p>
+
+<dl>
+  <dt><strong>Needs a response</strong></dt>
+  <dd>Invitations waiting for your decision. Calendar blocks also show response
+    status for invitations in the schedule.</dd>
+  <dt><strong>Responded</strong></dt>
+  <dd>Invitations you have answered. Open one to see or change your response
+    where the event permits it.</dd>
+  <dt><strong>Ignored</strong></dt>
+  <dd>Choose <strong>Ignore</strong> on an invitation to set it aside without
+    sending a reply. Choose <strong>Restore</strong> to move it back to
+    <strong>Needs a response</strong>.</dd>
+</dl>
+
+<p>
+  Filter the invitation lists with the calendar checkboxes in the sidebar.
+  Each list shows 50 invitations per page when pagination is needed.
+</p>
+
+<h2 id="sync">Sync and backup</h2>
+
+<p>
+  For a connected calendar, open its account’s sync indicator at the bottom of
+  Calendar, or in the sidebar on mobile, to see the latest status and
+  <strong>Sync now</strong>. The last synced events remain available if a
+  refresh fails. Set the polling interval under <strong>Settings → Syncing →
+  Calendar and People</strong>. You can override it for a linked Mail account.
+  A linked calendar uses the account’s current password in
+  <strong>Settings → Accounts</strong>.
+</p>
+
+<p>
+  <a href="../install/#backup">Backup &amp; restore</a> includes local events,
+  connections, invitation defaults, ignored invitations, colors, sync intervals
+  and display preferences. Connected calendars are fetched again from their
+  providers after restore.
+</p>
+
+<h2 id="automation">Automation</h2>
+
+<p>
+  Calendar in the browser is part of the free client. To use a calendar with
+  the <a href="../api/#calendar-and-people">REST API</a>,
+  <a href="../cli/#calendar-and-people">CLI</a>, <a href="../mcp/#calendar-and-people">MCP</a>
+  or <a href="../webhooks/#workspace-events">webhooks</a>, enable
+  <a href="../automation/#workspace-access">Pro access</a> for that calendar.
+  The automation interfaces support event and series operations, invitation
+  lookup and RSVP. Use the web app to connect and manage providers or to triage
+  the <strong>Responded</strong> and <strong>Ignored</strong> tabs.
+</p>
+</main>
+        <footer class="site-footer">
+  <p>mimux is a self-hosted client for mail, calendars and contacts. The client uses
+  AGPL-3.0 and the automation layer in <code>pro/</code> uses Elastic Licence 2.0. See
+  <a href="https://github.com/mattmezza/mimux/blob/main/LICENSING.md">LICENSING.md</a>.</p>
+  <p><a href="https://mimux.dev/">mimux.dev</a> &middot;
+  <a href="https://github.com/mattmezza/mimux">Source</a> &middot;
+  <a href="https://account.mimux.dev">Licences</a></p>
+</footer>
+      </div>
+    </div>
+  </body>
+</html>

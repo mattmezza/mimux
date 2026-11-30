@@ -41,6 +41,8 @@
 <p class="nav-group">Using mimux</p>
 <ul>
 <li><a href="../interfaces/">Web UI, PWA, notifications</a></li>
+<li><a href="../calendar/">Calendar</a></li>
+<li><a href="../people/">People</a></li>
 <li><a href="../cli/">Command line</a></li>
 </ul>
 <p class="nav-group">Automation (pro)</p>
@@ -309,7 +311,7 @@ chmod +x mimux-linux-amd64 &amp;&amp; ./mimux-linux-amd64</code></pre>
   OAuth2 is the better path.
 </p>
 
-<h2>Upgrading</h2>
+<h2 id="upgrading">Upgrading</h2>
 
 <p>In a container, pull a new image:</p>
 
@@ -338,25 +340,34 @@ mimux upgrade --version v0.21.3</code></pre>
   <code>cp -a</code> is a complete backup.
 </p>
 
-<h2>Backup</h2>
+<h2 id="backup">Backup</h2>
 
 <p>
-  Everything is in the data directory: <code>mimux.db</code> (plus its
-  <code>-wal</code>/<code>-shm</code> sidecars) and the <code>secret</code> file.
-  Copy the directory and you have accounts, credentials, message cache,
-  sessions, filters, saved searches, OAuth tokens and API tokens.
+  Stop mimux and copy its data directory for a full backup. Include the
+  <code>mimux.db</code> database, any <code>-wal</code>/<code>-shm</code>
+  sidecars, and the <code>secret</code> file. This preserves accounts, cached
+  data, sessions and queued work as well as your settings.
 </p>
 
 <p>
-  For something portable and human-readable, use <strong>Settings → Accounts →
-  Backup &amp; restore</strong>, which exports a JSON copy of the configuration.
-  It contains your passwords and API keys in plain text — treat the file
-  accordingly.
+  Use <strong>Settings → Backup &amp; restore</strong> to export or restore
+  a portable JSON file. It includes accounts and preferences, local Calendar
+  events and People contacts, CalDAV, CardDAV and iCalendar connections,
+  display settings, sync intervals, invitation defaults and ignored invitations,
+  calendar colors, and per-collection Pro access settings. After import, mimux
+  syncs connected calendars and address books from their providers. Sharing
+  permissions stay with the provider.
+</p>
+
+<p>
+  The JSON file contains passwords and API keys in plain text. Store it securely.
+  Use the data directory backup if you need the message cache or an exact copy
+  of the running instance’s data.
 </p>
 </main>
         <footer class="site-footer">
-  <p>mimux is a self-hosted email client. The client is AGPL-3.0; the automation
-  layer in <code>pro/</code> is Elastic Licence 2.0 &mdash; see
+  <p>mimux is a self-hosted client for mail, calendars and contacts. The client uses
+  AGPL-3.0 and the automation layer in <code>pro/</code> uses Elastic Licence 2.0. See
   <a href="https://github.com/mattmezza/mimux/blob/main/LICENSING.md">LICENSING.md</a>.</p>
   <p><a href="https://mimux.dev/">mimux.dev</a> &middot;
   <a href="https://github.com/mattmezza/mimux">Source</a> &middot;

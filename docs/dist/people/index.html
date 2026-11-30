@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>People — mimux docs</title>
+    <meta name="description" content="Use the local address book in mimux, connect CardDAV address books from multiple accounts, search contacts, and import or export vCards." />
+    <link rel="stylesheet" href="../style.css" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='115' fill='%2318181b'/%3E%3Cpath fill='%234ade80' d='M255 270 C 245 170 290 95 398 72 C 392 180 340 250 255 270 Z'/%3E%3Cpath fill='%236366f1' d='M64 400 L64 258 Q64 216 104 226 L240 338 Q256 352 272 338 L408 226 Q448 216 448 258 L448 400 Q448 448 402 448 L110 448 Q64 448 64 400 Z'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-header">
+      <nav aria-label="Main">
+        <a class="brand" href="../">
+          <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='115' fill='%2318181b'/%3E%3Cpath fill='%234ade80' d='M255 270 C 245 170 290 95 398 72 C 392 180 340 250 255 270 Z'/%3E%3Cpath fill='%236366f1' d='M64 400 L64 258 Q64 216 104 226 L240 338 Q256 352 272 338 L408 226 Q448 216 448 258 L448 400 Q448 448 402 448 L110 448 Q64 448 64 400 Z'/%3E%3C/svg%3E" alt="" width="26" height="26" />
+          <span>mimux</span>
+          <small>docs</small>
+        </a>
+        <ul>
+          <li class="hide-sm"><a href="https://mimux.dev/agents/">Automation</a></li>
+          <li class="hide-sm"><a href="https://mimux.dev/pricing/">Pricing</a></li>
+          <li><a href="https://github.com/mattmezza/mimux">GitHub</a></li>
+          <li><a class="cta" href="https://mimux.dev/#install">Get mimux</a></li>
+        </ul>
+      </nav>
+    </header>
+
+    <div class="layout">
+      <nav class="sidebar" aria-label="Documentation">
+<p class="nav-group">Start here</p>
+<ul>
+<li><a href="../">Overview</a></li>
+<li><a href="../how-it-works/">How mimux works</a></li>
+<li><a href="../architecture/">Architecture</a></li>
+<li><a href="../install/">Installation</a></li>
+</ul>
+<p class="nav-group">Using mimux</p>
+<ul>
+<li><a href="../interfaces/">Web UI, PWA, notifications</a></li>
+<li><a href="../calendar/">Calendar</a></li>
+<li><a href="../people/" class="here" aria-current="page">People</a></li>
+<li><a href="../cli/">Command line</a></li>
+</ul>
+<p class="nav-group">Automation (pro)</p>
+<ul>
+<li><a href="../automation/">The automation layer</a></li>
+<li><a href="../api/">REST API guide</a></li>
+<li><a href="../reference/">API reference</a></li>
+<li><a href="../mcp/">MCP server</a></li>
+<li><a href="../webhooks/">Webhooks</a></li>
+</ul>
+</nav>
+      <div class="content">
+        <main class="prose" id="content">
+<h1>People</h1>
+<p class="lede">
+  Find and manage contacts from your local and connected address books.
+  Saved email addresses appear as suggestions in Mail and Calendar.
+</p>
+
+<h2 id="connect">Connect address books</h2>
+
+<p>
+  People starts with a writable <strong>Personal</strong> address book. It
+  stores contacts on your mimux server and makes them available on any device
+  signed in to that instance. To use the same contacts in an external contacts
+  app, connect an address book from your CardDAV provider in both apps. mimux
+  uses CardDAV as a client, with Personal accessible through mimux.
+</p>
+
+<ol>
+  <li>Open <strong>Settings → People → Connect address books</strong>.</li>
+  <li>If a compatible Mail account appears, select it and choose <strong>Find
+    address books</strong>. Select the books you want and choose <strong>Connect
+    selected</strong>. The existing Mail password or app password must also
+    grant access to CardDAV. Mail discovery supports password-based accounts
+    configured with Fastmail, Purelymail or supported Zoho regional servers.</li>
+  <li>For another CardDAV provider, expand <strong>Connect manually</strong>
+    if shown. Enter a connection name, CardDAV URL and any required credentials,
+    then choose <strong>Connect</strong>.</li>
+</ol>
+
+<p>
+  Choose <strong>Sync as read-only</strong> during setup if you want to prevent
+  edits through mimux. The provider’s permissions still apply. A read-only
+  book can be searched and viewed, and you can export its contacts.
+</p>
+
+<h2 id="directory">Search and browse</h2>
+
+<p>
+  Use the <strong>Address books</strong> sidebar to select which books appear in
+  the directory. Books are grouped by their account. Search by name, email,
+  phone number or organization. Name search allows partial matches and common
+  misspellings. The alphabet rail jumps to a letter and the list loads more
+  contacts as you scroll.
+</p>
+
+<p>
+  Select a name to open its details. The email and phone links start a message
+  or call, and the copy buttons put the address or number on your clipboard.
+  You can bookmark an individual contact using its URL. In <strong>Settings →
+  People → Display</strong>, choose the saved display name, First Last, Last
+  First or Last, First. The directory sorts by the displayed name.
+</p>
+
+<p>
+  People can load a Gravatar image using a hash of the contact’s primary email
+  address. Initials appear when there is no avatar.
+</p>
+
+<h2 id="manage-contacts">Create, edit and export contacts</h2>
+
+<p>
+  Choose <strong>New contact</strong> and select a writable address book. Enter
+  one email address or phone number per line. Use <strong>More fields</strong>
+  for the display name, nickname, birthday, website, street address and notes.
+  To change or remove an existing contact, open its details and choose
+  <strong>Edit</strong> or <strong>Delete</strong>. On desktop you can also
+  right-click a directory row for quick actions.
+</p>
+
+<p>
+  Choose <strong>Import</strong> to upload a vCard file containing one or more
+  contacts, up to 4 MiB. The contacts go into Personal. Open a contact and choose
+  <strong>Export vCard</strong> (<strong>Export</strong> on mobile) to download
+  that contact. Changes to a writable CardDAV book also go to the provider.
+  If a contact changed on the provider while you were editing, refresh the
+  book and reopen the contact before retrying.
+</p>
+
+<h2 id="sync">Sync and backup</h2>
+
+<p>
+  Open an account’s sync indicator at the bottom of People, or in the sidebar
+  on mobile, to see the latest status and choose <strong>Sync now</strong>.
+  The last synced contacts remain available if a refresh fails. Set the polling
+  interval under <strong>Settings → Syncing → Calendar and People</strong>.
+  You can override it for a linked Mail account. If its password changes,
+  update the linked Mail account in <strong>Settings → Accounts</strong>.
+  Use manual setup if CardDAV needs separate credentials.
+</p>
+
+<p>
+  In <strong>Settings → People</strong>, use <strong>Manage</strong> next to
+  the connection to view sync details or disconnect it. Disconnecting removes
+  the synced address books from mimux and leaves them at the provider.
+  <a href="../install/#backup">Backup &amp; restore</a> includes contacts in
+  Personal, CardDAV connections and selected address books, the name format,
+  and sync preferences. Connected address books are fetched again after restore.
+</p>
+
+<h2 id="automation">Automation</h2>
+
+<p>
+  People in the browser is part of the free client. Enable
+  <a href="../automation/#workspace-access">Pro access</a> for each address
+  book you want to use with the <a href="../api/#calendar-and-people">REST API</a>,
+  <a href="../cli/#calendar-and-people">CLI</a>, <a href="../mcp/#calendar-and-people">MCP</a>
+  or <a href="../webhooks/#workspace-events">webhooks</a>. With the relevant
+  scopes, an integration can list books, search contacts, read individual
+  cards, and create, edit or delete contacts in writable books. Use People in
+  the browser to connect a provider, import vCards or export a contact.
+</p>
+</main>
+        <footer class="site-footer">
+  <p>mimux is a self-hosted client for mail, calendars and contacts. The client uses
+  AGPL-3.0 and the automation layer in <code>pro/</code> uses Elastic Licence 2.0. See
+  <a href="https://github.com/mattmezza/mimux/blob/main/LICENSING.md">LICENSING.md</a>.</p>
+  <p><a href="https://mimux.dev/">mimux.dev</a> &middot;
+  <a href="https://github.com/mattmezza/mimux">Source</a> &middot;
+  <a href="https://account.mimux.dev">Licences</a></p>
+</footer>
+      </div>
+    </div>
+  </body>
+</html>

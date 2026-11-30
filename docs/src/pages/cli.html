@@ -542,6 +542,14 @@ mimux mail people edit 12 -file contact.json</code></pre>
   invitations use the message ID.
 </p>
 
+<p>
+  Use <code>-note</code> with <code>rsvp</code> or <code>message-rsvp</code>
+  to include an optional message to the organizer when the RSVP goes by email.
+</p>
+
+<pre><code>mimux mail calendar show-invitation 42 --json
+mimux mail calendar message-rsvp 42 tentative -note "I can confirm tomorrow." --json</code></pre>
+
 <div class="table-wrap">
 <table>
   <thead><tr><th>Command</th><th>Purpose</th></tr></thead>

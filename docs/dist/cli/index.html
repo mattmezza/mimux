@@ -41,6 +41,8 @@
 <p class="nav-group">Using mimux</p>
 <ul>
 <li><a href="../interfaces/">Web UI, PWA, notifications</a></li>
+<li><a href="../calendar/">Calendar</a></li>
+<li><a href="../people/">People</a></li>
 <li><a href="../cli/" class="here" aria-current="page">Command line</a></li>
 </ul>
 <p class="nav-group">Automation (pro)</p>
@@ -594,6 +596,14 @@ mimux mail people edit 12 -file contact.json</code></pre>
   invitations use the message ID.
 </p>
 
+<p>
+  Use <code>-note</code> with <code>rsvp</code> or <code>message-rsvp</code>
+  to include an optional message to the organizer when the RSVP goes by email.
+</p>
+
+<pre><code>mimux mail calendar show-invitation 42 --json
+mimux mail calendar message-rsvp 42 tentative -note "I can confirm tomorrow." --json</code></pre>
+
 <div class="table-wrap">
 <table>
   <thead><tr><th>Command</th><th>Purpose</th></tr></thead>
@@ -732,8 +742,8 @@ make check      # lint, tests, and the three licence-split verifications
 make diagnose   # sanitised environment dump to paste into a bug report</code></pre>
 </main>
         <footer class="site-footer">
-  <p>mimux is a self-hosted email client. The client is AGPL-3.0; the automation
-  layer in <code>pro/</code> is Elastic Licence 2.0 &mdash; see
+  <p>mimux is a self-hosted client for mail, calendars and contacts. The client uses
+  AGPL-3.0 and the automation layer in <code>pro/</code> uses Elastic Licence 2.0. See
   <a href="https://github.com/mattmezza/mimux/blob/main/LICENSING.md">LICENSING.md</a>.</p>
   <p><a href="https://mimux.dev/">mimux.dev</a> &middot;
   <a href="https://github.com/mattmezza/mimux">Source</a> &middot;

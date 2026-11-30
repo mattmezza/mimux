@@ -19,8 +19,8 @@ description: The keyboard-driven mimux web interface and its full shortcut set, 
   <li>A <strong>unified inbox</strong> across every configured account, plus a
     per-account view and a full folder tree per account
     (inbox/sent/drafts/archive/spam/trash) with unread counts.</li>
-  <li><strong>Conversation threading</strong>, with the reading pane ordered
-    oldest first.</li>
+  <li><strong>Conversation threading</strong>, with the newest message expanded by
+    default and earlier messages available above it.</li>
   <li><strong>Compose, reply, reply-all and forward</strong> over SMTP — plain
     text, rich text or Markdown — with attachment reminders that exclude
     recognizable quoted reply text, visible sending feedback, local draft
@@ -45,96 +45,33 @@ description: The keyboard-driven mimux web interface and its full shortcut set, 
   allow a sender permanently.
 </p>
 
+<p>
+  In the message list, use <strong>Jump to date</strong> to go to older mail.
+  Opening a conversation takes you to its newest message. Starring a
+  conversation stars each message in it. Under <strong>Settings → Reading</strong>,
+  turn on <strong>Close the open message when I mark it as read</strong> if you
+  use your unread list to track messages you still need to deal with. The setting
+  applies to manual actions on messages and conversations.
+</p>
+
+<p>
+  On desktop, the compose controls let you switch between a pop-up, a modal and
+  full screen while keeping your draft open.
+</p>
+
 <h2 id="calendar-and-people"><span id="calendar-and-contacts"></span>Calendar and People</h2>
 
 <p>
-  Use the <strong>Calendar</strong> and <strong>People</strong> links next to
-  Mail. Calendar opens in Week view. The view menu also offers Month, Year,
-  Work week, Weekend, 3 days, Day, and Agenda. Expand an event in Agenda to see
-  its location and notes. Use the calendar list to choose which calendars to
-  display. The Personal calendar and address book work immediately on your
-  mimux server.
+  Switch between Mail, Calendar and People from the app header. Calendar and
+  People each start with a <strong>Personal</strong> collection on your mimux
+  server. You can also connect compatible providers and work across multiple
+  accounts in one view.
 </p>
 
-<p>
-  Open <strong>Display</strong> to set the time grid density or add up to three
-  time zones alongside the primary one. Type a city or time-zone name to find
-  it. Calendar remembers these settings across visits.
-</p>
-
-<h3>Connect a calendar</h3>
-
-<ol>
-  <li>Open <strong>Settings → Calendar</strong> and select <strong>CalDAV</strong>
-    or <strong>iCalendar subscription</strong>.</li>
-  <li>Enter the server URL, a direct shared calendar collection URL, or the
-    subscription URL. Supply the username and password or app password your
-    provider expects. Private iCalendar feeds can use credentials if required.</li>
-  <li>Choose <strong>Find calendars</strong>, select what to add, and connect.
-    Choose <strong>Sync now</strong> to refresh a calendar on demand.</li>
-</ol>
-
-<p>
-  A shared CalDAV calendar works when the server presents a compatible collection
-  and grants access to your credentials. Its permissions decide whether mimux can
-  edit it. An iCalendar feed is read-only, including a password-protected feed.
-  Use the CalDAV or feed URL supplied by your provider. A browser-only share link
-  may need to be opened at the provider to find the underlying calendar URL.
-</p>
-
-<h3>Events and invitations</h3>
-
-<p>
-  Choose <strong>New event</strong> to select a writable calendar, title, times,
-  location, and guests. Drag across the time grid or month to start an event with
-  the dates and times filled in. On a touch screen, hold briefly before dragging.
-  Select a writable event to edit it. The editor opens in a dialog on desktop
-  and on its own screen on phones. Use <strong>Save event</strong> or
-  <strong>Save and send invitations</strong> as appropriate. Use the event
-  editor to remove an event or send an update or cancellation. Some CalDAV
-  servers handle scheduling themselves and require guest notifications when a
-  meeting changes. For repeating events, the editor opened from the series
-  edits the series.
-</p>
-
-<p>
-  An invitation in Mail offers <strong>Accept</strong>, <strong>Maybe</strong>,
-  and <strong>Decline</strong> when the receiving account or an alias is an
-  attendee. The card shows the reply address and destination calendar. Adjust
-  the destination for each mailbox under <strong>Settings → Calendar →
-  Invitation defaults</strong>. Use <strong>Open in Calendar</strong> to reach
-  the linked event or <strong>Add a copy to calendar</strong> to save a personal
-  copy without sending a reply. Calendar also shows response controls on
-  supported events. Its <strong>Invitations</strong> list lets you respond to
-  freshly indexed mailbox invitations without opening each message. A pending
-  delivery status means the response or invitation is still queued. Event details
-  show the RSVP status for each guest when a matching reply arrives.
-</p>
-
-<h3>Connect an address book</h3>
-
-<p>
-  Open <strong>Settings → People</strong>, choose <strong>Connect an address
-  book</strong>, and enter the CardDAV URL and credentials. Select
-  <strong>Sync as read-only</strong> to restrict a connection to reads. In People
-  you can search across books, create, edit, or remove contacts in writable books,
-  import vCards into Personal, and export individual vCards. Saved contacts appear
-  as suggestions in mail and event guest fields. The contact editor opens in a
-  dialog on desktop and on its own screen on phones.
-</p>
-
-<p>
-  These connections use generic CalDAV, CardDAV, and iCalendar support. Google
-  and Microsoft accounts need a compatible endpoint and authentication that the
-  connector supports. Dedicated Google Calendar and Microsoft Graph adapters
-  are currently unavailable. Calendar and People remain usable with local data.
-</p>
-
-<p>
-  Pro access is off for each calendar and address book until enabled in its
-  Settings panel. The web workspace works with that setting off. See
-  <a href="../automation/#workspace-access">Calendar and People automation</a>.
-</p>
+<ul class="cards">
+  <li><a href="../calendar/"><strong>Calendar</strong><span>Connect calendars, create recurring events, and send or respond to invitations.</span></a></li>
+  <li><a href="../people/"><strong>People</strong><span>Find and manage contacts, connect CardDAV address books, and import or export vCards.</span></a></li>
+</ul>
 
 <h2>AI summaries</h2>
 
@@ -167,6 +104,8 @@ description: The keyboard-driven mimux web interface and its full shortcut set, 
     <tr><td><code>!</code></td><td>Mark as spam</td><td><code>?</code></td><td>Toggle the shortcut list</td></tr>
     <tr><td><code>g</code> <code>i</code></td><td>Go to inbox</td><td><code>g</code> <code>s</code></td><td>Go to starred</td></tr>
     <tr><td><code>g</code> <code>d</code></td><td>Go to drafts</td><td><code>g</code> <code>t</code></td><td>Go to sent</td></tr>
+    <tr><td><code>g</code> <code>c</code></td><td>Go to Calendar</td><td><code>g</code> <code>p</code></td><td>Go to People</td></tr>
+    <tr><td><code>n</code> <code>e</code></td><td>New event in Calendar</td><td><code>n</code> <code>p</code></td><td>New contact in People</td></tr>
     <tr><td><code>0</code></td><td>Unified inbox</td><td><code>1</code>–<code>9</code></td><td>Nth account's inbox</td></tr>
   </tbody>
 </table>

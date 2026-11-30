@@ -220,6 +220,14 @@ Authorization: Bearer mimux_pat_...</code></pre>
   an RSVP.
 </p>
 
+<p>
+  A recurring event can carry a <code>series_id</code> and an
+  <code>occurrence</code> key. Pass the series ID and original occurrence key
+  to act on one date. To respond to one date from an email, pass the message ID
+  and its occurrence key. The RSVP tools accept an optional <code>note</code>
+  for email-delivered replies.
+</p>
+
 <h2>The inbox summary resource</h2>
 
 <pre><code>mimux://inbox/summary</code></pre>

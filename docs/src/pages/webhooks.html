@@ -58,7 +58,7 @@ description: mimux webhooks — signed HMAC-SHA256 deliveries, the seven-step re
   for an hour is one event, not seven hundred.
 </p>
 
-<h3 id="workspace-events">Calendar and contact events</h3>
+<h3 id="workspace-events">Calendar and People events</h3>
 
 <div class="table-wrap">
 <table>
@@ -102,6 +102,9 @@ description: mimux webhooks — signed HMAC-SHA256 deliveries, the seven-step re
   update to an existing invitation. Read the message version with
   <code>GET /v1/messages/{id}/calendar-invitation</code> for an incoming request
   or cancellation, or read the calendar event to inspect guest responses.
+  An integration sending an RSVP can wait for
+  <code>calendar.invitation.responded</code> to confirm the send or the native
+  provider write. The RSVP request itself may finish while delivery is queued.
 </p>
 
 <pre><code>mimux mail webhooks listen -events calendar.event.updated,people.contact.created \

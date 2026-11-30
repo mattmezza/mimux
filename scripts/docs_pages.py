@@ -36,6 +36,8 @@ NAV = [
     ]),
     ("Using mimux", [
         ("interfaces", "Web UI, PWA, notifications"),
+        ("calendar", "Calendar"),
+        ("people", "People"),
         ("cli", "Command line"),
     ]),
     ("Automation (pro)", [
@@ -100,8 +102,8 @@ def main(src, out):
 
 
 FOOTER = """<footer class="site-footer">
-  <p>mimux is a self-hosted email client. The client is AGPL-3.0; the automation
-  layer in <code>pro/</code> is Elastic Licence 2.0 &mdash; see
+  <p>mimux is a self-hosted client for mail, calendars and contacts. The client uses
+  AGPL-3.0 and the automation layer in <code>pro/</code> uses Elastic Licence 2.0. See
   <a href="https://github.com/mattmezza/mimux/blob/main/LICENSING.md">LICENSING.md</a>.</p>
   <p><a href="https://mimux.dev/">mimux.dev</a> &middot;
   <a href="https://github.com/mattmezza/mimux">Source</a> &middot;

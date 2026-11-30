@@ -89,7 +89,7 @@
         "tags": ["Calendar"],
         "operationId": "listPendingCalendarInvitations",
         "summary": "List pending mailbox invitations",
-        "description": "List upcoming indexed mailbox invitations awaiting a response on calendars opted into automation. Use each message_id to read the invitation or send an RSVP.\n\n**Scopes: `calendar:read` and `mail:read`.**",
+        "description": "List indexed mailbox invitations awaiting a response on calendars opted into automation. Use each message_id to read the invitation or send an RSVP.\n\n**Scopes: `calendar:read` and `mail:read`.**",
         "x-required-scope": "calendar:read",
         "x-additional-required-scopes": ["mail:read"],
         "responses": {
