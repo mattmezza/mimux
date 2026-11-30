@@ -246,7 +246,8 @@ func TestCalendarInvitationListAndGridStatuses(t *testing.T) {
 	request(http.MethodPost, decision+query, "calendar-body", url.Values{"ignored": {"1"}}, http.StatusConflict, "This invitation changed.")
 	response := request(http.MethodPost, fmt.Sprintf("/messages/%d/rsvp", updatedID)+origin, "", url.Values{"response": {"accepted"}}, http.StatusSeeOther)
 	back, err := url.Parse(response.Header().Get("Location"))
-	if err != nil || back.Query().Get("from") != calendarInvitationSource || back.Query().Get("view") != "day" {
+	if err != nil || back.IsAbs() || back.Host != "" || back.Path != invitationActivityPath(updatedID) ||
+		back.Query().Get("from") != calendarInvitationSource || back.Query().Get("view") != "day" {
 		t.Fatalf("response did not preserve invitation return context: %v, %v", back, err)
 	}
 	request(http.MethodGet, calendarInvitationsPath+query, "calendar-body", nil, http.StatusOK, "You’re all caught up.")

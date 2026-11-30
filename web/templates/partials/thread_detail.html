@@ -111,7 +111,7 @@
      the list row's seed so the action and the row stay in sync. Context:
      dict ID=<action id> D=<thread_detail data> Menu=<bool>. */}}
 {{define "qa_btn_t"}}
-{{- $d := .D}}{{$latest := $d.Latest}}{{$menu := .Menu -}}
+{{- $d := .D}}{{$t := $d.Thread}}{{$latest := $d.Latest}}{{$menu := .Menu -}}
 {{/* Row overrides the list row these actions repaint/remove — set when this
      menu is a row's right-click menu (row_menu) rather than the pane header. */}}
 {{- $row := printf "%d" $d.ThreadSeedID}}{{if $d.Row}}{{$row = $d.Row}}{{end -}}

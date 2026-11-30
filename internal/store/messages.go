@@ -587,7 +587,9 @@ func (s *Store) ConversationCandidates(ids []int64) ([]ConversationBand, error) 
 					CalendarThread: r.CalendarThread,
 				})
 			} else {
-				band.Copies[representative] = append(band.Copies[representative], Message{ID: r.ID, FolderID: r.FolderID, Account: r.Account, IsStarred: r.IsStarred})
+				band.Copies[representative] = append(band.Copies[representative], Message{
+					ID: r.ID, FolderID: r.FolderID, Account: r.Account, IsStarred: r.IsStarred, MessageID: r.MessageID,
+				})
 			}
 			if requested[r.ID] {
 				band.Members[r.ID] = representative

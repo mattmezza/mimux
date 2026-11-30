@@ -534,6 +534,7 @@ func (s *Server) renderInvite(w http.ResponseWriter, r *http.Request, msg *store
 	origin := r.URL.Query().Get("from")
 	if !hx && r.Method == http.MethodPost && problem == "" {
 		path := inviteScopeURL(invitationOriginPath(s.calendarQueryFor(r), origin, invitationActivityPath(msg.ID)), r.URL.Query().Get("occurrence"))
+		// #nosec G710 -- the invitation route uses a numeric message ID and all request values are query-encoded.
 		http.Redirect(w, r, path, http.StatusSeeOther)
 		return
 	}
