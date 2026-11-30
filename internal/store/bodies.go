@@ -30,7 +30,7 @@ func (s *Store) CachedBodiesWithoutPreview(ctx context.Context, afterID int64, l
 func (s *Store) FillMessagePreview(msg *Message, snippet string) (bool, error) {
 	result, err := s.DB.Exec(`UPDATE messages SET snippet=?, preview_checked=1
 		WHERE id=? AND account=? AND folder_id=? AND uid=? AND message_id=? AND snippet=''`,
-		snippet, msg.ID, msg.Account, msg.FolderID, msg.UID, msg.MessageID)
+		snippet, msg.ID, msg.Account, msg.IMAPFolderID(), msg.UID, msg.MessageID)
 	if err != nil {
 		return false, err
 	}
@@ -41,7 +41,7 @@ func (s *Store) FillMessagePreview(msg *Message, snippet string) (bool, error) {
 func (s *Store) MarkCachedPreviewChecked(msg *Message) error {
 	_, err := s.DB.Exec(`UPDATE message_bodies SET preview_checked=1 WHERE message_id=(
 		SELECT id FROM messages WHERE id=? AND account=? AND folder_id=? AND uid=? AND message_id=?)`,
-		msg.ID, msg.Account, msg.FolderID, msg.UID, msg.MessageID)
+		msg.ID, msg.Account, msg.IMAPFolderID(), msg.UID, msg.MessageID)
 	return err
 }
 

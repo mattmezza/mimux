@@ -185,7 +185,7 @@
 <button title="Archive (e)" aria-label="Archive" hx-post="/messages/{{$m.ID}}/archive" hx-swap="none"
   {{/* after-request fires for failures too (4xx/5xx/network) — only tear the row
        down when the server actually archived it, or the list disagrees with the DB. */}}
-  hx-on::after-request="if(event.detail.successful){closeReadingPane();removeRowAnimated(document.getElementById('msg-{{$row}}'));toastUndo('Archived','{{$m.ID}}','{{$m.FolderID}}')}else{toast()}"
+  hx-on::after-request="if(event.detail.xhr.status===204)return;if(event.detail.successful){closeReadingPane();removeRowAnimated(document.getElementById('msg-{{$row}}'));toastUndo('Archived','{{$m.ID}}','{{$m.FolderID}}')}else{toast()}"
   class="{{$btn}} hover:text-zinc-100">
   {{template "ui_icon" (dict "Name" "archive-box-arrow-down" "Class" $ic)}}
   {{if $menu}}<span>Archive</span>{{end}}
@@ -230,14 +230,14 @@
 </button>
 {{else if eq .ID "spam"}}
 <button title="Spam (!)" aria-label="Mark as spam" hx-post="/messages/{{$m.ID}}/spam" hx-swap="none"
-  hx-on::after-request="if(event.detail.successful){closeReadingPane();removeRowAnimated(document.getElementById('msg-{{$row}}'));toastUndo('Marked as spam','{{$m.ID}}','{{$m.FolderID}}')}else{toast()}"
+  hx-on::after-request="if(event.detail.xhr.status===204)return;if(event.detail.successful){closeReadingPane();removeRowAnimated(document.getElementById('msg-{{$row}}'));toastUndo('Marked as spam','{{$m.ID}}','{{$m.FolderID}}')}else{toast()}"
   class="{{$btn}} hover:text-orange-400">
   {{template "ui_icon" (dict "Name" "exclamation-circle" "Class" $ic)}}
   {{if $menu}}<span>Mark as spam</span>{{end}}
 </button>
 {{else if eq .ID "delete"}}
 <button title="Delete (d)" aria-label="Delete" hx-post="/messages/{{$m.ID}}/delete" hx-swap="none"
-  hx-on::after-request="if(event.detail.successful){closeReadingPane();removeRowAnimated(document.getElementById('msg-{{$row}}'));toastUndo('Deleted','{{$m.ID}}','{{$m.FolderID}}')}else{toast()}"
+  hx-on::after-request="if(event.detail.xhr.status===204)return;if(event.detail.successful){closeReadingPane();removeRowAnimated(document.getElementById('msg-{{$row}}'));toastUndo('Deleted','{{$m.ID}}','{{$m.FolderID}}')}else{toast()}"
   class="{{$btn}} hover:text-red-400">
   {{template "ui_icon" (dict "Name" "trash" "Class" $ic)}}
   {{if $menu}}<span>Delete</span>{{end}}
@@ -308,7 +308,7 @@
 {{- $m := .M -}}
 <button type="button" title="Move to {{.Label}}"
   hx-post="/messages/{{$m.ID}}/move" hx-vals='{"folder":"{{.F.ID}}"}' hx-swap="none"
-  hx-on::after-request="if(event.detail.successful){closeReadingPane();removeRowAnimated(document.getElementById('msg-{{.Row}}'));toastUndo('Moved','{{$m.ID}}','{{$m.FolderID}}')}else{toast()}"
+  hx-on::after-request="if(event.detail.xhr.status===204)return;if(event.detail.successful){closeReadingPane();removeRowAnimated(document.getElementById('msg-{{.Row}}'));toastUndo('Moved','{{$m.ID}}','{{$m.FolderID}}')}else{toast()}"
   class="qa-menu-item w-full flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] text-zinc-300 hover:bg-zinc-700/60 transition-colors duration-150 text-left whitespace-nowrap">
   {{template "folder_icon" .F.SpecialUse}}<span class="truncate">{{.Label}}</span>
 </button>

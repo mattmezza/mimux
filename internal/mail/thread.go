@@ -370,6 +370,21 @@ func (m *Manager) Conversation(id int64) *Thread {
 	if err != nil || group == nil {
 		return nil
 	}
+	// Use the copy that opened the conversation, including when an inbox
+	// or sent copy would otherwise represent it. Row actions must target
+	// the copy in the folder the user selected.
+	for _, seed := range group.members {
+		if seed.ID != id || seed.MessageID == "" {
+			continue
+		}
+		for i, msg := range group.visible {
+			if msg.MessageID == seed.MessageID {
+				group.visible[i].ID = seed.ID
+				break
+			}
+		}
+		break
+	}
 	msgs, err := m.st.LoadConversationMessages(group.visible)
 	if err != nil || len(msgs) == 0 {
 		return nil

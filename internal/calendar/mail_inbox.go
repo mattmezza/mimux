@@ -93,7 +93,7 @@ func (s *Service) CalendarMailInvitations(ctx context.Context) ([]PendingInvitat
 }
 
 func (s *Service) queryPendingInvitations(ctx context.Context, recentOnly bool, limit int) ([]PendingInvitation, error) {
-	rows, err := s.store.DB.QueryContext(ctx, `SELECT m.id,m.folder_id,i.title,i.organizer,i.starts,i.ends,i.all_day,i.sequence,i.stamp,
+	rows, err := s.store.DB.QueryContext(ctx, `SELECT m.id,COALESCE(m.pending_folder_id,m.folder_id),i.title,i.organizer,i.starts,i.ends,i.all_day,i.sequence,i.stamp,
 		i.account,i.attendee,i.uid,i.recurrence_id,COALESCE(src.id,?),COALESCE(i.recurrence_data,''),i.recurrence_data IS NULL,
 		COALESCE((SELECT group_concat(DISTINCT c.recurrence_id) FROM calendar_mail c WHERE c.account=i.account
 			AND c.uid=i.uid AND c.organizer=i.organizer AND c.method='CANCEL' AND c.recurrence_id<>''
@@ -550,7 +550,7 @@ func (s *Service) MessageInvitationHistory(ctx context.Context, msg *store.Messa
 }
 
 func (s *Service) newerRequestReceived(ctx context.Context, inv invitation) (id, folder int64, err error) {
-	err = s.store.DB.QueryRowContext(ctx, `SELECT cm.message_id,m.folder_id FROM calendar_mail cm JOIN messages m ON m.id=cm.message_id
+	err = s.store.DB.QueryRowContext(ctx, `SELECT cm.message_id,COALESCE(m.pending_folder_id,m.folder_id) FROM calendar_mail cm JOIN messages m ON m.id=cm.message_id
 		WHERE cm.account=? AND cm.uid=? AND cm.recurrence_id=? AND cm.organizer=? AND cm.method='REQUEST'
 		AND cm.attendee=? AND (cm.sequence,cm.stamp) > (?,?) ORDER BY cm.sequence DESC,cm.stamp DESC,cm.message_id DESC LIMIT 1`,
 		inv.account, inv.key.uid, inv.key.recurrence, inviter(inv.component), inv.attendee, sequence(inv.component), invitationStamp(inv.component)).

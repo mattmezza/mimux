@@ -1,6 +1,6 @@
 {{define "thread_detail"}}
 {{$t := .Thread}}{{$latest := .Latest}}
-<div class="h-full w-full flex flex-col" id="message-detail" data-message-id="{{$latest.ID}}" data-thread-id="{{.ThreadAnchor}}" data-dark-default="{{if .DarkDefault}}1{{else}}0{{end}}" data-remember-theme="{{if .RememberTheme}}1{{else}}0{{end}}" data-mark-read-delay="{{.MarkReadDelay}}"{{if .MarkReadPending}} data-mark-read-pending="1"{{end}} tabindex="-1">
+<div class="h-full w-full flex flex-col" id="message-detail" data-message-id="{{$latest.ID}}" data-thread-seed-id="{{.ThreadSeedID}}" data-dark-default="{{if .DarkDefault}}1{{else}}0{{end}}" data-remember-theme="{{if .RememberTheme}}1{{else}}0{{end}}" data-mark-read-delay="{{.MarkReadDelay}}"{{if .MarkReadPending}} data-mark-read-pending="1"{{end}} tabindex="-1">
   <div class="shrink-0 border-b border-zinc-800 p-4">
     {{/* Row 1: back (mobile) left, quick actions right; the subject gets its
          own full-width row below. Placement and order of the actions follow
@@ -106,15 +106,15 @@
 </div>
 {{end}}
 
-{{/* qa_btn_t renders one quick action for a thread header. Compose and filing
-     actions use the latest message; read and star actions use the conversation.
-     Context:
+{{/* qa_btn_t renders one quick action for a thread header. Reply and other
+     message-specific actions use the latest message. Conversation moves use
+     the list row's seed so the action and the row stay in sync. Context:
      dict ID=<action id> D=<thread_detail data> Menu=<bool>. */}}
 {{define "qa_btn_t"}}
-{{- $d := .D}}{{$t := $d.Thread}}{{$latest := $d.Latest}}{{$menu := .Menu -}}
+{{- $d := .D}}{{$latest := $d.Latest}}{{$menu := .Menu -}}
 {{/* Row overrides the list row these actions repaint/remove — set when this
      menu is a row's right-click menu (row_menu) rather than the pane header. */}}
-{{- $row := printf "%d" $t.RootID}}{{if $d.Row}}{{$row = $d.Row}}{{end -}}
+{{- $row := printf "%d" $d.ThreadSeedID}}{{if $d.Row}}{{$row = $d.Row}}{{end -}}
 {{- $btn := "p-1.5 rounded-md text-zinc-400 hover:bg-zinc-800 transition-colors duration-150" -}}
 {{- $ic := "w-4 h-4" -}}
 {{- if $menu -}}
@@ -139,15 +139,13 @@
 {{else if or (eq .ID "headers") (eq .ID "download-eml") (eq .ID "forward-eml")}}
 {{template "qa_source" (dict "ID" .ID "M" $latest "Btn" $btn "Icon" $ic "Menu" $menu)}}
 {{else if eq .ID "archive"}}
-<button title="Archive (e)" aria-label="Archive" hx-post="/messages/{{$latest.ID}}/archive" hx-swap="none"
-  {{/* after-request fires for failures too — only tear the row down on a real success. */}}
-  hx-on::after-request="if(event.detail.successful){closeReadingPane();removeRowAnimated(document.getElementById('msg-{{$row}}'));toastUndo('Archived','{{$latest.ID}}','{{$latest.FolderID}}')}else{toast()}"
+<button title="Archive (e)" aria-label="Archive" onclick="moveThread('{{$d.ThreadSeedID}}','archive','Archived',document.getElementById('msg-{{$row}}'))"
   class="{{$btn}} hover:text-zinc-100">
   {{template "ui_icon" (dict "Name" "archive-box-arrow-down" "Class" $ic)}}
   {{if $menu}}<span>Archive</span>{{end}}
 </button>
 {{else if eq .ID "star"}}
-{{template "mail_star_button" (dict "ID" $d.ThreadAnchor "Thread" true "All" $t.AllStarred "Any" $t.Starred "Class" $btn "Icon" $ic "Menu" $menu)}}
+{{template "mail_star_button" (dict "ID" $d.ThreadSeedID "Thread" true "All" $t.AllStarred "Any" $t.Starred "Class" $btn "Icon" $ic "Menu" $menu)}}
 {{else if eq .ID "unread"}}
 {{/* Thread-level: marks EVERY message in the thread and flips each in the pane
      (markThreadRead posts one /read|/unread per changed message + repaints the
@@ -187,15 +185,13 @@
   {{if $menu}}<span>Re-fetch from server</span>{{end}}
 </button>
 {{else if eq .ID "spam"}}
-<button title="Spam (!)" aria-label="Mark as spam" hx-post="/messages/{{$latest.ID}}/spam" hx-swap="none"
-  hx-on::after-request="if(event.detail.successful){closeReadingPane();removeRowAnimated(document.getElementById('msg-{{$row}}'));toastUndo('Marked as spam','{{$latest.ID}}','{{$latest.FolderID}}')}else{toast()}"
+<button title="Spam (!)" aria-label="Mark as spam" onclick="moveThread('{{$d.ThreadSeedID}}','spam','Marked as spam',document.getElementById('msg-{{$row}}'))"
   class="{{$btn}} hover:text-orange-400">
   {{template "ui_icon" (dict "Name" "exclamation-circle" "Class" $ic)}}
   {{if $menu}}<span>Mark as spam</span>{{end}}
 </button>
 {{else if eq .ID "delete"}}
-<button title="Delete (d)" aria-label="Delete" hx-post="/messages/{{$latest.ID}}/delete" hx-swap="none"
-  hx-on::after-request="if(event.detail.successful){closeReadingPane();removeRowAnimated(document.getElementById('msg-{{$row}}'));toastUndo('Deleted','{{$latest.ID}}','{{$latest.FolderID}}')}else{toast()}"
+<button title="Delete (d)" aria-label="Delete" onclick="moveThread('{{$d.ThreadSeedID}}','delete','Deleted',document.getElementById('msg-{{$row}}'))"
   class="{{$btn}} hover:text-red-400">
   {{template "ui_icon" (dict "Name" "trash" "Class" $ic)}}
   {{if $menu}}<span>Delete</span>{{end}}
@@ -285,7 +281,7 @@
 {{/* Moving the latest message invalidates the list row. Moving an older
      message only removes its own block, leaving the conversation open. */}}
 <button type="button" title="{{$title}}" aria-label="{{$label}}" hx-post="/messages/{{$m.ID}}/{{.ID}}" hx-swap="none"
-  hx-on::after-request="if(event.detail.successful){ {{if eq $m.ID $d.Latest.ID}}closeReadingPane();removeRowAnimated(document.getElementById('msg-{{$d.Thread.RootID}}'));{{else}}removeRowAnimated(this.closest('[data-thread-msg]'));{{end}}toastUndo('{{$status}}','{{$m.ID}}','{{$m.FolderID}}') }else{toast()}"
+  hx-on::after-request="if(event.detail.xhr.status===204)return;if(event.detail.successful){ {{if eq $m.ID $d.Latest.ID}}closeReadingPane();removeRowAnimated(document.getElementById('msg-{{$d.Thread.RootID}}'));{{else}}removeRowAnimated(this.closest('[data-thread-msg]'));{{end}}toastUndo('{{$status}}','{{$m.ID}}','{{$m.FolderID}}') }else{toast()}"
   class="{{.Btn}} {{$hover}}">
   {{template "ui_icon" (dict "Name" $icon "Class" .Icon)}}
   {{if .Menu}}<span>{{$label}}</span>{{end}}

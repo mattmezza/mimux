@@ -13,8 +13,8 @@ import (
 
 func TestConversationSizeMatchesReaderForCrossAccountCopies(t *testing.T) {
 	st := testStore(t)
-	var inboxID int64
-	for i, folder := range []struct{ account, name, use string }{
+	var archiveID int64
+	for _, folder := range []struct{ account, name, use string }{
 		{"guest", "Inbox", "inbox"},
 		{"host", "Archive", "archive"},
 		{"host", "Sent", "sent"},
@@ -23,8 +23,8 @@ func TestConversationSizeMatchesReaderForCrossAccountCopies(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if i == 0 {
-			inboxID = fid
+		if folder.use == "archive" {
+			archiveID = fid
 		}
 		if err := st.UpsertMessage(&store.Message{
 			Account: folder.account, FolderID: fid, UID: 1, MessageID: "same@example.net",
@@ -33,7 +33,7 @@ func TestConversationSizeMatchesReaderForCrossAccountCopies(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	seed, err := st.MessageByFolderUID(inboxID, 1)
+	seed, err := st.MessageByFolderUID(archiveID, 1)
 	if err != nil || seed == nil {
 		t.Fatalf("lookup = %v, %v", seed, err)
 	}
@@ -43,7 +43,7 @@ func TestConversationSizeMatchesReaderForCrossAccountCopies(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := mgr.Conversation(seed.ID)
-	if got == nil || got.Count != 1 || sizes[seed.ID] != got.Count {
+	if got == nil || got.Count != 1 || sizes[seed.ID] != got.Count || got.Messages[0].ID != seed.ID {
 		t.Fatalf("badge = %d, reader = %+v", sizes[seed.ID], got)
 	}
 }

@@ -39,9 +39,9 @@ test("the source row cannot reload the open pane before double-click marks it re
     });
     return effects.pop();
   };
-  assert.equal(open("/t/1?src=u", { threadId: "1", messageId: "2" }), "prevented");
-  assert.equal(open("/t/3?src=u", { threadId: "1", messageId: "2" }), "reading-skeleton-thread");
-  assert.equal(open("/messages/2", { threadId: "1", messageId: "2" }), "reading-skeleton-single");
+  assert.equal(open("/t/1?src=u", { threadSeedId: "1", messageId: "2" }), "prevented");
+  assert.equal(open("/t/3?src=u", { threadSeedId: "1", messageId: "2" }), "reading-skeleton-thread");
+  assert.equal(open("/messages/2", { threadSeedId: "1", messageId: "2" }), "reading-skeleton-single");
   threadRow = false;
   assert.equal(open("/t/1?src=u", { messageId: "1" }), "prevented");
   assert.equal(open("/messages/1", { messageId: "1" }, { row: false }), "reading-skeleton-single");
