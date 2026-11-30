@@ -4,21 +4,21 @@
     <div class="flex items-start justify-between gap-3 mb-4">
       <div><h2 id="shortcut-title" class="text-zinc-100 font-semibold">Keyboard shortcuts</h2><p class="mt-1 text-xs text-zinc-500">Your current keymap</p></div>
       <button type="button" title="Close (Esc)" aria-label="Close" onclick="document.getElementById('help-overlay').hidden = true" class="shrink-0 p-1.5 -m-1.5 rounded-md text-zinc-400 hover:bg-zinc-700 hover:text-zinc-100 transition-colors duration-150">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12"/></svg>
+        {{template "ui_icon" (dict "Name" "x-mark" "Class" "w-4 h-4")}}
       </button>
     </div>
     <dl class="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-2 text-xs">
       {{$category := ""}}{{range .KeybindingActions}}
       {{if ne .Category $category}}<div class="sm:col-span-2 mt-2 border-b border-zinc-700 pb-1 text-[11px] font-semibold uppercase tracking-wide text-zinc-500">{{.Category}}</div>{{$category = .Category}}{{end}}
       <div class="grid grid-cols-[5.5rem_1fr] items-baseline gap-3">
-        <dt class="font-mono text-zinc-100"><kbd class="inline-block rounded bg-zinc-700 px-1.5 py-0.5">{{index $.Keybindings .ID}}</kbd></dt>
+        <dt>{{with index $.Keybindings .ID}}<kbd class="inline-block rounded bg-zinc-700 px-1.5 py-0.5 font-mono text-zinc-100">{{.}}</kbd>{{else}}<span class="text-zinc-400">Unassigned</span>{{end}}</dt>
         <dd><span class="text-zinc-300">{{.Label}}</span><span class="block text-zinc-500">{{.Description}}</span></dd>
       </div>
       {{end}}
     </dl>
     <div class="mt-5 pt-4 border-t border-zinc-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <p class="text-xs text-zinc-500"><kbd class="rounded bg-zinc-700 px-1">Enter</kbd> opens the selected row; <kbd class="rounded bg-zinc-700 px-1">Esc</kbd> closes panes; <kbd class="rounded bg-zinc-700 px-1">Ctrl/⌘ Enter</kbd> sends while composing. These system keys are reserved.</p>
-      <a href="/settings/keybindings" class="shrink-0 rounded-md bg-indigo-500 px-3 py-2 text-xs font-medium text-white hover:bg-indigo-400">Customize shortcuts</a>
+      <a href="/settings/keybindings" data-settings-link class="shrink-0 rounded-md bg-indigo-500 px-3 py-2 text-xs font-medium text-white hover:bg-indigo-400">Customize shortcuts</a>
     </div>
   </div>
 </div>

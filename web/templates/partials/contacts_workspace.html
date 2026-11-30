@@ -1,0 +1,289 @@
+{{define "contacts_workspace"}}
+<div id="contacts-workspace" data-mode="{{.Mode}}" data-page="{{.Page}}" data-book-scope="{{.BookScope}}" hx-boost="true" hx-target="#contacts-workspace"
+  hx-swap="outerHTML" hx-push-url="true" hx-sync="#contacts-workspace:drop"
+  class="relative flex flex-1 flex-col min-h-0 min-w-0">
+  {{template "contacts_request_status" .}}
+  {{with .Notice}}<noscript data-contacts-notice="{{.}}"><p class="shrink-0 border-b border-emerald-500/25 bg-emerald-500/5 px-3 py-2 text-sm text-emerald-400 md:px-4" role="status">{{.}}</p></noscript>{{end}}
+  {{if and .Error (not .Mode)}}
+  <p class="shrink-0 border-b border-red-500/25 bg-red-500/5 px-3 py-2 text-sm text-red-400 md:px-4" role="alert" tabindex="-1" data-contacts-focus>{{.Error}}</p>
+  {{end}}
+
+  <div class="flex flex-1 min-h-0 min-w-0">
+    {{template "contacts_book_sidebar" .}}
+    <section id="contacts-list" aria-label="Contact list"
+      class="flex w-full flex-col min-h-0 min-w-0 shrink-0 border-zinc-800 md:border-r">
+      <header class="flex shrink-0 items-center gap-2 border-b border-zinc-800 bg-zinc-900 px-3 py-1">
+        <h1 tabindex="-1" data-contacts-focus class="min-w-0 flex-1 truncate font-semibold text-zinc-100">{{if .SelectedBook.ID}}{{.SelectedBook.Name}}{{else}}People{{end}}</h1>
+        <a href="{{.ImportURL}}" data-contacts-import-link class="inline-flex min-h-11 items-center rounded-md px-2 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800">Import</a>
+        <a href="{{.NewURL}}" id="contacts-new" data-contacts-new-link data-workspace-new data-contacts-pending="Opening editor…"
+          class="hidden min-h-9 items-center gap-1.5 px-2.5 rounded-md bg-indigo-500 hover:bg-indigo-400 text-white font-medium md:inline-flex">
+          <svg aria-hidden="true" class="size-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>New contact
+        </a>
+      </header>
+      <form id="contacts-search" role="search" method="get" action="/people" data-contacts-pending="Searching contacts…"
+        hx-trigger="submit, contacts:search" hx-disabled-elt="find button[type=submit]"
+        class="shrink-0 grid gap-2 border-b border-zinc-800 px-3 py-2">
+        {{if and .BooksFiltered (not .BookIDs)}}<input type="hidden" name="filter" value="1">{{end}}
+        {{range .BookIDs}}<input type="hidden" name="book" value="{{.}}">{{end}}
+        <div class="workspace-search-field flex min-w-0 items-stretch">
+          <button type="submit" id="contacts-search-submit" aria-label="Search contacts" title="Search contacts"
+            class="grid min-h-11 w-10 shrink-0 place-items-center rounded-l-md text-zinc-500 hover:bg-zinc-700 hover:text-zinc-100 disabled:opacity-60 md:min-h-8 md:w-8">
+            <svg aria-hidden="true" class="size-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><circle cx="10.9" cy="10.9" r="7.1"/><path stroke-linecap="round" d="m16 16 5 5"/></svg>
+          </button>
+          <input type="search" id="contacts-query" name="q" value="{{.Query}}" maxlength="200" aria-label="Search contacts" placeholder="Search contacts" autocomplete="off"
+            class="workspace-search-input">
+        </div>
+      </form>
+      <div class="contacts-directory">
+      <div id="contacts-results" data-jump-letter="{{.JumpLetter}}" data-directory-version="{{.DirectoryVersion}}" class="relative flex min-h-0 min-w-0 flex-col overflow-y-auto overscroll-contain">
+        {{with .PrevURL}}{{template "contacts_list_edge" (dict "URL" . "Direction" "previous")}}{{end}}
+        {{if .Sections}}
+        {{template "contacts_list_sections" .}}
+        {{else}}
+        <div class="empty-state flex flex-1 flex-col items-center justify-center gap-2 p-7 text-center">
+          {{template "contacts_book_icon" .}}
+          {{if and .BooksFiltered (not .BookIDs)}}
+          <p class="font-medium text-zinc-200">No address books selected</p>
+          <p class="text-sm text-zinc-400">Select an address book in the sidebar to see its contacts.</p>
+          {{else if .Query}}
+          <p class="font-medium text-zinc-200">No matching contacts</p>
+          <p class="text-sm text-zinc-400">Try a different name, email address, or phone number.</p>
+          <a href="{{.ClearURL}}" class="inline-flex min-h-11 items-center rounded-md px-2 text-indigo-300 hover:text-indigo-200">Clear search</a>
+          {{else if gt .Page 1}}
+          <p class="font-medium text-zinc-200">No contacts here</p>
+          <a href="{{.ClearURL}}" class="inline-flex min-h-11 items-center rounded-md px-2 text-indigo-300 hover:text-indigo-200">Back to the start</a>
+          {{else}}
+          <p class="font-medium text-zinc-200">No contacts yet</p>
+          {{if .SelectedBook.SyncError}}
+          <p class="text-sm text-zinc-400">{{.SelectedBook.SyncError}}</p>
+          <a href="/settings/people" data-settings-link hx-boost="false" hx-push-url="false" class="inline-flex min-h-11 items-center rounded-md px-2 text-indigo-300 hover:text-indigo-200">Address book settings</a>
+          {{else if and (eq .SelectedBook.Kind "carddav") .SelectedBook.LastSynced.IsZero}}
+          <p class="text-sm text-zinc-400">Contacts will appear after the first sync.</p>
+          <a href="/settings/people" data-settings-link hx-boost="false" hx-push-url="false" class="inline-flex min-h-11 items-center rounded-md px-2 text-indigo-300 hover:text-indigo-200">Address book settings</a>
+          {{else if or (not .SelectedBook.ID) .SelectedBook.Writable}}
+          <p class="text-sm text-zinc-400">Add a contact or import a vCard to get started.</p>
+          {{else}}<p class="text-sm text-zinc-400">This address book is read-only.</p>{{end}}
+          {{end}}
+        </div>
+        {{end}}
+        {{with .NextURL}}{{template "contacts_list_edge" (dict "URL" . "Direction" "next")}}{{end}}
+      </div>
+      <span class="sr-only" role="status" data-contacts-load-announcement></span>
+      {{if .Sections}}
+      <nav class="contacts-index" aria-label="Jump to contact letter" data-contacts-index>
+        {{range .Letters}}
+        {{if .URL}}
+        <a class="contacts-index-letter" data-contacts-index-letter="{{.ID}}" {{if .OnPage}}hx-boost="false"{{end}}
+          aria-label="{{if eq .ID "other"}}Jump to other contacts{{else}}Jump to {{.Label}}{{end}}" href="{{.URL}}">{{.Label}}</a>
+        {{else}}
+        <span class="contacts-index-empty" aria-hidden="true">·</span>
+        {{end}}
+        {{end}}
+        <span class="contacts-index-preview" data-contacts-index-preview aria-hidden="true" hidden></span>
+      </nav>
+      {{end}}
+      </div>
+    </section>
+
+    {{template "contacts_reading_pane" .}}
+    {{if and .Mode (ne .Mode "detail")}}
+      {{template "contact_dialog" .}}
+    {{end}}
+  </div>
+  <a href="{{.NewURL}}" class="workspace-fab" title="New contact" aria-label="New contact" data-contacts-new-link data-workspace-new data-contacts-pending="Opening editor…">
+    {{template "workspace_add_icon" .}}
+  </a>
+  {{if .Sections}}{{template "contacts_row_menu" .}}{{end}}
+</div>
+{{end}}
+
+{{define "contacts_list_edge"}}
+<div class="contacts-list-edge" data-contacts-edge="{{.Direction}}">
+  <span data-contacts-load-message role="status"></span>
+  <a href="{{.URL}}" hx-boost="false" data-contacts-load>{{if eq .Direction "previous"}}Load earlier contacts{{else}}Load more contacts{{end}}</a>
+</div>
+{{end}}
+
+{{define "contacts_list_chunk"}}
+<div data-contacts-chunk="{{.Page}}" data-directory-version="{{.DirectoryVersion}}">
+  {{with .PrevURL}}{{template "contacts_list_edge" (dict "URL" . "Direction" "previous")}}{{end}}
+  {{template "contacts_list_sections" .}}
+  {{with .NextURL}}{{template "contacts_list_edge" (dict "URL" . "Direction" "next")}}{{end}}
+</div>
+{{end}}
+
+{{define "contacts_list_sections"}}
+{{range .Sections}}
+<section aria-labelledby="contact-letter-{{.Letter.ID}}" data-contacts-list-section="{{.Letter.ID}}" class="shrink-0">
+<h2 id="contact-letter-{{.Letter.ID}}" data-contact-section="{{.Letter.ID}}" {{if .Start}}data-contacts-letter-start{{end}} class="contacts-letter-heading" tabindex="-1">{{.Letter.Label}}</h2>
+<ul>
+  {{range .Rows}}
+  <li>
+    <a id="contact-row-{{.ID}}" href="{{.URL}}" {{if eq .ID $.SelectedID}}aria-current="page"{{end}}
+      hx-target="#contacts-reading-pane" hx-swap="outerHTML show:none" aria-keyshortcuts="Shift+F10 ContextMenu"
+      data-contacts-export-url="{{.ExportURL}}" {{if .EditURL}}data-contacts-edit-url="{{.EditURL}}" data-contacts-delete-url="{{.DeleteURL}}"{{end}}
+      class="contacts-row flex min-h-14 items-center gap-3 px-3 py-2.5 border-b border-zinc-800/60 hover:bg-zinc-800/60 focus:bg-zinc-800 transition-colors">
+      {{template "contacts_avatar" (dict "Contact" .Contact "URL" .AvatarURL "Size" "size-8 text-xs")}}
+      <span class="min-w-0 flex-1">
+        <span class="block truncate font-medium text-zinc-100" data-contacts-row-name>{{.DisplayName}}</span>
+        {{with .Emails}}<span class="block truncate text-xs text-zinc-500">{{index . 0}}</span>{{else}}{{with .Phones}}<span class="block truncate text-xs text-zinc-500">{{index . 0}}</span>{{else}}{{with .Organization}}<span class="block truncate text-xs text-zinc-500">{{.}}</span>{{end}}{{end}}{{end}}
+      </span>
+      {{if not $.BookID}}{{with index $.BookLabels .BookID}}
+        {{if .Origin.Account}}<span class="max-w-24 shrink-0 text-xs">{{template "workspace_origin_badge" .Origin}}</span>
+        {{else}}<span class="hidden sm:block max-w-24 truncate text-right text-xs text-zinc-500">{{.Name}}</span>{{end}}
+      {{end}}{{end}}
+    </a>
+  </li>
+  {{end}}
+</ul>
+</section>
+{{end}}
+{{end}}
+
+{{define "contacts_row_menu"}}
+<div id="contacts-row-menu" class="contacts-row-menu" role="menu" hidden>
+  <a role="menuitem" tabindex="-1" data-contacts-action="contactsExportUrl" download hx-boost="false" hx-push-url="false">
+    {{template "ui_icon" (dict "Name" "arrow-down-tray" "Class" "size-4 shrink-0")}}<span>Export vCard</span>
+  </a>
+  <a role="menuitem" tabindex="-1" data-contacts-action="contactsEditUrl" data-contacts-pending="Opening editor…">
+    {{template "ui_icon" (dict "Name" "pencil-square" "Class" "size-4 shrink-0")}}<span>Edit</span>
+  </a>
+  <a role="menuitem" tabindex="-1" data-contacts-action="contactsDeleteUrl" class="contacts-row-menu-delete">
+    {{template "ui_icon" (dict "Name" "trash" "Class" "size-4 shrink-0")}}<span>Delete</span>
+  </a>
+</div>
+{{end}}
+
+{{define "contacts_book_sidebar"}}
+<aside id="contacts-drawer" aria-labelledby="contacts-books-title" class="contacts-drawer"
+  :data-mobile-open="sidebarOpen" @keydown.escape.window="if (sidebarOpen) { sidebarOpen = false; $refs.sidebarToggle.focus() }">
+  <div class="flex shrink-0 items-center justify-between gap-2 pl-2">
+    <h2 id="contacts-books-title" class="font-semibold text-zinc-100">Address books</h2>
+    <a href="/settings/people" data-settings-link hx-boost="false" aria-label="Manage address books" title="Manage address books"
+      class="grid size-11 shrink-0 place-items-center rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 md:size-9">
+      {{template "settings_icon" .}}
+    </a>
+  </div>
+  <form id="contacts-book-filter" method="get" action="/people" aria-label="Filter by address book"
+    class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1" hx-trigger="submit, change"
+    hx-headers='{"X-Mimux-Contacts-Search":"book"}' data-contacts-pending="Filtering address books…">
+    <input type="hidden" name="filter" value="1">
+    {{range .BookGroups}}
+    <fieldset class="min-w-0 mt-1.5 mb-3">
+      <legend class="max-w-full px-1.5 text-xs font-semibold text-zinc-400 [overflow-wrap:anywhere]">{{if .Origin.Account}}{{template "workspace_origin_badge" .Origin}}{{else}}{{.Name}}{{end}}</legend>
+      {{range .Books}}
+      <label class="contacts-book-choice">
+        <input type="checkbox" id="contacts-book-{{.ID}}" name="book" value="{{.ID}}" {{if .Checked}}checked{{end}}>
+        <span class="min-w-0 [overflow-wrap:anywhere]">
+          {{.Name}}
+          {{if not .Writable}}<span class="block text-xs text-zinc-500">Read-only</span>{{end}}
+          {{if .SyncError}}<span class="block text-xs text-amber-300">Sync issue</span>{{end}}
+        </span>
+      </label>
+      {{end}}
+    </fieldset>
+    {{end}}
+    <noscript><input type="hidden" name="q" value="{{.Query}}"><button type="submit" class="contacts-save">Apply</button></noscript>
+  </form>
+  {{template "workspace_sync_mobile" (dict "View" .WorkspaceSync)}}
+</aside>
+{{end}}
+
+{{define "contacts_request_status"}}
+<div class="shrink-0" data-contacts-status>
+  <p data-contacts-progress role="status" aria-live="polite" class="contacts-progress items-center gap-2 border-b border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-400 md:px-4">
+    <svg aria-hidden="true" class="size-4 shrink-0 motion-safe:animate-spin text-indigo-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 3a9 9 0 1 0 9 9"/></svg>
+    <span data-contacts-progress-text></span>
+  </p>
+  <p data-contacts-request-error role="alert" class="contacts-request-error border-b border-red-500/25 bg-red-500/5 px-3 py-2 text-sm text-red-400 md:px-4"></p>
+</div>
+{{end}}
+
+{{define "contacts_book_icon"}}
+<div aria-hidden="true" class="mb-1 grid size-12 place-items-center rounded-xl border border-zinc-800 bg-zinc-800/50 text-zinc-500">
+  <svg class="size-6" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 3.75h12.5A1.75 1.75 0 0 1 19.25 5.5v13A1.75 1.75 0 0 1 17.5 20.25H5A1.75 1.75 0 0 1 3.25 18.5v-13A1.75 1.75 0 0 1 5 3.75ZM7 3.75v16.5m13.5-12.5H22m-1.5 4H22m-1.5 4H22M10.5 16a3.5 3.5 0 0 1 7 0M16 10a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z"/></svg>
+</div>
+{{end}}
+
+{{define "contact_dialog"}}
+<dialog open id="contacts-dialog" aria-labelledby="contacts-dialog-title"
+  class="contacts-dialog text-zinc-300 {{if eq .Mode "delete"}}contacts-dialog-compact{{end}}">
+  <header class="flex shrink-0 items-center gap-2 border-b border-zinc-800 px-3 py-1.5 md:px-5">
+    <a href="{{.ListURL}}" data-contacts-close hx-push-url="false" hx-replace-url="true"
+      aria-label="{{if or .Backdrop (eq .Mode "edit") (eq .Mode "delete")}}Back to contact{{else}}Back to People{{end}}"
+      class="grid size-11 shrink-0 place-items-center rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 md:hidden">
+      {{template "contacts_back_icon" .}}
+    </a>
+    <h2 id="contacts-dialog-title" tabindex="-1" data-contacts-focus class="min-w-0 flex-1 py-2 break-words font-semibold text-zinc-100">
+      {{if eq .Mode "edit"}}Edit contact{{else if eq .Mode "import"}}Import vCards{{else if eq .Mode "delete"}}Delete {{.DisplayName}}?{{else}}New contact{{end}}
+    </h2>
+    <a href="{{.ListURL}}" data-contacts-close hx-push-url="false" hx-replace-url="true" aria-label="Close"
+      class="hidden size-9 shrink-0 place-items-center rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 md:grid">
+      <svg aria-hidden="true" class="size-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" d="m6 6 12 12M18 6 6 18"/></svg>
+    </a>
+  </header>
+  {{template "contacts_request_status" .}}
+  {{with .Error}}<p role="alert" tabindex="-1" data-contacts-error class="shrink-0 border-b border-red-500/25 bg-red-500/5 px-3 py-2 text-sm text-red-400 md:px-5">{{.}}</p>{{end}}
+  {{if eq .Mode "import"}}
+  <form method="post" action="{{.ImportURL}}" hx-post="{{.ImportURL}}" enctype="multipart/form-data" hx-encoding="multipart/form-data"
+    hx-push-url="false" hx-disabled-elt="find button[type=submit]" data-contacts-pending="Importing contacts…" class="contacts-form">
+    <div class="contacts-form-body space-y-3">
+      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+      <p class="text-zinc-400">Add contacts in a .vcf file to your Personal address book.</p>
+      <label class="block min-w-0 space-y-1">
+        <span class="block text-xs font-medium text-zinc-300">vCard file</span>
+        <input type="file" name="vcard" required accept=".vcf,text/vcard,text/x-vcard" class="contacts-field workspace-field">
+      </label>
+    </div>
+    <footer class="contacts-form-footer">
+      {{template "contacts_cancel" .}}
+      <button type="submit" class="contacts-save">Import into Personal</button>
+    </footer>
+  </form>
+  {{else if eq .Mode "delete"}}
+  <form method="post" action="{{.DeleteURL}}" hx-post="{{.DeleteURL}}" hx-push-url="false"
+    hx-disabled-elt="find button[type=submit]" data-contacts-pending="Deleting contact…" class="contacts-form">
+    <div class="contacts-form-body space-y-3">
+      <p class="text-zinc-400">{{if .ContactBook.Writable}}Remove this contact from {{.ContactBook.Name}}.{{else}}This address book is read-only.{{end}}</p>
+      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+      <input type="hidden" name="revision" value="{{.Contact.Revision}}">
+    </div>
+    <footer class="contacts-form-footer">
+      {{template "contacts_cancel" .}}
+      {{if .ContactBook.Writable}}<button type="submit" class="rounded-md bg-red-700 px-3 min-h-11 font-medium text-white hover:bg-red-600 disabled:opacity-60">Delete contact</button>{{end}}
+    </footer>
+  </form>
+  {{else}}
+    {{template "contact_editor" .}}
+  {{end}}
+</dialog>
+{{if or (eq .Mode "new") (and (eq .Mode "edit") .ContactBook.Writable)}}
+<dialog class="contacts-discard-dialog" aria-labelledby="contacts-discard-title" data-contacts-discard-dialog>
+  <form method="dialog" hx-boost="false">
+    <h2 id="contacts-discard-title" class="mb-4 font-semibold">Discard unsaved changes?</h2>
+    <div class="flex flex-wrap justify-end gap-2">
+      <button class="min-h-11 rounded-md border border-zinc-700 px-3 hover:bg-zinc-800" type="submit" value="keep" autofocus>Keep editing</button>
+      <button class="min-h-11 rounded-md bg-red-700 px-3 font-medium text-white hover:bg-red-600" type="submit" value="discard">Discard changes</button>
+    </div>
+  </form>
+</dialog>
+{{end}}
+{{end}}
+
+{{define "contacts_cancel"}}
+<a href="{{.ListURL}}" hx-push-url="false" hx-replace-url="true" class="inline-flex min-h-11 items-center rounded-md border border-zinc-700 px-3 hover:bg-zinc-800">Cancel</a>
+{{end}}
+
+{{define "contacts_avatar"}}
+<span aria-hidden="true" class="relative flex {{.Size}} shrink-0 select-none items-center justify-center overflow-hidden rounded-full font-semibold text-white"
+  style="background-color:{{avatarColor .Contact.UID}}">
+  {{avatarInitials .Contact.Name ""}}
+  {{with .URL}}
+  <img src="{{.}}" alt="" class="absolute inset-0 size-full object-cover" referrerpolicy="no-referrer" loading="lazy" decoding="async" onerror="this.remove()">
+  {{end}}
+</span>
+{{end}}
+
+{{define "contacts_back_icon"}}
+<svg aria-hidden="true" class="size-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m15.75 5.25-6.75 6.75 6.75 6.75"/></svg>
+{{end}}

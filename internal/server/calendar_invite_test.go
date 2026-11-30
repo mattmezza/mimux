@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package server
+
+import (
+	"bytes"
+	"encoding/gob"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/mattmezza/mimux/internal/calendar"
+	"github.com/mattmezza/mimux/internal/mail"
+	"github.com/mattmezza/mimux/internal/store"
+)
+
+func TestMailInvitationPreviewAndActivity(t *testing.T) {
+	s := testServer(t)
+	folder, err := s.store.UpsertFolder("Personal", "Inbox", "inbox", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.store.UpsertMessage(&store.Message{Account: "Personal", FolderID: folder, UID: 1,
+		Subject: "Planning invitation", MessageID: "planning@example.com", Refs: "<previous@example.com>",
+		FromAddress: "host@example.com", Date: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg, err := s.store.MessageByFolderUID(folder, 1)
+	if err != nil || msg == nil {
+		t.Fatalf("fixture message = %v, %v", msg, err)
+	}
+	ics := strings.Join([]string{"BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Fixture//EN", "METHOD:REQUEST",
+		"BEGIN:VEVENT", "UID:mail-invite-test", "DTSTAMP:20261126T123000Z", "DTSTART:20261127T123000Z", "DTEND:20261127T133000Z",
+		"SUMMARY:Planning session", `DESCRIPTION:Review the release schedule.\nBring notes\, please.`,
+		"LOCATION:https://meet.example.com/planning",
+		"ORGANIZER:mailto:host@example.com", "ATTENDEE:mailto:me@gmail.com", "ATTENDEE:mailto:design@example.com",
+		"ATTENDEE:mailto:qa@example.com", "ATTENDEE:mailto:ops@example.com", "END:VEVENT", "END:VCALENDAR", ""}, "\r\n")
+	var buf bytes.Buffer
+	if err := gob.NewEncoder(&buf).Encode(struct{ Calendar []byte }{[]byte(ics)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.SaveMessageBody(msg.ID, buf.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	conflictStart := time.Date(2026, 11, 27, 13, 0, 0, 0, time.UTC)
+	if _, err := s.calendar.SaveEvent(t.Context(), calendar.Event{
+		CalendarID: calendar.LocalID, Title: "Existing workshop", Description: "Discuss the roadmap.",
+		Start: conflictStart, End: conflictStart.Add(time.Hour),
+	}, false); err != nil {
+		t.Fatal(err)
+	}
+	r := chi.NewRouter()
+	s.mountCalendarRoutes(r)
+	request := func(method, path string, hx bool, form url.Values) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
+		if hx {
+			req.Header.Set("HX-Request", "true")
+		}
+		if method == http.MethodPost {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s %s = %d, %s", method, path, rec.Code, rec.Body)
+		}
+		return rec
+	}
+	preview := request(http.MethodGet, "/messages/1/invite", true, nil).Body.String()
+	if !strings.Contains(preview, "View invitation") || strings.Contains(preview, "<form") || strings.Contains(preview, "release schedule") ||
+		strings.Contains(preview, "data-rsvp-response") {
+		t.Fatalf("incorrect mail preview: %s", preview)
+	}
+	modal := request(http.MethodGet, "/messages/1/invite/activity", true, nil).Body.String()
+	for _, expected := range []string{
+		"data-mail-invite-dialog", "release schedule.\nBring notes, please.", `data-mail-invite-sheet="overlaps"`,
+		"Overlaps with 1 other event", `data-mail-invite-overlap-detail="0" hidden`, "Discuss the roadmap.",
+		`aria-label="Back to invitation"`, `data-mail-invite-sheet="save-copy"`, `aria-label="Other actions"`,
+		"Forward invite", "Show 1 more", `id="invite-guests-more-1" class="mail-invite-guests-list" hidden`,
+		`data-mail-invite-sheet="forward"`, `name="recipients" type="email" multiple required`, "Queueing forward",
+		`href="https://meet.example.com/planning" target="_blank" rel="noopener noreferrer"`,
+		"View invitation email", fmt.Sprintf(`href="/?m=%d&amp;src=%d"`, msg.ID, msg.FolderID),
+	} {
+		if !strings.Contains(modal, expected) {
+			t.Errorf("activity dialog missing %q: %s", expected, modal)
+		}
+	}
+	calendarModal := request(http.MethodGet, "/messages/1/invite/activity?from="+calendarInvitationSource, true, nil).Body.String()
+	if !strings.Contains(calendarModal, "data-mail-invite-dialog") || !strings.Contains(calendarModal, "Back to invitations") {
+		t.Fatalf("incorrect activity dialog from Calendar: %s", calendarModal)
+	}
+	page := request(http.MethodGet, "/messages/1/invite/activity", false, nil).Body.String()
+	if !strings.Contains(page, "<!DOCTYPE html>") || !strings.Contains(page, "Back to email") {
+		t.Fatalf("incorrect standalone activity: %s", page)
+	}
+	invalid := request(http.MethodPost, "/messages/1/calendar-copy", true, url.Values{"calendar": {"invalid"}}).Body.String()
+	if !strings.Contains(invalid, `data-mail-invite-sheet="save-copy" data-mail-invite-sheet-reopen`) ||
+		!strings.Contains(invalid, "Choose a writable calendar.") {
+		t.Fatalf("save-copy error did not reopen the dialog: %s", invalid)
+	}
+	copied := request(http.MethodPost, "/messages/1/calendar-copy", true, url.Values{"calendar": {strconv.FormatInt(calendar.LocalID, 10)}}).Body.String()
+	if !strings.Contains(copied, "Open calendar copy") || !strings.Contains(copied, "Overlaps with 1 other event") ||
+		strings.Contains(copied, `data-mail-invite-sheet="save-copy"`) {
+		t.Fatalf("save-copy did not update the activity or counted itself as a conflict: %s", copied)
+	}
+	rec := request(http.MethodPost, "/messages/1/rsvp", true, url.Values{"response": {"tentative"}, "note": {"I will try to join."}})
+	if !strings.Contains(rec.Body.String(), `data-mail-invite-reply-state="pending"`) ||
+		!strings.Contains(rec.Body.String(), "Sending response…") || strings.Contains(rec.Body.String(), "Response saved.") ||
+		strings.Contains(rec.Body.String(), "data-mail-invite-dialog") || rec.Header().Get("HX-Trigger-After-Swap") != "mimux:invite-1" {
+		t.Fatalf("incorrect activity update: %s, headers = %v", rec.Body, rec.Header())
+	}
+	var eventID int64
+	var replySubject, inReplyTo, references string
+	if err := s.store.DB.QueryRow(`SELECT event_id, reply_subject, in_reply_to, mail_references FROM calendar_scheduling WHERE method='REPLY'`).
+		Scan(&eventID, &replySubject, &inReplyTo, &references); err != nil {
+		t.Fatal(err)
+	}
+	if replySubject != "Planning invitation" || inReplyTo != "planning@example.com" || references != "<previous@example.com> <planning@example.com>" {
+		t.Fatalf("reply metadata = %q, %q, %q", replySubject, inReplyTo, references)
+	}
+	replyPath := "/calendar/events/" + strconv.FormatInt(eventID, 10) + "/reply-delivery"
+	stillSending := httptest.NewRecorder()
+	r.ServeHTTP(stillSending, httptest.NewRequest(http.MethodGet, replyPath, nil))
+	if stillSending.Code != http.StatusNoContent {
+		t.Fatalf("pending status = %d, %s", stillSending.Code, stillSending.Body)
+	}
+	sentAt := time.Date(2026, 11, 28, 14, 12, 0, 0, time.UTC)
+	if _, err := s.store.DB.Exec(`UPDATE calendar_scheduling SET state='sent', sent_at=? WHERE event_id=?`, sentAt.Unix(), eventID); err != nil {
+		t.Fatal(err)
+	}
+	delivery := request(http.MethodGet, replyPath, true, nil)
+	if body := delivery.Body.String(); !strings.Contains(body, "Tentative reply sent") ||
+		!strings.Contains(body, `datetime="2026-11-28T14:12:00Z"`) || strings.Contains(body, "hx-get") ||
+		delivery.Header().Get("HX-Trigger-After-Swap") != "mimux:invite-1" {
+		t.Fatalf("settled reply status = %s, %v", body, delivery.Header())
+	}
+	preview = request(http.MethodGet, "/messages/1/invite", true, nil).Body.String()
+	if !strings.Contains(preview, `data-rsvp-response="tentative">Maybe`) {
+		t.Fatalf("settled reply preview = %s", preview)
+	}
+
+	const forwardPath = "/messages/1/invite/forward"
+	invalidForward := request(http.MethodPost, forwardPath, true, url.Values{
+		"recipients": {"not-an-email"}, "note": {"For your calendar."},
+	}).Body.String()
+	if !strings.Contains(invalidForward, "Enter email addresses separated by commas.") ||
+		!strings.Contains(invalidForward, "For your calendar.") ||
+		!strings.Contains(invalidForward, `value="not-an-email"`) {
+		t.Fatalf("invalid forward lost its error or entered values: %s", invalidForward)
+	}
+	if queued, err := s.store.ListScheduled(); err != nil || len(queued) != 0 {
+		t.Fatalf("invalid forward queued a message: %v, %v", queued, err)
+	}
+	forwardReq := httptest.NewRequest(http.MethodPost, forwardPath, strings.NewReader(url.Values{
+		"recipients": {"partner@example.com, reader@example.com, PARTNER@example.com"},
+		"note":       {"For your calendar."},
+	}.Encode()))
+	forwardReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	forwardReq.Header.Set("HX-Request", "true")
+	forward := httptest.NewRecorder()
+	r.ServeHTTP(forward, forwardReq)
+	if forward.Code != http.StatusNoContent {
+		t.Fatalf("forward = %d, %s", forward.Code, forward.Body)
+	}
+	queued, err := s.store.ListScheduled()
+	if err != nil || len(queued) != 1 {
+		t.Fatalf("queued forwards = %v, %v", queued, err)
+	}
+	out := queued[0]
+	if out.Account != msg.Account || out.From != "me@gmail.com" || out.To != "partner@example.com, reader@example.com" ||
+		out.Subject != "Fwd: Planning invitation" || !strings.HasPrefix(out.Body, "For your calendar.\n\nForwarded invitation: Planning session") ||
+		len(out.Attachments) != 1 || out.Attachments[0].Filename != "invitation.ics" || string(out.Attachments[0].Data) != ics {
+		t.Fatalf("unexpected queued forward: %+v", out)
+	}
+	account, _ := s.accountByName(out.Account)
+	raw, _, err := mail.BuildMessage(account, mail.ComposeInput{
+		To: mail.SplitAddrList(out.To), Subject: out.Subject, Body: out.Body, Mode: out.Mode, From: out.From,
+		Attachments: []mail.OutAttachment{{Filename: out.Attachments[0].Filename, ContentType: out.Attachments[0].ContentType, Data: out.Attachments[0].Data}},
+	}, time.Now())
+	if err != nil || !bytes.Contains(raw, []byte("Content-Type: text/calendar\r\n")) {
+		t.Fatalf("forward MIME calendar part missing: %v, %s", err, raw)
+	}
+	parsed := mail.ParseCalendar(raw)
+	if parsed == nil || len(parsed.Events) != 1 || parsed.Events[0].UID != "mail-invite-test" {
+		t.Fatalf("forward calendar payload is no longer readable: %+v", parsed)
+	}
+}

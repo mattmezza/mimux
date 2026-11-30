@@ -2,18 +2,69 @@
 package server
 
 import (
+	"fmt"
+	"log/slog"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mattmezza/mimux/internal/auth"
+	"github.com/mattmezza/mimux/internal/calendar"
 	"github.com/mattmezza/mimux/internal/mail"
+	"github.com/mattmezza/mimux/internal/store"
 )
 
-// attendeeView is one row in the card's expandable attendee list.
+// attendeeView is one entry in the invitation's invitee list.
 type attendeeView struct {
 	Name   string
 	Email  string
 	Status string // human PARTSTAT: "Accepted" | "Declined" | "Tentative" | "No response"
+}
+
+type inviteConflict struct {
+	Title, When, Location, Calendar, Description, Organizer, URL string
+	Color                                                        int
+}
+
+type calendarReplyDelivery struct {
+	State, Text, PollURL, DateTime, Time string
+}
+
+func calendarReplyState(q calendarQuery, ev calendar.Event) calendarReplyDelivery {
+	state := calendarReplyDelivery{}
+	response := calendarResponse(ev.Response)
+	if response == "" || ev.Cancelled {
+		return state
+	}
+	var timestamp time.Time
+	switch {
+	case !ev.ProviderRespondedAt.IsZero():
+		state.State, state.Text = "sent", "Response submitted to your calendar provider"
+		timestamp = ev.ProviderRespondedAt
+	case ev.ScheduleStatus == "sent":
+		state.State = "sent"
+		state.Text = map[string]string{"accepted": "Acceptance sent", "tentative": "Tentative reply sent", "declined": "Decline sent"}[response]
+		timestamp = ev.ScheduleSentAt
+	case ev.ScheduleStatus == "pending":
+		state.State, state.Text = "pending", "Sending response…"
+		state.PollURL = q.path(calendarEventPath(ev.ID) + "/reply-delivery")
+	case ev.ScheduleStatus == "failed":
+		state.State, state.Text = "failed", "Couldn’t send your response."
+		if ev.CanRespond {
+			state.Text += " Choose it again to retry."
+		}
+	case ev.ScheduleStatus == "uncertain":
+		state.State, state.Text = "uncertain", "The mail server may have accepted your response. Delivery is unconfirmed."
+	default:
+		state.State, state.Text = "recorded", "Response recorded"
+	}
+	if !timestamp.IsZero() {
+		state.DateTime = timestamp.UTC().Format(time.RFC3339)
+		state.Time = timestamp.In(q.displayLocation()).Format("2 Jan 2006, 15:04 MST")
+	}
+	return state
 }
 
 // inviteView is the fully-formatted event card model — all date/time/timezone
@@ -23,27 +74,111 @@ type inviteView struct {
 	CSRF    string
 	HasCard bool
 
-	DateMonth   string // "AUG"
-	DateDay     string // "5"
-	Title       string
-	When        string // "Wed, 5 Aug 2026"
-	TimeRange   string // "16:00 – 17:00 CEST" or "All day"
-	OrigTZ      string // original TZID when it differs from the local zone, else ""
-	Location    string
-	Description string
+	DateMonth    string // "AUG"
+	DateDay      string // "5"
+	Title        string
+	When         string // "Wed, 5 Aug 2026"
+	PreviousWhen string
+	OrigTZ       string // original TZID when it differs from the local zone, else ""
+	Location     string
+	Description  string
 
 	OrganizerName  string
 	OrganizerEmail string
 	Attendees      []attendeeView
+	MoreAttendees  []attendeeView
 	AttendeeCount  int
 
 	Recurrence string
 	MoreCount  int // extra VEVENTs beyond the first ("+N more")
 
-	StatusStrip string // "This event was cancelled" | "Updated invitation" | ""
-	Cancelled   bool
-	MyStatus    string // "accepted" | "tentative" | "declined" | "" (for button highlight)
-	ShowButtons bool
+	StatusStrip       string // "This event was cancelled" | "Updated invitation" | ""
+	Cancelled         bool
+	MyStatus          string // "accepted" | "tentative" | "declined" | "" (for button highlight)
+	ShowButtons       bool
+	ProviderSchedules bool
+	ForwardFrom       string
+	ForwardAction     string
+	ForwardRecipients string
+	ForwardNote       string
+	ForwardError      string
+	NewerURL          string
+	ActivityURL       string
+	BackURL           string
+	BackLabel         string
+	RSVPAction        string
+	CopyAction        string
+	OpenURL           string
+	CopyURL           string
+	ReplyAs           string
+	Calendar          string
+	CalendarColor     int
+	Conflicts         []inviteConflict
+	Delivery          string
+	ReplyDelivery     calendarReplyDelivery
+	IncomingReply     invitePreviewStatus
+	InitialCalendar   bool
+	Notice            string
+	Error             string
+	Copies            []calendarSourceView
+	CopyDefault       int64
+	CopyError         string
+	ResponseNote      string
+	EmailOrganizerURL string
+	MailURL           string
+	Occurrence        string
+	OccurrenceURL     string
+	SeriesURL         string
+	Scope             string
+}
+
+func invitationActivityPath(id int64) string {
+	return fmt.Sprintf("/messages/%d/invite/activity", id)
+}
+
+func invitationOriginPath(q calendarQuery, origin, path string) string {
+	switch origin {
+	case calendarInvitationSource:
+		return q.invitationPath(path, "from", origin)
+	case "calendar":
+		return q.path(path, "from", origin)
+	}
+	return path
+}
+
+type invitePreviewStatus struct {
+	Label, Response string
+}
+
+func invitePreviewRSVP(response string) invitePreviewStatus {
+	label := partStatHuman(response)
+	if response == "tentative" {
+		label = "Maybe"
+	}
+	return invitePreviewStatus{Label: label, Response: response}
+}
+
+func (v inviteView) PreviewStatus() invitePreviewStatus {
+	switch {
+	case v.Cancelled:
+		return invitePreviewStatus{Label: "Cancelled"}
+	case v.NewerURL != "":
+		return invitePreviewStatus{Label: "Newer version available"}
+	case v.IncomingReply.Label != "":
+		return v.IncomingReply
+	case v.Delivery == "failed":
+		return invitePreviewStatus{Label: "Reply delivery failed"}
+	case v.Delivery == "pending":
+		return invitePreviewStatus{Label: "Sending response…"}
+	case v.Delivery == "uncertain":
+		return invitePreviewStatus{Label: "Reply delivery unconfirmed"}
+	case v.MyStatus != "":
+		return invitePreviewRSVP(calendarResponse(v.MyStatus))
+	case v.StatusStrip != "":
+		return invitePreviewStatus{Label: v.StatusStrip}
+	default:
+		return invitePreviewStatus{Label: "Calendar invitation"}
+	}
 }
 
 // accountEmails returns an account's identity addresses: its primary plus every
@@ -77,12 +212,59 @@ func partStatHuman(ps string) string {
 
 // buildInviteView turns a parsed event into the card model, applying the local
 // account identities (for the user's own attendee entry) and any recorded RSVP.
-func (s *Server) buildInviteView(msgID int64, csrf, account, method string, inv *mail.Invite) inviteView {
-	v := inviteView{MsgID: msgID, CSRF: csrf}
+func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf string, inv *mail.Invite, preview bool) inviteView {
+	q := s.calendarQueryFor(r)
+	origin := r.URL.Query().Get("from")
+	messagePath := fmt.Sprintf("/messages/%d", msg.ID)
+	v := inviteView{
+		MsgID: msg.ID, CSRF: csrf, ActivityURL: invitationOriginPath(q, origin, invitationActivityPath(msg.ID)),
+		BackURL: fmt.Sprintf("/?m=%d&src=%d", msg.ID, msg.FolderID), BackLabel: "Back to email",
+		RSVPAction:    invitationOriginPath(q, origin, messagePath+"/rsvp"),
+		CopyAction:    invitationOriginPath(q, origin, messagePath+"/calendar-copy"),
+		ForwardAction: invitationOriginPath(q, origin, messagePath+"/invite/forward"),
+		MailURL:       fmt.Sprintf("/?m=%d&src=%d", msg.ID, msg.FolderID),
+	}
+	switch origin {
+	case calendarInvitationSource:
+		v.BackURL, v.BackLabel = q.invitationPath(calendarInvitationsPath), "Back to invitations"
+	case "calendar":
+		v.BackURL, v.BackLabel = q.path("/calendar"), "Back to Calendar"
+	}
 	if inv == nil || len(inv.Events) == 0 {
 		return v
 	}
 	ev := inv.Events[0]
+	addresses := s.accountEmails(msg.Account)
+	for _, candidate := range inv.Events {
+		if candidate.UID == "" {
+			continue
+		}
+		_, matched := candidate.MatchAttendee(addresses)
+		if _, previousMatched := ev.MatchAttendee(addresses); ev.UID == "" || matched && (!previousMatched || !candidate.Exception) {
+			ev = candidate
+		}
+		if matched && !candidate.Exception {
+			break
+		}
+	}
+	ctx := r.Context()
+	occurrence := r.URL.Query().Get("occurrence")
+	if occurrence != "" && !preview {
+		if instance, err := s.calendar.InvitationOccurrence(ctx, msg, occurrence); err == nil {
+			v.Occurrence = instance.Occurrence
+			ev.Start, ev.End, ev.AllDay, ev.TZID = instance.Start, instance.End, instance.AllDay, instance.TimeZone
+			ev.Summary, ev.Description, ev.Location, ev.Cancelled = instance.Title, instance.Description, instance.Location, instance.Cancelled
+			ev.Attendees = nil
+			for _, guest := range instance.GuestResponses {
+				ev.Attendees = append(ev.Attendees, mail.CalAttendee{CalPerson: mail.CalPerson{Name: guest.Name, Email: guest.Address}, PartStat: guest.Response})
+			}
+			v.ActivityURL = inviteScopeURL(v.ActivityURL, v.Occurrence)
+			v.RSVPAction = inviteScopeURL(v.RSVPAction, v.Occurrence)
+			v.ForwardAction = inviteScopeURL(v.ForwardAction, v.Occurrence)
+		} else {
+			v.Error = "This occurrence is no longer available. Open the series to choose a current date."
+		}
+	}
 	v.HasCard = true
 	v.MoreCount = len(inv.Events) - 1
 	v.Title = ev.Summary
@@ -94,59 +276,233 @@ func (s *Server) buildInviteView(msgID int64, csrf, account, method string, inv 
 	v.Recurrence = ev.Recurrence
 	v.OrganizerName = ev.Organizer.Name
 	v.OrganizerEmail = ev.Organizer.Email
-
-	// Date/time: render in server-local time, noting the original zone when it
-	// differs from local.
-	start := ev.Start
-	if !start.IsZero() {
-		local := start.Local()
-		v.DateMonth = strings.ToUpper(local.Format("Jan"))
-		v.DateDay = local.Format("2")
-		v.When = local.Format("Mon, 2 Jan 2006")
-		if ev.AllDay {
-			v.TimeRange = "All day"
-		} else {
-			end := ev.End
-			tr := local.Format("15:04")
-			if !end.IsZero() {
-				tr += " – " + end.Local().Format("15:04")
-			}
-			tr += " " + local.Format("MST")
-			v.TimeRange = tr
-			if ev.TZID != "" && ev.TZID != local.Location().String() {
-				v.OrigTZ = ev.TZID
+	if v.OrganizerName == "" {
+		v.OrganizerName = v.OrganizerEmail
+	}
+	if inv.Method == "REPLY" {
+		v.IncomingReply = invitePreviewStatus{Label: "Invitation response"}
+		if len(ev.Attendees) == 1 {
+			if response := calendarResponse(ev.Attendees[0].PartStat); response != "" {
+				v.IncomingReply = invitePreviewRSVP(response)
 			}
 		}
 	}
 
-	for _, a := range ev.Attendees {
-		v.Attendees = append(v.Attendees, attendeeView{Name: a.Name, Email: a.Email, Status: partStatHuman(a.PartStat)})
+	loc := q.displayLocation()
+	schedule := calendar.Event{Start: ev.Start, End: ev.End, AllDay: ev.AllDay}
+	if !ev.Start.IsZero() {
+		start, _ := eventDisplayTimes(schedule, loc)
+		v.DateMonth = strings.ToUpper(start.Format("Jan"))
+		v.DateDay = start.Format("2")
+		v.When = invitationEventTime(schedule, loc)
+		if !ev.AllDay && ev.TZID != loc.String() {
+			v.OrigTZ = ev.TZID
+		}
 	}
-	v.AttendeeCount = len(v.Attendees)
 
 	// The user's own attendee entry + any recorded response.
-	_, matched := ev.MatchAttendee(s.accountEmails(account))
-	rsvp, hasRSVP, _ := s.store.GetRSVP(account, ev.UID)
+	attendee, matched := ev.MatchAttendee(addresses)
+	rsvp, hasRSVP, _ := s.store.GetRSVP(msg.Account, ev.UID)
 
-	v.Cancelled = method == "CANCEL" || ev.Cancelled
+	history, _ := s.calendar.MessageInvitationHistory(ctx, msg)
+	v.Cancelled = inv.Method == "CANCEL" || ev.Cancelled
 	switch {
 	case v.Cancelled:
 		v.StatusStrip = "This event was cancelled"
-	case ev.Sequence > 0 && (!hasRSVP || rsvp.Sequence < ev.Sequence):
+	case history.NewerID != 0:
+		v.StatusStrip = "A newer invitation is available"
+		v.NewerURL = invitationOriginPath(q, origin, invitationActivityPath(history.NewerID))
+	case !history.Previous.Start.IsZero():
 		v.StatusStrip = "Updated invitation"
+	}
+	if v.Occurrence == "" && !history.Previous.Start.IsZero() && !schedule.Start.IsZero() {
+		previous := invitationEventTime(history.Previous, loc)
+		if previous != v.When {
+			v.PreviousWhen = previous
+		}
 	}
 
 	// Show the recorded response only when it applies to this (or a newer)
 	// version of the event; an older response is stale after an update.
-	if hasRSVP && rsvp.Sequence >= ev.Sequence {
+	if inv.Method == "REQUEST" && hasRSVP && rsvp.Sequence >= ev.Sequence {
 		v.MyStatus = strings.ToLower(rsvp.PartStat)
 	}
-	v.ShowButtons = method == "REQUEST" && matched && ev.Organizer.Email != "" && !v.Cancelled
+	v.ShowButtons = inv.Method == "REQUEST" && ev.UID != "" && matched && ev.Organizer.Email != "" && !v.Cancelled
+	if occurrence != "" && v.Occurrence == "" {
+		v.ShowButtons = false
+	}
+	matching, _ := s.calendar.InviteEventOccurrence(ctx, msg, v.Occurrence)
+	if matching.ID != 0 {
+		v.OpenURL = invitationCalendarURL(q, matching)
+		if inv.Method == "REQUEST" {
+			v.MyStatus = calendarResponse(matching.Response)
+			v.Delivery = matching.ScheduleStatus
+			v.ReplyDelivery = calendarReplyState(q, matching)
+		}
+		v.ProviderSchedules = matching.ProviderSchedules
+		v.ShowButtons = v.ShowButtons && matching.CanRespond
+		if matching.Cancelled {
+			v.Cancelled, v.ShowButtons = true, false
+			v.StatusStrip = "This event was cancelled"
+		}
+	}
+	if history.NewerID != 0 {
+		v.ShowButtons = false
+		v.MyStatus, v.Delivery = "", ""
+		v.ReplyDelivery = calendarReplyDelivery{}
+	}
+	if preview {
+		return v
+	}
+	if inv.Method == "REQUEST" {
+		v.decorateInviteScope(s, r, msg, ev, origin)
+	}
+	const visibleInvitees = 3
+	for i, a := range ev.Attendees {
+		entry := attendeeView{Name: a.Name, Email: a.Email, Status: partStatHuman(a.PartStat)}
+		if matched && v.MyStatus != "" && strings.EqualFold(a.Email, attendee.Email) {
+			entry.Status = partStatHuman(v.MyStatus)
+		}
+		if i < visibleInvitees {
+			v.Attendees = append(v.Attendees, entry)
+		} else {
+			v.MoreAttendees = append(v.MoreAttendees, entry)
+		}
+	}
+	v.AttendeeCount = len(ev.Attendees)
+	if copy, err := s.calendar.MessageCopy(ctx, msg.ID); err == nil {
+		v.CopyURL = invitationCalendarURL(q, copy)
+	}
+	calendars, _ := s.calendar.Calendars(ctx)
+	sources, sourcesByID := calendarSources(calendars, calendarQuery{})
+	if inv.Method == "REQUEST" && ev.UID != "" && !v.Cancelled && history.NewerID == 0 && (occurrence == "" || v.Occurrence != "") {
+		v.Conflicts = s.invitationConflicts(r, q, ev, msg.ID, sourcesByID)
+		if account, ok := s.accountByName(msg.Account); ok {
+			v.ForwardFrom = account.Email
+			if matched {
+				v.ForwardFrom = attendee.Email
+			} else if alias := receivedAlias(account.Name, msg.ToAddresses, msg.CcAddresses); alias != "" {
+				v.ForwardFrom = bareEmail(alias)
+			}
+		}
+	}
+	if v.ShowButtons {
+		v.ReplyAs = attendee.Email
+		if v.ProviderSchedules {
+			// Keep the receiving mailbox and mail thread, but direct the note
+			// to the organizer rather than the provider's notification address.
+			subject := url.Values{"subject": {mail.PrefixSubject("reply", msg.Subject)}}.Encode()
+			mailto := url.URL{Scheme: "mailto", Opaque: url.PathEscape(ev.Organizer.Email), RawQuery: strings.ReplaceAll(subject, "+", "%20")}
+			v.EmailOrganizerURL = "/compose?" + url.Values{
+				"reply": {strconv.FormatInt(msg.ID, 10)}, "mailto": {mailto.String()},
+			}.Encode()
+		}
+		source := sourcesByID[matching.CalendarID]
+		if source.ID == 0 {
+			if dst, err := s.calendar.InvitationOccurrenceCalendar(ctx, msg, v.Occurrence); err == nil {
+				source = sourcesByID[dst.ID]
+			}
+		}
+		v.Calendar, v.CalendarColor = source.Name, source.Color
+	}
+	if occurrence == "" && v.CopyURL == "" && v.OpenURL == "" && !v.Cancelled && history.NewerID == 0 && (inv.Method == "REQUEST" || inv.Method == "PUBLISH" || inv.Method == "") {
+		for _, source := range sources {
+			if source.Writable {
+				v.Copies = append(v.Copies, source)
+			}
+		}
+		if len(v.Copies) > 0 {
+			if source, err := s.calendar.DefaultCalendar(ctx, msg.Account); err == nil {
+				v.CopyDefault = source.ID
+			}
+		}
+	}
 	return v
 }
 
-// handleInvite lazy-loads the calendar-invite card (hx-get on open), mirroring
-// the attachments strip. Renders nothing when the message carries no invite.
+func inviteScopeURL(path, occurrence string) string {
+	if occurrence == "" {
+		return path
+	}
+	separator := "?"
+	if strings.Contains(path, "?") {
+		separator = "&"
+	}
+	return path + separator + "occurrence=" + url.QueryEscape(occurrence)
+}
+
+func (v *inviteView) decorateInviteScope(s *Server, r *http.Request, msg *store.Message, ev mail.CalEvent, origin string) {
+	seriesPath := invitationOriginPath(s.calendarQueryFor(r), origin, invitationActivityPath(msg.ID))
+	switch {
+	case ev.Exception:
+		v.Scope = "This occurrence"
+		if id, err := s.calendar.SeriesInvitationMessage(r.Context(), msg); err == nil && id != msg.ID {
+			v.SeriesURL = invitationOriginPath(s.calendarQueryFor(r), origin, invitationActivityPath(id))
+		}
+	case v.Occurrence != "":
+		v.Scope, v.SeriesURL = "This occurrence", seriesPath
+	case ev.Recurrence != "" || r.URL.Query().Has("occurrence"):
+		v.Scope = "Entire series"
+		at := ev.Start
+		if !at.IsZero() {
+			key := at.UTC().Format("20060102T150405Z")
+			if ev.AllDay {
+				key = at.Format("20060102")
+			}
+			v.OccurrenceURL = inviteScopeURL(seriesPath, key)
+		}
+		if r.URL.Query().Has("occurrence") {
+			v.SeriesURL = seriesPath
+		}
+	}
+}
+
+func invitationEventTime(event calendar.Event, loc *time.Location) string {
+	if !event.AllDay && !event.End.After(event.Start) {
+		return event.Start.In(loc).Format("Mon, 2 Jan 2006 · 15:04 MST")
+	}
+	return calendarEventTime(event, loc, true)
+}
+
+func invitationCalendarURL(q calendarQuery, event calendar.Event) string {
+	q.Date, _ = eventDisplayTimes(event, q.displayLocation())
+	return calendarEventLink(q, event)
+}
+
+func (s *Server) invitationConflicts(r *http.Request, q calendarQuery, invite mail.CalEvent, messageID int64, sources map[int64]calendarSourceView) []inviteConflict {
+	start, end := invite.Start, invite.End
+	if start.IsZero() || !end.After(start) {
+		return nil
+	}
+	loc := q.displayLocation()
+	if invite.AllDay {
+		start = calendarDateBoundary(calendarCivil(start), loc)
+		end = calendarDateBoundary(calendarCivil(end), loc)
+	}
+	if !end.After(start) || end.Sub(start) > 370*24*time.Hour {
+		return nil
+	}
+	events, err := s.calendar.Events(r.Context(), start, end)
+	if err != nil {
+		return nil
+	}
+	var conflicts []inviteConflict
+	for _, event := range events {
+		if event.MessageID != messageID && event.UID != invite.UID && !event.Cancelled && event.Response != "declined" {
+			source := sources[event.CalendarID]
+			title := strings.TrimSpace(event.Title)
+			if title == "" {
+				title = "Untitled event"
+			}
+			conflicts = append(conflicts, inviteConflict{Title: title, When: invitationEventTime(event, loc),
+				Location: event.Location, Calendar: source.Name, Description: event.Description,
+				Organizer: event.Organizer, URL: invitationCalendarURL(q, event), Color: source.Color})
+		}
+	}
+	return conflicts
+}
+
+// handleInvite is loaded on demand with the message attachments.
 func (s *Server) handleInvite(w http.ResponseWriter, r *http.Request) {
 	msg := s.messageFromReq(w, r)
 	if msg == nil {
@@ -154,53 +510,147 @@ func (s *Server) handleInvite(w http.ResponseWriter, r *http.Request) {
 	}
 	inv, err := s.mail.CalendarInvite(r.Context(), msg)
 	if err != nil || inv == nil {
-		s.renderPartial(w, "calendar_invite", inviteView{})
 		return
 	}
-	csrf := auth.EnsureCSRF(w, r, s.secure)
-	s.renderPartial(w, "calendar_invite", s.buildInviteView(msg.ID, csrf, msg.Account, inv.Method, inv))
+	s.renderPartial(w, "calendar_invite_preview", s.buildInviteView(r, msg, "", inv, true))
 }
 
-// handleRSVP builds + sends an iTIP REPLY for the message's invite with the
-// chosen PARTSTAT, records it locally only on a successful send, then re-renders
-// the card. A send failure surfaces a toast and leaves the response unrecorded.
+func (s *Server) handleInviteActivity(w http.ResponseWriter, r *http.Request) {
+	msg := s.messageFromReq(w, r)
+	if msg == nil {
+		return
+	}
+	inv, err := s.mail.CalendarInvite(r.Context(), msg)
+	if err != nil || inv == nil || len(inv.Events) == 0 {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Add("Vary", "HX-Request, HX-History-Restore-Request")
+	s.renderInvite(w, r, msg, inv, "", "")
+}
+
+func (s *Server) renderInvite(w http.ResponseWriter, r *http.Request, msg *store.Message, inv *mail.Invite, notice, problem string) {
+	hx := r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-History-Restore-Request") != "true"
+	origin := r.URL.Query().Get("from")
+	if !hx && r.Method == http.MethodPost && problem == "" {
+		path := inviteScopeURL(invitationOriginPath(s.calendarQueryFor(r), origin, invitationActivityPath(msg.ID)), r.URL.Query().Get("occurrence"))
+		// #nosec G710 -- the invitation route uses a numeric message ID and all request values are query-encoded.
+		http.Redirect(w, r, path, http.StatusSeeOther)
+		return
+	}
+	view := s.buildInviteView(r, msg, auth.EnsureCSRF(w, r, s.secure), inv, false)
+	view.Notice = notice
+	if problem != "" {
+		view.Error = problem
+	}
+	if problem != "" && strings.HasSuffix(r.URL.Path, "/rsvp") {
+		view.ResponseNote = r.PostFormValue("note")
+	}
+	if problem != "" && strings.HasSuffix(r.URL.Path, "/calendar-copy") {
+		if len(view.Copies) > 0 {
+			view.CopyError, view.Error = problem, ""
+		}
+		selected, _ := strconv.ParseInt(r.PostFormValue("calendar"), 10, 64)
+		for _, source := range view.Copies {
+			if source.ID == selected {
+				view.CopyDefault = selected
+				break
+			}
+		}
+	}
+	switch {
+	case !hx && (origin == "calendar" || origin == calendarInvitationSource):
+		q := s.calendarQueryFor(r)
+		q.Invitations = origin == calendarInvitationSource
+		view.InitialCalendar = true
+		s.renderCalendarWorkspace(w, r, q, nil, nil, false, http.StatusOK, "", &view)
+	case !hx:
+		s.renderRequest(w, r, "invitation", map[string]any{"CSRF": view.CSRF, "Invitation": view})
+	case r.Method == http.MethodGet:
+		w.Header().Set("HX-Push-Url", "false")
+		s.renderPartial(w, "calendar_invite_dialog", view)
+	default:
+		if notice != "" || problem == "" && strings.HasSuffix(r.URL.Path, "/rsvp") {
+			w.Header().Set("HX-Trigger-After-Swap", fmt.Sprintf("mimux:invite-%d", msg.ID))
+			w.Header().Set("X-Invite-Updated", "true")
+		}
+		s.renderPartial(w, "calendar_invite_content", view)
+	}
+}
+
 func (s *Server) handleRSVP(w http.ResponseWriter, r *http.Request) {
 	msg := s.messageFromReq(w, r)
 	if msg == nil {
 		return
 	}
-	partstat := map[string]string{
-		"accept":    "ACCEPTED",
-		"tentative": "TENTATIVE",
-		"decline":   "DECLINED",
-	}[strings.ToLower(r.FormValue("response"))]
-	if partstat == "" {
-		http.Error(w, "invalid response", http.StatusBadRequest)
+	inv, err := s.mail.CalendarInvite(r.Context(), msg)
+	if err != nil || inv == nil || len(inv.Events) == 0 {
+		http.NotFound(w, r)
+		return
+	}
+	response := calendarResponse(r.PostFormValue("response"))
+	if response == "" {
+		s.renderInvite(w, r, msg, inv, "", "Choose Accept, Maybe, or Decline.")
+		return
+	}
+	event, err := s.calendar.RespondToMessageOccurrence(r.Context(), msg, r.URL.Query().Get("occurrence"), response, r.PostFormValue("note"))
+	if err != nil {
+		if event.ID != 0 && event.Response == response {
+			s.renderInvite(w, r, msg, inv, "", "")
+			return
+		}
+		status, problem := calendarError(err, "Couldn’t save your response to the calendar. Try again.")
+		if status >= http.StatusInternalServerError {
+			slog.Error("respond to mail invitation", "message", msg.ID, "err", err)
+		}
+		if status == http.StatusConflict {
+			problem = "This invitation has changed. Open the latest invitation before responding."
+		}
+		s.renderInvite(w, r, msg, inv, "", problem)
+		return
+	}
+	s.renderInvite(w, r, msg, inv, "", "")
+}
+
+func (s *Server) handleCalendarReplyDelivery(w http.ResponseWriter, r *http.Request) {
+	ev, err := s.calendarEventFor(r)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	state := calendarReplyState(s.calendarQueryFor(r), ev)
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("HX-Push-Url", "false")
+	if state.State == "pending" {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if ev.MessageID != 0 {
+		w.Header().Set("HX-Trigger-After-Swap", fmt.Sprintf("mimux:invite-%d", ev.MessageID))
+	}
+	s.renderPartial(w, "calendar_invite_reply_state", state)
+}
+
+func (s *Server) handleCalendarCopy(w http.ResponseWriter, r *http.Request) {
+	msg := s.messageFromReq(w, r)
+	if msg == nil {
 		return
 	}
 	inv, err := s.mail.CalendarInvite(r.Context(), msg)
 	if err != nil || inv == nil || len(inv.Events) == 0 {
-		http.Error(w, "no invite on this message", http.StatusBadRequest)
+		http.NotFound(w, r)
 		return
 	}
-	ev := inv.Events[0]
-	fromAddr := ""
-	if att, ok := ev.MatchAttendee(s.accountEmails(msg.Account)); ok {
-		fromAddr = att.Email
-	}
-
-	csrf := auth.EnsureCSRF(w, r, s.secure)
-	if err := s.mail.SendCalendarReply(r.Context(), msg.Account, fromAddr, ev, partstat); err != nil {
-		s.mail.Toast("Could not send response: " + err.Error())
-		// Re-render unchanged (do NOT record) so the user can retry.
-		s.renderPartial(w, "calendar_invite", s.buildInviteView(msg.ID, csrf, msg.Account, inv.Method, inv))
+	calendarID, err := strconv.ParseInt(r.PostFormValue("calendar"), 10, 64)
+	if err != nil || calendarID <= 0 {
+		s.renderInvite(w, r, msg, inv, "", "Choose a writable calendar.")
 		return
 	}
-	if err := s.store.SaveRSVP(msg.Account, ev.UID, partstat, ev.Sequence); err != nil {
-		s.mail.Toast("Response sent but not saved locally.")
+	_, err = s.calendar.AddMessageCopy(r.Context(), msg, calendarID)
+	if err != nil {
+		_, problem := calendarError(err, "Couldn’t add a copy to the calendar.")
+		s.renderInvite(w, r, msg, inv, "", problem)
+		return
 	}
-	v := s.buildInviteView(msg.ID, csrf, msg.Account, inv.Method, inv)
-	v.MyStatus = map[string]string{"ACCEPTED": "accepted", "TENTATIVE": "tentative", "DECLINED": "declined"}[partstat]
-	v.StatusStrip = "" // clear the "updated invitation" nudge now that we've responded
-	s.renderPartial(w, "calendar_invite", v)
+	s.renderInvite(w, r, msg, inv, "Saved to your calendar without sending a response.", "")
 }

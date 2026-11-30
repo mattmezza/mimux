@@ -45,6 +45,7 @@ type CalEvent struct {
 	Organizer   CalPerson
 	Attendees   []CalAttendee
 	Recurrence  string // human summary, e.g. "Weekly on Tuesday" ("" if none)
+	Exception   bool   // VEVENT addresses one occurrence of a series
 	Cancelled   bool   // STATUS:CANCELLED on the event itself
 }
 
@@ -139,9 +140,10 @@ func parseEvent(ev *ical.Event) CalEvent {
 	out := CalEvent{
 		UID:         propText(ev.Props, ical.PropUID),
 		Summary:     propText(ev.Props, ical.PropSummary),
-		Description: propText(ev.Props, ical.PropDescription),
+		Description: calendarDescription(ev.Props.Get(ical.PropDescription)),
 		Location:    propText(ev.Props, ical.PropLocation),
 	}
+	out.Exception = ev.Props.Get(ical.PropRecurrenceID) != nil
 	if seq := ev.Props.Get(ical.PropSequence); seq != nil {
 		out.Sequence, _ = strconv.Atoi(strings.TrimSpace(seq.Value))
 	}
@@ -150,6 +152,15 @@ func parseEvent(ev *ical.Event) CalEvent {
 	}
 	out.Start, out.AllDay, out.TZID = icalTime(ev.Props.Get(ical.PropDateTimeStart))
 	out.End, _, _ = icalTime(ev.Props.Get(ical.PropDateTimeEnd))
+	if out.End.IsZero() && !out.Start.IsZero() {
+		if p := ev.Props.Get(ical.PropDuration); p != nil {
+			if duration, err := p.Duration(); err == nil {
+				out.End = out.Start.Add(duration)
+			}
+		} else if out.AllDay {
+			out.End = out.Start.AddDate(0, 0, 1)
+		}
+	}
 	out.Organizer = parsePerson(ev.Props.Get(ical.PropOrganizer))
 	for i := range ev.Props[ical.PropAttendee] {
 		p := &ev.Props[ical.PropAttendee][i]
@@ -192,6 +203,19 @@ func propText(props ical.Props, name string) string {
 		return strings.TrimSpace(p.Value)
 	}
 	return ""
+}
+
+var calendarDescriptionNewlines = strings.NewReplacer(`\r\n`, "\n", `\r\N`, "\n", `\n`, "\n", `\N`, "\n")
+
+func calendarDescription(prop *ical.Prop) string {
+	if prop == nil {
+		return ""
+	}
+	if parts, err := prop.TextList(); err == nil {
+		// Tolerate providers that leave commas unescaped in the description.
+		return strings.TrimSpace(strings.Join(parts, ","))
+	}
+	return strings.TrimSpace(calendarDescriptionNewlines.Replace(prop.Value))
 }
 
 func parsePerson(p *ical.Prop) CalPerson {
@@ -456,7 +480,7 @@ func buildReplyEmail(cfg config.Account, ev CalEvent, partstat, fromAddr, toAddr
 // alias or the primary address). The reply is addressed to the event's
 // organizer. Mirrors Manager.Send's delivery + Sent-append behaviour.
 func (m *Manager) SendCalendarReply(ctx context.Context, accountName, fromAddr string, ev CalEvent, partstat string) error {
-	a := m.accounts[accountName]
+	a := m.account(accountName)
 	if a == nil {
 		return fmt.Errorf("unknown account %q", accountName)
 	}
@@ -501,14 +525,31 @@ func (m *Manager) SendCalendarReply(ctx context.Context, accountName, fromAddr s
 // carries no invite. It reuses the cached parsed body (LRU → SQLite → IMAP), so
 // opening an invite costs no IMAP fetch beyond the one the body already does.
 func (m *Manager) CalendarInvite(ctx context.Context, msg *store.Message) (*Invite, error) {
+	data, err := m.CalendarData(ctx, msg)
+	if err != nil || len(data) == 0 {
+		return nil, err
+	}
+	return parseICS(data), nil
+}
+
+// CalendarData returns the original calendar payload from the same body cache
+// used by the message detail. The caller may preserve recurrence overrides and
+// provider properties that do not belong in the reading-pane view model.
+func (m *Manager) CalendarData(ctx context.Context, msg *store.Message) ([]byte, error) {
 	body, err := m.parsedBody(ctx, msg, false)
 	if err != nil {
 		return nil, err
 	}
-	if len(body.calendar) == 0 {
-		return nil, nil
+	return body.calendar, nil
+}
+
+// CachedCalendarData provides history for already fetched messages without
+// replaying old IMAP traffic when the calendar index is repaired.
+func (m *Manager) CachedCalendarData(id int64) []byte {
+	if body, ok := m.cachedBody(id); ok {
+		return body.calendar
 	}
-	return parseICS(body.calendar), nil
+	return nil
 }
 
 func capitalize(s string) string {

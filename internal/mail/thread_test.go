@@ -7,8 +7,141 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mattmezza/mimux/internal/config"
 	"github.com/mattmezza/mimux/internal/store"
 )
+
+func TestConversationSizeMatchesReaderForCrossAccountCopies(t *testing.T) {
+	st := testStore(t)
+	var archiveID int64
+	for _, folder := range []struct{ account, name, use string }{
+		{"guest", "Inbox", "inbox"},
+		{"host", "Archive", "archive"},
+		{"host", "Sent", "sent"},
+	} {
+		fid, err := st.UpsertFolder(folder.account, folder.name, folder.use, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if folder.use == "archive" {
+			archiveID = fid
+		}
+		if err := st.UpsertMessage(&store.Message{
+			Account: folder.account, FolderID: fid, UID: 1, MessageID: "same@example.net",
+			Subject: "Test", Date: time.Now(), IsRead: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seed, err := st.MessageByFolderUID(archiveID, 1)
+	if err != nil || seed == nil {
+		t.Fatalf("lookup = %v, %v", seed, err)
+	}
+	mgr := NewManager(&config.Config{}, st)
+	sizes, err := mgr.ConversationSizes([]int64{seed.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := mgr.Conversation(seed.ID)
+	if got == nil || got.Count != 1 || sizes[seed.ID] != got.Count || got.Messages[0].ID != seed.ID {
+		t.Fatalf("badge = %d, reader = %+v", sizes[seed.ID], got)
+	}
+}
+
+func TestInvitationRevisionsShareListAndReadingThread(t *testing.T) {
+	st := testStore(t)
+	inbox, err := st.UpsertFolder("guest", "INBOX", "inbox", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent, err := st.UpsertFolder("host", "Sent", "sent", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put := func(account string, folder int64, uid uint32, messageID string, key store.CalendarThreadKey) *store.Message {
+		t.Helper()
+		m := store.Message{Account: account, FolderID: folder, UID: uid, MessageID: messageID,
+			Subject: "Invitation: Planning", Date: time.Date(2026, 11, 28, 10, int(uid), 0, 0, time.UTC), IsRead: true}
+		if err := st.UpsertMessage(&m); err != nil {
+			t.Fatal(err)
+		}
+		got, err := st.MessageByFolderUID(folder, uid)
+		if err != nil || got == nil {
+			t.Fatalf("lookup = %v, %v", got, err)
+		}
+		if key.UID != "" {
+			if _, err := st.DB.Exec(`INSERT INTO calendar_mail(message_id,state,method,account,organizer,uid,recurrence_id)
+				VALUES(?, 'done','REQUEST',?,?,?,?)`, got.ID, key.Account, key.Organizer, key.UID, key.RecurrenceID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return got
+	}
+	key := store.CalendarThreadKey{Account: "guest", Organizer: "host@example.net", UID: "meeting-1"}
+	otherKey := key
+	otherKey.RecurrenceID = "20261128T120000Z"
+	other := put("guest", inbox, 1, "separate@example.net", otherKey)
+	first := put("guest", inbox, 2, "original@example.net", key)
+	last := put("guest", inbox, 3, "update@example.net", key)
+	originalSent := put("host", sent, 2, first.MessageID, store.CalendarThreadKey{})
+	put("host", sent, 3, last.MessageID, store.CalendarThreadKey{})
+
+	msgs, next, err := st.ListUnifiedInboxPage("", 1)
+	threads := BuildThreads(msgs)
+	if err != nil || next == "" || len(threads) != 1 || threads[0].RootID() != last.ID || threads[0].Count != 2 {
+		t.Fatalf("first conversation page: %v, %q, %v", threads, next, err)
+	}
+	msgs, next, err = st.ListUnifiedInboxPage(next, 1)
+	if err != nil || next != "" || len(msgs) != 1 || msgs[0].ID != other.ID {
+		t.Fatalf("next page = %v, %q, %v", msgs, next, err)
+	}
+	mgr := NewManager(&config.Config{}, st)
+	sizes, err := mgr.ConversationSizes([]int64{last.ID})
+	if err != nil || sizes[last.ID] != 2 {
+		t.Fatalf("got inbox thread count %d, %v", sizes[last.ID], err)
+	}
+	got := mgr.Conversation(last.ID)
+	if got == nil || got.Count != 2 || got.Messages[0].ID != first.ID || got.Messages[1].ID != last.ID {
+		t.Fatalf("opened thread = %+v", got)
+	}
+
+	// The organizer's reply joins the received revisions through References,
+	// while the organizer's separate Sent copies stay outside the reader.
+	hostInbox, err := st.UpsertFolder("host", "INBOX", "inbox", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replyMessage := store.Message{
+		Account: "host", FolderID: hostInbox, UID: 1, MessageID: "reply@example.net",
+		InReplyTo: last.MessageID, Refs: last.MessageID, Date: last.Date.Add(time.Minute),
+	}
+	if err := st.UpsertMessage(&replyMessage); err != nil {
+		t.Fatal(err)
+	}
+	reply, err := st.MessageByFolderUID(hostInbox, 1)
+	if err != nil || reply == nil {
+		t.Fatalf("lookup = %v, %v", reply, err)
+	}
+	guestSent, err := st.UpsertFolder("guest", "Sent", "sent", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replyMessage.Account = "guest"
+	replyMessage.FolderID = guestSent
+	if err := st.UpsertMessage(&replyMessage); err != nil {
+		t.Fatal(err)
+	}
+	sizes, err = mgr.ConversationSizes([]int64{reply.ID, last.ID, originalSent.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[int64]int{reply.ID: 3, last.ID: 3, originalSent.ID: 1} {
+		got := mgr.Conversation(id)
+		if got == nil || got.Count != want || sizes[id] != want {
+			t.Errorf("message %d: badge = %d, reader = %+v, want %d", id, sizes[id], got, want)
+		}
+	}
+}
 
 // msg is a terse message builder for threading tests. seq drives Date order.
 func msg(id, msgID, inReplyTo, refs, subject string, seq int) store.Message {

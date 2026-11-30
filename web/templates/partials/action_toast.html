@@ -1,0 +1,5 @@
+{{define "action_toast"}}
+{{with .Message}}
+<noscript data-action-toast="{{.}}"{{with $.Param}} data-toast-param="{{.}}"{{end}}><p role="status" class="px-4 py-2 text-sm text-zinc-300">{{.}}</p></noscript>
+{{end}}
+{{end}}

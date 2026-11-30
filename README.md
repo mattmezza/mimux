@@ -33,6 +33,13 @@ single Go binary serving htmx + Alpine.js + Tailwind, talking IMAP and SMTP.
 - **Installable PWA** with an offline fallback to your last-synced inbox
 - **Notifications** for new mail when mimux isn't open — Web Push straight from
   your server, or a POST to an [ntfy](https://ntfy.sh) topic (see below)
+- **Calendar** with a touch-friendly agenda, a desktop week grid, local and
+  connected CalDAV calendars, and read-only iCalendar subscriptions. Create,
+  edit, or remove events and send invitations, updates, and cancellations from
+  writable calendars. Respond to invitations from mail or Calendar.
+- **People** with local and CardDAV address books, search, contact editing,
+  vCard import and export, and address suggestions when composing mail or
+  inviting guests.
 
 ## mimux pro — the automation layer
 
@@ -40,10 +47,10 @@ Everything above is free, forever. If something *other than a human* needs to
 drive mimux, that is [mimux pro](LICENSING.md): a REST API
 (self-documented at `/api/v1/openapi.json`, rendered at
 [docs.mimux.dev](https://docs.mimux.dev)), an MCP server at `/api/mcp` so
-agents can search, read, triage and draft (never send without a second,
-explicit step), a `mimux mail` CLI over the same API for shells, scripts and
-agents with no MCP client, and signed webhooks with retries and a delivery
-log. Machine
+agents can search, read, triage and draft mail, a `mimux mail` CLI over the
+same API, and signed webhooks with retries and a delivery log. Calendar and
+contact automation use the same interfaces. Each calendar and address book
+must opt in before it is available to automation. Machine
 access authenticates with scoped API tokens from **Settings → API** —
 `mimux mail login <url>` gets one without pasting anything, by opening your
 browser to approve it. A pro build runs 14 days without a key, and mail itself
@@ -85,6 +92,24 @@ visit walks you through creating your admin account, then add your email
 accounts and API keys from **Settings → Accounts / Integrations**. Everything is
 stored in the SQLite DB; the only knobs outside it are the bootstrap env vars
 below.
+
+<a id="calendar-and-contacts"></a>
+
+## Calendar and People
+
+Use **Settings → Calendar** to connect a CalDAV account, a shared CalDAV
+collection, or an iCalendar feed. Shared calendars use the supplied URL and
+credentials, with editing subject to what the provider grants. An iCalendar
+feed is read-only and can use a username and password if the feed requires
+them. Choose an **Invitation default** for each mailbox to control where
+accepted or tentative invitations are saved. The Personal calendar works
+without a provider.
+
+Use **Settings → People** to connect a CardDAV server or address book with
+its URL and, if needed, a username and password or app password. The Personal
+address book is available immediately and accepts vCard imports. Google and
+Microsoft connections require a compatible endpoint and authentication
+supported by these generic connectors. See the [workspace and provider guide](https://docs.mimux.dev/interfaces/#calendar-and-people).
 
 ## Development
 

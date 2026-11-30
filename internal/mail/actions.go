@@ -34,15 +34,8 @@ func (m *Manager) Body(ctx context.Context, msg *store.Message, allowExternal, f
 // overwrites them.
 func (m *Manager) parsedBody(ctx context.Context, msg *store.Message, force bool) (*messageBody, error) {
 	if !force {
-		if b, ok := m.bodies.get(msg.ID); ok {
+		if b, ok := m.cachedBody(msg.ID); ok {
 			return b, nil
-		}
-		if blob, ok, _ := m.st.GetMessageBody(msg.ID); ok {
-			if b, err := decodeBody(blob); err == nil {
-				m.bodies.put(msg.ID, b)
-				return b, nil
-			}
-			// corrupt/incompatible blob: fall through and re-fetch.
 		}
 	}
 	raw, err := m.fetchRaw(ctx, msg)
@@ -53,8 +46,24 @@ func (m *Manager) parsedBody(ctx context.Context, msg *store.Message, force bool
 	if blob, err := encodeBody(body); err == nil {
 		_ = m.st.SaveMessageBody(msg.ID, blob) // best-effort cache
 	}
+	if msg.Snippet == "" {
+		m.saveMissingPreview(msg, body)
+	}
 	m.bodies.put(msg.ID, body)
 	return body, nil
+}
+
+func (m *Manager) cachedBody(id int64) (*messageBody, bool) {
+	if b, ok := m.bodies.get(id); ok {
+		return b, true
+	}
+	if blob, ok, _ := m.st.GetMessageBody(id); ok {
+		if b, err := decodeBody(blob); err == nil {
+			m.bodies.put(id, b)
+			return b, true
+		}
+	}
+	return nil, false
 }
 
 func (m *Manager) fetchRaw(ctx context.Context, msg *store.Message) ([]byte, error) {
@@ -233,17 +242,68 @@ func (a *account) pushSeenDirty(c *imapclient.Client) {
 	}
 }
 
-// SetStarred adds or removes the \Flagged flag on the server.
-func (m *Manager) SetStarred(ctx context.Context, msg *store.Message, starred bool) error {
-	return m.setStarred(ctx, nil, msg, starred)
+// PushStarred schedules pending \Flagged writes on an account's worker.
+func (m *Manager) PushStarred(ctx context.Context, accountName string) error {
+	a := m.account(accountName)
+	if a == nil {
+		return fmt.Errorf("unknown account %q", accountName)
+	}
+	return a.submit(ctx, a.pushStarredDirty)
 }
 
-func (m *Manager) setStarred(ctx context.Context, c *imapclient.Client, msg *store.Message, starred bool) error {
-	if err := m.storeFlag(ctx, c, msg, imap.FlagFlagged, starred); err != nil {
+// Read flags as the worker reaches the command so repeated toggles cannot
+// enqueue an older value after a newer click. Unconfirmed writes remain in the
+// store for the sync loop to retry. Batch equal flags in the same mailbox.
+func (a *account) pushStarredDirty(c *imapclient.Client) error {
+	msgs, err := a.m.st.DirtyStarred(a.cfg.Name, 200)
+	if err != nil || len(msgs) == 0 {
 		return err
 	}
-	m.changed(msg)
-	m.updated(msg, changeWord(starred, "starred", "unstarred"), originMimux)
+	defer a.m.changed(&msgs[0])
+	for len(msgs) > 0 {
+		first := msgs[0]
+		end := 1
+		for end < len(msgs) && msgs[end].IMAPFolderID() == first.IMAPFolderID() && msgs[end].IsStarred == first.IsStarred {
+			end++
+		}
+		if err := a.pushStarredBatch(c, msgs[:end]); err != nil {
+			return err
+		}
+		msgs = msgs[end:]
+	}
+	return nil
+}
+
+func (a *account) pushStarredBatch(c *imapclient.Client, msgs []store.Message) error {
+	first := msgs[0]
+	folder, err := a.m.st.FolderByID(first.IMAPFolderID())
+	if err != nil {
+		return err
+	}
+	if folder == nil {
+		return nil
+	}
+	if _, err := c.Select(folder.Name, nil).Wait(); err != nil {
+		return err
+	}
+	op := imap.StoreFlagsAdd
+	if !first.IsStarred {
+		op = imap.StoreFlagsDel
+	}
+	var set imap.UIDSet
+	for _, msg := range msgs {
+		set.AddNum(imap.UID(msg.UID))
+	}
+	if err := c.Store(set, &imap.StoreFlags{Op: op, Silent: true, Flags: []imap.Flag{imap.FlagFlagged}}, nil).Close(); err != nil {
+		return err
+	}
+	for i := range msgs {
+		msg := &msgs[i]
+		if err := a.m.st.ClearStarDirty(msg.ID, msg.IsStarred); err != nil {
+			return err
+		}
+		a.m.updated(msg, changeWord(msg.IsStarred, "starred", "unstarred"), originMimux)
+	}
 	return nil
 }
 

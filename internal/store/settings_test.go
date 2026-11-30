@@ -54,6 +54,42 @@ func TestKeybindingsRoundTripAndInvalidImportFallback(t *testing.T) {
 	}
 }
 
+func TestWorkspaceKeybindingDefaultsPreserveExistingCustomizations(t *testing.T) {
+	s := open(t)
+	for _, tt := range []struct {
+		name, saved, people, event, contact, archive, drafts string
+	}{
+		{"previous defaults", `{"goto_contacts":"g a","archive":"x"}`, "g p", "n e", "n p", "x", "g d"},
+		{"custom sequence", `{"goto_contacts":"g b","archive":"x"}`, "g b", "n e", "n p", "x", "g d"},
+		{"new sequence already in use", `{"goto_contacts":"g a","goto_drafts":"g p","archive":"n"}`, "g a", "", "", "n", "g p"},
+		{"one creation shortcut in use", `{"goto_drafts":"n p"}`, "g p", "n e", "", "e", "n p"},
+		{"current explicit settings", `{"goto_contacts":"g a","new_calendar_event":"n j","new_contact":""}`, "g a", "n j", "", "e", "g d"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := s.SetSetting("keybindings", tt.saved); err != nil {
+				t.Fatal(err)
+			}
+			p := s.GetPrefs()
+			check := func(got map[string]string) {
+				t.Helper()
+				for id, want := range map[string]string{
+					"goto_contacts": tt.people, "new_calendar_event": tt.event,
+					"new_contact": tt.contact, "archive": tt.archive, "goto_drafts": tt.drafts,
+				} {
+					if got[id] != want {
+						t.Errorf("%s = %q, want %q", id, got[id], want)
+					}
+				}
+			}
+			check(p.Keybindings)
+			if err := s.SavePrefs(p); err != nil {
+				t.Fatal(err)
+			}
+			check(s.GetPrefs().Keybindings)
+		})
+	}
+}
+
 func TestValidateKeybinding(t *testing.T) {
 	for _, valid := range []string{"x", "X", "?", "Space", "g i"} {
 		if err := ValidateKeybinding(valid); err != nil {

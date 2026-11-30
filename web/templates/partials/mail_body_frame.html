@@ -1,0 +1,11 @@
+{{define "mail_body_frame"}}
+<div class="mail-body-frame relative {{if .Single}}min-h-0 flex-1{{else}}h-96 overflow-hidden rounded{{end}}" data-mail-body-frame data-body-pending>
+  <iframe {{if .Single}}id="body-frame" {{end}}{{if .Active}}src="/messages/{{.ID}}/body"{{else}}data-src="/messages/{{.ID}}/body"{{end}}
+          onload="applyBodyTheme(this)" sandbox="allow-popups allow-popups-to-escape-sandbox allow-same-origin"
+          class="absolute inset-0 size-full border-0 bg-white" title="Message body"></iframe>
+  <div class="mail-body-spinner absolute inset-0 place-items-center" role="status">
+    {{template "ui_icon" (dict "Name" "loader" "Class" "size-7 text-indigo-400 motion-safe:animate-spin")}}
+    <span class="sr-only">Loading message body…</span>
+  </div>
+</div>
+{{end}}

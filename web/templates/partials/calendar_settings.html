@@ -1,0 +1,206 @@
+{{define "calendar_settings"}}
+{{template "calendar_settings_manager" (dict "View" .CalendarSettings "CSRF" .CSRF "Pro" .Pro)}}
+{{end}}
+
+{{define "calendar_settings_manager"}}
+<section id="workspace-settings" class="space-y-6" hx-history="false" hx-boost="true"
+  hx-target="#workspace-settings" hx-swap="outerHTML show:none" hx-sync="#settings-shell:drop"
+  hx-disabled-elt="#workspace-settings button[type='submit']">
+  <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+    <h2 class="text-sm font-semibold text-zinc-100">Calendars</h2>
+    <a hx-boost="false" href="/calendar" class="settings-workspace-link">Open Calendar</a>
+  </div>
+  {{template "workspace_settings_feedback" .View}}
+
+  <div class="space-y-3">
+    <div class="settings-workspace-list">
+      {{range .View.Groups}}
+      <section aria-label="{{.Label}}">
+        <div class="settings-workspace-group">
+          {{with .Origin.Color}}{{template "workspace_origin_dot" .}}{{end}}
+          <span class="truncate" title="{{.Label}}">{{.Label}}</span>
+          {{with .Detail}}<span class="truncate font-normal text-zinc-500" title="{{.}}">{{.}}</span>{{end}}
+        </div>
+        <ul class="divide-y divide-zinc-800">
+          {{range .Sources}}
+          <li>
+            <div class="settings-workspace-row">
+              <span class="calendar-picker-dot shrink-0" data-calendar-color="{{.Color}}" aria-hidden="true"></span>
+              <div class="min-w-0 flex-1">
+                <p class="break-words text-zinc-100">{{.Name}}</p>
+                {{if ne .Kind "local"}}
+                <p class="flex flex-wrap items-center gap-x-1.5 text-xs text-zinc-500">
+                  {{if .SyncError}}{{template "workspace_settings_sync_dot" "error"}} Sync issue
+                  {{else if .LastSynced.IsZero}}{{template "workspace_settings_sync_dot" "waiting"}} First sync pending
+                  {{else}}{{template "workspace_settings_sync_dot" "ok"}} Synced {{relTime .LastSynced}}{{end}}
+                  {{if not .Writable}}<span>· Read-only</span>{{end}}
+                </p>
+                {{end}}
+              </div>
+              {{if and $.View.Management.Selected (eq .ID $.View.Management.Selected.ID)}}
+              <a id="calendar-manage-{{.ID}}" href="/settings/calendar" class="settings-workspace-button" aria-expanded="true" aria-label="Close settings for {{.Name}}">Done</a>
+              {{else}}
+              <a id="calendar-manage-{{.ID}}" href="/settings/calendar?manage={{.ID}}" class="settings-workspace-button" aria-expanded="false" aria-label="Manage {{.Name}}">
+                <span class="settings-workspace-idle">Manage</span>
+                <span class="settings-workspace-pending"><span class="settings-workspace-spinner" aria-hidden="true"></span> Opening…</span>
+              </a>
+              {{end}}
+            </div>
+            {{if and $.View.Management.Selected (eq .ID $.View.Management.Selected.ID)}}
+            {{template "calendar_collection_editor" (dict "View" $.View.Management "CSRF" $.CSRF "Pro" $.Pro)}}
+            {{end}}
+          </li>
+          {{end}}
+        </ul>
+      </section>
+      {{else}}
+      <p class="p-3 text-sm text-zinc-500">No calendars.</p>
+      {{end}}
+    </div>
+
+    {{if .View.Ticket}}
+    <section class="settings-workspace-panel space-y-3" aria-labelledby="calendar-connect-heading">
+      <h3 id="calendar-connect-heading" class="text-sm font-semibold text-zinc-100">Choose calendars</h3>
+      <form action="/settings/calendar/connect" method="post" class="space-y-3">
+        {{template "workspace_settings_csrf" .CSRF}}
+        <input type="hidden" name="setup" value="{{.View.Ticket}}">
+        <fieldset class="divide-y divide-zinc-800">
+          <legend class="sr-only">Discovered calendars</legend>
+          {{range .View.Candidates}}
+          <label class="flex min-h-11 items-center gap-3 text-sm text-zinc-200">
+            <input type="checkbox" name="calendar" value="{{.Path}}" {{if eq (len $.View.Candidates) 1}}checked{{end}} class="size-4 shrink-0 accent-indigo-500">
+            <span class="min-w-0 grow break-words">{{.Name}}</span>
+            {{if not .Writable}}<small class="shrink-0 text-zinc-400">Read-only</small>{{end}}
+          </label>
+          {{end}}
+        </fieldset>
+        <div class="flex flex-wrap items-center gap-2">
+          {{template "workspace_settings_submit" (dict "Label" "Connect selected" "Pending" "Connecting…" "Primary" true)}}
+          <button type="submit" name="cancel" value="1" class="settings-workspace-button">Cancel</button>
+        </div>
+      </form>
+    </section>
+    {{else}}
+    <div class="space-y-2">
+      {{if .View.Connect}}
+      {{template "calendar_connect_panel" .}}
+      {{else if not .View.Create}}
+      <div class="flex flex-wrap gap-2">
+        <a href="/settings/calendar?connect=1" class="settings-workspace-button settings-workspace-primary">{{template "ui_icon" (dict "Name" "plus" "Class" "size-4")}} Connect calendar</a>
+        <a href="/settings/calendar?create=1" class="settings-workspace-button">Create calendar</a>
+      </div>
+      {{end}}
+      {{if .View.Create}}{{template "calendar_create" .}}{{end}}
+    </div>
+    {{end}}
+  </div>
+
+  <section class="space-y-4 border-t border-zinc-800 pt-4" aria-labelledby="calendar-prefs-heading">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h3 id="calendar-prefs-heading" class="text-sm font-semibold text-zinc-100">New event defaults</h3>
+      <a hx-boost="false" href="/calendar#calendar-display" class="settings-workspace-link">Display preferences</a>
+    </div>
+    <form action="/settings/calendar/event-defaults" method="post" class="space-y-3">
+      {{template "workspace_settings_csrf" .CSRF}}
+      <div class="grid gap-3 sm:grid-cols-2">
+        <label class="grid min-w-0 gap-1 text-sm text-zinc-200">
+          <span>Default calendar</span>
+          <select name="calendar" class="workspace-field block min-h-11 w-full text-base" {{if not .View.Writable}}disabled{{end}}>
+            {{range .View.Writable}}<option value="{{.ID}}" {{if eq .ID $.View.EventDefaults.CalendarID}}selected{{end}}>{{.Name}}</option>
+            {{else}}<option>No writable calendars</option>{{end}}
+          </select>
+        </label>
+        <label class="grid min-w-0 gap-1 text-sm text-zinc-200">
+          <span>Send invitations as</span>
+          <select name="identity" class="workspace-field block min-h-11 w-full text-base" {{if not .View.Identities}}disabled{{end}}>
+            {{range .View.Identities}}<option value="{{.Address}}" {{if eq .Address $.View.EventDefaults.Identity}}selected{{end}}>{{.Address}}{{if .Label}} · {{.Label}}{{end}}</option>
+            {{else}}<option>No sending addresses</option>{{end}}
+          </select>
+        </label>
+      </div>
+      {{template "workspace_settings_submit" (dict "Label" "Save event defaults" "Primary" true)}}
+    </form>
+
+    {{if .View.Defaults}}
+    <details>
+      <summary class="settings-workspace-summary">Invitation defaults by mailbox</summary>
+      <div class="space-y-3 pt-2">
+        <p class="text-sm text-zinc-400">Choose where invitations are added when you respond.</p>
+        {{range $mailbox := .View.Defaults}}
+        <form action="/settings/calendar/defaults" method="post" class="flex flex-wrap items-end gap-2">
+          {{template "workspace_settings_csrf" $.CSRF}}
+          <input type="hidden" name="account" value="{{.Name}}">
+          <label class="grid min-w-0 flex-1 gap-1 text-sm text-zinc-200">
+            <span class="break-words">{{.Address}}</span>
+            <select name="calendar_id" class="workspace-field block min-h-11 w-full text-base">
+              {{range $.View.Writable}}<option value="{{.ID}}" {{if eq .ID $mailbox.CalendarID}}selected{{end}}>{{.Name}}</option>{{end}}
+            </select>
+          </label>
+          {{template "workspace_settings_submit" (dict "Label" "Save")}}
+        </form>
+        {{end}}
+      </div>
+    </details>
+    {{end}}
+  </section>
+</section>
+{{end}}
+
+{{define "calendar_connect_panel"}}
+<section class="settings-workspace-panel space-y-3" aria-labelledby="calendar-connect-heading">
+  <div class="flex items-center justify-between gap-2">
+    <h3 id="calendar-connect-heading" class="text-sm font-semibold text-zinc-100">Connect a calendar</h3>
+    {{template "workspace_settings_close" (dict "URL" "/settings/calendar" "Label" "Close calendar setup")}}
+  </div>
+  {{if .View.MailAccounts}}
+  <form action="/settings/calendar/discover-mail" method="post" class="flex flex-wrap items-end gap-2">
+    {{template "workspace_settings_csrf" .CSRF}}
+    <label class="min-w-0 grow basis-56 space-y-1">
+      <span class="block text-sm text-zinc-200">Mail account</span>
+      <select name="mail_account" class="workspace-field block min-h-11 w-full text-base" required>
+        {{range .View.MailAccounts}}<option value="{{.Name}}" {{if eq .Name $.View.MailAccount}}selected{{end}}>{{.Label}} · {{.Address}}</option>{{end}}
+      </select>
+    </label>
+    {{template "workspace_settings_submit" (dict "Label" "Find calendars" "Pending" "Finding calendars…" "Primary" true "MatchField" true)}}
+  </form>
+  <details {{if .View.ManualDiscovery}}open{{end}}>
+    <summary class="settings-workspace-summary">Connect manually</summary>
+    {{template "calendar_manual_connection" .}}
+  </details>
+  {{else}}
+  {{template "calendar_manual_connection" .}}
+  {{end}}
+</section>
+{{end}}
+
+{{define "calendar_manual_connection"}}
+<form action="/settings/calendar/discover" method="post" class="space-y-3">
+  {{template "workspace_settings_csrf" .CSRF}}
+  <div class="grid gap-3 sm:grid-cols-2">
+    <label class="grid min-w-0 gap-1 text-sm text-zinc-200">
+      <span>Connection type</span>
+      <select name="kind" class="workspace-field block min-h-11 w-full text-base">
+        <option value="caldav">CalDAV</option>
+        <option value="ics">iCalendar subscription</option>
+      </select>
+    </label>
+    <label class="grid min-w-0 gap-1 text-sm text-zinc-200">
+      <span>Display name <span class="text-zinc-500">(optional)</span></span>
+      <input name="name" maxlength="120" class="workspace-field block min-h-11 w-full text-base">
+    </label>
+    <label class="grid min-w-0 gap-1 text-sm text-zinc-200 sm:col-span-2">
+      <span>Calendar URL</span>
+      <input name="url" type="url" required maxlength="2048" placeholder="https://" autocapitalize="none" spellcheck="false" class="workspace-field block min-h-11 w-full text-base">
+    </label>
+    <label class="grid min-w-0 gap-1 text-sm text-zinc-200">
+      <span>Username <span class="text-zinc-500">(if required)</span></span>
+      <input name="username" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="320" class="workspace-field block min-h-11 w-full text-base">
+    </label>
+    <label class="grid min-w-0 gap-1 text-sm text-zinc-200">
+      <span>Password or app password</span>
+      <input name="password" type="password" autocomplete="off" maxlength="1024" class="workspace-field block min-h-11 w-full text-base">
+    </label>
+  </div>
+  {{template "workspace_settings_submit" (dict "Label" "Find calendars" "Pending" "Finding calendars…" "Primary" true "MatchField" true)}}
+</form>
+{{end}}

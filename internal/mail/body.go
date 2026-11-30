@@ -11,6 +11,7 @@ import (
 	"mime/quotedprintable"
 	"net/textproto"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 
@@ -288,24 +289,13 @@ func parseBody(raw []byte) *messageBody {
 	b.listUnsubscribe = ent.Header.Get("List-Unsubscribe")
 	b.listUnsubscribePost = ent.Header.Get("List-Unsubscribe-Post")
 	b.headers = headerBlock(raw)
-	_ = ent.Walk(func(_ []int, part *message.Entity, perr error) error {
-		if perr != nil && !message.IsUnknownCharset(perr) && !message.IsUnknownEncoding(perr) {
-			return nil // skip unreadable part, keep walking siblings
-		}
-		mt, _, _ := part.Header.ContentType()
-		mt = strings.ToLower(mt)
-		if strings.HasPrefix(mt, "multipart/") {
-			return nil
-		}
+	walkBodyLeaves(ent, func(part *message.Entity, mt, filename string, attachment bool) {
 		data, _ := io.ReadAll(io.LimitReader(part.Body, 25<<20)) // NOTE: 25MB/part cap guards against decompression bombs
-		disp, dparams, _ := part.Header.ContentDisposition()
-		_, ctparams, _ := part.Header.ContentType()
 		cid := strings.Trim(part.Header.Get("Content-ID"), "<> ")
-		fname := strings.ToLower(dparams["filename"] + " " + ctparams["name"])
 		// Capture a calendar payload for the invite card. Prefer an inline
 		// text/calendar (it carries METHOD); an .ics attachment is a fallback
 		// only if no inline part was seen. First inline text/calendar wins.
-		isICS := mt == "text/calendar" || strings.Contains(fname, ".ics")
+		isICS := mt == "text/calendar" || strings.Contains(strings.ToLower(filename), ".ics")
 		if isICS && bytes.Contains(data, []byte("BEGIN:VCALENDAR")) {
 			if mt == "text/calendar" {
 				if !b.calendarInline {
@@ -316,7 +306,7 @@ func parseBody(raw []byte) *messageBody {
 			}
 		}
 		switch {
-		case mt == "text/html" && !strings.EqualFold(disp, "attachment"):
+		case mt == "text/html" && !attachment:
 			// Keep the first non-empty HTML body only. Concatenating sibling
 			// parts (multipart/mixed with several bodies, forwarded messages,
 			// digests) glues multiple complete <html> documents together and
@@ -325,16 +315,45 @@ func parseBody(raw []byte) *messageBody {
 			if b.htmlContent == "" {
 				b.htmlContent = string(data)
 			}
-		case (mt == "text/plain" || mt == "") && !strings.EqualFold(disp, "attachment"):
+		case (mt == "text/plain" || mt == "") && !attachment:
 			if b.textContent == "" {
 				b.textContent = string(data)
 			}
 		case cid != "" && strings.HasPrefix(mt, "image/"):
 			b.inline[strings.ToLower(cid)] = inlinePart{mime: mt, data: data}
 		}
-		return nil
 	})
 	return b
+}
+
+func walkBodyLeaves(ent *message.Entity, visit func(part *message.Entity, mediaType, filename string, attached bool)) {
+	var skipped []int
+	var skipping bool
+	_ = ent.Walk(func(path []int, part *message.Entity, err error) error {
+		if skipping && len(path) >= len(skipped) && slices.Equal(path[:len(skipped)], skipped) {
+			return nil
+		}
+		skipping = false
+		if err != nil && !message.IsUnknownCharset(err) && !message.IsUnknownEncoding(err) {
+			return nil
+		}
+		mt, ctParams, _ := part.Header.ContentType()
+		mt = strings.ToLower(mt)
+		disp, dispParams, _ := part.Header.ContentDisposition()
+		filename := dispParams["filename"]
+		if filename == "" {
+			filename = ctParams["name"]
+		}
+		attached := strings.EqualFold(disp, "attachment") || filename != ""
+		if strings.HasPrefix(mt, "multipart/") {
+			if attached {
+				skipped, skipping = path, true
+			}
+		} else {
+			visit(part, mt, filename, attached)
+		}
+		return nil
+	})
 }
 
 // snippetText decodes a fetched body part (best-effort for the given transfer
@@ -359,18 +378,9 @@ func nestedSnippet(raw []byte) string {
 	}
 	_ = err
 	var text, html string
-	_ = ent.Walk(func(_ []int, part *message.Entity, perr error) error {
-		if perr != nil && !message.IsUnknownCharset(perr) && !message.IsUnknownEncoding(perr) {
-			return nil // skip unreadable part, keep walking siblings
-		}
-		mt, _, _ := part.Header.ContentType()
-		mt = strings.ToLower(mt)
-		if strings.HasPrefix(mt, "multipart/") {
-			return nil
-		}
-		disp, _, _ := part.Header.ContentDisposition()
-		if strings.EqualFold(disp, "attachment") {
-			return nil
+	walkBodyLeaves(ent, func(part *message.Entity, mt, _ string, attached bool) {
+		if attached || mt != "text/plain" && mt != "text/html" && mt != "" {
+			return
 		}
 		data, _ := io.ReadAll(io.LimitReader(part.Body, 25<<20))
 		switch {
@@ -379,7 +389,6 @@ func nestedSnippet(raw []byte) string {
 		case html == "" && mt == "text/html":
 			html = string(data)
 		}
-		return nil
 	})
 	if strings.TrimSpace(text) != "" {
 		return truncate(collapseWS(text), 500)

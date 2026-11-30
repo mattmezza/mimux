@@ -18,7 +18,9 @@ package ext
 import (
 	"net/http"
 
+	"github.com/mattmezza/mimux/internal/calendar"
 	"github.com/mattmezza/mimux/internal/config"
+	"github.com/mattmezza/mimux/internal/contacts"
 	"github.com/mattmezza/mimux/internal/mail"
 	"github.com/mattmezza/mimux/internal/store"
 )
@@ -40,9 +42,11 @@ type Extension struct {
 // NOTE: struct, not interface — add an interface when a second
 // implementation or a real test double needs one.
 type Deps struct {
-	Mail  *mail.Manager
-	Store *store.Store
-	Cfg   *config.Config
+	Mail     *mail.Manager
+	Store    *store.Store
+	Cfg      *config.Config
+	Calendar *calendar.Service
+	Contacts *contacts.Service
 }
 
 var registered []func(Deps) Extension

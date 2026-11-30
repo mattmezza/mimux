@@ -58,11 +58,17 @@ func TestKeybindingsSaveAndValidation(t *testing.T) {
 	r := settingsRouter(s)
 	form := keybindingForm()
 	form.Set("binding:archive", "x")
+	form.Set("binding:goto_contacts", "g a")
+	form.Set("binding:new_calendar_event", "n j")
+	form.Set("binding:new_contact", "")
 	if rec := postSettings(t, r, form); rec.Code != http.StatusSeeOther {
 		t.Fatalf("save = %d: %s", rec.Code, rec.Body.String())
 	}
-	if got := s.store.GetPrefs().Keybindings["archive"]; got != "x" {
-		t.Fatalf("archive = %q", got)
+	bindings := s.store.GetPrefs().Keybindings
+	for id, want := range map[string]string{"archive": "x", "goto_contacts": "g a", "new_calendar_event": "n j", "new_contact": ""} {
+		if bindings[id] != want {
+			t.Errorf("%s = %q, want %q", id, bindings[id], want)
+		}
 	}
 
 	for name, mutate := range map[string]func(url.Values){
@@ -186,14 +192,18 @@ func TestSectionSaveLeavesOtherSectionsAlone(t *testing.T) {
 
 	// Now save Reading, which posts neither of those fields.
 	if rec := postSettings(t, r, url.Values{
-		"section":         {"reading"},
-		"mark_read_delay": {"7"},
+		"section":            {"reading"},
+		"mark_read_delay":    {"7"},
+		"close_on_mark_read": {"1"},
 	}); rec.Code != http.StatusSeeOther {
 		t.Fatalf("reading save = %d: %s", rec.Code, rec.Body.String())
 	}
 	p := s.store.GetPrefs()
 	if p.MarkReadDelay != 7 {
 		t.Errorf("MarkReadDelay = %d, want the value just saved", p.MarkReadDelay)
+	}
+	if !p.CloseOnMarkRead {
+		t.Error("CloseOnMarkRead was not saved")
 	}
 	if p.NtfyURL != "https://ntfy.sh/mimux-test" {
 		t.Errorf("NtfyURL = %q, wiped by a save from another section", p.NtfyURL)
@@ -412,3 +422,37 @@ func TestSyncedFoldersSaveRoundTrip(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+func TestWorkspaceSyncSettingsRoundTrip(t *testing.T) {
+	s := serverWith(t, nil, func(st *store.Store) {
+		if err := st.UpsertAccount(config.Account{Name: "work", Label: "Work Mail", Provider: "purelymail", Email: "team@example.test", Password: "fixture"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	r := settingsRouter(s)
+	form := url.Values{
+		"section": {"syncing"}, "sync_interval_min": {"7"},
+		"calendar_sync_interval_min": {""}, "people_sync_interval_min": {"10"},
+		"calendar_sync_interval_min:work": {"4"}, "people_sync_interval_min:work": {"12"},
+	}
+	if rec := postSettings(t, r, form); rec.Code != http.StatusSeeOther {
+		t.Fatalf("workspace settings save = %d: %s", rec.Code, rec.Body.String())
+	}
+	prefs := s.store.WorkspaceSyncSettings()
+	if prefs.Default.Calendar != 0 || prefs.Default.People != 10 || prefs.Accounts["work"] != (store.WorkspaceSyncFrequency{Calendar: 4, People: 12}) {
+		t.Fatalf("workspace settings = %+v", prefs)
+	}
+	body := renderSection(t, s, "syncing")
+	for _, text := range []string{"Work Mail", `name="calendar_sync_interval_min"`, `name="people_sync_interval_min:work"`, `value="12"`} {
+		if !strings.Contains(body, text) {
+			t.Errorf("Syncing page missing %q", text)
+		}
+	}
+	form.Set("people_sync_interval_min", "0")
+	if rec := postSettings(t, r, form); rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid workspace settings save = %d", rec.Code)
+	}
+	if got := s.store.WorkspaceSyncSettings().Default.People; got != 10 {
+		t.Fatalf("invalid form changed the saved setting to %d", got)
+	}
+}

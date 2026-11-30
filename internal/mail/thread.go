@@ -20,7 +20,8 @@ type Thread struct {
 	Latest       time.Time
 	Unread       bool
 	Starred      bool
-	// Total is the conversation's size across ALL folders (store.ConversationSizes),
+	AllStarred   bool
+	// Total is the conversation's size across all folders,
 	// set by the list handler only; 0 means "not known here".
 	Total int
 }
@@ -29,7 +30,7 @@ type Thread struct {
 // conversation when the caller filled Total in, else just this Thread's members
 // (Count keeps meaning "messages in this Thread struct").
 func (t Thread) Size() int {
-	if t.Total > t.Count {
+	if t.Total > 0 {
 		return t.Total
 	}
 	return t.Count
@@ -69,9 +70,64 @@ func BuildThreads(msgs []store.Message) []Thread {
 		threads = append(threads, makeThread(byThrid[id]))
 	}
 	threads = append(threads, jwzThreads(jwzMsgs)...)
+	threads = mergeInvitationThreads(threads)
 
-	sort.SliceStable(threads, func(i, j int) bool { return threads[i].Latest.After(threads[j].Latest) })
+	sort.SliceStable(threads, func(i, j int) bool {
+		if threads[i].Latest.Equal(threads[j].Latest) {
+			return threads[i].RootID() > threads[j].RootID()
+		}
+		return threads[i].Latest.After(threads[j].Latest)
+	})
 	return threads
+}
+
+// iTIP updates often arrive without References. Merge their existing mail
+// threads by the calendar index's scoped meeting key.
+func mergeInvitationThreads(threads []Thread) []Thread {
+	parent := make([]int, len(threads))
+	for i := range parent {
+		parent[i] = i
+	}
+	var root func(int) int
+	root = func(i int) int {
+		if parent[i] != i {
+			parent[i] = root(parent[i])
+		}
+		return parent[i]
+	}
+	first := map[store.CalendarThreadKey]int{}
+	merged := false
+	for i, group := range threads {
+		for _, m := range group.Messages {
+			key := m.CalendarThread
+			if key.UID == "" {
+				continue
+			}
+			if j, present := first[key]; present {
+				if a, b := root(i), root(j); a != b {
+					parent[a] = b
+					merged = true
+				}
+			} else {
+				first[key] = i
+			}
+		}
+	}
+	if !merged {
+		return threads
+	}
+	groups := make([][]store.Message, len(threads))
+	for i, group := range threads {
+		j := root(i)
+		groups[j] = append(groups[j], group.Messages...)
+	}
+	out := threads[:0]
+	for _, group := range groups {
+		if len(group) != 0 {
+			out = append(out, makeThread(group))
+		}
+	}
+	return out
 }
 
 // --- JWZ container algorithm ---
@@ -240,8 +296,13 @@ func threadSubject(g []store.Message) string {
 }
 
 func makeThread(msgs []store.Message) Thread {
-	sort.SliceStable(msgs, func(i, j int) bool { return msgs[i].Date.Before(msgs[j].Date) })
-	t := Thread{Messages: msgs, Count: len(msgs), Subject: threadSubject(msgs)}
+	sort.SliceStable(msgs, func(i, j int) bool {
+		if msgs[i].Date.Equal(msgs[j].Date) {
+			return msgs[i].ID < msgs[j].ID
+		}
+		return msgs[i].Date.Before(msgs[j].Date)
+	})
+	t := Thread{Messages: msgs, Count: len(msgs), Subject: threadSubject(msgs), AllStarred: true}
 	seen := map[string]bool{}
 	for _, m := range msgs {
 		if m.Date.After(t.Latest) {
@@ -252,6 +313,8 @@ func makeThread(msgs []store.Message) Thread {
 		}
 		if m.IsStarred {
 			t.Starred = true
+		} else {
+			t.AllStarred = false
 		}
 		name := m.FromName
 		if name == "" {
@@ -265,25 +328,142 @@ func makeThread(msgs []store.Message) Thread {
 	return t
 }
 
-// Conversation returns the whole conversation containing message id. The
-// closure is over Message-IDs across every folder, not a list window: the
-// inbox list is scoped and capped, so Sent replies and older read members
-// would otherwise be missing. nil when the message can't be placed. Moved down
-// from internal/server so the HTML thread pane and the pro API share it.
-func (m *Manager) Conversation(id int64) *Thread {
-	var msgs []store.Message
-	if seed, err := m.st.MessageByID(id); err == nil && seed != nil {
-		msgs, _ = m.st.ThreadMessages(seed)
+// ConversationSizes counts the conversations the reader will open for ids.
+func (m *Manager) ConversationSizes(ids []int64) (map[int64]int, error) {
+	summaries, err := m.ConversationSummaries(ids)
+	if err != nil {
+		return nil, err
 	}
-	for _, t := range BuildThreads(msgs) {
-		for _, mm := range t.Messages {
-			// Match by membership, not RootID: the newest message of the full
-			// conversation is often a Sent reply, not the clicked list row.
-			if mm.ID == id {
-				tt := t
-				return &tt
-			}
+	sizes := make(map[int64]int, len(summaries))
+	for id, summary := range summaries {
+		sizes[id] = summary.Size
+	}
+	return sizes, nil
+}
+
+type ConversationSummary struct {
+	Size                int
+	Starred, AllStarred bool
+}
+
+// ConversationSummaries reports counts and star state across the whole conversation.
+func (m *Manager) ConversationSummaries(ids []int64) (map[int64]ConversationSummary, error) {
+	bands, err := m.st.ConversationCandidates(ids)
+	if err != nil {
+		return nil, err
+	}
+	summaries := make(map[int64]ConversationSummary, len(ids))
+	for _, band := range bands {
+		threads, members := resolveConversationBand(band)
+		for id, index := range members {
+			summaries[id] = threads[index].summary()
 		}
 	}
-	return nil
+	return summaries, nil
+}
+
+// Conversation returns the whole conversation containing message id, including
+// Sent replies and older read members outside the list window. It returns nil
+// when the message can't be placed.
+func (m *Manager) Conversation(id int64) *Thread {
+	group, err := m.conversationGroup(id)
+	if err != nil || group == nil {
+		return nil
+	}
+	// Use the copy that opened the conversation, including when an inbox
+	// or sent copy would otherwise represent it. Row actions must target
+	// the copy in the folder the user selected.
+	for _, seed := range group.members {
+		if seed.ID != id || seed.MessageID == "" {
+			continue
+		}
+		for i, msg := range group.visible {
+			if msg.MessageID == seed.MessageID {
+				group.visible[i].ID = seed.ID
+				break
+			}
+		}
+		break
+	}
+	msgs, err := m.st.LoadConversationMessages(group.visible)
+	if err != nil || len(msgs) == 0 {
+		return nil
+	}
+	t := makeThread(msgs)
+	summary := group.summary()
+	t.Starred, t.AllStarred = summary.Starred, summary.AllStarred
+	return &t
+}
+
+// ConversationMembers returns every physical copy belonging to the same
+// conversation as the reader, including copies collapsed in the reading pane.
+func (m *Manager) ConversationMembers(id int64) ([]store.Message, error) {
+	group, err := m.conversationGroup(id)
+	if err != nil || group == nil {
+		return nil, err
+	}
+	return group.members, nil
+}
+
+func (m *Manager) conversationGroup(id int64) (*conversationGroup, error) {
+	bands, err := m.st.ConversationCandidates([]int64{id})
+	if err != nil || len(bands) == 0 {
+		return nil, err
+	}
+	threads, members := resolveConversationBand(bands[0])
+	index, ok := members[id]
+	if !ok {
+		return nil, nil
+	}
+	return &threads[index], nil
+}
+
+type conversationGroup struct {
+	visible, members []store.Message
+}
+
+func (g conversationGroup) summary() ConversationSummary {
+	summary := ConversationSummary{Size: len(g.visible), AllStarred: len(g.members) > 0}
+	for _, msg := range g.members {
+		summary.Starred = summary.Starred || msg.IsStarred
+		summary.AllStarred = summary.AllStarred && msg.IsStarred
+	}
+	return summary
+}
+
+// resolveConversationBand applies final threading once for both the badge and
+// reader. Keep separate mailbox deliveries in separate threads. If copies
+// belong to the same thread (e.g. a reply stored in Sent and received by another
+// connected account), show the preferred copy once.
+func resolveConversationBand(band store.ConversationBand) ([]conversationGroup, map[int64]int) {
+	threads := BuildThreads(band.Messages)
+	indexes := make(map[int64]int, len(band.Messages))
+	for i, t := range threads {
+		for _, msg := range t.Messages {
+			indexes[msg.ID] = i
+		}
+	}
+	type copyKey struct {
+		thread    int
+		messageID string
+	}
+	seen := make(map[copyKey]bool)
+	groups := make([]conversationGroup, len(threads))
+	for _, msg := range band.Messages {
+		i := indexes[msg.ID]
+		group := &groups[i]
+		group.members = append(group.members, msg)
+		group.members = append(group.members, band.Copies[msg.ID]...)
+		key := copyKey{i, msg.MessageID}
+		if msg.MessageID != "" && seen[key] {
+			continue
+		}
+		seen[key] = true
+		group.visible = append(group.visible, msg)
+	}
+	members := make(map[int64]int, len(band.Members))
+	for id, representative := range band.Members {
+		members[id] = indexes[representative]
+	}
+	return groups, members
 }

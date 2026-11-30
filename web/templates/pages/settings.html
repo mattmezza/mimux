@@ -3,10 +3,10 @@
 {{/* One page per section, at /settings/<id>. The section is server-rendered:
      no tab state to restore, no wrong panel painted for a frame, and the Back
      button walks the sections the way it walks every other page. */}}
-<div class="h-dvh flex flex-col min-h-0">
+<div id="settings-shell" class="h-dvh flex flex-col min-h-0">
   <header class="h-12 shrink-0 flex items-center gap-3 px-4 border-b border-zinc-800 bg-zinc-900">
-    <a href="/" class="p-1.5 -ml-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors duration-150" title="Back to inbox" aria-label="Back to inbox">
-      <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5"/></svg>
+    <a href="/" data-settings-back class="p-1.5 -ml-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors duration-150" title="Back to Mail" aria-label="Back to Mail">
+      {{template "ui_icon" (dict "Name" "chevron-left" "Class" "w-5 h-5")}}
     </a>
     <h1 class="text-base font-semibold text-zinc-100">Settings</h1>
     <span class="text-sm text-zinc-500">· {{.Page.Label}}</span>
@@ -20,7 +20,10 @@
        elt.form — limits each request to its own hx-include. Must sit outside
        the settings form: nested forms are illegal and the parser drops them. */}}
   <form id="settings-subform" hidden></form>
-
+  {{$workspace := or (eq .Section "calendar") (eq .Section "people")}}
+  {{if $workspace}}
+  <div class="flex-1 min-h-0 flex flex-col">
+  {{else}}
   <form method="post" action="/settings" hx-post="/settings" hx-swap="none"
         hx-on::after-request="if (event.detail.successful) { toast('Settings saved'); } else { toast((event.detail.xhr.responseText || &quot;Couldn't save settings — please try again.&quot;).trim()); }"
         class="flex-1 min-h-0 flex flex-col">
@@ -28,6 +31,7 @@
     {{/* Which section's fields this post carries. Everything else in Prefs and
          AppConfig is left exactly as stored — see handleSettingsSave. */}}
     <input type="hidden" name="section" value="{{.Section}}">
+  {{end}}
 
     <div class="flex-1 min-h-0 flex flex-col md:flex-row w-full max-w-4xl mx-auto">
       {{template "settings_nav" .}}
@@ -162,6 +166,12 @@
               <span class="text-sm text-zinc-200">Mark as read after N seconds of viewing (0 = immediately)</span>
               <input type="number" name="mark_read_delay" min="0" value="{{.Prefs.MarkReadDelay}}"
                 class="w-28 rounded-md bg-zinc-800 border border-zinc-700 px-3 py-1.5 text-zinc-100 focus:outline-none focus:border-indigo-500">
+            </label>
+
+            <label class="flex items-start gap-2 text-sm text-zinc-200">
+              <input type="checkbox" name="close_on_mark_read" value="1" {{if .Prefs.CloseOnMarkRead}}checked{{end}}
+                class="mt-0.5 rounded border-zinc-600 bg-zinc-800 text-indigo-500 focus:ring-indigo-500">
+              <span>Close the open message when I mark it as read<span class="mt-1 block text-xs text-zinc-500">Applies when you mark a message or conversation as read yourself.</span></span>
             </label>
 
             <label class="block space-y-1">
@@ -324,7 +334,7 @@
                   <label for="binding-{{.ID}}" class="block text-sm text-zinc-200">{{.Label}}</label>
                   <p class="text-xs text-zinc-500">{{.Description}}</p>
                 </div>
-                <input id="binding-{{.ID}}" name="binding:{{.ID}}" readonly value="{{index $.Prefs.Keybindings .ID}}"
+                <input id="binding-{{.ID}}" name="binding:{{.ID}}" readonly value="{{index $.Prefs.Keybindings .ID}}" placeholder="Unassigned"
                   data-keybinding-input data-label="{{.Label}}" data-default="{{.Binding}}" data-sequence="{{if .Sequence}}1{{else}}0{{end}}"
                   onclick="beginKeyRecording(this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();beginKeyRecording(this)}"
                   aria-describedby="keybinding-instructions" class="w-24 cursor-pointer rounded-md bg-zinc-900 border border-zinc-700 px-2 py-1.5 text-center font-mono text-sm text-zinc-100 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500">
@@ -491,11 +501,11 @@
                     <span class="flex flex-col">
                       <button type="button" @click="move(i, -1)" :disabled="i === 0" aria-label="Move up"
                         class="p-0.5 rounded text-zinc-500 hover:text-zinc-100 hover:bg-zinc-700 disabled:opacity-25 disabled:hover:bg-transparent disabled:hover:text-zinc-500 transition-colors duration-150">
-                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 15.75 7.5-7.5 7.5 7.5"/></svg>
+                        {{template "ui_icon" (dict "Name" "chevron-up" "Class" "w-3.5 h-3.5")}}
                       </button>
                       <button type="button" @click="move(i, 1)" :disabled="i === actions.length - 1" aria-label="Move down"
                         class="p-0.5 rounded text-zinc-500 hover:text-zinc-100 hover:bg-zinc-700 disabled:opacity-25 disabled:hover:bg-transparent disabled:hover:text-zinc-500 transition-colors duration-150">
-                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5"/></svg>
+                        {{template "ui_icon" (dict "Name" "chevron-down" "Class" "w-3.5 h-3.5")}}
                       </button>
                     </span>
                     <span class="flex-1 text-sm text-zinc-200" x-text="a.label"></span>
@@ -684,10 +694,27 @@
               <span class="block text-xs text-zinc-500">Those open instantly; anything older is fetched when you open it. 0 turns prefetching off and clears the cached bodies (unlike sync history, where 0 means everything).</span>
             </label>
 
+            <fieldset class="space-y-2 border-t border-zinc-800 pt-2">
+              <legend class="text-sm font-semibold text-zinc-100">Calendar and People</legend>
+              <p class="text-xs text-zinc-500" id="workspace-cadence-help">Leave an interval blank to use the Mail sync interval. This also sets the interval for manually connected calendars, subscriptions and address books.</p>
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label class="block space-y-1">
+                  <span class="text-sm text-zinc-200">Calendar sync interval (minutes)</span>
+                  <input type="number" name="calendar_sync_interval_min" min="1" placeholder="Use Mail interval" aria-describedby="workspace-cadence-help"
+                    {{with .WorkspaceSyncSettings.Default.Calendar}}value="{{.}}"{{end}} class="workspace-field min-h-11 w-full">
+                </label>
+                <label class="block space-y-1">
+                  <span class="text-sm text-zinc-200">People sync interval (minutes)</span>
+                  <input type="number" name="people_sync_interval_min" min="1" placeholder="Use Mail interval" aria-describedby="workspace-cadence-help"
+                    {{with .WorkspaceSyncSettings.Default.People}}value="{{.}}"{{end}} class="workspace-field min-h-11 w-full">
+                </label>
+              </div>
+            </fieldset>
+
             {{if .Accounts}}
             <div class="space-y-3 pt-2 border-t border-zinc-800">
               <h3 class="text-sm font-semibold text-zinc-100">Per-account overrides</h3>
-              <p class="text-xs text-zinc-500">Leave a field blank to use the global value above — some accounts get a lot more mail than others.</p>
+              <p class="text-xs text-zinc-500">Leave a field blank to use the global value above. Linked calendars and address books fall back to this account’s Mail interval when their global interval is blank.</p>
               {{range .Accounts}}
               <div class="rounded-lg border border-zinc-700 bg-zinc-800/30 p-3 space-y-2">
                 <span class="block text-sm text-zinc-200">{{acctLabel .Name}}</span>
@@ -717,6 +744,21 @@
                       class="w-full rounded-md bg-zinc-800 border border-zinc-700 px-3 py-1.5 text-sm text-zinc-100 focus:outline-none focus:border-indigo-500">
                   </label>
                 </div>
+                {{if or .CalDAVEndpoint .CardDAVEndpoint}}
+                {{$intervals := index $.WorkspaceSyncSettings.Accounts .Name}}
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label class="block space-y-1">
+                    <span class="text-xs text-zinc-400">Linked Calendar sync interval (minutes)</span>
+                    <input type="number" name="calendar_sync_interval_min:{{.Name}}" min="1" placeholder="Use default interval"
+                      {{with $intervals.Calendar}}value="{{.}}"{{end}} class="workspace-field min-h-11 w-full">
+                  </label>
+                  <label class="block space-y-1">
+                    <span class="text-xs text-zinc-400">Linked People sync interval (minutes)</span>
+                    <input type="number" name="people_sync_interval_min:{{.Name}}" min="1" placeholder="Use default interval"
+                      {{with $intervals.People}}value="{{.}}"{{end}} class="workspace-field min-h-11 w-full">
+                  </label>
+                </div>
+                {{end}}
                 {{$folders := index $.AccountFolders .Name}}
                 {{if $folders}}
                 {{$acct := .Name}}
@@ -834,6 +876,9 @@
             {{end}}
           </section>
           {{end}}
+
+          {{if eq .Section "calendar"}}{{template "calendar_settings" .}}{{end}}
+          {{if eq .Section "people"}}{{template "contacts_settings" .}}{{end}}
 
           {{if eq .Section "signatures"}}
           <section class="space-y-4">
@@ -1254,18 +1299,19 @@
           {{if eq .Section "backup"}}
           <section class="space-y-4">
             <h2 class="text-sm font-semibold text-zinc-100">Backup &amp; restore</h2>
-            <p class="text-xs text-zinc-500">Export or restore a single portable file covering your <strong class="text-zinc-300">entire configuration</strong> — accounts and their credentials, aliases, OAuth tokens, per-account sync options, filters, signatures, templates, saved searches, trusted senders, API tokens, webhook endpoints (with their signing secrets and paused state), Translate/AI keys, and all preferences. Message labels ride along too, but only re-attach to mail that is already synced — import again after the first full sync to recover them. It does not include your synced mail, drafts, login sessions or the webhook delivery log.</p>
+            <p class="text-xs text-zinc-500">Export or restore a single portable file covering your <strong class="text-zinc-300">entire configuration</strong> — accounts and their credentials, aliases, OAuth tokens, per-account sync options, filters, signatures, templates, saved searches, trusted senders, API tokens, webhook endpoints (with their signing secrets and paused state), Translate/AI keys, and all preferences. Message labels only reattach to synced mail. Import again after mail has synced to recover those labels.</p>
+            <p class="text-xs text-zinc-500">Calendar and People backups include local events and contacts, connected calendars and address books, display preferences, sync intervals, invitation defaults, calendar colors, and automation access. After import, mimux syncs remote calendars and address books again. Shared calendars keep the permissions set on their provider.</p>
             <div class="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-              The exported file contains your account <strong>passwords</strong>, API keys, API-token hashes and webhook signing secrets in plain text. Store it somewhere safe and never share it.
+              The exported file contains your account and provider <strong>passwords</strong>, API keys, API-token hashes and webhook signing secrets in plain text. Store it somewhere safe and never share it.
             </div>
             <div class="flex flex-wrap items-center gap-2">
               <a href="/settings/export" download
                 class="inline-flex items-center gap-2 px-3 py-1.5 rounded-md border border-zinc-700 text-zinc-200 text-sm hover:bg-zinc-700 transition-colors duration-150">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3"/></svg>
+                {{template "ui_icon" (dict "Name" "arrow-down-tray" "Class" "w-4 h-4")}}
                 Export config
               </a>
               <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-md border border-zinc-700 text-zinc-200 text-sm hover:bg-zinc-700 cursor-pointer transition-colors duration-150">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M7.5 7.5 12 3m0 0 4.5 4.5M12 3v13.5"/></svg>
+                {{template "ui_icon" (dict "Name" "arrow-up-tray" "Class" "w-4 h-4")}}
                 Import config
                 <input type="file" name="file" accept="application/json,.json" class="hidden"
                   hx-post="/settings/import" hx-encoding="multipart/form-data" hx-trigger="change"
@@ -1273,7 +1319,7 @@
                   hx-on::after-request="toast(event.detail.xhr.responseText || (event.detail.successful ? 'Imported' : 'Import failed'))">
               </label>
             </div>
-            <p class="text-xs text-zinc-500">Importing upserts everything in the file (accounts are matched by name) and applies account changes immediately.</p>
+            <p class="text-xs text-zinc-500">Import updates matching accounts, calendars and address books, keeps other connections, and applies the backed-up Calendar and People preferences.</p>
           </section>
           {{end}}
 
@@ -1304,7 +1350,7 @@
       </div>
     </div>
     {{end}}
-  </form>
+  {{if $workspace}}</div>{{else}}</form>{{end}}
 </div>
 {{end}}
 

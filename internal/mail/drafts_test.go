@@ -566,12 +566,9 @@ func TestAutosaveLeavesOneRevision(t *testing.T) {
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("the Drafts folder stores %d rows (%v), want 1", len(rows), err)
 	}
-	thread, err := st.ThreadMessages(&rows[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(thread) != 1 {
-		t.Errorf("the draft's thread renders %d entries, want 1", len(thread))
+	thread := a.m.Conversation(rows[0].ID)
+	if thread == nil || thread.Count != 1 {
+		t.Errorf("the draft's thread = %+v, want one entry", thread)
 	}
 }
 

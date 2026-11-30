@@ -18,6 +18,12 @@ var APIScopes = []struct{ ID, Label string }{
 	{"mail:send", "Send mail"},
 	{"mail:modify", "Change mail (read, star, move, label)"},
 	{"accounts:read", "Read the account list"},
+	{"calendar:read", "Read opted-in calendars and events"},
+	{"calendar:write", "Create, change, or remove events on opted-in calendars"},
+	{"calendar:rsvp", "Respond to invitations on opted-in calendars"},
+	{"calendar:invite", "Send invitations, updates, and cancellations"},
+	{"people:read", "Read People records in opted-in address books"},
+	{"people:write", "Create, change, or remove People records in opted-in address books"},
 	{"webhooks:manage", "Manage webhooks"},
 }
 
@@ -31,7 +37,7 @@ type APIToken struct {
 	ID         int64
 	Label      string
 	Hash       string
-	Scopes     string    // space-separated, subset of APIScopes
+	Scopes     string // space-separated, subset of APIScopes
 	CreatedAt  time.Time
 	LastUsedAt time.Time // zero = never used
 	ExpiresAt  time.Time // zero = never expires
@@ -51,12 +57,23 @@ func (t APIToken) Live() bool { return !t.Revoked() && !t.Expired() }
 
 // HasScope reports whether the token carries a scope.
 func (t APIToken) HasScope(scope string) bool {
+	scope = canonicalAPIScope(scope)
 	for _, s := range strings.Fields(t.Scopes) {
-		if s == scope {
+		if canonicalAPIScope(s) == scope {
 			return true
 		}
 	}
 	return false
+}
+
+func canonicalAPIScope(scope string) string {
+	switch scope {
+	case "contacts:read":
+		return "people:read"
+	case "contacts:write":
+		return "people:write"
+	}
+	return scope
 }
 
 // ScopeList is the token's scopes as a slice, for rendering.
@@ -74,7 +91,7 @@ func ValidScopes(want []string) string {
 	seen := map[string]bool{}
 	var out []string
 	for _, w := range want {
-		w = strings.TrimSpace(w)
+		w = canonicalAPIScope(strings.TrimSpace(w))
 		if _, ok := order[w]; !ok || seen[w] {
 			continue
 		}

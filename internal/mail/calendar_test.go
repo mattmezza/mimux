@@ -2,12 +2,63 @@
 package mail
 
 import (
+	"bytes"
+	"io"
 	"strings"
 	"testing"
 	"time"
 
+	emmail "github.com/emersion/go-message/mail"
+
 	"github.com/mattmezza/mimux/internal/config"
 )
+
+func TestSchedulingReplyRendersOrganizerMessageInPlainText(t *testing.T) {
+	ics := strings.Replace(googleRequest, "METHOD:REQUEST", "METHOD:REPLY", 1)
+	ics = strings.Replace(ics, "END:VEVENT", "COMMENT:Thanks\\nSee you then.\nEND:VEVENT", 1)
+	raw, err := schedulingMessage(emmail.Header{}, "REPLY", "Re: Invitation: Planning", []byte(ics))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := emmail.CreateReader(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	part, err := reader.NextPart()
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(part.Body)
+	if err != nil || string(body) != "Thanks\r\nSee you then." {
+		t.Fatalf("plain-text reply = %q, %v", body, err)
+	}
+	calendarPart, err := reader.NextPart()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h, ok := calendarPart.Header.(*emmail.InlineHeader); !ok {
+		t.Fatalf("calendar reply part type = %T", calendarPart.Header)
+	} else if contentType, params, err := h.ContentType(); err != nil || contentType != "text/calendar" || params["method"] != "REPLY" {
+		t.Fatalf("calendar reply Content-Type = %q %v, %v", contentType, params, err)
+	}
+	withoutNote := strings.Replace(ics, "COMMENT:Thanks\\nSee you then.\n", "", 1)
+	withoutNote = strings.ReplaceAll(withoutNote, "PARTSTAT=NEEDS-ACTION", "PARTSTAT=DECLINED")
+	if got := schedulingReplyText([]byte(withoutNote)); got != "I declined the invitation." {
+		t.Fatalf("plain-text fallback = %q", got)
+	}
+}
+
+func TestSchedulingReplySubject(t *testing.T) {
+	for _, test := range []struct{ original, subject string }{
+		{"Invitation: Planning", "Re: Invitation: Planning"},
+		{"Re: Planning", "Re: Planning"},
+		{"", "Re: Planning"},
+	} {
+		if got := calendarSchedulingSubject(CalendarSchedulingMessage{Method: "REPLY", Title: "Planning", ReplySubject: test.original}); got != test.subject {
+			t.Errorf("subject for %q = %q, want %q", test.original, got, test.subject)
+		}
+	}
+}
 
 // wrapICS wraps an iCalendar body in a minimal multipart/alternative RFC 822
 // message with a text/calendar part, mimicking how Google/Outlook ship invites.

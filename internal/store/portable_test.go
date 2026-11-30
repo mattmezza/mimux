@@ -47,9 +47,9 @@ func seedConfig(t *testing.T, s *Store) {
 	if err := s.SaveAppConfig(look); err != nil {
 		t.Fatal(err)
 	}
-	// Prefs (Settings → Reading) ride the same generic app_settings dump; flip a
-	// default-off one so the round trip fails if it ever moved out.
+	// Set default-off Reading preferences to verify they survive the round trip.
 	prefs := s.GetPrefs()
+	prefs.CloseOnMarkRead = true
 	prefs.ShowListLabels = true
 	prefs.AvatarShape = "square"
 	prefs.Keybindings["archive"] = "x"
@@ -164,6 +164,9 @@ func TestConfigRoundTrip(t *testing.T) {
 	}
 	if !dst.GetPrefs().ShowListLabels {
 		t.Error("ShowListLabels not restored")
+	}
+	if !dst.GetPrefs().CloseOnMarkRead {
+		t.Error("CloseOnMarkRead not restored")
 	}
 	if dst.GetPrefs().AvatarShape != "square" {
 		t.Errorf("AvatarShape not restored: %q", dst.GetPrefs().AvatarShape)

@@ -1,11 +1,12 @@
 <!--
 title: How mimux works
-description: The mimux model — point one Go binary at the IMAP/SMTP mailboxes you already have, get one unified inbox backed by one SQLite file. What mimux is and what it is not.
+description: How mimux syncs mail, calendars and address books, stores local data in SQLite and runs on your own server.
 -->
 <h1>How mimux works</h1>
 <p class="lede">
-  mimux does not host your mail. It connects to the mailboxes you already have,
-  keeps a local copy, and gives you one fast interface over all of them.
+  mimux connects to the mailboxes, calendars and address books you already
+  have. Your mimux server keeps a local copy and gives you one interface to
+  work across them.
 </p>
 
 <h2>The model</h2>
@@ -26,9 +27,9 @@ description: The mimux model — point one Go binary at the IMAP/SMTP mailboxes 
     application server, no queue, no separate worker process.</li>
   <li><strong>One file.</strong> All state — accounts, credentials, downloaded
     messages, folders, sessions, filters, saved searches, OAuth tokens, API
-    tokens — lives in one SQLite database, next to an auto-generated
-    <code>secret</code> file. Back up that directory and you have backed up
-    everything.</li>
+    tokens, calendar events and contacts — lives in one SQLite database, next
+    to an auto-generated <code>secret</code> file. Back up that directory and
+    you have backed up everything.</li>
   <li><strong>One inbox.</strong> Every configured account feeds a unified
     inbox, and each account also keeps its own view and its own folder tree.</li>
   <li><strong>One user.</strong> mimux is single-user by design: one admin
@@ -114,6 +115,17 @@ description: The mimux model — point one Go binary at the IMAP/SMTP mailboxes 
   loop.
 </p>
 
+<h2>Calendar and People sync</h2>
+
+<p>
+  Personal events and contacts live on your mimux server. CalDAV and CardDAV
+  providers continue to host their own calendars and address books. mimux
+  polls those providers, keeps previously synced records available during
+  interruptions, and sends changes to writable collections. Calendar also
+  reads iCalendar subscription feeds. See the
+  <a href="../calendar/">Calendar</a> and <a href="../people/">People</a> guides.
+</p>
+
 <h2>Filters run on arrival, and only there</h2>
 
 <p>
@@ -155,8 +167,6 @@ description: The mimux model — point one Go binary at the IMAP/SMTP mailboxes 
     your machine to your mail provider.</li>
   <li><strong>Not multi-tenant.</strong> One admin user per install. If two
     people need mailboxes, run two installs.</li>
-  <li><strong>Not a groupware suite.</strong> Mail, with calendar invites
-    understood well enough to read and answer them.</li>
 </ul>
 
 <h2>Privacy defaults</h2>

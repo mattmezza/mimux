@@ -3,6 +3,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"sort"
 	"strconv"
@@ -46,7 +47,23 @@ type Message struct {
 	// mail.RemoveLabel, which keep the "_ means space" token convention
 	// mail.MessageLabels reverses on display). One column, one code path.
 	Labels string
+	// CalendarThread is populated only when reading conversation lists or
+	// expanding a conversation. The calendar mail index supplies the identity.
+	CalendarThread CalendarThreadKey `json:"-"`
 }
+
+// CalendarThreadKey links scheduling messages that share a meeting or a
+// particular occurrence, even when the mail carries no reply headers.
+type CalendarThreadKey struct {
+	Account, Organizer, UID, RecurrenceID string
+}
+
+const calendarThreadJoin = ` LEFT JOIN calendar_mail cm ON cm.message_id=m.id
+	AND cm.uid<>'' AND cm.organizer<>'' AND cm.method IN ('REQUEST','CANCEL') `
+
+const calendarThreadColumns = `coalesce(cm.account,'') AS cal_account,
+	coalesce(cm.organizer,'') AS cal_organizer, coalesce(cm.uid,'') AS cal_uid,
+	coalesce(cm.recurrence_id,'') AS cal_recurrence`
 
 func (m *Message) IMAPFolderID() int64 {
 	if m.SourceFolderID != 0 {
@@ -75,9 +92,9 @@ func (s *Store) UpsertMessage(m *Message) error {
 			-- server's flags: otherwise a re-fetch of this row (UIDVALIDITY reset,
 			-- backfill) reverts a message the user already marked read.
 			is_read = CASE WHEN seen_dirty = 1 THEN is_read ELSE excluded.is_read END,
-			is_starred = excluded.is_starred,
+			is_starred = CASE WHEN star_dirty = 1 THEN is_starred ELSE excluded.is_starred END,
 			has_attachment = CASE WHEN excluded.structure_known = 1 THEN excluded.has_attachment ELSE has_attachment END,
-			snippet = CASE WHEN excluded.structure_known = 1 THEN excluded.snippet ELSE snippet END,
+			snippet = CASE WHEN excluded.structure_known = 1 AND excluded.snippet <> '' THEN excluded.snippet ELSE snippet END,
 			structure_known = CASE WHEN excluded.structure_known = 1 THEN 1 ELSE structure_known END,
 			labels = CASE WHEN excluded.labels = '' THEN labels ELSE excluded.labels END`,
 		m.Account, m.FolderID, m.UID, m.MessageID, m.InReplyTo, m.Refs, m.FromName, m.FromAddress,
@@ -107,16 +124,18 @@ const messageCols = `id, account, COALESCE(pending_folder_id, folder_id), uid, m
 
 // StructureRetryDue limits malformed messages to one structure request per day.
 func (s *Store) StructureRetryDue(folderID int64, uid uint32, now time.Time) bool {
-	var known int
+	var needed bool
 	var retry string
-	if err := s.DB.QueryRow(`SELECT structure_known, structure_retry FROM messages WHERE folder_id=? AND uid=?`, folderID, uid).Scan(&known, &retry); err != nil {
+	if err := s.DB.QueryRow(`SELECT `+needsMessageStructure+`, structure_retry FROM messages WHERE folder_id=? AND uid=?`, folderID, uid).Scan(&needed, &retry); err != nil {
 		return false
 	}
-	return known == 0 && (retry == "" || retry <= now.UTC().Format(time.RFC3339))
+	return needed && (retry == "" || retry <= now.UTC().Format(time.RFC3339))
 }
 
+const needsMessageStructure = `(structure_known=0 OR (snippet='' AND preview_checked=0))`
+
 func (s *Store) DueStructures(folderID int64, now time.Time, limit int) ([]uint32, error) {
-	rows, err := s.DB.Query(`SELECT uid FROM messages WHERE folder_id=? AND structure_known=0 AND structure_retry <= ? ORDER BY uid LIMIT ?`, folderID, now.UTC().Format(time.RFC3339), limit)
+	rows, err := s.DB.Query(`SELECT uid FROM messages WHERE folder_id=? AND `+needsMessageStructure+` AND structure_retry <= ? ORDER BY structure_known, id DESC LIMIT ?`, folderID, now.UTC().Format(time.RFC3339), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -133,13 +152,30 @@ func (s *Store) DueStructures(folderID int64, now time.Time, limit int) ([]uint3
 }
 
 func (s *Store) SetStructureRetry(folderID int64, uid uint32, next time.Time) error {
-	_, err := s.DB.Exec(`UPDATE messages SET structure_retry=? WHERE folder_id=? AND uid=?`, next.UTC().Format(time.RFC3339), folderID, uid)
+	_, err := s.DB.Exec(`UPDATE messages SET structure_retry=?, preview_checked=0 WHERE folder_id=? AND uid=?`, next.UTC().Format(time.RFC3339), folderID, uid)
 	return err
 }
 
-func (s *Store) SetMessageStructure(folderID int64, uid uint32, attachment bool, snippet string) error {
-	_, err := s.DB.Exec(`UPDATE messages SET structure_known=1, structure_retry='', has_attachment=?, snippet=CASE WHEN ?='' THEN snippet ELSE ? END WHERE folder_id=? AND uid=?`, b2i(attachment), snippet, snippet, folderID, uid)
-	return err
+func (s *Store) SetMessageStructure(folderID int64, uid uint32, attachment bool, snippet string, calendarCandidate bool) error {
+	const update = `UPDATE messages SET structure_known=1, structure_retry='', preview_checked=1, has_attachment=?, snippet=CASE WHEN ?='' THEN snippet ELSE ? END WHERE folder_id=? AND uid=?`
+	if !calendarCandidate {
+		_, err := s.DB.Exec(update, b2i(attachment), snippet, snippet, folderID, uid)
+		return err
+	}
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(update, b2i(attachment), snippet, snippet, folderID, uid); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO calendar_mail(message_id)
+		SELECT id FROM messages WHERE folder_id=? AND uid=? AND size <= 8388608 AND unixepoch(date) >= unixepoch()-45*86400
+		ON CONFLICT(message_id) DO NOTHING`, folderID, uid); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) MessageByID(id int64) (*Message, error) {
@@ -162,7 +198,13 @@ func (s *Store) ListMessages(folderID int64, limit int) ([]Message, error) {
 
 // ListMessagesPage is ListMessages one page at a time — see listPage.
 func (s *Store) ListMessagesPage(folderID int64, before string, limit int) ([]Message, string, error) {
-	return s.listPage(`COALESCE(m.pending_folder_id, m.folder_id) = ?`, []any{folderID}, before, limit)
+	return s.ListMessagesPageUntil(folderID, before, limit, time.Time{})
+}
+
+// ListMessagesPageUntil limits a folder window by the newest message of each conversation.
+// A zero end leaves the window unbounded. Otherwise end is exclusive.
+func (s *Store) ListMessagesPageUntil(folderID int64, before string, limit int, end time.Time) ([]Message, string, error) {
+	return s.listPage(`COALESCE(m.pending_folder_id, m.folder_id) = ?`, []any{folderID}, before, limit, end)
 }
 
 // ListUnifiedInbox returns the first page of every account's inbox folder,
@@ -175,7 +217,12 @@ func (s *Store) ListUnifiedInbox(limit int) ([]Message, error) {
 
 // ListUnifiedInboxPage is ListUnifiedInbox one page at a time — see listPage.
 func (s *Store) ListUnifiedInboxPage(before string, limit int) ([]Message, string, error) {
-	return s.listPage(`f.special_use = 'inbox'`, nil, before, limit)
+	return s.ListUnifiedInboxPageUntil(before, limit, time.Time{})
+}
+
+// ListUnifiedInboxPageUntil applies the same exclusive upper bound to all inboxes.
+func (s *Store) ListUnifiedInboxPageUntil(before string, limit int, end time.Time) ([]Message, string, error) {
+	return s.listPage(`f.special_use = 'inbox'`, nil, before, limit, end)
 }
 
 // ListMessagesPageByMessage is ListMessagesPage paged by message — see messagePage.
@@ -268,13 +315,13 @@ func splitCursor(c string) (date string, id int64, ok bool) {
 // duplicates rows across exactly that churn.
 //
 // NOTE: one union-find pass over the scope's threading columns per page
-// fetch — the same scan ConversationSizes already runs per render. Persist a
+// fetch — the same scan ConversationCandidates runs across folders. Persist a
 // thread id column if the store ever outgrows that. A page is limit
 // CONVERSATIONS, so it is only as bounded as they are: one pathological
 // conversation (a mailing list where every message References the same root)
 // pulls all of its members into one page. Cap the members per conversation to
 // the newest few if that ever shows up.
-func (s *Store) listPage(where string, args []any, before string, limit int) ([]Message, string, error) {
+func (s *Store) listPage(where string, args []any, before string, limit int, end time.Time) ([]Message, string, error) {
 	rows, err := s.conversationRows(where, args...)
 	if err != nil {
 		return nil, "", err
@@ -288,6 +335,7 @@ func (s *Store) listPage(where string, args []any, before string, limit int) ([]
 	}
 	byConv := map[string]*conv{}
 	order := make([]*conv, 0, len(rows))
+	keys := make(map[int64]CalendarThreadKey)
 	for _, r := range rows {
 		c := byConv[r.Conv]
 		if c == nil {
@@ -296,18 +344,28 @@ func (s *Store) listPage(where string, args []any, before string, limit int) ([]
 			order = append(order, c)
 		}
 		c.ids = append(c.ids, r.ID)
-		c.unread = c.unread || !r.Read
+		if r.CalendarThread.UID != "" {
+			keys[r.ID] = r.CalendarThread
+		}
+		c.unread = c.unread || !r.IsRead
 		// cursorKey compares as a plain string, so the newest member is just the
 		// biggest one.
-		if k := cursorKey(r.Date, r.ID); k > c.key {
+		if k := cursorKey(r.sortDate, r.ID); k > c.key {
 			c.key = k
 		}
 	}
 	sort.Slice(order, func(i, j int) bool { return order[i].key > order[j].key })
 
 	var ids []int64
+	endKey := ""
+	if !end.IsZero() && end.UTC().Year() <= 9999 {
+		endKey = end.UTC().Format(time.RFC3339)
+	}
 	next, n, more := "", 0, false
 	for _, c := range order {
+		if endKey != "" && c.key >= endKey {
+			continue
+		}
 		if before != "" && (c.key >= before || c.unread) {
 			continue // already delivered: newer than the cursor, or unread on page one
 		}
@@ -342,7 +400,7 @@ func (s *Store) listPage(where string, args []any, before string, limit int) ([]
 	// #nosec G202 -- the interpolated ids are int64 primary keys just read out of
 	// this same table, never user input.
 	msgRows, err := s.DB.Query(`SELECT ` + messageCols + ` FROM messages
-		WHERE id IN (` + strings.Join(in, ",") + `) ORDER BY date DESC`)
+		WHERE id IN (` + strings.Join(in, ",") + `) ORDER BY date DESC, id DESC`)
 	if err != nil {
 		return nil, "", err
 	}
@@ -353,6 +411,7 @@ func (s *Store) listPage(where string, args []any, before string, limit int) ([]
 		if err != nil {
 			return nil, "", err
 		}
+		m.CalendarThread = keys[m.ID]
 		out = append(out, *m)
 	}
 	return out, next, msgRows.Err()
@@ -361,28 +420,30 @@ func (s *Store) listPage(where string, args []any, before string, limit int) ([]
 // convRow is one message row's threading facts — enough to group a scope into
 // conversations without loading whole messages.
 type convRow struct {
-	ID      int64
-	Account string
-	Date    string // stored UTC RFC3339, so it sorts as a plain string
-	Read    bool
-	Key     string // this row's own grouping key: its Message-ID, or a row token
-	Conv    string // the conversation it landed in (its union-find root)
+	ID, FolderID                        int64
+	Account, MessageID, Refs, InReplyTo string
+	sortDate                            string // stored UTC RFC3339, so it sorts as a plain string
+	GmThrID                             string
+	CalendarThread                      CalendarThreadKey
+	IsRead, IsStarred                   bool
+	priority                            int
+	Conv                                string // the conversation band's union-find root
 }
 
 // conversationRows groups the messages matching where (a fragment over
 // `messages m JOIN folders f`) into conversations with a union-find over
-// Message-ID/References: the same closure ThreadMessages walks, but once for
-// the whole scope instead of once per row. Coarser than BuildThreads' JWZ pass
-// and deliberately so — a page cut on these groups can never split a thread the
-// finer grouping would keep together.
+// Message-ID/References, invitation keys, and provider thread IDs. These bands
+// can include separate JWZ threads, but a page cut between bands preserves every
+// thread the finer grouping would keep together.
 //
 // The join is what drops rows orphaned by a deleted folder (e.g. an account
 // renamed in config.toml): they are invisible to the reading pane, so they must
 // stay invisible to the list and to the size count too.
 func (s *Store) conversationRows(where string, args ...any) ([]convRow, error) {
 	// #nosec G202 -- where is a fixed fragment from this package; every value is bound.
-	rows, err := s.DB.Query(`SELECT m.id, m.account, m.date, m.is_read, m.message_id, m.refs, m.in_reply_to
-		FROM messages m JOIN folders f ON f.id = COALESCE(m.pending_folder_id, m.folder_id) WHERE `+where, args...)
+	rows, err := s.DB.Query(`SELECT m.id, f.id, m.account, m.date, m.is_read, m.is_starred, m.message_id, m.refs, m.in_reply_to,
+		m.gm_thrid, CASE f.special_use WHEN 'inbox' THEN 0 WHEN 'sent' THEN 1 ELSE 2 END, `+calendarThreadColumns+`
+		FROM messages m JOIN folders f ON f.id = COALESCE(m.pending_folder_id, m.folder_id) `+calendarThreadJoin+` WHERE `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -411,25 +472,43 @@ func (s *Store) conversationRows(where string, args ...any) ([]convRow, error) {
 	}
 
 	var out []convRow
+	calendarAnchor := map[CalendarThreadKey]string{}
+	providerAnchor := map[string]string{}
 	for rows.Next() {
 		var r convRow
-		var msgID, refs, inReplyTo string
-		if err := rows.Scan(&r.ID, &r.Account, &r.Date, &r.Read, &msgID, &refs, &inReplyTo); err != nil {
+		ct := &r.CalendarThread
+		if err := rows.Scan(&r.ID, &r.FolderID, &r.Account, &r.sortDate, &r.IsRead, &r.IsStarred, &r.MessageID, &r.Refs, &r.InReplyTo, &r.GmThrID, &r.priority,
+			&ct.Account, &ct.Organizer, &ct.UID, &ct.RecurrenceID); err != nil {
 			return nil, err
 		}
-		// Grouping runs on the bare Message-ID (ThreadMessages' closure is
-		// deliberately not account-scoped); callers scope the members they count.
-		r.Key = msgID
-		if msgID == "" { // nothing to dedup or link on: stands alone, like BuildThreads
-			r.Key = "\x00row\x00" + strconv.FormatInt(r.ID, 10)
+		// Real references may span accounts. The JWZ pass handles separate
+		// copies across accounts and provider thread IDs stay account-scoped.
+		r.Conv = strings.Trim(strings.TrimSpace(r.MessageID), "<> ")
+		if r.Conv == "" {
+			r.Conv = "\x00row\x00" + strconv.FormatInt(r.ID, 10)
 		}
-		find(r.Key)
-		refIDs := splitIDs(refs)
+		find(r.Conv)
+		refIDs := splitIDs(r.Refs)
 		if len(refIDs) == 0 {
-			refIDs = splitIDs(inReplyTo)
+			refIDs = splitIDs(r.InReplyTo)
 		}
 		for _, rid := range refIDs {
-			union(r.Key, rid)
+			union(r.Conv, rid)
+		}
+		if r.GmThrID != "" {
+			key := r.Account + "\x00" + r.GmThrID
+			if first, ok := providerAnchor[key]; ok {
+				union(r.Conv, first)
+			} else {
+				providerAnchor[key] = r.Conv
+			}
+		}
+		if ct.UID != "" {
+			if first, ok := calendarAnchor[*ct]; ok {
+				union(r.Conv, first)
+			} else {
+				calendarAnchor[*ct] = r.Conv
+			}
 		}
 		out = append(out, r)
 	}
@@ -438,128 +517,124 @@ func (s *Store) conversationRows(where string, args ...any) ([]convRow, error) {
 	}
 	// Roots only settle once every union is in.
 	for i := range out {
-		out[i].Conv = find(out[i].Key)
+		out[i].Conv = find(out[i].Conv)
 	}
 	return out, nil
 }
 
-// ThreadMessages returns every message of seed's conversation, across ALL
-// folders, found by Message-ID/References closure rather than by scanning a
-// list window: the reading pane must show the Sent replies and the
-// read-and-old members that ListMessages/ListUnifiedInbox never return.
-//
-// Deliberately NOT account-scoped: a genuine reference chain may span accounts
-// in the unified view (mail.TestThreadingAccountScoping, and the /t render
-// test both assert it). BuildThreads applies the account policy for the weak
-// signals — the dedup key here is (account, message_id) so the same newsletter
-// delivered to two accounts stays two rows.
-//
-// Gmail's IMAP publishes one message as separate rows in INBOX, [Gmail]/All
-// Mail and [Gmail]/Important. Keep the copy that opened the conversation,
-// then prefer inbox/sent copies for the other messages.
-func (s *Store) ThreadMessages(seed *Message) ([]Message, error) {
-	ids := map[string]bool{}
-	var pending []string
-	add := func(raw string) {
-		for _, id := range splitIDs(raw) {
-			if !ids[id] {
-				ids[id] = true
-				pending = append(pending, id)
-			}
-		}
-	}
-	add(seed.MessageID)
-	add(seed.Refs)
-	add(seed.InReplyTo)
-
-	best := map[string]Message{} // message_id -> chosen row
-	var out []Message
-	// NOTE: bounded at 5 rounds — converges in 1-2 for real mail; a
-	// pathological reference chain just renders a slightly short thread.
-	for round := 0; round < 5 && len(pending) > 0; round++ {
-		batch := pending
-		pending = nil
-		where := make([]string, 0, len(batch))
-		var args []any
-		for _, id := range batch {
-			// Token match on the space-joined refs/in-reply-to columns (no LIKE,
-			// so `_` and `%` inside a Message-ID can't wildcard).
-			where = append(where, `(m.message_id = ? OR instr(' '||m.refs||' ', ' '||?||' ') > 0
-				OR instr(' '||m.in_reply_to||' ', ' '||?||' ') > 0)`)
-			args = append(args, id, id, id)
-		}
-		// #nosec G202 -- the concatenated fragment is a fixed template repeated
-		// per id; every Message-ID travels as a bound arg, never as SQL text.
-		rows, err := s.DB.Query(`SELECT `+messageCols+` FROM (
-			SELECT m.*, CASE WHEN f.special_use IN ('inbox', 'sent') THEN 0 ELSE 1 END AS pri
-			FROM messages m JOIN folders f ON f.id = m.folder_id
-			WHERE `+strings.Join(where, " OR ")+`
-		) ORDER BY (id = ?) DESC, pri, id`, append(args, seed.ID)...)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			m, err := scanMessage(rows)
-			if err != nil {
-				_ = rows.Close()
-				return nil, err
-			}
-			if m.MessageID == "" { // no id to dedup on: keep every copy, as BuildThreads does
-				out = append(out, *m)
-				continue
-			}
-			key := m.Account + "\x00" + m.MessageID
-			if _, dup := best[key]; dup {
-				continue // keep the seed copy, then prefer inbox/sent
-			}
-			best[key] = *m
-			out = append(out, *m)
-			add(m.MessageID)
-			add(m.Refs)
-			add(m.InReplyTo)
-		}
-		if err := rows.Err(); err != nil {
-			_ = rows.Close()
-			return nil, err
-		}
-		_ = rows.Close()
-	}
-	return out, nil
+// ConversationBand holds the threading metadata for candidate messages, and
+// maps each requested ID to the copy kept for that account and Message-ID.
+// The mail layer applies the same final grouping for badges and the reader.
+type ConversationBand struct {
+	Messages []Message
+	Members  map[int64]int64
+	Copies   map[int64][]Message // additional message rows keyed by representative ID
 }
 
-// ConversationSizes returns, for every stored message row, how many messages
-// its whole conversation holds across ALL folders — what gmail.com shows on a
-// list row. The list itself is inbox-scoped and windowed, so a Thread built
-// from it only counts its inbox members (a Sent reply is invisible to it).
-//
-// One conversationRows pass over the whole store — the same grouping the list's
-// paging runs, once for every row instead of once per visible row (~150 queries
-// a render). Sizes count distinct (account, message_id) pairs, so Gmail's
-// INBOX/All Mail/Important copies of one message collapse the way
-// ThreadMessages dedups them, while the same newsletter in two accounts stays
-// two messages.
-//
-// NOTE: full table scan per list render — trivial at a few thousand rows
-// (five small columns, one join). Cache it keyed on the sync generation, or
-// persist a thread id column, if the store ever grows past that.
-func (s *Store) ConversationSizes() (map[int64]int, error) {
-	rows, err := s.conversationRows(`1 = 1`)
+// ConversationCandidates finds the complete bands containing ids in one scan
+// across folders, including Sent and older messages outside the list window.
+func (s *Store) ConversationCandidates(ids []int64) ([]ConversationBand, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := s.conversationRows("1 = 1")
 	if err != nil {
 		return nil, err
 	}
-	size := map[string]int{}
-	counted := map[string]bool{} // account\x00grouping-key: one message, however many copies
-	for _, r := range rows {
-		mk := r.Account + "\x00" + r.Key
-		if counted[mk] {
-			continue
-		}
-		counted[mk] = true
-		size[r.Conv]++
+	requested := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		requested[id] = true
 	}
-	out := make(map[int64]int, len(rows))
+	bands := make(map[string][]convRow)
 	for _, r := range rows {
-		out[r.ID] = size[r.Conv]
+		if requested[r.ID] {
+			bands[r.Conv] = nil
+		}
+	}
+	for _, r := range rows {
+		if _, ok := bands[r.Conv]; ok {
+			bands[r.Conv] = append(bands[r.Conv], r)
+		}
+	}
+
+	out := make([]ConversationBand, 0, len(bands))
+	for _, rows := range bands {
+		// Indexed copies take precedence, so a reply referencing an invitation
+		// joins the invitation thread even when a Sent copy shares its ID.
+		// Prefer Inbox, then Sent, as targets for message actions.
+		sort.Slice(rows, func(i, j int) bool {
+			a, b := rows[i], rows[j]
+			if (a.CalendarThread.UID != "") != (b.CalendarThread.UID != "") {
+				return a.CalendarThread.UID != ""
+			}
+			if a.priority != b.priority {
+				return a.priority < b.priority
+			}
+			return a.ID < b.ID
+		})
+		band := ConversationBand{Members: make(map[int64]int64), Copies: make(map[int64][]Message)}
+		copies := make(map[string]int64, len(rows))
+		for _, r := range rows {
+			key := r.Account + "\x00" + r.MessageID
+			representative := copies[key]
+			if r.MessageID == "" || representative == 0 {
+				representative = r.ID
+				copies[key] = r.ID
+				date, _ := time.Parse(time.RFC3339, r.sortDate)
+				band.Messages = append(band.Messages, Message{
+					ID: r.ID, FolderID: r.FolderID, Account: r.Account, Date: date, IsRead: r.IsRead, IsStarred: r.IsStarred,
+					MessageID: r.MessageID, Refs: r.Refs, InReplyTo: r.InReplyTo, GmThrID: r.GmThrID,
+					CalendarThread: r.CalendarThread,
+				})
+			} else {
+				band.Copies[representative] = append(band.Copies[representative], Message{
+					ID: r.ID, FolderID: r.FolderID, Account: r.Account, IsStarred: r.IsStarred, MessageID: r.MessageID,
+				})
+			}
+			if requested[r.ID] {
+				band.Members[r.ID] = representative
+			}
+		}
+		out = append(out, band)
+	}
+	return out, nil
+}
+
+// LoadConversationMessages loads the full message rows after grouping the
+// candidates, preserving their calendar keys and order.
+func (s *Store) LoadConversationMessages(candidates []Message) ([]Message, error) {
+	if len(candidates) == 0 {
+		return nil, nil
+	}
+	ids := make([]string, len(candidates))
+	for i, m := range candidates {
+		ids[i] = strconv.FormatInt(m.ID, 10)
+	}
+
+	// #nosec G202 -- the ids are int64 primary keys read out of this table.
+	rows, err := s.DB.Query(`SELECT ` + messageCols + ` FROM messages
+		WHERE id IN (` + strings.Join(ids, ",") + ")")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	messages := make(map[int64]Message, len(candidates))
+	for rows.Next() {
+		m, err := scanMessage(rows)
+		if err != nil {
+			return nil, err
+		}
+		messages[m.ID] = *m
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]Message, 0, len(messages))
+	for _, candidate := range candidates {
+		if m, ok := messages[candidate.ID]; ok {
+			m.CalendarThread = candidate.CalendarThread
+			out = append(out, m)
+		}
 	}
 	return out, nil
 }
@@ -782,11 +857,54 @@ func (s *Store) DirtySeen(account string, limit int) ([]Message, error) {
 	return out, rows.Err()
 }
 
-// SetStarred stores the \Flagged state, reporting whether the row actually
-// moved (see changed()).
+// SetStarred records a local \Flagged change and leaves it queued for IMAP.
 func (s *Store) SetStarred(id int64, starred bool) (bool, error) {
-	return changed(s.DB.Exec(`UPDATE messages SET is_starred = ? WHERE id = ? AND is_starred != ?`,
+	return changed(s.DB.Exec(`UPDATE messages SET is_starred = ?, star_dirty = 1 WHERE id = ? AND is_starred != ?`,
 		b2i(starred), id, b2i(starred)))
+}
+
+// SetThreadStarred writes the whole local \Flagged change in one statement.
+func (s *Store) SetThreadStarred(ids []int64, starred bool) error {
+	values, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.Exec(`UPDATE messages SET is_starred = ?, star_dirty = 1
+		WHERE id IN (SELECT value FROM json_each(?)) AND is_starred != ?`, b2i(starred), string(values), b2i(starred))
+	return err
+}
+
+// SetStarredFromServer ignores stale remote flags while a local write is owed.
+func (s *Store) SetStarredFromServer(id int64, starred bool) (bool, error) {
+	return changed(s.DB.Exec(`UPDATE messages SET is_starred = ? WHERE id = ? AND star_dirty = 0 AND is_starred != ?`,
+		b2i(starred), id, b2i(starred)))
+}
+
+// ClearStarDirty confirms the applied flag unless a newer local choice superseded it.
+func (s *Store) ClearStarDirty(id int64, starred bool) error {
+	_, err := s.DB.Exec(`UPDATE messages SET star_dirty = 0 WHERE id = ? AND is_starred = ?`, id, b2i(starred))
+	return err
+}
+
+// DirtyStarred returns pending flag changes in source mailbox order. Legacy
+// moves must be reconciled before their UIDs can be used.
+func (s *Store) DirtyStarred(account string, limit int) ([]Message, error) {
+	rows, err := s.DB.Query(`SELECT `+messageCols+` FROM messages
+		WHERE account = ? AND star_dirty = 1 AND pending_move = 0 AND folder_id IN (SELECT id FROM folders WHERE account = ?)
+		ORDER BY folder_id, is_starred, id LIMIT ?`, account, account, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Message
+	for rows.Next() {
+		m, err := scanMessage(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *m)
+	}
+	return out, rows.Err()
 }
 
 // DeleteMessageByUID removes a single message row (used when the server

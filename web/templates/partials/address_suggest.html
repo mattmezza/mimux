@@ -12,7 +12,7 @@
       aria-expanded="false" aria-controls="{{.Name}}-suggest"
       hx-get="/compose/suggest" hx-trigger="input changed delay:200ms" hx-params="{{.Name}}"
       hx-target="#{{.Name}}-suggest" hx-swap="innerHTML" hx-push-url="false"
-      class="w-full rounded-md bg-zinc-800 border border-transparent focus:border-indigo-500 px-2 py-1.5 text-zinc-100 placeholder-zinc-500 focus:outline-none transition-colors duration-150">
+      class="workspace-field w-full">
     <div id="{{.Name}}-suggest" role="listbox" aria-label="{{.Label}} address suggestions"
       class="empty:hidden absolute top-full left-0 right-0 mt-1 z-50 rounded-md bg-zinc-900 border border-zinc-700 shadow-xl max-h-72 overflow-y-auto"></div>
   </div>

@@ -1,0 +1,68 @@
+{{define "workspace_links"}}
+<nav aria-label="Workspaces" class="workspace-links">
+  {{template "workspace_link" (dict "ID" "mail" "Label" "Mail" "URL" "/" "Current" .Workspace)}}
+  {{template "workspace_link" (dict "ID" "calendar" "Label" "Calendar" "URL" "/calendar" "Current" .Workspace)}}
+  {{template "workspace_link" (dict "ID" "people" "Label" "People" "URL" "/people" "Current" .Workspace)}}
+</nav>
+{{end}}
+
+{{define "workspace_link"}}
+<a href="{{.URL}}" aria-label="{{.Label}}" {{if eq .Current .ID}}aria-current="page"{{end}}
+  class="workspace-link {{if eq .Current .ID}}text-indigo-300{{else}}text-zinc-400 hover:text-zinc-100{{end}}">
+  {{template "workspace_app_icon" .ID}}
+  {{if eq .ID "calendar"}}<span class="md:hidden">Cal</span><span class="hidden md:inline">{{.Label}}</span>{{else}}<span>{{.Label}}</span>{{end}}
+</a>
+{{end}}
+
+{{define "workspace_nav"}}
+<header class="workspace-header">
+  {{if eq .Workspace "calendar"}}
+  <button type="button" data-calendar-sidebar-toggle aria-controls="calendar-sources" aria-expanded="false"
+    title="Show calendars" aria-label="Show calendars"
+    class="workspace-menu-toggle">
+    {{template "workspace_menu_icon" "md:hidden"}}
+    {{template "ui_icon" (dict "Name" "sidebar" "Class" "hidden size-5 md:block")}}
+  </button>
+  {{else}}
+  {{template "workspace_drawer_toggle" "contacts-drawer"}}
+  {{end}}
+  {{template "workspace_links" .}}
+  <div class="workspace-header-actions hidden md:flex">{{template "workspace_sign_out" .}}</div>
+</header>
+{{end}}
+
+{{define "workspace_sign_out"}}
+<form method="post" action="/logout" onsubmit="return confirm('Sign out of mimux?')">
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+  <button title="Sign out" aria-label="Sign out"
+    class="flex items-center gap-1.5 pl-2 pr-2.5 py-1.5 rounded-md text-zinc-400 hover:text-red-400 hover:bg-red-500/10 transition-colors duration-150">
+    {{template "ui_icon" (dict "Name" "arrow-right-start-on-rectangle" "Class" "size-4 shrink-0")}}
+    <span class="text-xs font-medium">Sign out</span>
+  </button>
+</form>
+{{end}}
+
+{{define "workspace_drawer_toggle"}}
+<button type="button" title="Menu" aria-label="Toggle menu" aria-controls="{{.}}" aria-expanded="false"
+  @click="sidebarOpen = !sidebarOpen" :aria-expanded="sidebarOpen" x-ref="sidebarToggle"
+  class="workspace-menu-toggle workspace-menu-toggle-mobile">
+  {{template "workspace_menu_icon" ""}}
+</button>
+{{end}}
+
+{{define "workspace_menu_icon"}}
+{{template "ui_icon" (dict "Name" "bars-3" "Class" (printf "size-5 %s" .))}}
+{{end}}
+
+{{define "workspace_app_icon"}}
+{{- $name := index (dict "mail" "envelope" "calendar" "calendar-days" "people" "address-book") . -}}
+{{template "ui_icon" (dict "Name" $name "Class" "size-4 shrink-0")}}
+{{end}}
+
+{{define "workspace_add_icon"}}
+{{template "ui_icon" (dict "Name" "plus" "Class" "size-6")}}
+{{end}}
+
+{{define "settings_icon"}}
+{{template "ui_icon" (dict "Name" "cog-6-tooth" "Class" "size-4 shrink-0")}}
+{{end}}

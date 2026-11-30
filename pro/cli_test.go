@@ -57,6 +57,42 @@ func TestCLIList(t *testing.T) {
 	}
 }
 
+func TestCLICalendarRSVPNote(t *testing.T) {
+	for verb, path := range map[string]string{
+		"rsvp":         "/api/v1/calendar/events/42/rsvp",
+		"message-rsvp": "/api/v1/messages/42/calendar-rsvp",
+	} {
+		t.Run(verb, func(t *testing.T) {
+			var method, target string
+			var got workspaceRSVP
+			code, _, errOut := cliRun(t, func(w http.ResponseWriter, r *http.Request) {
+				method, target = r.Method, r.URL.Path
+				if decodeJSON(w, r, &got) {
+					writeJSON(w, map[string]int{"id": 42})
+				}
+			}, "", "calendar", verb, "42", "declined", "-note", "Can we move this?")
+			if code != 0 || method != http.MethodPost || target != path || got.Response != "declined" || got.Note != "Can we move this?" {
+				t.Fatalf("exit %d (%s), request %s %s with %+v", code, errOut, method, target, got)
+			}
+		})
+	}
+}
+
+func TestCLIReadsCalendarInvitationOccurrence(t *testing.T) {
+	const occurrence = "20261202T093000Z"
+	const body = `{"method":"REQUEST","event":{"title":"Planning"}}`
+	code, out, errOut := cliRun(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/messages/42/calendar-invitation" ||
+			r.URL.Query().Get("occurrence") != occurrence {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL)
+		}
+		_, _ = w.Write([]byte(body))
+	}, "", "calendar", "show-invitation", "42", "-occurrence", occurrence, "-json")
+	if code != 0 || strings.TrimSpace(out) != body {
+		t.Fatalf("exit %d (%s), output %q", code, errOut, out)
+	}
+}
+
 // Flags must work after the positional query: the flag package stops at the
 // first non-flag, which would fold `-json` into the search string.
 func TestCLIFlagsAfterPositionals(t *testing.T) {

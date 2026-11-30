@@ -1,0 +1,5 @@
+{{define "ui_icon"}}
+<svg class="{{.Class}}" viewBox="0 0 24 24" fill="{{if .Filled}}currentColor{{else}}none{{end}}" stroke="currentColor" stroke-width="1.65" aria-hidden="true">
+  <use href="/static/icons/heroicons.svg#{{.Name}}"/>
+</svg>
+{{end}}

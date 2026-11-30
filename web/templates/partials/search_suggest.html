@@ -3,13 +3,13 @@
 <div class="py-1">
   <div class="flex items-center justify-between px-3 py-1 text-[10px] uppercase tracking-wider text-zinc-500">
     <span>Recent searches</span>
-    <button hx-post="/search/history/clear" hx-target="#search-suggest" hx-swap="innerHTML"
+    <button type="button" hx-post="/search/history/clear" hx-target="#search-suggest" hx-swap="innerHTML"
             class="hover:text-zinc-200">Clear</button>
   </div>
   {{range .History}}
   <button type="button" data-suggest-query="{{.}}"
           class="w-full text-left px-3 py-1.5 text-sm text-zinc-300 hover:bg-zinc-800 flex items-center gap-2">
-    <span class="text-zinc-600">↩</span><span class="truncate">{{.}}</span>
+    {{template "ui_icon" (dict "Name" "clock" "Class" "size-4 shrink-0 text-zinc-500")}}<span class="truncate">{{.}}</span>
   </button>
   {{end}}
 </div>
@@ -41,12 +41,12 @@
     <li class="group flex items-center gap-1 px-2 py-1.5 rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 transition-colors duration-150">
       <button hx-get="/search?q={{.Query}}&scope=all" hx-target="#message-list" hx-swap="outerHTML" hx-push-url="true" @click="sidebarOpen = false"
               class="flex items-center gap-2 flex-1 min-w-0 text-left">
-        <svg class="w-4 h-4 shrink-0 text-zinc-500" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z"/></svg>
+        {{template "ui_icon" (dict "Name" "magnifying-glass" "Class" "w-4 h-4 shrink-0 text-zinc-500")}}
         <span class="truncate flex-1" title="{{.Query}}">{{.Name}}</span>
       </button>
       <button hx-post="/search/saved/{{.ID}}/delete" hx-target="#saved-searches" hx-swap="innerHTML"
               title="Delete saved search" aria-label="Delete saved search {{.Name}}"
-              class="shrink-0 opacity-60 focus:opacity-100 md:opacity-0 md:group-hover:opacity-100 text-zinc-500 hover:text-zinc-200 transition-opacity duration-150">✕</button>
+              class="shrink-0 opacity-60 focus:opacity-100 md:opacity-0 md:group-hover:opacity-100 text-zinc-500 hover:text-zinc-200 transition-opacity duration-150">{{template "ui_icon" (dict "Name" "x-mark" "Class" "inline-block size-3.5")}}</button>
     </li>
     {{end}}
   </ul>

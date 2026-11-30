@@ -1,0 +1,114 @@
+<!--
+title: People
+description: Use the local address book in mimux, connect CardDAV address books from multiple accounts, search contacts, and import or export vCards.
+-->
+<h1>People</h1>
+<p class="lede">
+  Find and manage contacts from your local and connected address books.
+  Saved email addresses appear as suggestions in Mail and Calendar.
+</p>
+
+<h2 id="connect">Connect address books</h2>
+
+<p>
+  People starts with a writable <strong>Personal</strong> address book. It
+  stores contacts on your mimux server and makes them available on any device
+  signed in to that instance. To use the same contacts in an external contacts
+  app, connect an address book from your CardDAV provider in both apps. mimux
+  uses CardDAV as a client, with Personal accessible through mimux.
+</p>
+
+<ol>
+  <li>Open <strong>Settings → People → Connect address books</strong>.</li>
+  <li>If a compatible Mail account appears, select it and choose <strong>Find
+    address books</strong>. Select the books you want and choose <strong>Connect
+    selected</strong>. The existing Mail password or app password must also
+    grant access to CardDAV. Mail discovery supports password-based accounts
+    configured with Fastmail, Purelymail or supported Zoho regional servers.</li>
+  <li>For another CardDAV provider, expand <strong>Connect manually</strong>
+    if shown. Enter a connection name, CardDAV URL and any required credentials,
+    then choose <strong>Connect</strong>.</li>
+</ol>
+
+<p>
+  Choose <strong>Sync as read-only</strong> during setup if you want to prevent
+  edits through mimux. The provider’s permissions still apply. A read-only
+  book can be searched and viewed, and you can export its contacts.
+</p>
+
+<h2 id="directory">Search and browse</h2>
+
+<p>
+  Use the <strong>Address books</strong> sidebar to select which books appear in
+  the directory. Books are grouped by their account. Search by name, email,
+  phone number or organization. Name search allows partial matches and common
+  misspellings. The alphabet rail jumps to a letter and the list loads more
+  contacts as you scroll.
+</p>
+
+<p>
+  Select a name to open its details. The email and phone links start a message
+  or call, and the copy buttons put the address or number on your clipboard.
+  You can bookmark an individual contact using its URL. In <strong>Settings →
+  People → Display</strong>, choose the saved display name, First Last, Last
+  First or Last, First. The directory sorts by the displayed name.
+</p>
+
+<p>
+  People can load a Gravatar image using a hash of the contact’s primary email
+  address. Initials appear when there is no avatar.
+</p>
+
+<h2 id="manage-contacts">Create, edit and export contacts</h2>
+
+<p>
+  Choose <strong>New contact</strong> and select a writable address book. Enter
+  one email address or phone number per line. Use <strong>More fields</strong>
+  for the display name, nickname, birthday, website, street address and notes.
+  To change or remove an existing contact, open its details and choose
+  <strong>Edit</strong> or <strong>Delete</strong>. On desktop you can also
+  right-click a directory row for quick actions.
+</p>
+
+<p>
+  Choose <strong>Import</strong> to upload a vCard file containing one or more
+  contacts, up to 4 MiB. The contacts go into Personal. Open a contact and choose
+  <strong>Export vCard</strong> (<strong>Export</strong> on mobile) to download
+  that contact. Changes to a writable CardDAV book also go to the provider.
+  If a contact changed on the provider while you were editing, refresh the
+  book and reopen the contact before retrying.
+</p>
+
+<h2 id="sync">Sync and backup</h2>
+
+<p>
+  Open an account’s sync indicator at the bottom of People, or in the sidebar
+  on mobile, to see the latest status and choose <strong>Sync now</strong>.
+  The last synced contacts remain available if a refresh fails. Set the polling
+  interval under <strong>Settings → Syncing → Calendar and People</strong>.
+  You can override it for a linked Mail account. If its password changes,
+  update the linked Mail account in <strong>Settings → Accounts</strong>.
+  Use manual setup if CardDAV needs separate credentials.
+</p>
+
+<p>
+  In <strong>Settings → People</strong>, use <strong>Manage</strong> next to
+  the connection to view sync details or disconnect it. Disconnecting removes
+  the synced address books from mimux and leaves them at the provider.
+  <a href="../install/#backup">Backup &amp; restore</a> includes contacts in
+  Personal, CardDAV connections and selected address books, the name format,
+  and sync preferences. Connected address books are fetched again after restore.
+</p>
+
+<h2 id="automation">Automation</h2>
+
+<p>
+  People in the browser is part of the free client. Enable
+  <a href="../automation/#workspace-access">Pro access</a> for each address
+  book you want to use with the <a href="../api/#calendar-and-people">REST API</a>,
+  <a href="../cli/#calendar-and-people">CLI</a>, <a href="../mcp/#calendar-and-people">MCP</a>
+  or <a href="../webhooks/#workspace-events">webhooks</a>. With the relevant
+  scopes, an integration can list books, search contacts, read individual
+  cards, and create, edit or delete contacts in writable books. Use People in
+  the browser to connect a provider, import vCards or export a contact.
+</p>

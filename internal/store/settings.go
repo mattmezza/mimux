@@ -17,6 +17,7 @@ import (
 // defaultPrefs(); missing keys fall back to those.
 type Prefs struct {
 	MarkReadDelay   int // seconds; 0 = immediately on open
+	CloseOnMarkRead bool
 	SyncIntervalMin int // minutes between syncs (default 5)
 	// Message preview (the snippet line under the subject in list rows) is
 	// enabled and sized separately for desktop and mobile — the server can't
@@ -360,6 +361,9 @@ func (s *Store) GetPrefs() Prefs {
 			p.MarkReadDelay = n
 		}
 	}
+	if v, ok := s.getSetting("close_on_mark_read"); ok {
+		p.CloseOnMarkRead = v == "1"
+	}
 	if v, ok := s.getSetting("sync_interval_min"); ok {
 		if n, err := strconv.Atoi(v); err == nil {
 			p.SyncIntervalMin = n
@@ -478,16 +482,7 @@ func (s *Store) GetPrefs() Prefs {
 	if v, ok := s.getSetting("keybindings"); ok {
 		var saved map[string]string
 		if json.Unmarshal([]byte(v), &saved) == nil {
-			merged := DefaultKeybindings()
-			for id, binding := range saved {
-				action, known := KeybindingByID(id)
-				if known && ValidateKeybinding(binding) == nil && strings.Contains(binding, " ") == action.Sequence() {
-					merged[id] = binding
-				}
-			}
-			if ValidateKeybindings(merged) == nil {
-				p.Keybindings = merged
-			}
+			p.Keybindings = mergeKeybindings(saved)
 		}
 	}
 	if v, ok := s.getSetting("undo_send_delay"); ok {
@@ -495,10 +490,16 @@ func (s *Store) GetPrefs() Prefs {
 			p.UndoSendDelay = n
 		}
 	}
+	p.AccountColors = s.AccountColors()
+	return p
+}
+
+func (s *Store) AccountColors() map[string]string {
+	colors := map[string]string{}
 	rows, err := s.DB.Query(`SELECT key, value FROM app_settings WHERE key LIKE ?`, accountColorPrefix+"%")
 	if err != nil {
 		slog.Error("GetPrefs account colors", "err", err)
-		return p
+		return colors
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
@@ -506,9 +507,9 @@ func (s *Store) GetPrefs() Prefs {
 		if err := rows.Scan(&k, &v); err != nil {
 			continue
 		}
-		p.AccountColors[strings.TrimPrefix(k, accountColorPrefix)] = v
+		colors[strings.TrimPrefix(k, accountColorPrefix)] = v
 	}
-	return p
+	return colors
 }
 
 // SavePrefs writes all preference keys.
@@ -516,6 +517,7 @@ func (s *Store) SavePrefs(p Prefs) error {
 	bindings, _ := json.Marshal(p.Keybindings)
 	kv := map[string]string{
 		"mark_read_delay":       strconv.Itoa(p.MarkReadDelay),
+		"close_on_mark_read":    boolStr(p.CloseOnMarkRead),
 		"sync_interval_min":     strconv.Itoa(p.SyncIntervalMin),
 		"preview_desktop":       boolStr(p.PreviewDesktop),
 		"preview_desktop_lines": strconv.Itoa(p.PreviewDesktopLines),

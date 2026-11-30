@@ -24,10 +24,9 @@ description: A prose companion to the mimux OpenAPI reference — base URL, bear
 <pre><code>https://mail.example.com/api/v1/...</code></pre>
 
 <p>
-  The binary serves its own spec at <code>/api/v1/openapi.json</code> —
-  unauthenticated, because a client that cannot yet authenticate is exactly the
-  one that needs to read it. That file is the same one this site renders, so the
-  documentation can never describe a different API than the one you are running.
+  The binary serves its own spec at <code>/api/v1/openapi.json</code> without
+  requiring authentication. Read that copy to check which operations and fields
+  are available on the version you are running.
 </p>
 
 <h2>Authentication</h2>
@@ -305,6 +304,80 @@ POST /v1/filters        # mail:modify</code></pre>
   Managed under <code>/v1/webhooks</code> with the
   <code>webhooks:manage</code> scope, and documented on their own page:
   <a href="../webhooks/">Webhooks</a>.
+</p>
+
+<h2 id="calendar-and-people"><span id="calendar-and-contacts"></span>Calendar and People</h2>
+
+<p>
+  Enable Pro access for each calendar or address book before using these
+  endpoints. Use scoped tokens and the IDs returned by the list endpoints.
+  See <a href="../automation/#workspace-access">workspace access</a> and the
+  setup guides for <a href="../calendar/">Calendar</a> and <a href="../people/">People</a>.
+</p>
+
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Route</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>GET /v1/calendars</code></td><td>List accessible calendars and their write permissions.</td></tr>
+    <tr><td><code>GET /v1/calendar/invitations</code></td><td>List indexed mailbox invitations awaiting a response on opted-in calendars. Requires <code>calendar:read</code> and <code>mail:read</code>. Use the returned <code>message_id</code> to read the invitation or send an RSVP.</td></tr>
+    <tr><td><code>GET /v1/messages/{id}/calendar-invitation</code></td><td>Read the invitation or cancellation in a message, including its iCalendar method, sequence, event details, and <code>current</code> status. Requires <code>calendar:read</code> and <code>mail:read</code>. For a series, pass <code>occurrence</code> to read one original date.</td></tr>
+    <tr><td><code>GET /v1/calendar/events</code></td><td>List events in the requested RFC 3339 <code>from</code> and <code>to</code> range. Set <code>calendar_id</code> to limit results to one calendar.</td></tr>
+    <tr><td><code>GET /v1/calendar/events/{id}</code></td><td>Read an event or recurring series by ID.</td></tr>
+    <tr><td><code>POST /v1/calendar/events</code>, <code>PUT /v1/calendar/events/{id}</code>, <code>DELETE /v1/calendar/events/{id}</code></td><td>Create, replace, or remove an event. Set <code>notify=true</code> with <code>calendar:invite</code> to send guest invitations, updates, or cancellations.</td></tr>
+    <tr><td><code>POST /v1/calendar/events/{id}/invitations</code></td><td>Send invitations or an update for a saved event.</td></tr>
+    <tr><td><code>POST /v1/calendar/events/{id}/rsvp</code>, <code>POST /v1/messages/{id}/calendar-rsvp</code></td><td>Respond with <code>accepted</code>, <code>tentative</code>, or <code>declined</code>. The message form also needs <code>mail:read</code>.</td></tr>
+    <tr><td><code>POST /v1/messages/{id}/calendar-copy</code></td><td>Save a personal copy of the invitation to the selected calendar or mailbox default. Needs <code>mail:read</code> and <code>calendar:write</code>.</td></tr>
+    <tr><td><code>GET /v1/address-books</code>, <code>GET /v1/people</code>, <code>GET /v1/people/{id}</code></td><td>List books, search with <code>q</code>, page with <code>cursor</code>, and read a full contact.</td></tr>
+    <tr><td><code>POST /v1/people</code>, <code>PUT /v1/people/{id}</code>, <code>DELETE /v1/people/{id}</code></td><td>Create, replace, or remove a contact in a writable address book.</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>
+  Existing integrations can still use <code>/v1/contacts</code> and the
+  <code>contacts:read</code> and <code>contacts:write</code> scopes.
+</p>
+
+<p>
+  For all-day events, send a start at midnight UTC and an exclusive end at
+  midnight UTC the day after the final day. Include the current
+  <code>revision</code> on edits and deletes to catch concurrent changes. A
+  confirmed write can return <code>schedule_status: "pending"</code> while
+  invitation delivery is queued. See the <a href="../reference/">OpenAPI reference</a>.
+</p>
+
+<p>
+  Match an invitation to its updates using the event <code>uid</code>,
+  organizer, and occurrence. When inspecting an invitation email, check
+  <code>current</code> and <code>event.can_respond</code> before sending an RSVP.
+  Include an optional <code>note</code> in the RSVP body when mimux sends the
+  reply by email. Use <code>schedule_status</code> to track email delivery.
+  <code>schedule_sent_at</code> records when the SMTP server accepted the reply.
+  For a provider-managed RSVP, <code>provider_responded_at</code> records when
+  the provider accepted the response.
+</p>
+
+<pre><code>curl -s "$BASE/api/v1/messages/42/calendar-rsvp" \
+  -H "Authorization: Bearer $MIMUX_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"response":"tentative","note":"I can confirm tomorrow."}'</code></pre>
+
+<p>
+  Create a series by adding <code>recurrence_rule</code>, for example
+  <code>FREQ=MONTHLY;BYDAY=2TU;COUNT=6</code>. Repeating events in the list
+  carry a <code>series_id</code> and an <code>occurrence</code> key based on
+  the original start, including when that date was moved. Use the series ID
+  with the occurrence key to target one date. Reads, deletes, and sends use
+  a query parameter. Updates and RSVPs use the JSON body. Send
+  <code>clear_recurrence: true</code> on the series to make it a single event.
+</p>
+
+<p>
+  Subscribe to <a href="../webhooks/#workspace-events">Calendar and People webhook events</a>
+  for changes made through the web app or detected during sync. For incoming
+  invitations, the webhook includes the message ID to use with the invitation
+  endpoint.
 </p>
 
 <h2>Health</h2>

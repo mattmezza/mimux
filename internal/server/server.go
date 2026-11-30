@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"html/template"
@@ -21,7 +22,9 @@ import (
 
 	"github.com/mattmezza/mimux/internal/ai"
 	"github.com/mattmezza/mimux/internal/auth"
+	"github.com/mattmezza/mimux/internal/calendar"
 	"github.com/mattmezza/mimux/internal/config"
+	"github.com/mattmezza/mimux/internal/contacts"
 	"github.com/mattmezza/mimux/internal/ext"
 	"github.com/mattmezza/mimux/internal/filter"
 	"github.com/mattmezza/mimux/internal/mail"
@@ -30,12 +33,14 @@ import (
 )
 
 type Server struct {
-	cfg     *config.Config
-	store   *store.Store
-	mail    *mail.Manager
-	tmpl    map[string]*template.Template
-	secure  bool
-	version string
+	cfg      *config.Config
+	store    *store.Store
+	mail     *mail.Manager
+	calendar *calendar.Service
+	contacts *contacts.Service
+	tmpl     map[string]*template.Template
+	secure   bool
+	version  string
 	// pro: the pro layer is linked into this binary — nothing registers an
 	// extension in the free build. Captured once so a test can drive both
 	// sides of the gate without a build tag. Nothing flips it at runtime.
@@ -47,24 +52,38 @@ type Server struct {
 
 	cliMu      sync.Mutex
 	cliTickets map[string]cliTicket // one-shot CLI login codes; see cliauth.go
+
+	calendarSetupMu sync.Mutex
+	calendarSetups  map[string]calendarSetupTicket
+	contactSetupMu  sync.Mutex
+	contactSetups   map[string]contactSetupTicket
 }
 
 func New(cfg *config.Config, st *store.Store, mgr *mail.Manager, version string) (*Server, error) {
 	s := &Server{
-		cfg:        cfg,
-		store:      st,
-		mail:       mgr,
-		secure:     strings.HasPrefix(cfg.Server.BaseURL, "https://"),
-		version:    version,
-		pro:        len(ext.All()) > 0,
-		pending:    map[int64]*pendingMove{},
-		cliTickets: map[string]cliTicket{},
+		cfg:            cfg,
+		store:          st,
+		mail:           mgr,
+		calendar:       calendar.New(st, mgr),
+		contacts:       contacts.New(st),
+		secure:         strings.HasPrefix(cfg.Server.BaseURL, "https://"),
+		version:        version,
+		pro:            len(ext.All()) > 0,
+		pending:        map[int64]*pendingMove{},
+		cliTickets:     map[string]cliTicket{},
+		calendarSetups: map[string]calendarSetupTicket{},
+		contactSetups:  map[string]contactSetupTicket{},
 	}
 	s.refreshAccounts()
 	if err := s.parseTemplates(); err != nil {
 		return nil, err
 	}
 	return s, nil
+}
+
+func (s *Server) StartWorkspace(ctx context.Context) {
+	s.calendar.Start(ctx)
+	s.contacts.Start(ctx)
 }
 
 // accounts returns the current DB-backed accounts (a snapshot refreshed by
@@ -102,7 +121,8 @@ func (s *Server) parseTemplates() error {
 	}
 	for _, page := range pages {
 		name := strings.TrimSuffix(page[strings.LastIndex(page, "/")+1:], ".html")
-		t, err := template.New("").Funcs(templateFuncs).ParseFS(web.FS, append([]string{page}, shared...)...)
+		// The page's title overrides the default title defined by the layout.
+		t, err := template.New("").Funcs(templateFuncs).ParseFS(web.FS, append(shared, page)...)
 		if err != nil {
 			return fmt.Errorf("template %s: %w", name, err)
 		}
@@ -147,9 +167,7 @@ func (s *Server) renderRequest(w http.ResponseWriter, r *http.Request, page stri
 	s.render(w, page, data)
 }
 
-// pageData is what base.html needs from every full page. Split out of render
-// because the filters router owns its own template set and used to render
-// without any of it — no custom accent, no app icon, no sync spinner.
+// pageData is what base.html needs from every full page, including Filters.
 func (s *Server) pageData(data map[string]any) {
 	data["Version"] = s.version
 	// The GitHub release tag has no flavour suffix: the pro build of v0.23.0
@@ -237,6 +255,7 @@ func (s *Server) Handler() http.Handler {
 
 	r := chi.NewRouter()
 	r.Use(middleware.Logger, middleware.Recoverer)
+	r.Use(limitContactImport)
 	r.Use(csrfExcept(patterns))
 
 	staticFS, _ := fs.Sub(web.FS, "static")
@@ -270,6 +289,10 @@ func (s *Server) Handler() http.Handler {
 
 	r.Group(func(r chi.Router) {
 		r.Use(s.requireAuth)
+		s.mountContactRoutes(r)
+		s.mountCalendarRoutes(r)
+		s.mountCalendarSettings(r)
+		s.mountWorkspaceSync(r)
 		r.Get("/", s.handleInbox)
 		r.Get("/events", s.handleEvents)
 		r.Get("/search", s.handleSearch)
@@ -283,6 +306,8 @@ func (s *Server) Handler() http.Handler {
 		r.Get("/t/{id}", s.handleThread)
 		r.Get("/t/{id}/rows", s.handleThreadRows)
 		r.Get("/t/{id}/summary", s.handleThreadSummary)
+		r.Post("/t/{id}/star", s.handleThreadStar(true))
+		r.Post("/t/{id}/unstar", s.handleThreadStar(false))
 		r.Post("/t/{id}/delete", s.handleThreadMove("trash"))
 		r.Post("/t/{id}/archive", s.handleThreadMove("archive"))
 		r.Post("/t/{id}/spam", s.handleThreadMove("spam"))
@@ -303,9 +328,7 @@ func (s *Server) Handler() http.Handler {
 		r.Get("/messages/{id}/raw", s.handleMessageRaw)
 		r.Get("/messages/{id}/ext-banner", s.handleExtBanner)
 		r.Get("/messages/{id}/attachment/{part}", s.handleAttachment)
-		r.Get("/messages/{id}/invite", s.handleInvite)
 		r.Get("/messages/{id}/summary", s.handleMessageSummary)
-		r.Post("/messages/{id}/rsvp", s.handleRSVP)
 		r.Post("/messages/{id}/read", s.handleMarkRead(true))
 		r.Post("/messages/{id}/unread", s.handleMarkRead(false))
 		r.Post("/messages/{id}/star", s.handleStar(true))
@@ -370,7 +393,7 @@ func (s *Server) Handler() http.Handler {
 		// /settings/* routes above for readability — chi's trie prefers a static
 		// segment over a wildcard whatever the registration order.
 		r.Get("/settings/{section}", s.handleSettingsSection)
-		r.Mount("/filters", filter.Routes(s.store, s.secure, templateFuncs, s.filtersPageData))
+		r.Mount("/filters", filter.Routes(s.store, s.secure, s.tmpl["filters"], s.filtersPageData))
 		// Clients are built per request so AI keys edited in Settings take
 		// effect without a restart (translate does the same, in handleMessageBody).
 		r.Mount("/ai", ai.Routes(s.aiClient))
@@ -504,10 +527,13 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) {
+	s.renderInbox(w, r, nil)
+}
+
+func (s *Server) renderInbox(w http.ResponseWriter, r *http.Request, initialCompose *composeView) {
 	prefs := s.store.GetPrefs()
 	totalUnread, _ := s.store.TotalInboxUnread()
 	data := map[string]any{
-		"CSRF":          auth.EnsureCSRF(w, r, s.secure),
 		"Accounts":      s.cfg.Accounts,
 		"Sidebar":       s.sidebarData(),
 		"Statuses":      s.mail.Status(),
@@ -517,12 +543,19 @@ func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) {
 		"AccountColors": prefs.AccountColors,
 		"TotalUnread":   totalUnread,
 	}
+	if initialCompose != nil {
+		data["CSRF"] = initialCompose.CSRF
+		data["InitialCompose"] = initialCompose
+	} else {
+		data["CSRF"] = auth.EnsureCSRF(w, r, s.secure)
+	}
 	// Deep link to a specific folder (?f=<id>) — used by the sidebar links when
 	// navigating in from another full page (filters/drafts), where there is no
 	// #message-list to htmx-swap into. A bookmarked thread URL (?t=<id>&src=<n>)
 	// carries the list scope in src, so a numeric src selects the same folder
 	// (the client then opens the thread into the reading pane, see app.js).
 	fid := r.URL.Query().Get("f")
+	day, _ := time.ParseInLocation(time.DateOnly, r.URL.Query().Get("date"), time.Local)
 	if fid == "" {
 		if src := r.URL.Query().Get("src"); src != "" && src != "u" {
 			fid = src
@@ -531,7 +564,7 @@ func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) {
 	if fid != "" {
 		if id, err := strconv.ParseInt(fid, 10, 64); err == nil {
 			if f, _ := s.store.FolderByID(id); f != nil {
-				s.fillList(data, f, false, "")
+				_ = s.fillList(data, f, false, "", day)
 				s.renderRequest(w, r, "inbox", data)
 				return
 			}
@@ -539,10 +572,10 @@ func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) {
 	}
 	// Default landing view: unified inbox when more than one account, the
 	// single account's inbox otherwise.
-	if len(s.cfg.Accounts) > 1 {
-		s.fillList(data, nil, true, "")
+	if fid == "u" || len(s.cfg.Accounts) > 1 {
+		_ = s.fillList(data, nil, true, "", day)
 	} else if current, _ := s.store.FirstInbox(); current != nil {
-		s.fillList(data, current, false, "")
+		_ = s.fillList(data, current, false, "", day)
 	}
 	s.renderRequest(w, r, "inbox", data)
 }

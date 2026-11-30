@@ -4,9 +4,12 @@ package mail
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/emersion/go-imap/v2"
 
 	"github.com/mattmezza/mimux/internal/config"
 	"github.com/mattmezza/mimux/internal/store"
@@ -60,7 +63,12 @@ func TestUserActionsBroadcast(t *testing.T) {
 			}
 			return m.setRead(ctx, c, msg, true)
 		}},
-		{"star", func() error { return m.setStarred(ctx, c, msg, true) }},
+		{"star", func() error {
+			if _, err := st.SetStarred(msg.ID, true); err != nil {
+				return err
+			}
+			return a.pushStarredDirty(c)
+		}},
 		{"label", func() error { return m.SetLabel(msg, "work", true) }},
 		{"move", func() error { return m.moveTo(ctx, c, msg, archive) }},
 	}
@@ -94,6 +102,49 @@ func TestUserActionsBroadcast(t *testing.T) {
 		case e := <-events:
 			t.Errorf("%s broadcast twice: also %q", act.name, e.Type)
 		default:
+		}
+	}
+}
+
+func TestStarDuringPendingMoveUsesSourceMailbox(t *testing.T) {
+	st := testStore(t)
+	c, user := newTestIMAPUser(t, testMessage("ada@example.com", "incoming"))
+	deliver(t, user, "Archive", testMessage("eve@example.com", "already-archived"))
+	m := NewManager(&config.Config{}, st)
+	a := newTestAccount(m, "acct", "ok")
+	syncInbox(t, a, c)
+	syncSpecial(t, a, c, "archive")
+	inbox, err := st.FolderBySpecial("acct", "inbox")
+	if err != nil || inbox == nil {
+		t.Fatalf("inbox lookup: %v (%v)", inbox, err)
+	}
+	archive, err := st.FolderBySpecial("acct", "archive")
+	if err != nil || archive == nil {
+		t.Fatalf("archive lookup: %v (%v)", archive, err)
+	}
+	msg, err := st.MessageByFolderUID(inbox.ID, 1)
+	if err != nil || msg == nil {
+		t.Fatalf("source message: %v (%v)", msg, err)
+	}
+	if err := st.StageMessageMoves([]store.MessageMove{{ID: msg.ID, SourceID: inbox.ID, TargetID: archive.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SetStarred(msg.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.pushStarredDirty(c); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{inbox.Name, archive.Name} {
+		if _, err := c.Select(name, nil).Wait(); err != nil {
+			t.Fatal(err)
+		}
+		messages, err := c.Fetch(imap.UIDSetNum(1), &imap.FetchOptions{Flags: true}).Collect()
+		if err != nil || len(messages) != 1 {
+			t.Fatalf("fetch UID 1 in %s: %v (%v)", name, messages, err)
+		}
+		if flagged := slices.Contains(messages[0].Flags, imap.FlagFlagged); flagged != (name == inbox.Name) {
+			t.Errorf("UID 1 in %s flagged = %t", name, flagged)
 		}
 	}
 }
@@ -137,6 +188,12 @@ func TestMutationsPublishMessageUpdated(t *testing.T) {
 	defer unsubscribe()
 	ctx := context.Background()
 	id := strconv.FormatInt(msg.ID, 10)
+	star := func(on bool) error {
+		if _, err := st.SetStarred(msg.ID, on); err != nil {
+			return err
+		}
+		return a.pushStarredDirty(c)
+	}
 
 	// Each runs on the sync's own connection, so nothing waits on a.cmds.
 	for _, step := range []struct {
@@ -144,8 +201,8 @@ func TestMutationsPublishMessageUpdated(t *testing.T) {
 		do   func() error
 		want string
 	}{
-		{"star", func() error { return m.setStarred(ctx, c, msg, true) }, id + " starred mimux"},
-		{"unstar", func() error { return m.setStarred(ctx, c, msg, false) }, id + " unstarred mimux"},
+		{"star", func() error { return star(true) }, id + " starred mimux"},
+		{"unstar", func() error { return star(false) }, id + " unstarred mimux"},
 		{"read", func() error { return m.setRead(ctx, c, msg, true) }, id + " read mimux"},
 		{"label", func() error { return m.SetLabel(msg, "work", true) }, id + " labeled mimux"},
 		{"unlabel", func() error { return m.SetLabel(msg, "work", false) }, id + " unlabeled mimux"},

@@ -329,13 +329,6 @@ func (a *account) syncFolder(ctx context.Context, c *imapclient.Client, f *store
 		return false, err
 	}
 	changed = reset || repaired || newCount > 0
-	for _, uid := range due {
-		if err := a.enrichStructure(f, uid, nil); err != nil {
-			slog.Warn("message BODYSTRUCTURE retry failed", "account", a.cfg.Name, "folder", f.Name, "uid", uid, "err", err)
-		} else {
-			changed = true
-		}
-	}
 
 	// Yield before the rest of the pass: whatever is queued — an interactive body
 	// open, a server-side search — gets the connection here rather than after the
@@ -425,7 +418,8 @@ func (a *account) syncFolder(ctx context.Context, c *imapclient.Client, f *store
 	}
 	_ = a.m.st.RecountUnread(f.ID)
 
-	return changed, nil
+	retried, err := a.retryStructures(ctx, c, f, condstore, due)
+	return changed || retried, err
 }
 
 // windowStartUID returns the lowest UID to fetch so the newest
@@ -620,10 +614,7 @@ func (a *account) fetchSet(ctx context.Context, c *imapclient.Client, f *store.F
 			continue
 		}
 		if structureConn == nil {
-			structureConn, err = a.connect()
-			if err == nil {
-				_, err = structureConn.Select(f.Name, &imap.SelectOptions{ReadOnly: true}).Wait()
-			}
+			structureConn, err = a.connectStructure(f)
 			if err != nil {
 				slog.Warn("message structure connection unavailable", "account", a.cfg.Name, "folder", f.Name, "uid", uint32(buf.UID), "err", err)
 				_ = a.m.st.SetStructureRetry(f.ID, uint32(buf.UID), time.Now().Add(time.Hour))
@@ -639,18 +630,53 @@ func (a *account) fetchSet(ctx context.Context, c *imapclient.Client, f *store.F
 	return n, nil
 }
 
-func (a *account) enrichStructure(f *store.Folder, uid uint32, snippet []byte) error {
+func (a *account) connectStructure(f *store.Folder) (*imapclient.Client, error) {
 	c, err := a.connect()
 	if err != nil {
-		_ = a.m.st.SetStructureRetry(f.ID, uid, time.Now().Add(time.Hour))
-		return err
+		return nil, err
 	}
-	defer func() { _ = c.Close() }()
 	if _, err = c.Select(f.Name, &imap.SelectOptions{ReadOnly: true}).Wait(); err != nil {
-		_ = a.m.st.SetStructureRetry(f.ID, uid, time.Now().Add(time.Hour))
-		return err
+		_ = c.Close()
+		return nil, err
 	}
-	return a.enrichStructureOn(c, f, uid, snippet)
+	return c, nil
+}
+
+func (a *account) retryStructures(ctx context.Context, main *imapclient.Client, f *store.Folder, condstore bool, due []uint32) (bool, error) {
+	var c *imapclient.Client
+	defer func() {
+		if c != nil {
+			_ = c.Close()
+		}
+	}()
+	changed := false
+	for _, uid := range due {
+		if ctx.Err() != nil {
+			break
+		}
+		if !a.m.st.StructureRetryDue(f.ID, uid, time.Now()) {
+			continue
+		}
+		if err := a.yieldFolder(ctx, main, f, condstore); err != nil {
+			return changed, err
+		}
+		if c == nil {
+			var err error
+			if c, err = a.connectStructure(f); err != nil {
+				_ = a.m.st.SetStructureRetry(f.ID, uid, time.Now().Add(time.Hour))
+				slog.Warn("message structure connection unavailable", "account", a.cfg.Name, "folder", f.Name, "uid", uid, "err", err)
+				break
+			}
+		}
+		if err := a.enrichStructureOn(c, f, uid, nil); err != nil {
+			slog.Warn("message BODYSTRUCTURE retry failed", "account", a.cfg.Name, "folder", f.Name, "uid", uid, "err", err)
+			_ = c.Close()
+			c = nil
+		} else {
+			changed = true
+		}
+	}
+	return changed, nil
 }
 
 func (a *account) enrichStructureOn(c *imapclient.Client, f *store.Folder, uid uint32, snippet []byte) error {
@@ -672,7 +698,28 @@ func (a *account) enrichStructureOn(c *imapclient.Client, f *store.Folder, uid u
 	if snippet != nil {
 		preview = partSnippet(snippet, data[0].BodyStructure)
 	}
-	return a.m.st.SetMessageStructure(f.ID, uid, hasAttachment(data[0].BodyStructure), preview)
+	structure := data[0].BodyStructure
+	if preview == "" {
+		preview, err = fetchPreview(c, set, structure)
+	}
+	if saveErr := a.m.st.SetMessageStructure(f.ID, uid, hasAttachment(structure), preview, f.SpecialUse == "inbox" && hasCalendarPart(structure)); saveErr != nil {
+		return saveErr
+	}
+	if err != nil {
+		_ = a.m.st.SetStructureRetry(f.ID, uid, time.Now().Add(time.Hour))
+	}
+	return err
+}
+
+func hasCalendarPart(bs imap.BodyStructure) bool {
+	found := false
+	bs.Walk(func(_ []int, part imap.BodyStructure) bool {
+		if p, ok := part.(*imap.BodyStructureSinglePart); ok {
+			found = found || p.MediaType() == "text/calendar" || strings.HasSuffix(strings.ToLower(p.Filename()), ".ics")
+		}
+		return !found
+	})
+	return found
 }
 
 // fetchFlagChanges pulls \Seen/\Flagged/keyword changes since the stored
@@ -718,7 +765,7 @@ func (a *account) fetchFlagChanges(c *imapclient.Client, f *store.Folder) (bool,
 			a.m.updated(m, changeWord(read, "read", "unread"), originExternal)
 		}
 		starred := hasFlag(buf.Flags, imap.FlagFlagged)
-		if moved, _ := a.m.st.SetStarred(m.ID, starred); moved && announce {
+		if moved, _ := a.m.st.SetStarredFromServer(m.ID, starred); moved && announce {
 			a.m.updated(m, changeWord(starred, "starred", "unstarred"), originExternal)
 		}
 		if merged := MergeLabels(m.Labels, flagStrings(buf.Flags)); merged != m.Labels {
@@ -928,10 +975,17 @@ func part1(bs imap.BodyStructure) imap.BodyStructure {
 // BODY[1] returned the whole nested MIME entity (its headers and boundary
 // markers), so we parse it to reach the real text instead of leaking MIME junk.
 func partSnippet(raw []byte, bs imap.BodyStructure) string {
-	if sp, ok := part1(bs).(*imap.BodyStructureSinglePart); ok {
-		return snippetText(raw, sp.Encoding, sp.MediaType())
+	switch part := part1(bs).(type) {
+	case *imap.BodyStructureSinglePart:
+		if media := part.MediaType(); (media == "text/plain" || media == "text/html") && !isAttachmentPart(part) && part.Filename() == "" {
+			return previewPartText(raw, part)
+		}
+	case *imap.BodyStructureMultiPart:
+		if part.Extended == nil || part.Extended.Disposition == nil || !strings.EqualFold(part.Extended.Disposition.Value, "attachment") {
+			return nestedSnippet(raw)
+		}
 	}
-	return nestedSnippet(raw)
+	return ""
 }
 
 // hasAttachment reports whether any part is an attachment or a named non-text file.

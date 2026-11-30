@@ -50,10 +50,9 @@ func (s *Server) composeSignatures() map[string]sigVar {
 	return out
 }
 
-// renderCompose fills in the per-identity signature map (unless already set) and
-// renders the compose partial. Every compose render routes through here so the
-// client always has the signature data for the From selector.
-func (s *Server) renderCompose(w http.ResponseWriter, view composeView) {
+// composeData provides the same signature and template options for a compose
+// opened with HTMX or rendered inline when Mail first loads.
+func (s *Server) composeData(view composeView) composeView {
 	if view.Signatures == nil {
 		view.Signatures = s.composeSignatures()
 	}
@@ -63,7 +62,11 @@ func (s *Server) renderCompose(w http.ResponseWriter, view composeView) {
 	// Normalize here so the format selector always has an option to mark
 	// selected, whatever the pref/draft/posted value was.
 	view.Mode = validMode(view.Mode)
-	s.renderPartial(w, "compose", view)
+	return view
+}
+
+func (s *Server) renderCompose(w http.ResponseWriter, view composeView) {
+	s.renderPartial(w, "compose", s.composeData(view))
 }
 
 // identityLink pairs a selectable send-as identity with its currently linked

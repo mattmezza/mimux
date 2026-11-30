@@ -8,7 +8,7 @@
       <button type="button" onclick="copyMessageHeaders()" class="rounded-md px-2.5 py-1.5 text-xs text-indigo-300 hover:bg-zinc-800 hover:text-indigo-200">Copy all</button>
       <button type="button" onclick="closeSourceModal()" title="Close (Esc)" aria-label="Close message headers"
         class="rounded-md p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100">
-        <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 6l12 12M18 6 6 18"/></svg>
+        {{template "ui_icon" (dict "Name" "x-mark" "Class" "h-4 w-4")}}
       </button>
     </div>
     <pre data-message-headers tabindex="0" class="m-0 overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-[11px] leading-relaxed text-zinc-300 select-text">{{.Raw}}</pre>

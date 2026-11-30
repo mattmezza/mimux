@@ -14,7 +14,9 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/mattmezza/mimux/internal/calendar"
 	"github.com/mattmezza/mimux/internal/config"
+	"github.com/mattmezza/mimux/internal/contacts"
 	"github.com/mattmezza/mimux/internal/ext"
 	"github.com/mattmezza/mimux/internal/mail"
 	"github.com/mattmezza/mimux/internal/store"
@@ -27,7 +29,7 @@ func mcpSession(t *testing.T, scopes string) (*mcp.ClientSession, *api, *store.S
 	st := openStore(t)
 	cfg := &config.Config{Accounts: []config.Account{{Name: "a1", Email: "me@example.test"}}}
 	m := mail.NewManager(cfg, st)
-	deps := ext.Deps{Mail: m, Store: st, Cfg: cfg}
+	deps := ext.Deps{Mail: m, Store: st, Cfg: cfg, Calendar: calendar.New(st, m), Contacts: contacts.New(st)}
 	a := newAPI(deps, newWebhooks(deps, newLicenceGate(deps)))
 	tok := &store.APIToken{Label: "t", Scopes: scopes, Hash: "x"}
 	if err := st.CreateAPIToken(tok); err != nil {
@@ -99,6 +101,31 @@ func TestMCPToolsFollowScopes(t *testing.T) {
 	all, _, _ := mcpSession(t, "mail:read mail:send mail:modify accounts:read")
 	if n := toolNames(t, all); len(n) != 11 {
 		t.Errorf("full-scope token should expose 11 tools, got %d: %v", len(n), n)
+	}
+}
+
+func TestMCPReadsCalendarInvitationWithBothScopes(t *testing.T) {
+	const tool = "get_calendar_message_invitation"
+	for _, scope := range []string{"mail:read", "calendar:read"} {
+		cs, _, _ := mcpSession(t, scope)
+		if toolNames(t, cs)[tool] {
+			t.Fatalf("%s alone exposed %s", scope, tool)
+		}
+	}
+	cs, api, st := mcpSession(t, "calendar:read mail:read")
+	id, _ := seedMeetingMessage(t, st)
+	if err := api.deps.Calendar.SetAutomation(t.Context(), calendar.LocalID, true); err != nil {
+		t.Fatal(err)
+	}
+	const occurrence = "20261202T093000Z"
+	res := callTool(t, cs, tool, map[string]any{"message_id": id, "occurrence": occurrence})
+	if res.IsError {
+		t.Fatalf("%s: %+v", tool, res.Content)
+	}
+	var invitation calendar.MessageInvitation
+	structuredOf(t, res, &invitation)
+	if invitation.MessageID != id || invitation.Event.Occurrence != occurrence || !invitation.Current {
+		t.Fatalf("invitation = %+v", invitation)
 	}
 }
 

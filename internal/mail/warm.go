@@ -172,11 +172,11 @@ func (a *account) warmFolder(ctx context.Context, c *imapclient.Client, folder *
 // stored. UIDs the server no longer has are simply absent from the response.
 func (a *account) warmFetch(c *imapclient.Client, msgs []store.Message) (int, error) {
 	set := imap.UIDSet{}
-	ids := make(map[imap.UID]int64, len(msgs))
+	byUID := make(map[imap.UID]*store.Message, len(msgs))
 	for i := range msgs {
 		uid := imap.UID(msgs[i].UID)
 		set.AddNum(uid)
-		ids[uid] = msgs[i].ID
+		byUID[uid] = &msgs[i]
 	}
 	data, err := c.Fetch(set, &imap.FetchOptions{
 		UID:         true,
@@ -187,16 +187,20 @@ func (a *account) warmFetch(c *imapclient.Client, msgs []store.Message) (int, er
 	}
 	saved := 0
 	for _, buf := range data {
-		id, ok := ids[buf.UID]
-		if !ok || len(buf.BodySection) == 0 {
+		msg := byUID[buf.UID]
+		if msg == nil || len(buf.BodySection) == 0 {
 			continue
 		}
-		blob, err := encodeBody(parseBody(buf.BodySection[0].Bytes))
+		body := parseBody(buf.BodySection[0].Bytes)
+		blob, err := encodeBody(body)
 		if err != nil {
 			continue
 		}
-		if err := a.m.st.SaveMessageBody(id, blob); err != nil {
+		if err := a.m.st.SaveMessageBody(msg.ID, blob); err != nil {
 			continue
+		}
+		if msg.Snippet == "" {
+			a.m.saveMissingPreview(msg, body)
 		}
 		saved++
 		// Deliberately NOT m.bodies.put: the LRU holds 32 entries and is shared

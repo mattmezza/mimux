@@ -41,6 +41,8 @@
 <p class="nav-group">Using mimux</p>
 <ul>
 <li><a href="../interfaces/">Web UI, PWA, notifications</a></li>
+<li><a href="../calendar/">Calendar</a></li>
+<li><a href="../people/">People</a></li>
 <li><a href="../cli/">Command line</a></li>
 </ul>
 <p class="nav-group">Automation (pro)</p>
@@ -114,8 +116,8 @@ Authorization: Bearer mimux_pat_...</code></pre>
 <p>
   Each request builds a server exposing <strong>only the tools the presented
   token's scopes allow</strong>. So <code>tools/list</code> <em>is</em> the
-  permission model: a missing tool tells the model that this credential cannot
-  do that, rather than letting it try and get an error back.
+  list of actions this credential can request. Calendar and People tools also
+  check the selected collection's Pro access and provider permissions.
 </p>
 
 <div class="table-wrap">
@@ -131,9 +133,9 @@ Authorization: Bearer mimux_pat_...</code></pre>
 </div>
 
 <p>
-  Nine tools in total. Mint a token with the narrowest set that does the job:
-  an agent given <code>mail:read mail:modify</code> is not "asked" not to send —
-  it is never shown a tool that can.
+  Mint a token with the narrowest set that does the job. A token with
+  <code>mail:read mail:modify</code> can read and triage messages. See the
+  <a href="../automation/#workspace-access">workspace access controls</a>.
 </p>
 
 <h2>The tools</h2>
@@ -221,8 +223,8 @@ Authorization: Bearer mimux_pat_...</code></pre>
   </li>
   <li>
     <strong><code>send_draft</code></strong> sends a previously created draft by
-    id, exactly as previewed, and then deletes the draft. This is the only tool
-    that sends mail.
+    id, exactly as previewed, and then deletes the draft. Use it after the
+    user has reviewed and approved the draft.
   </li>
 </ol>
 
@@ -233,6 +235,51 @@ Authorization: Bearer mimux_pat_...</code></pre>
   <em>propose</em> mail without any chance of it going out, the pattern used by
   the bundled example is to strip <code>send_draft</code> from the tool list
   before the model ever sees it, and review the drafts in the mimux UI yourself.
+</p>
+
+<h2 id="calendar-and-people"><span id="calendar-and-contacts"></span>Calendar and People tools</h2>
+
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Scope</th><th>Tools</th></tr></thead>
+  <tbody>
+    <tr><td><code>calendar:read</code></td><td><code>list_calendars</code>, <code>list_calendar_events</code>, <code>get_calendar_event</code></td></tr>
+    <tr><td><code>calendar:read</code> and <code>mail:read</code></td><td><code>list_pending_calendar_invitations</code>, <code>get_calendar_message_invitation</code></td></tr>
+    <tr><td><code>calendar:write</code></td><td><code>create_calendar_event</code>, <code>update_calendar_event</code>, <code>delete_calendar_event</code></td></tr>
+    <tr><td><code>calendar:write</code> and <code>calendar:invite</code></td><td><code>send_calendar_invitations</code> and permission to use <code>notify=true</code> on calendar writes</td></tr>
+    <tr><td><code>calendar:write</code> and <code>mail:read</code></td><td><code>copy_message_event</code></td></tr>
+    <tr><td><code>calendar:rsvp</code></td><td><code>respond_to_calendar_event</code></td></tr>
+    <tr><td><code>calendar:rsvp</code> and <code>mail:read</code></td><td><code>respond_to_calendar_message</code></td></tr>
+    <tr><td><code>people:read</code></td><td><code>list_address_books</code>, <code>search_people</code>, <code>get_person</code></td></tr>
+    <tr><td><code>people:write</code></td><td><code>create_person</code>, <code>update_person</code>, <code>delete_person</code></td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>
+  Existing contact tool names remain callable as aliases. The input and output
+  fields are the same for both names.
+</p>
+
+<p>
+  Use <code>list_calendars</code> or <code>list_address_books</code> to get IDs
+  for writable destinations. Event listing takes RFC 3339 date bounds.
+  Contact search returns <code>next_cursor</code> when more results are available.
+  Read the current revision before updating an existing resource and pass it
+  with the write to catch concurrent changes. The invitation and RSVP tools
+  trigger scheduling with the organizer or guests. The pending invitation
+  tool returns the <code>message_id</code> for <code>get_calendar_message_invitation</code>
+  and <code>respond_to_calendar_message</code>. Read the message invitation first
+  and check <code>current</code> and <code>event.can_respond</code> before sending
+  an RSVP.
+</p>
+
+<p>
+  A recurring event can carry a <code>series_id</code> and an
+  <code>occurrence</code> key. Pass the series ID and original occurrence key
+  to act on one date. To respond to one date from an email, pass the message ID
+  and its occurrence key. The RSVP tools accept an optional <code>note</code>
+  for email-delivered replies.
 </p>
 
 <h2>The inbox summary resource</h2>
@@ -278,8 +325,8 @@ uv run triage.py</code></pre>
 </p>
 </main>
         <footer class="site-footer">
-  <p>mimux is a self-hosted email client. The client is AGPL-3.0; the automation
-  layer in <code>pro/</code> is Elastic Licence 2.0 &mdash; see
+  <p>mimux is a self-hosted client for mail, calendars and contacts. The client uses
+  AGPL-3.0 and the automation layer in <code>pro/</code> uses Elastic Licence 2.0. See
   <a href="https://github.com/mattmezza/mimux/blob/main/LICENSING.md">LICENSING.md</a>.</p>
   <p><a href="https://mimux.dev/">mimux.dev</a> &middot;
   <a href="https://github.com/mattmezza/mimux">Source</a> &middot;

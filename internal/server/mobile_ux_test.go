@@ -39,7 +39,7 @@ func TestReadingSkeletonSurvivesPaneSwaps(t *testing.T) {
 		t.Fatal("persistent skeleton templates missing")
 	}
 	app := assetText(t, "static/js/app.js")
-	if !strings.Contains(app, `e.detail.target.replaceChildren(template.content.cloneNode(true))`) {
+	if !strings.Contains(app, `target.replaceChildren(template.content.cloneNode(true))`) {
 		t.Fatal("reading requests do not install the skeleton immediately")
 	}
 }

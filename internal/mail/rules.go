@@ -92,8 +92,10 @@ func (m *Manager) applyAction(ctx context.Context, c *imapclient.Client, msg *st
 		_ = m.st.SetRead(msg.ID, true)
 		return m.setRead(ctx, c, msg, true)
 	case filter.ActionStar:
-		_, _ = m.st.SetStarred(msg.ID, true)
-		return m.setStarred(ctx, c, msg, true)
+		if _, err := m.st.SetStarred(msg.ID, true); err != nil {
+			return err
+		}
+		return m.account(msg.Account).pushStarredDirty(c)
 	case filter.ActionMove:
 		// moveTo owns the local row: it relocates it with the UID the server
 		// assigned in the destination, or drops it when the server cannot say

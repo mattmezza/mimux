@@ -8,7 +8,7 @@
       <div class="max-w-3xl mx-auto w-full p-6 space-y-6">
         {{if .Scheduled}}
         <a href="/outgoing" class="flex items-center gap-3 rounded-md border border-indigo-900/40 bg-indigo-950/20 px-3 py-2 hover:bg-indigo-950/40 transition-colors duration-150">
-          <svg class="w-4 h-4 shrink-0 text-indigo-300" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 12 3.269 3.126A59.768 59.768 0 0 1 21.485 12 59.77 59.77 0 0 1 3.27 20.876L5.999 12Zm0 0h7.5"/></svg>
+          {{template "ui_icon" (dict "Name" "paper-airplane" "Class" "w-4 h-4 shrink-0 text-indigo-300")}}
           <div class="min-w-0 flex-1 text-sm text-indigo-200">
             {{len .Scheduled}} message{{if ne (len .Scheduled) 1}}s{{end}} waiting to go out
           </div>
@@ -56,7 +56,7 @@
               <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
               {{if $.Account}}<input type="hidden" name="account" value="{{$.Account}}">{{end}}
               <button title="Delete draft" aria-label="Delete draft" class="p-1.5 rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-red-500 transition-colors duration-150">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0"/></svg>
+                {{template "ui_icon" (dict "Name" "trash" "Class" "w-4 h-4")}}
               </button>
             </form>
           </div>
@@ -64,7 +64,7 @@
         </div>
         {{else}}
         <div class="flex flex-col items-center justify-center gap-2 text-center py-16 text-zinc-500">
-          <span class="text-3xl">📝</span>
+          {{template "ui_icon" (dict "Name" "document-text" "Class" "size-8 text-zinc-500")}}
           <p>No drafts. Use “Save draft” in compose to keep one here — and on your other devices.</p>
         </div>
         {{end}}

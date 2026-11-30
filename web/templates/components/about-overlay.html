@@ -14,7 +14,7 @@
       </div>
       <button type="button" title="Close" aria-label="Close" onclick="document.getElementById('about-overlay').hidden = true"
         class="shrink-0 p-1.5 -m-1.5 rounded-md text-zinc-400 hover:bg-zinc-700 hover:text-zinc-100 transition-colors duration-150">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12"/></svg>
+        {{template "ui_icon" (dict "Name" "x-mark" "Class" "w-4 h-4")}}
       </button>
     </div>
     <div class="space-y-3 text-xs text-zinc-400">

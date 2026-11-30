@@ -104,6 +104,8 @@ var cliCommands = []cliCommand{
 	{"forward-eml", "<id> [recipient...]", "mail:send", "Create a reviewable forward with the original attached.", cliForwardEML},
 	{"send", "", "mail:send", "Send a message now (-dry-run previews it).", cliSend},
 	{"webhooks", "<subcommand>", "webhooks:manage", "Webhook tools; `listen` forwards live events to a local URL or program.", cliWebhooks},
+	{"calendar", "<subcommand>", "calendar:read", "List and manage calendars, events, and invitations.", cliCalendar},
+	{"people", "<subcommand>", peopleRead, "List address books, search, and manage contacts.", cliPeople},
 }
 
 // CLIVerbs lists mimux mail's verb names, for cmd/mimux's `mimux completion`
@@ -118,9 +120,9 @@ func CLIVerbs() []string {
 }
 
 // CLISubverbs is the same hook one level down, for the verbs that nest:
-// verb name → its subcommands. Only `webhooks` has any today.
+// verb name → its subcommands.
 func CLISubverbs() map[string][]string {
-	return map[string][]string{"webhooks": webhookSubverbs()}
+	return map[string][]string{"webhooks": webhookSubverbs(), "calendar": calendarSubverbs(), "people": peopleSubverbs()}
 }
 
 // RunCLI is the `mimux mail` subcommand. Returns a process exit code: 0 fine,
@@ -157,6 +159,9 @@ func (c *cliClient) dispatch(args []string) int {
 		return 0
 	}
 	for _, cmd := range cliCommands {
+		if args[0] == "contacts" && cmd.name == "people" {
+			cmd.name, cmd.run = "contacts", cliContactsAlias
+		}
 		if cmd.name != args[0] {
 			continue
 		}
@@ -296,6 +301,9 @@ func (c *cliClient) apiFailure(res *http.Response, raw []byte) error {
 	case http.StatusUnauthorized:
 		return errors.New("the token was rejected (unknown, revoked or expired) — mint one in Settings → API")
 	case http.StatusForbidden:
+		if env.Error.Code == "read_only" && msg != "" {
+			return errors.New(msg)
+		}
 		if msg == "" {
 			msg = "this token is missing the " + c.scope + " scope"
 		}

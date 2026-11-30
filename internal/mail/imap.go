@@ -68,6 +68,7 @@ func (m *Manager) Start(ctx context.Context) {
 	m.Reload()
 	go m.runScheduler(ctx)
 	go m.runNotifier(ctx)
+	go m.repairCachedPreviews(ctx)
 }
 
 // Reload reconciles the running workers with the accounts in the DB: it starts
@@ -504,10 +505,9 @@ func (a *account) steadyWithBudget(ctx context.Context, c *imapclient.Client, ca
 		// the account to "syncing" or dragging a full inbox sync in behind it.
 		if sync {
 			a.setStatus("syncing", "")
-			// Retry any \Seen flip that never reached the server before syncing
-			// flags back from it — otherwise the sync reads a stale "unread" and
-			// the local mark-read is lost.
+			// Push pending flags before reading remote changes.
 			a.pushSeenDirty(c)
+			_ = a.pushStarredDirty(c)
 			// Same debt, different table: a draft saved while the server was
 			// unreachable (or before it was an IMAP thing at all — migration
 			// 0230) is published here, so it reaches the user's other clients

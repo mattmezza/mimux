@@ -78,7 +78,7 @@ func (s *Store) migrate() error {
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(string(sqlBytes)); err != nil {
+		if err := applyMigration(tx, name, sqlBytes); err != nil {
 			_ = tx.Rollback()
 			return fmt.Errorf("migration %s: %w", name, err)
 		}
@@ -91,6 +91,20 @@ func (s *Store) migrate() error {
 		}
 	}
 	return nil
+}
+
+func applyMigration(tx *sql.Tx, name string, script []byte) error {
+	if name == "0275_calendar_mail_method.sql" {
+		// Early workspace builds had already applied 0272 without this
+		// column. Fresh installs get it from the original migration.
+		var present bool
+		err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('calendar_mail') WHERE name='method')`).Scan(&present)
+		if err != nil || present {
+			return err
+		}
+	}
+	_, err := tx.Exec(string(script))
+	return err
 }
 
 // --- users ---

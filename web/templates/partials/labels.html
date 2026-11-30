@@ -20,7 +20,9 @@
       hx-post="/messages/{{$m.ID}}/label?remove=1&label={{labelToken . | urlquery}}"
       hx-target="#labels-{{$m.ID}}" hx-swap="outerHTML"
       hx-on::after-request="document.body.dispatchEvent(new Event('mimux:refresh'))"
-      class="px-1 text-zinc-600 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-red-400">×</button>
+      class="px-1 text-zinc-600 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-red-400">
+      {{template "ui_icon" (dict "Name" "x-mark" "Class" "size-2.5")}}
+    </button>
   </span>
   {{end}}
   {{/* NOTE: reuses the "⋯" overflow menu's close mechanism (app.js +
@@ -28,7 +30,9 @@
        instead of writing a second handler — see app.js for the one Escape
        tweak that was needed for the focused text input. */}}
   <details class="relative msg-actions-more" ontoggle="if(this.open)this.querySelector('input').focus()">
-    <summary class="list-none cursor-pointer rounded bg-zinc-800 px-1.5 text-[10px] text-zinc-500 hover:text-indigo-300" title="Add label" aria-label="Add label">+</summary>
+    <summary class="flex h-4 items-center list-none cursor-pointer rounded bg-zinc-800 px-1 text-zinc-500 hover:text-indigo-300" title="Add label" aria-label="Add label">
+      {{template "ui_icon" (dict "Name" "plus" "Class" "size-3")}}
+    </summary>
     <form class="absolute left-0 z-20 mt-1 flex gap-1 rounded-md border border-zinc-700 bg-zinc-800 p-1.5 shadow-lg"
       hx-post="/messages/{{$m.ID}}/label" hx-target="#labels-{{$m.ID}}" hx-swap="outerHTML"
       hx-on::after-request="document.body.dispatchEvent(new Event('mimux:refresh'))">
@@ -57,7 +61,7 @@
     hx-post="/messages/{{$m.ID}}/label?label={{labelToken . | urlquery}}" hx-swap="none"
     hx-on::after-request="if(event.detail.successful){toast('Label added');document.body.dispatchEvent(new Event('mimux:refresh'))}else{toast()}"
     class="qa-menu-item w-full flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] text-zinc-300 hover:bg-zinc-700/60 transition-colors duration-150 text-left whitespace-nowrap">
-    <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9.568 3H5.25A2.25 2.25 0 0 0 3 5.25v4.318c0 .597.237 1.17.659 1.591l9.581 9.581c.699.699 1.78.872 2.607.33a18.095 18.095 0 0 0 5.223-5.223c.542-.827.369-1.908-.33-2.607L11.16 3.66A2.25 2.25 0 0 0 9.568 3Z"/><path stroke-linecap="round" stroke-linejoin="round" d="M6 6h.008v.008H6V6Z"/></svg>
+    {{template "ui_icon" (dict "Name" "tag" "Class" "w-4 h-4 shrink-0")}}
     <span class="truncate">{{.}}</span>
   </button>
   {{end}}

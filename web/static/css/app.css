@@ -30,7 +30,7 @@
   /* Surfaces: a cool-gray staircase so canvas / panel / hover / border each read
      as a distinct step (the old ramp sat within ~15 levels of white and mushed).
      Contrast ratios (vs #fff canvas) computed, not eyeballed — see report. */
-  --color-zinc-950: #fafafa; /* near-white: markdown textarea bg (must stay light) */
+  --color-zinc-950: #fafafa; /* near-white recessed surfaces */
   --color-zinc-900: #ffffff; /* page canvas */
   --color-zinc-800: #eaecf1; /* panels, inputs, hover bg, dividers (1.18:1 vs canvas) */
   --color-zinc-750: #dfe2e9; /* row hover (distinctly darker) */
@@ -209,8 +209,67 @@
 /* --- resizable message-list column (desktop). Width is a CSS variable on the
    stable #main-content so it survives htmx list swaps; #list-resizer drags it,
    app.js persists it. --- */
+.mail-list-column { width: 100%; }
+#mail-list-scroll {
+  --mail-search-height: 3rem;
+  overscroll-behavior: contain;
+}
+#message-list { flex: 1 0 auto; }
+#message-list [data-message-row] { scroll-margin-top: var(--mail-list-header-height, 2.25rem); }
+#mail-search-row { position: relative; z-index: 12; overflow-anchor: none; }
+.mail-list-header {
+  position: sticky;
+  top: 0;
+  z-index: 11;
+  flex: none;
+  border-bottom: 1px solid var(--color-zinc-800);
+  background: color-mix(in srgb, var(--color-zinc-900) 95%, transparent);
+  backdrop-filter: blur(10px);
+  transition: top 170ms ease-out;
+}
+.mail-search-open #message-list [data-message-row] {
+  scroll-margin-top: calc(var(--mail-list-header-height, 2.25rem) + var(--mail-search-height));
+}
+.mail-search-open #mail-search-row { position: sticky; top: 0; animation: mail-search-reveal 170ms ease-out; }
+.mail-search-open .mail-list-header { top: var(--mail-search-height); }
+#list-skeleton { top: var(--mail-skeleton-top, 3rem); }
+
+.mail-list-icon {
+  display: grid;
+  width: 2.125rem;
+  height: 2.125rem;
+  place-items: center;
+  border-radius: .375rem;
+  color: var(--color-zinc-400);
+  cursor: pointer;
+  transition: color 150ms, background-color 150ms;
+}
+.mail-list-icon:hover { color: var(--color-zinc-100); background: var(--color-zinc-800); }
+.mail-list-reveal {
+  opacity: 0;
+  transform: translateX(.25rem);
+  transition: opacity 160ms, transform 160ms, color 150ms, background-color 150ms;
+}
+.mail-list-reveal:not([inert]) { opacity: 1; transform: none; }
+@keyframes mail-search-reveal { from { opacity: .55; translate: 0 -.25rem; } }
+
+#mail-date-dialog {
+  position: fixed;
+  inset: 0;
+  width: min(calc(100% - 1.5rem), 24rem);
+  margin: auto;
+  border: 1px solid var(--color-zinc-700);
+  border-radius: .75rem;
+  background: var(--color-zinc-900);
+  color: var(--color-zinc-100);
+  box-shadow: 0 1rem 2.5rem rgb(0 0 0 / .35);
+}
+#mail-date-dialog[open] { animation: mail-date-enter 160ms ease-out; }
+#mail-date-dialog::backdrop { background: rgb(9 9 11 / .55); backdrop-filter: blur(4px); }
+@keyframes mail-date-enter { from { opacity: 0; transform: translateY(.375rem) scale(.985); } }
+
 @media (min-width: 768px) {
-  #message-list, #list-skeleton { width: var(--list-w, 26rem); }
+  .mail-list-column { width: var(--list-w, 26rem); }
 }
 #list-resizer:hover, #list-resizer.dragging { background-color: color-mix(in srgb, var(--color-indigo-500, #6366f1) 40%, transparent); }
 
@@ -244,6 +303,15 @@
   padding: 0.3125rem;
   box-shadow: 0 8px 24px rgb(0 0 0 / .35), 0 2px 6px rgb(0 0 0 / .25);
   animation: menu-pop 130ms ease-out;
+}
+.thread-message-more { position: static; }
+.thread-message-more[open] > .msg-actions-more-menu {
+  top: auto;
+  bottom: calc(100% + 0.375rem);
+  inset-inline: 0 auto;
+  margin-top: 0;
+  max-height: min(22rem, 50dvh);
+  overflow-y: auto;
 }
 @keyframes menu-pop {
   from { opacity: 0; transform: translateY(-4px) scale(0.97); }
@@ -329,7 +397,7 @@ details[open] > .qa-move-summary .qa-move-chev { transform: rotate(90deg); }
    whose action is disabled (we deliberately don't preventDefault there) chains
    to the browser's overscroll back-navigation.
    The gesture chains all the way to the viewport, so the root has to opt out. */
-html, #message-list { overscroll-behavior-x: contain; }
+html { overscroll-behavior-x: contain; }
 /* Rows are gesture surfaces, not prose: a double-click should run the row
    action, not flash a selected word, and a swipe shouldn't start a selection. */
 #message-list li[data-message-row] { user-select: none; -webkit-user-select: none; }
@@ -389,12 +457,6 @@ html, #message-list { overscroll-behavior-x: contain; }
   animation-timing-function: ease;
 }
 
-/* Reading pane: nothing animates on message switch. The crossfade went first;
-   the loading skeleton that replaced it went too, because it fades a full-pane
-   overlay in and back out over every selection — the same blank-then-reappear
-   the crossfade caused, just with a delay in front of it. Selecting a message
-   now leaves the previous one on screen until the new one swaps in. */
-
 /* Generic htmx loading indicator (skeletons, spinners): hidden until the
    request that names it via hx-indicator is in flight. The show is delayed so
    fast requests never flash a skeleton — a cached message opens in well under
@@ -411,6 +473,20 @@ html, #message-list { overscroll-behavior-x: contain; }
   [data-reading-skeleton] .animate-pulse { animation: none; }
 }
 
+.mail-body-spinner { display: none; }
+[data-body-pending] > .mail-body-spinner { display: grid; }
+[data-body-pending] > iframe { visibility: hidden; }
+
+#toasts[popover] {
+  inset: auto 1rem 2rem auto;
+  max-width: calc(100% - 2rem);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+}
+
 /* "Syncing…" pill in the message list header. Visible for exactly one reason,
    never for any other: the server says an account is mid-IMAP-sync. That truth
    arrives as .mimux-syncing on <body> — rendered there on first paint and toggled
@@ -425,6 +501,106 @@ body.mimux-syncing #list-syncing { display: flex; }
 #settings-save .saving { display: none; }
 .htmx-request #settings-save .idle { display: none; }
 .htmx-request #settings-save .saving { display: inline; }
+
+.workspace-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  flex: none;
+  height: 3rem;
+  padding-inline: .75rem;
+  border-bottom: 1px solid var(--color-zinc-800);
+  background: var(--color-zinc-900);
+}
+
+.workspace-header > .workspace-links {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: stretch;
+  display: flex;
+  min-width: 0;
+}
+
+.workspace-link {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  gap: .375rem;
+  padding-inline: .75rem;
+  white-space: nowrap;
+  font-size: .875rem;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.workspace-link[aria-current="page"] { box-shadow: inset 0 -2px var(--color-indigo-400); }
+.workspace-link:focus-visible { outline-offset: -3px; }
+
+.workspace-header-actions {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+}
+
+.workspace-menu-toggle {
+  display: inline-grid;
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: start;
+  flex: none;
+  place-items: center;
+  width: 2rem;
+  height: 2.25rem;
+  border-radius: .375rem;
+  color: var(--color-zinc-400);
+}
+
+.workspace-menu-toggle:hover, .workspace-menu-toggle[aria-expanded="true"] {
+  color: var(--color-zinc-100);
+  background: var(--color-zinc-800);
+}
+
+.workspace-menu-toggle-mobile, .workspace-drawer-scrim, .workspace-fab { display: none; }
+
+.workspace-search-field, .workspace-field {
+  border: 1px solid transparent;
+  border-radius: .375rem;
+  background: var(--color-zinc-800);
+  transition: background-color 150ms, border-color 150ms;
+}
+
+.workspace-search-field:focus-within, .workspace-field:focus {
+  border-color: var(--color-indigo-500);
+  background: var(--color-zinc-900);
+}
+
+.workspace-field {
+  min-width: 0;
+  padding: .375rem .5rem;
+  color: var(--color-zinc-100);
+}
+
+.workspace-field:focus { outline: none; }
+.workspace-field::placeholder { color: var(--color-zinc-500); }
+
+textarea[data-autogrow] {
+  field-sizing: content;
+  min-block-size: 4rem;
+  max-block-size: 18rem;
+  resize: none;
+}
+
+.workspace-search-input {
+  flex: 1;
+  min-width: 0;
+  padding: .375rem .5rem;
+  color: var(--color-zinc-100);
+  background: transparent;
+}
+
+.workspace-search-input::placeholder { color: var(--color-zinc-500); }
+.workspace-search-input:focus { outline: none; }
 
 /* Compose affordances: a little lift on hover/press, nothing flashy. */
 .btn-compose { transition: transform 150ms ease, background-color 150ms ease; }
@@ -464,8 +640,65 @@ body.mimux-syncing #list-syncing { display: flex; }
   html { font-size: 18px; overflow-x: clip; }
   /* 16px+ inputs stop iOS Safari from auto-zooming on focus. */
   input, select, textarea { font-size: 16px; }
+
+  .workspace-header {
+    grid-template-columns: 2.5rem minmax(0, 1fr);
+    padding-inline: max(.25rem, env(safe-area-inset-left)) env(safe-area-inset-right);
+  }
+
+  .workspace-header > .workspace-links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+  .workspace-header .workspace-link {
+    gap: .25rem;
+    padding-inline: .125rem;
+  }
+
+  .workspace-header .workspace-link svg { width: 1em; height: 1em; }
+
+  .workspace-menu-toggle {
+    display: inline-grid;
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+  .workspace-header .workspace-menu-toggle { max-width: 100%; }
+  .workspace-menu-toggle-desktop { display: none; }
+
+  .workspace-drawer-scrim {
+    display: block;
+    position: fixed;
+    z-index: 40;
+    inset: 3rem 0 0;
+    background: rgb(0 0 0 / .5);
+  }
+
+  #mail-sidebar {
+    top: 3rem;
+    transition-property: transform, visibility;
+  }
+
+  #mail-sidebar:not([data-mobile-open="true"]) { visibility: hidden; }
+
+  .workspace-fab {
+    display: grid;
+    position: fixed;
+    z-index: 20;
+    right: calc(1rem + env(safe-area-inset-right));
+    bottom: calc(1rem + env(safe-area-inset-bottom));
+    width: 3.125rem;
+    height: 3.125rem;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--color-indigo-500);
+    color: white;
+    box-shadow: 0 6px 16px rgb(0 0 0 / .35);
+    transition: background-color 150ms;
+  }
+
+  .workspace-fab:hover { background: var(--color-indigo-400); }
+
   /* Breathing room under the last row (the statusbar is hidden on mobile). */
-  #message-list { padding-bottom: 5rem; overscroll-behavior-y: contain; }
+  #message-list { padding-bottom: 5rem; }
+  .mail-list-icon { width: 2.5rem; height: 2.5rem; }
   #reading-pane { display: none; }
   #reading-pane:not(:has(#reading-pane-empty)) {
     display: flex;
@@ -507,7 +740,7 @@ body.mimux-syncing #list-syncing { display: flex; }
   }
   /* Full dynamic-viewport height: once the header is scrolled away the body
      owns the whole screen, no dead dark strip at the bottom. */
-  #message-detail > iframe {
+  #message-detail > .mail-body-frame {
     flex: none;
     height: 100dvh;
   }
@@ -520,11 +753,10 @@ body.mimux-syncing #list-syncing { display: flex; }
   }
 }
 
-/* Pull-to-refresh indicator (mobile, see app.js): a round chip that fades and
-   slides in as the list is pulled down, turning solid when past the trigger. */
+/* Scroll and touch share the same progress feedback. */
 #ptr-indicator {
-  position: fixed;
-  top: 3.5rem;
+  position: absolute;
+  top: .5rem;
   left: 50%;
   z-index: 25;
   width: 2.25rem;
@@ -533,19 +765,34 @@ body.mimux-syncing #list-syncing { display: flex; }
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--color-zinc-800, #27272a);
-  border: 1px solid var(--color-zinc-700, #3f3f46);
-  color: var(--color-zinc-300, #d4d4d8);
-  box-shadow: 0 4px 12px rgb(0 0 0 / .3);
+  background: color-mix(in srgb, var(--color-indigo-600) var(--refresh-accent, 0%), var(--color-zinc-800));
+  border: 1px solid color-mix(in srgb, var(--color-indigo-400) var(--refresh-accent, 0%), var(--color-zinc-600));
+  color: var(--color-zinc-100);
+  box-shadow: 0 4px 16px #0005;
   opacity: 0;
-  transform: translateX(-50%);
+  transform: translate(-50%, var(--refresh-offset, 0px)) scale(var(--refresh-scale, .82));
+  transition: opacity 130ms, transform 75ms ease-out, background-color 75ms linear, border-color 75ms linear;
   pointer-events: none;
 }
-#ptr-indicator.ready { color: #fff; background: var(--color-indigo-500, #6366f1); border-color: transparent; }
-#ptr-indicator.spinning svg { animation: spin 800ms linear infinite; }
+#ptr-indicator[data-visible] { opacity: 1; }
+#ptr-indicator[data-ready] {
+  color: white;
+  background: var(--color-indigo-600);
+  border-color: var(--color-indigo-300);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-indigo-400) 65%, transparent), 0 4px 16px #0005;
+}
+#ptr-indicator[data-ready] { scale: 1.06; animation: gesture-threshold-engage 180ms ease-out; }
+#ptr-indicator[data-loading] svg { animation: spin 800ms linear infinite; }
+@keyframes gesture-threshold-engage {
+  0% { scale: 1; }
+  42% { scale: 1.17; }
+  100% { scale: 1.06; }
+}
 @keyframes spin { to { transform: rotate(360deg); } }
 
 @media (prefers-reduced-motion: reduce) {
+  #ptr-indicator { transform: translateX(-50%); }
+  #ptr-indicator[data-ready] { scale: none; }
   *, *::before, *::after {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
@@ -654,6 +901,9 @@ body.mimux-syncing #list-syncing { display: flex; }
 .compose-tool:focus-visible,
 .compose-tool:focus { outline: none; border-color: var(--color-indigo-500, #6366f1); }
 select.compose-tool { padding-right: 0.5rem; }
+@media (max-width: 767px) {
+  .compose-ai-tool { width: 2.5rem; justify-content: center; padding-inline: 0; }
+}
 
 /* Inline-editable attachment filename. field-sizing shrink-wraps the input to
    its text natively; the size="" attribute on the element is the fallback for
@@ -678,6 +928,7 @@ select.compose-tool { padding-right: 0.5rem; }
   background: var(--color-zinc-800, #27272a);
   border-color: var(--color-zinc-700, #3f3f46);
 }
+textarea.workspace-field[data-md-write] { border-start-start-radius: 0; }
 
 /* --- send-later split button dropdown (opus: send-later feature) --- */
 .send-more > summary { list-style: none; }
@@ -687,3 +938,55 @@ select.compose-tool { padding-right: 0.5rem; }
    drop the copy affordance, so nothing looks clickable-but-dead. */
 .no-clipboard [data-copy-addr] { cursor: text; }
 .no-clipboard [data-copy-addr]:hover { color: inherit; text-decoration: none; }
+
+/* Calendar and People account managers share the Mail account list surfaces. */
+@layer components {
+  #workspace-settings-feedback:not(:has(p)) { display: none; }
+
+  .settings-workspace-list,
+  .settings-workspace-panel {
+    @apply overflow-hidden rounded-lg border border-zinc-700 bg-zinc-800/30;
+  }
+
+  .settings-workspace-panel { @apply p-3 sm:p-4; }
+
+  .settings-workspace-group {
+    @apply flex min-w-0 items-center gap-1.5 border-b border-zinc-800 bg-zinc-800/50 px-3 py-1.5 text-xs font-medium text-zinc-300;
+  }
+
+  .settings-workspace-list > section + section { @apply border-t border-zinc-700; }
+  .settings-workspace-row { @apply flex min-w-0 items-center gap-3 px-3 py-2 text-sm; }
+  .settings-workspace-editor { @apply border-t border-zinc-800 bg-zinc-900/60 p-3 sm:p-4; }
+
+  .settings-workspace-button {
+    @apply inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-zinc-700 px-3 py-1 text-sm leading-tight text-zinc-300 transition-colors hover:bg-zinc-700 hover:text-zinc-100 disabled:cursor-wait md:min-h-8;
+  }
+
+  .settings-workspace-primary {
+    @apply border-transparent bg-indigo-500 font-medium text-white hover:bg-indigo-400 hover:text-white;
+  }
+
+  .settings-workspace-danger { @apply text-red-400 hover:text-red-400; }
+
+  .settings-workspace-link {
+    @apply inline-flex min-h-11 items-center gap-1.5 text-sm text-indigo-400 hover:underline md:min-h-8;
+  }
+
+  .settings-workspace-summary {
+    @apply min-h-11 cursor-pointer content-center text-sm text-zinc-400 hover:text-zinc-100 md:min-h-8;
+  }
+
+  .settings-workspace-sync-dot { @apply size-2 rounded-full bg-zinc-600; }
+  .settings-workspace-sync-dot[data-state="ok"] { @apply bg-green-500; }
+  .settings-workspace-sync-dot[data-state="error"] { @apply bg-red-500; }
+  .settings-workspace-sync-dot[data-state="syncing"] { @apply animate-pulse bg-amber-400; }
+
+  .settings-workspace-pending { display: none; }
+  form.htmx-request .settings-workspace-idle,
+  a.htmx-request .settings-workspace-idle { display: none; }
+  form.htmx-request .settings-workspace-pending,
+  a.htmx-request .settings-workspace-pending { display: inline-flex; align-items: center; gap: .375rem; }
+  .settings-workspace-spinner {
+    @apply size-3 shrink-0 animate-spin rounded-full border border-current border-r-transparent motion-reduce:animate-none;
+  }
+}

@@ -146,14 +146,7 @@ func checkEventNames(events []string) error {
 		valid[i] = w.ID
 	}
 	for _, e := range events {
-		known := false
-		for _, v := range valid {
-			if v == e {
-				known = true
-				break
-			}
-		}
-		if !known {
+		if store.ValidWebhookEvents([]string{e}) == "" {
 			return usageError{"unknown event " + strconv.Quote(e) + " (want: " + strings.Join(valid, ", ") + ")"}
 		}
 	}

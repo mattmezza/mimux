@@ -1,0 +1,22 @@
+{{define "title"}}{{if .Calendar.Invitation}}Invitation{{else if .Calendar.Invitations}}Invitations{{else}}Calendar{{end}} — mimux{{end}}
+{{define "invite_initial"}}{{with .Calendar.Invitation}}{{template "calendar_invite_dialog" .}}{{end}}{{end}}
+{{define "content"}}
+<link rel="stylesheet" href="/static/css/calendar.css">
+<link rel="stylesheet" href="/static/css/workspace_sync.css">
+<script defer src="/static/js/calendar_grid.js"></script>
+<script defer src="/static/js/calendar_navigation.js"></script>
+<script defer src="/static/js/calendar.js"></script>
+<script defer src="/static/js/workspace_sync.js"></script>
+<div class="calendar-shell" data-calendar-workspace hx-history-elt hx-history="false">
+  {{template "workspace_nav" .}}
+  <div class="calendar-network" data-calendar-network hidden role="status" aria-live="polite">
+    <span class="calendar-spinner" aria-hidden="true"></span>
+    <span data-calendar-network-message></span>
+  </div>
+  {{template "calendar_body" .}}
+  {{template "workspace_sync_footer" .}}
+</div>
+{{template "workspace_sync_dialog" .}}
+{{template "help-overlay" .}}
+{{template "about-overlay" .}}
+{{end}}

@@ -43,6 +43,8 @@ var settingsSections = []settingsPage{
 	{ID: "syncing", Label: "Syncing", Form: true},
 	{ID: "search", Label: "Search", Form: true},
 	{ID: "accounts", Label: "Accounts", Form: true},
+	{ID: "calendar", Label: "Calendar"},
+	{ID: "people", Label: "People"},
 	{ID: "signatures", Label: "Signatures"},
 	{ID: "templates", Label: "Templates"},
 	{ID: "api", Label: "API", Pro: true},
@@ -79,9 +81,27 @@ func (s *Server) handleSettingsSection(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	switch id {
+	case "calendar":
+		varyWorkspaceSettings(w)
+		s.renderCalendarSettings(w, r, s.calendarSettings(r))
+		return
+	case "people":
+		varyWorkspaceSettings(w)
+		if isWorkspaceSettingsRequest(r) {
+			s.renderWorkspaceSettings(w, r, "contacts_settings_manager", s.contactsSettings(r))
+			return
+		}
+	}
 	data := s.settingsData(w, r)
 	data["Section"] = sec.ID
 	data["Page"] = *sec
+	if id == "syncing" {
+		data["WorkspaceSyncSettings"] = s.store.WorkspaceSyncSettings()
+	}
+	if id == "people" {
+		data["ContactSettings"] = s.contactsSettings(r)
+	}
 	s.renderRequest(w, r, "settings", data)
 }
 
@@ -197,6 +217,8 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 
 	p := s.store.GetPrefs()
 	cfg := s.store.GetAppConfig()
+	var workspaceSync store.WorkspaceSyncSettings
+	var workspaceSyncChanged bool
 	if in("appearance") {
 		applyAppearance(&cfg, r)
 	}
@@ -222,6 +244,12 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	}
 	if in("syncing") {
 		applySyncing(&p, r)
+		var err error
+		workspaceSync, workspaceSyncChanged, err = workspaceSyncForm(r.PostForm, s.accounts(), s.store.WorkspaceSyncSettings())
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 	}
 	if in("search") {
 		p.SearchScope = oneOf(r.PostFormValue("search_scope"), "all", "account", "folder")
@@ -257,6 +285,12 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	// Per-account sync overrides (Settings → Syncing, per-account section):
 	// blank inherits the global values just saved above.
 	if in("syncing") {
+		if workspaceSyncChanged {
+			if err := s.store.SaveWorkspaceSyncSettings(workspaceSync); err != nil {
+				http.Error(w, "Couldn't save sync settings. Please try again.", http.StatusInternalServerError)
+				return
+			}
+		}
 		for _, a := range s.accounts() {
 			interval := parseOverride(r.PostFormValue("sync_interval_min:"+a.Name), 1)
 			maxPerSync := parseOverride(r.PostFormValue("max_per_sync:"+a.Name), 1)
@@ -275,6 +309,8 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		s.calendar.ReloadRefreshSchedule()
+		s.contacts.ReloadRefreshSchedule()
 	}
 	// Reload so running workers pick up any changed per-account override.
 	s.mail.Reload()
@@ -307,6 +343,7 @@ func (s *Server) applyReading(p *store.Prefs, r *http.Request) {
 	if p.MarkReadDelay < 0 {
 		p.MarkReadDelay = 0
 	}
+	p.CloseOnMarkRead = r.PostFormValue("close_on_mark_read") != ""
 	p.PreviewDesktop = r.PostFormValue("preview_desktop") != ""
 	p.PreviewDesktopLines = clampPreviewLines(atoiDefault(r.PostFormValue("preview_desktop_lines"), 1))
 	p.PreviewMobile = r.PostFormValue("preview_mobile") != ""
@@ -498,33 +535,11 @@ func parseKeybindings(r *http.Request) (map[string]string, error) {
 		}
 	}
 	out := make(map[string]string, len(store.AllKeybindings))
-	used := map[string]string{}
-	prefixes := map[string]string{}
 	for _, action := range store.AllKeybindings {
-		binding := r.PostFormValue("binding:" + action.ID)
-		if err := store.ValidateKeybinding(binding); err != nil {
-			return nil, fmt.Errorf("%s: %w", action.Label, err)
-		}
-		if strings.Contains(binding, " ") != action.Sequence() {
-			if action.Sequence() {
-				return nil, fmt.Errorf("%s must remain a two-key sequence", action.Label)
-			}
-			return nil, fmt.Errorf("%s uses one key, not a sequence", action.Label)
-		}
-		if other := used[binding]; other != "" {
-			return nil, fmt.Errorf("%s and %s cannot both use %q", other, action.Label, binding)
-		}
-		parts := strings.Split(binding, " ")
-		if len(parts) == 2 {
-			if other := used[parts[0]]; other != "" {
-				return nil, fmt.Errorf("%s uses %q, which is also the prefix for %s", other, parts[0], action.Label)
-			}
-			prefixes[parts[0]] = action.Label
-		} else if other := prefixes[binding]; other != "" {
-			return nil, fmt.Errorf("%s uses %q as a sequence prefix", other, binding)
-		}
-		used[binding] = action.Label
-		out[action.ID] = binding
+		out[action.ID] = r.PostFormValue("binding:" + action.ID)
+	}
+	if err := store.ValidateKeybindings(out); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

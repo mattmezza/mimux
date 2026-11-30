@@ -1,0 +1,19 @@
+{{define "title"}}People — mimux{{end}}
+{{define "content"}}
+<link rel="stylesheet" href="/static/css/contacts.css">
+<link rel="stylesheet" href="/static/css/workspace_sync.css">
+<script defer src="/static/js/contacts.js"></script>
+<script defer src="/static/js/workspace_sync.js"></script>
+<div class="h-dvh min-h-0 flex flex-col" x-data="mimuxUI" :data-filter="filter" hx-history="false">
+  {{template "workspace_nav" .}}
+  <div x-show="sidebarOpen" x-cloak x-transition.opacity.duration.200ms
+    class="workspace-drawer-scrim" @click="sidebarOpen = false" aria-hidden="true"></div>
+  <main id="main-content" class="relative flex flex-1 min-h-0 min-w-0">
+    {{template "contacts_workspace" .Contacts}}
+  </main>
+  {{template "workspace_sync_footer" .}}
+</div>
+{{template "workspace_sync_dialog" .}}
+{{template "help-overlay" .}}
+{{template "about-overlay" .}}
+{{end}}

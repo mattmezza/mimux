@@ -1,0 +1,133 @@
+{{define "calendar_invitation_banner"}}
+{{$p := .Calendar}}
+<div class="calendar-invitation-banner" {{if $p.PendingInvitationCount}}data-calendar-invitation-attention{{end}}>
+  <span class="calendar-invitation-banner-title">
+    {{template "ui_icon" (dict "Name" "envelope" "Class" "size-4 shrink-0")}}
+    <span>Invitations</span>
+    {{if $p.PendingInvitationCount}}<span class="calendar-count">{{$p.PendingInvitationCount}}<span class="sr-only"> to respond to</span></span>{{end}}
+  </span>
+  <a id="calendar-invitations-link" class="calendar-invitations-link" href="{{$p.InvitationsURL}}" hx-sync="#calendar-body:replace">
+    {{if $p.PendingInvitationCount}}Review invitations{{else}}View invitations{{end}}
+    {{template "ui_icon" (dict "Name" "chevron-right" "Class" "size-4 shrink-0")}}
+  </a>
+</div>
+{{end}}
+
+{{define "calendar_invitation_page"}}
+{{$p := .Calendar}}
+<header class="calendar-invitations-heading">
+  <a class="calendar-control calendar-icon" href="{{$p.ScheduleURL}}" hx-sync="#calendar-body:replace"
+     aria-label="Back to Calendar" title="Back to Calendar" data-calendar-invitations-back>
+    {{template "ui_icon" (dict "Name" "arrow-left" "Class" "size-5")}}
+  </a>
+  <h1 tabindex="-1" data-calendar-invitations-title>Invitations</h1>
+</header>
+{{if and $p.Error (not (or $p.Event $p.Editor $p.OverlayError))}}<p role="alert" class="calendar-feedback calendar-error">{{$p.Error}}</p>{{end}}
+{{template "calendar_action_feedback" $p}}
+<div class="calendar-invitation-tabs-bar">
+  <nav class="calendar-invitation-tabs" aria-label="Invitation status">
+    {{range $p.Invitations.Tabs}}
+    <a href="{{.URL}}" hx-sync="#calendar-body:replace" data-calendar-invitation-tab="{{.Key}}" {{if .Selected}}aria-current="page"{{end}}>
+      <span>{{.Label}}</span>{{if .Count}}<span class="calendar-count calendar-invitation-tab-count" aria-label="{{.Count}} invitations">{{.Count}}</span>{{end}}
+    </a>
+    {{end}}
+  </nav>
+</div>
+<div class="calendar-invitations-content">
+  <div class="calendar-invitations-network" data-calendar-invitations-network hidden role="status">
+    <span class="calendar-spinner" aria-hidden="true"></span>
+    <span data-calendar-network-message></span>
+  </div>
+  <div class="calendar-invitations-scroll">
+    <section aria-label="{{$p.Invitations.ActiveLabel}}" class="calendar-invitation-group">
+      {{if $p.Invitations.Rows}}
+        {{template "calendar_invitation_rows" (dict "Rows" $p.Invitations.Rows "CSRF" .CSRF)}}
+      {{else if not $p.Error}}
+      <p class="calendar-invitations-empty">
+        {{if $p.Query.Filtered}}No invitations here for the selected calendars.
+        {{else if eq $p.Query.InvitationTab "ignored"}}No ignored invitations.
+        {{else if eq $p.Query.InvitationTab "responded"}}No responses yet.
+        {{else}}{{template "calendar_status_icon" "accepted"}}You’re all caught up.{{end}}
+      </p>
+      {{end}}
+    </section>
+  </div>
+  {{if gt $p.Invitations.Pages 1}}
+  <div class="calendar-invitation-pagination-bar">
+    <nav class="calendar-invitation-pagination" aria-label="Invitation pages">
+      {{with $p.Invitations.PreviousURL}}
+      <a href="{{.}}" rel="prev" class="calendar-control" hx-sync="#calendar-body:replace" data-calendar-invitation-page aria-label="Previous page">
+        {{template "ui_icon" (dict "Name" "chevron-left" "Class" "size-4 shrink-0")}}Previous
+      </a>
+      {{end}}
+      <span data-calendar-invitation-page-status tabindex="-1">Page {{$p.Invitations.Page}} of {{$p.Invitations.Pages}}</span>
+      {{with $p.Invitations.NextURL}}
+      <a href="{{.}}" rel="next" class="calendar-control" hx-sync="#calendar-body:replace" data-calendar-invitation-page aria-label="Next page">
+        Next{{template "ui_icon" (dict "Name" "chevron-right" "Class" "size-4 shrink-0")}}
+      </a>
+      {{end}}
+    </nav>
+  </div>
+  {{end}}
+</div>
+{{end}}
+
+{{define "calendar_invitation_rows"}}
+<ul class="calendar-invitation-rows">
+  {{range .Rows}}
+  <li class="calendar-invitation-item">
+    <a class="calendar-invitation-row" href="{{.URL}}"
+       {{if .MailActivity}}hx-boost="false" data-mail-invite-calendar-open{{else}}hx-get="{{.URL}}" hx-target="#calendar-overlay" data-calendar-open{{end}}>
+      <span class="calendar-invitation-date" aria-hidden="true"><span>{{.Month}}</span><strong>{{.Day}}</strong></span>
+      <span class="calendar-invitation-info">
+        <strong>{{.Title}}</strong>
+        <span>{{.When}}</span>
+        {{if .Organizer}}<small>{{.Organizer}}</small>{{end}}
+        {{if or .Calendar.Name .Origin.Account}}
+        <span class="calendar-invitation-badges">
+          {{if .Calendar.Name}}
+          <span class="calendar-invitation-source" title="{{.Calendar.Name}}">
+            <span class="calendar-source-dot" data-calendar-color="{{.Calendar.Color}}" aria-hidden="true"></span>
+            {{if and .MailActivity .ToggleURL .Calendar.Writable}}<small>If accepted</small>{{end}}<span>{{.Calendar.Name}}</span>
+          </span>
+          {{end}}
+          {{if .Origin.Account}}<span class="calendar-invitation-source calendar-invitation-account">{{template "workspace_origin_badge" .Origin}}</span>{{end}}
+        </span>
+        {{end}}
+      </span>
+      <span class="calendar-invitation-row-status">
+        <span class="calendar-status-pill" data-calendar-rsvp="{{.StatusKey}}">{{template "calendar_status_icon" .StatusKey}} {{.Status}}</span>
+        {{if eq .ScheduleStatus "pending"}}<small>Reply queued</small>{{end}}
+        {{if eq .ScheduleStatus "failed"}}<small>Reply delivery failed</small>{{end}}
+        {{if eq .ScheduleStatus "uncertain"}}<small>Delivery unconfirmed</small>{{end}}
+      </span>
+      {{template "ui_icon" (dict "Name" "chevron-right" "Class" "calendar-invitation-chevron size-4 shrink-0")}}
+    </a>
+    {{if .ToggleURL}}
+    <form class="calendar-invitation-toggle" method="post" action="{{.ToggleURL}}" hx-post="{{.ToggleURL}}" hx-push-url="false"
+      data-calendar-invitation-toggle data-calendar-mutation="{{if .Ignored}}Restoring invitation{{else}}Ignoring invitation{{end}}">
+      <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+      <input type="hidden" name="ignored" value="{{if .Ignored}}0{{else}}1{{end}}">
+      {{if not .MailActivity}}<input type="hidden" name="revision" value="{{.Revision}}">{{end}}
+      <button class="calendar-invitation-toggle-button" type="submit" aria-label="{{if .Ignored}}Restore{{else}}Ignore{{end}} {{.Title}}" title="{{if .Ignored}}Move back to Needs a response{{else}}Ignore without sending a reply{{end}}">{{if .Ignored}}Restore{{else}}Ignore{{end}}</button>
+    </form>
+    {{end}}
+  </li>
+  {{end}}
+</ul>
+{{end}}
+
+{{define "calendar_status_icon"}}
+{{if eq . "accepted"}}
+<svg class="calendar-status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5"/></svg>
+{{else}}
+  {{$name := "clock"}}
+  {{if eq . "tentative"}}{{$name = "question-mark-circle"}}{{end}}
+  {{if or (eq . "declined") (eq . "cancelled")}}{{$name = "x-circle"}}{{end}}
+  {{if or (eq . "needs-action") (eq . "failed") (eq . "uncertain")}}{{$name = "exclamation-circle"}}{{end}}
+  {{if eq . "delegated"}}{{$name = "arrow-uturn-right"}}{{end}}
+  {{if eq . "saved-copy"}}{{$name = "calendar-days"}}{{end}}
+  {{if eq . "ignored"}}{{$name = "archive-box"}}{{end}}
+  {{template "ui_icon" (dict "Name" $name "Class" "calendar-status-icon")}}
+{{end}}
+{{end}}

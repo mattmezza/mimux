@@ -113,10 +113,42 @@ test('gestures on expanded messages use the message ID and do not mark the whole
   const start = app.indexOf('function toggleRowRead(');
   const end = app.indexOf('// --- row gestures', start);
   const calls = [];
-  const sandbox = { window: { htmx: {} }, markReadTimer: null, markRead: (...args) => calls.push(args) };
+  const sandbox = { window: { htmx: {} }, markReadTimer: null, markReadByUser: (...args) => calls.push(args) };
   vm.runInNewContext(app.slice(start, end) + '; globalThis.toggle = toggleRowRead;', sandbox);
   sandbox.toggle({ id: 'msg-s42', dataset: { mid: '42' }, hasAttribute: () => true });
   assert.deepEqual(calls, [['42', true, false, true]]);
+});
+
+test('manual marking closes only the open message or its conversation when enabled', () => {
+  const start = app.indexOf('function markReadByUser(');
+  const end = app.indexOf('// Rows remain in the DOM', start);
+  let enabled = false, closes = 0;
+  const result = {};
+  const pane = {
+    dataset: { messageId: '2' },
+    closest: () => enabled,
+    querySelectorAll: () => [{ dataset: { msgId: '2' } }],
+  };
+  const sandbox = {
+    document: { getElementById: id => id === 'message-detail' ? pane : { dataset: { members: '1 2' } } },
+    markRead: () => result,
+    closeReadingPane: () => { closes++; },
+  };
+  vm.runInNewContext(app.slice(start, end) + '; globalThis.mark = markReadByUser;', sandbox);
+  assert.equal(sandbox.mark('2', true, false), result);
+  enabled = true;
+  sandbox.mark('3', true, false);
+  sandbox.mark('2', false, false);
+  assert.equal(closes, 0);
+  sandbox.mark('2', true, false);
+  sandbox.mark('1', true, true);
+  assert.equal(closes, 2);
+  pane.dataset.threadSeedId = '1';
+  sandbox.mark('1', true, false);
+  assert.equal(closes, 2);
+  sandbox.mark('2', true, false);
+  sandbox.mark('1', true, true);
+  assert.equal(closes, 4);
 });
 
 test('delete shortcut on an open conversation moves the thread and offers one undo', async () => {

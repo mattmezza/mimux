@@ -28,9 +28,8 @@ func init() {
 var mailVerbs []string
 
 // mailSubverbs is the third level: a `mimux mail` verb that nests, mapped to
-// its own subcommands. Same registration hook as mailVerbs, and empty in the
-// free build for the same reason. `mimux mail webhooks <TAB>` is the only one
-// today.
+// its own subcommands. It uses the same registration hook as mailVerbs and
+// stays empty in the free build.
 var mailSubverbs map[string][]string
 
 // sortedSubverbs keeps the generated script stable across runs — a map range

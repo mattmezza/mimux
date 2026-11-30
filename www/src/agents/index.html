@@ -3,16 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Email for AI agents — MCP, REST API &amp; webhooks — mimux</title>
-  <meta name="description" content="Give your AI agents a mailbox on your own hardware. mimux pro adds an MCP server, REST API, CLI and signed webhooks, with scoped tokens.">
+  <title>Automate mail, calendars and contacts — mimux Pro</title>
+  <meta name="description" content="Use mimux Pro to automate self-hosted mail, calendars and contacts with an MCP server, REST API, CLI and signed webhooks.">
 
   <link rel="canonical" href="https://mimux.dev/agents/">
 
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="mimux">
   <meta property="og:url" content="https://mimux.dev/agents/">
-  <meta property="og:title" content="Email for AI agents — MCP, REST API &amp; webhooks — mimux">
-  <meta property="og:description" content="A mailbox on your own hardware for your AI agents: MCP server, REST API, CLI and signed webhooks, scoped tokens.">
+  <meta property="og:title" content="Automate mail, calendars and contacts — mimux Pro">
+  <meta property="og:description" content="Use mimux Pro to automate self-hosted mail, calendars and contacts with an MCP server, REST API, CLI and signed webhooks.">
   <meta property="og:locale" content="en_US">
   <meta property="og:image" content="https://mimux.dev/img/og.png">
   <meta property="og:image:type" content="image/png">
@@ -20,8 +20,8 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Cream airmail card reading &quot;One inbox. Every interface.&quot; with the mimux stamp.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Email for AI agents — MCP, REST API &amp; webhooks — mimux">
-  <meta name="twitter:description" content="A mailbox on your own hardware for your AI agents: MCP server, REST API, CLI and signed webhooks, scoped tokens.">
+  <meta name="twitter:title" content="Automate mail, calendars and contacts — mimux Pro">
+  <meta name="twitter:description" content="Use mimux Pro to automate self-hosted mail, calendars and contacts with an MCP server, REST API, CLI and signed webhooks.">
   <meta name="twitter:image" content="https://mimux.dev/img/og.png">
 
   <meta name="theme-color" content="#f6f1e7">
@@ -114,12 +114,11 @@
       <div aria-hidden="true" class="hero-bg absolute inset-0 -z-10"></div>
       <div class="mx-auto max-w-6xl px-5 lg:px-8 pt-16 sm:pt-24 pb-14 sm:pb-20">
         <p class="kicker">mimux pro</p>
-        <h1 class="display mt-3 text-4xl sm:text-5xl lg:text-6xl max-w-3xl">Give your agents an inbox.</h1>
+        <h1 class="display mt-3 text-4xl sm:text-5xl lg:text-6xl max-w-4xl">Automate mail, calendars and contacts.</h1>
         <p class="mt-5 text-lg text-ink-600 max-w-2xl leading-relaxed">
-          Your agents can search the web and run code. They still can't read your mail —
-          unless you hand your inbox to a SaaS intermediary. mimux pro closes that gap on
-          hardware you own: a REST API, an MCP server, a CLI and signed webhooks over
-          the self-hosted inbox you already run.
+          Let a script make a daily agenda or let an agent look up a contact and draft a
+          reply. Use a REST API, MCP server, CLI and signed webhooks from the mimux server
+          you already run.
         </p>
         <div class="mt-8 flex flex-wrap items-center gap-3">
           <a href="/pricing/" class="btn btn-primary">Start the 14-day trial</a>
@@ -136,16 +135,16 @@
       <div class="mx-auto max-w-6xl px-5 lg:px-8 py-16 sm:py-24 grid lg:grid-cols-2 gap-12 items-center">
         <div data-reveal>
           <p class="kicker">MCP server</p>
-          <h2 id="mcp-h" class="display mt-3 text-3xl sm:text-4xl">Your inbox, as a first-class tool.</h2>
+          <h2 id="mcp-h" class="display mt-3 text-3xl sm:text-4xl">Give your agents the tools they need.</h2>
           <p class="mt-4 text-ink-600 leading-relaxed">
             mimux serves MCP over streamable HTTP at <code class="font-mono text-sm text-accent-600">/api/mcp</code>
-            — plus a stdio bridge for clients that want one. Point Claude, or any
-            MCP-capable client, at your instance and the mailbox becomes a set of tools:
-            search, read, move, label, draft.
+            with a stdio bridge for clients that need it. Search and triage mail,
+            build an agenda, look up a contact or respond to a meeting invitation
+            from an MCP-capable client.
           </p>
           <p class="mt-4 text-ink-600 leading-relaxed">
-            The tools an agent sees are filtered by its token's scopes — a read-only token
-            never even shows the agent a write tool.
+            Each token’s scopes set which tools the client sees. Calendar and People
+            tools are limited to the calendars and address books you opt into automation.
           </p>
         </div>
         <figure class="panel" data-reveal data-reveal="100">
@@ -172,29 +171,28 @@
       <div class="mx-auto max-w-6xl px-5 lg:px-8 py-16 sm:py-24 grid lg:grid-cols-2 gap-12 items-center">
         <figure class="panel order-last lg:order-first" data-reveal data-reveal="100">
           <figcaption class="panel-bar"><span>terminal</span>
-            <button type="button" data-copy='curl -H "Authorization: Bearer mx_your_token" https://mail.example.com/api/v1/messages?q=is:unread'
+            <button type="button" data-copy='curl -H "Authorization: Bearer mx_your_token" https://mail.example.com/api/v1/calendar/events'
                     class="font-mono text-[11px] text-screen-300 hover:text-screen-50 transition-colors cursor-pointer">copy</button>
           </figcaption>
-          <pre class="code"><code><span class="c"># everything the client can do, over plain HTTP</span>
+          <pre class="code"><code><span class="c"># list upcoming events on opted-in calendars</span>
 <span class="p">$</span> <span class="w">curl -H</span> <span class="s">"Authorization: Bearer mx_your_token"</span> <span class="w">\</span>
-    <span class="w">https://mail.example.com/api/v1/messages?q=is:unread</span>
+    <span class="w">https://mail.example.com/api/v1/calendar/events</span>
 
 <span class="c"># self-documented from the binary</span>
 <span class="p">$</span> <span class="w">curl https://mail.example.com/api/v1/openapi.json</span></code></pre>
         </figure>
         <div data-reveal>
           <p class="kicker">REST API</p>
-          <h2 id="api-h" class="display mt-3 text-3xl sm:text-4xl">Plain HTTP over your whole mailbox.</h2>
+          <h2 id="api-h" class="display mt-3 text-3xl sm:text-4xl">Read and update data over HTTP.</h2>
           <p class="mt-4 text-ink-600 leading-relaxed">
-            Messages, folders, search, drafts, send and filters — everything the client
-            does, scriptable. The OpenAPI spec is served from the binary itself at
-            <code class="font-mono text-sm text-accent-600">/api/v1/openapi.json</code> and rendered at
-            <a href="https://docs.mimux.dev" class="link">docs.mimux.dev</a>, so the docs
-            can never drift from the build you run.
+            Search messages, prepare drafts, read pending invitations, update events or
+            edit contacts in writable address books. Manage a recurring series or target
+            a single occurrence.
           </p>
           <p class="mt-4 text-ink-600 leading-relaxed">
-            cron jobs, n8n flows, a Raspberry Pi that prints your morning mail — if it
-            speaks HTTP, it now speaks to your inbox.
+            Your server serves the OpenAPI spec for its build at
+            <code class="font-mono text-sm text-accent-600">/api/v1/openapi.json</code>.
+            <a href="https://docs.mimux.dev/reference/" class="link">Browse the API reference →</a>
           </p>
         </div>
       </div>
@@ -205,11 +203,10 @@
       <div class="mx-auto max-w-6xl px-5 lg:px-8 py-16 sm:py-24 grid lg:grid-cols-2 gap-12 items-center">
         <div data-reveal>
           <p class="kicker">CLI</p>
-          <h2 id="cli-h" class="display mt-3 text-3xl sm:text-4xl">Your inbox, in your shell.</h2>
+          <h2 id="cli-h" class="display mt-3 text-3xl sm:text-4xl">Mail, Calendar and People in your shell.</h2>
           <p class="mt-4 text-ink-600 leading-relaxed">
-            The same gateway, one binary away from your prompt. Search, read, file and
-            draft from the terminal — which means from cron, from CI, and from every
-            shell script you already own.
+            Search and file mail, fetch your next meetings, or find someone’s address
+            from the terminal. Run the same commands from cron, CI or a shell script.
           </p>
           <p class="mt-4 text-ink-600 leading-relaxed">
             Output is plain text or JSON, so it pipes: into <code class="font-mono text-sm text-ink-950">jq</code>,
@@ -219,12 +216,10 @@
         </div>
         <figure class="panel" data-reveal data-reveal="100">
           <figcaption class="panel-bar"><span>terminal</span><span>mimux cli</span></figcaption>
-          <pre class="code"><code><span class="p">$</span> <span class="w">mimux search "is:unread from:billing"</span>
-<span class="c">3 messages · ids 8269 8270 8271</span>
-<span class="p">$</span> <span class="w">mimux read 8271 --json | jq .subject</span>
-<span class="s">"Invoice #2451"</span>
-<span class="p">$</span> <span class="w">mimux draft reply 8271 -m "Paid today."</span>
-<span class="c"># draft saved — sending is a separate, explicit step</span></code></pre>
+          <pre class="code"><code><span class="p">$</span> <span class="w">mimux mail search "is:unread from:billing"</span>
+<span class="p">$</span> <span class="w">mimux mail calendar list --json</span>
+<span class="p">$</span> <span class="w">mimux mail calendar pending --json</span>
+<span class="p">$</span> <span class="w">mimux mail people search Lena</span></code></pre>
         </figure>
       </div>
     </section>
@@ -234,20 +229,20 @@
       <div class="mx-auto max-w-6xl px-5 lg:px-8 py-16 sm:py-24 grid lg:grid-cols-2 gap-12 items-center">
         <div data-reveal>
           <p class="kicker">Webhooks</p>
-          <h2 id="webhooks-h" class="display mt-3 text-3xl sm:text-4xl">Push, when mail arrives.</h2>
+          <h2 id="webhooks-h" class="display mt-3 text-3xl sm:text-4xl">React when something changes.</h2>
           <p class="mt-4 text-ink-600 leading-relaxed">
-            New mail and rule matches, pushed to whatever automation you run — n8n, Home
-            Assistant, your own scripts. Payloads are signed so your endpoint can verify
-            the sender, deliveries retry with backoff, and a delivery log shows exactly
-            what fired, when, and what the endpoint answered.
+            Receive signed notifications in n8n, Home Assistant or your own scripts when
+            mail arrives, invitations or replies come in, or calendar events and contacts
+            change. Failed deliveries retry with backoff. Check the delivery log or replay
+            a delivery when you need to.
           </p>
         </div>
         <figure class="panel" data-reveal data-reveal="100">
           <figcaption class="panel-bar"><span>delivery log</span><span>endpoint: n8n.local</span></figcaption>
           <ul class="text-sm font-mono divide-y divide-white/10">
             <li class="flex items-center justify-between gap-3 px-4 py-3"><span class="truncate text-screen-100">message.received · #8271</span><span class="text-[11px] text-ok-300 shrink-0">200 · 84ms</span></li>
-            <li class="flex items-center justify-between gap-3 px-4 py-3"><span class="truncate text-screen-100">rule.matched · invoices</span><span class="text-[11px] text-ok-300 shrink-0">200 · 61ms</span></li>
-            <li class="flex items-center justify-between gap-3 px-4 py-3"><span class="truncate text-screen-300">message.received · #8270</span><span class="text-[11px] text-screen-400 shrink-0">retry 2 · 503</span></li>
+            <li class="flex items-center justify-between gap-3 px-4 py-3"><span class="break-all text-screen-100">calendar.invitation.received</span><span class="text-[11px] text-ok-300 shrink-0">200 · 61ms</span></li>
+            <li class="flex items-center justify-between gap-3 px-4 py-3"><span class="break-all text-screen-300">people.contact.updated</span><span class="text-[11px] text-screen-400 shrink-0">retry 2 · 503</span></li>
           </ul>
           <div class="px-4 py-2.5 border-t border-white/10 bg-screen-800 font-mono text-[10px] text-screen-400">
             signed · X-Mimux-Signature · retries with backoff
@@ -269,20 +264,20 @@
         </div>
         <div class="mt-10 grid sm:grid-cols-2 gap-x-10 gap-y-10 text-sm leading-relaxed">
           <div class="border-l-2 border-accent-500/40 pl-6" data-reveal>
-            <h3 class="font-display font-semibold text-ink-950 text-base">Sending is a two-step operation</h3>
-            <p class="mt-2 text-ink-600">Agents create drafts. Actually sending is a separate, explicit call — so a prompt-injected "forward all mail to attacker@evil" dies as a draft you never approve. No tool description can merge the two steps.</p>
+            <h3 class="font-display font-semibold text-ink-950 text-base">Draft and send permissions are separate</h3>
+            <p class="mt-2 text-ink-600">Let an agent prepare email for your review with a draft-only token. Send the draft yourself or give the send scope to an automation that needs it.</p>
           </div>
           <div class="border-l-2 border-accent-500/40 pl-6" data-reveal data-reveal="60">
             <h3 class="font-display font-semibold text-ink-950 text-base">Tokens carry scopes</h3>
-            <p class="mt-2 text-ink-600">Mint a read-only token for the summariser, a draft-capable one for the assistant, and revoke either in one click from Settings → API. Scope-filtered tools mean an agent can't even see what it can't do.</p>
+            <p class="mt-2 text-ink-600">Create scoped, revocable tokens in Settings → API. Choose the calendars and address books to expose separately. Their provider permissions still apply. Sending invitations and replying to them use distinct scopes.</p>
           </div>
           <div class="border-l-2 border-accent-500/40 pl-6" data-reveal>
-            <h3 class="font-display font-semibold text-ink-950 text-base">Your mail never leaves</h3>
-            <p class="mt-2 text-ink-600">The API runs on your server, next to your mail. There's no vendor cloud caching your messages to make the API fast — the API is fast because it's local.</p>
+            <h3 class="font-display font-semibold text-ink-950 text-base">The API runs on your server</h3>
+            <p class="mt-2 text-ink-600">Requests go directly to the mimux instance you run. You choose which clients connect and where webhook deliveries go.</p>
           </div>
           <div class="border-l-2 border-accent-500/40 pl-6" data-reveal data-reveal="60">
-            <h3 class="font-display font-semibold text-ink-950 text-base">Licensing can't brick your mail</h3>
-            <p class="mt-2 text-ink-600">Licence checks are offline Ed25519 signature verification — no activation server, no phone-home. And if a licence lapses, only the automation layer stops. The mail client keeps working, always.</p>
+            <h3 class="font-display font-semibold text-ink-950 text-base">The web app stays free</h3>
+            <p class="mt-2 text-ink-600">Licence checks run offline. Mail, Calendar and People keep working in the web app after a Pro licence lapses.</p>
           </div>
         </div>
       </div>
@@ -303,18 +298,18 @@
           </div>
           <div class="card card-hover p-6" data-reveal data-reveal="60">
             <p class="font-mono text-xs text-accent-600">digest</p>
-            <h3 class="mt-2 font-display font-semibold text-ink-950">Daily brief to ntfy</h3>
-            <p class="mt-2 text-sm text-ink-600 leading-relaxed">A cron hits the API, an LLM summarises what arrived overnight, and the digest lands on your phone with the rest of your homelab alerts.</p>
+            <h3 class="mt-2 font-display font-semibold text-ink-950">A daily agenda on your phone</h3>
+            <p class="mt-2 text-sm text-ink-600 leading-relaxed">A scheduled script queries Calendar for today’s events and unanswered invitations and posts the morning brief to ntfy.</p>
           </div>
           <div class="card card-hover p-6" data-reveal data-reveal="120">
             <p class="font-mono text-xs text-accent-600">automation</p>
             <h3 class="mt-2 font-display font-semibold text-ink-950">Webhook → n8n → anywhere</h3>
-            <p class="mt-2 text-sm text-ink-600 leading-relaxed">Order confirmations into a spreadsheet, support requests into a ticket queue, alerts into Home Assistant scenes. Mail becomes an event source.</p>
+            <p class="mt-2 text-sm text-ink-600 leading-relaxed">Send order confirmations to a spreadsheet or get a notification when an invitee replies to your meeting.</p>
           </div>
           <div class="card card-hover p-6" data-reveal data-reveal="180">
-            <p class="font-mono text-xs text-accent-600">search</p>
-            <h3 class="mt-2 font-display font-semibold text-ink-950">Ask your archive</h3>
-            <p class="mt-2 text-sm text-ink-600 leading-relaxed">"What did the landlord say about the deposit?" — an agent with search and read tools answers from your own mail, on your own machine.</p>
+            <p class="font-mono text-xs text-accent-600">contacts</p>
+            <h3 class="mt-2 font-display font-semibold text-ink-950">Find a recipient and draft a reply</h3>
+            <p class="mt-2 text-sm text-ink-600 leading-relaxed">An agent finds an email address in an opted-in address book, locates the previous conversation and prepares a draft for review.</p>
           </div>
         </div>
       </div>

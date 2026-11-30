@@ -2,9 +2,10 @@
      content below (and message_list's #list-title), so a fresh page load and
      an htmx swap always agree on the tab title. app.js corrects this further
      once a message/thread/compose is open on top. */}}
-{{define "title"}}{{if .SearchView}}Search — mimux{{else if or .Unified .Folder}}{{if .Unified}}All inboxes{{else}}{{folderLabel .Folder}}{{end}} — mimux{{else}}Inbox — mimux{{end}}{{end}}
+{{define "title"}}{{if .InitialCompose}}New message — mimux{{else if .SearchView}}Search — mimux{{else if or .Unified .Folder}}{{if .Unified}}All inboxes{{else}}{{folderLabel .Folder}}{{end}} — mimux{{else}}Inbox — mimux{{end}}{{end}}
+{{define "compose_initial"}}{{with .InitialCompose}}{{template "compose" .}}{{end}}{{end}}
 {{define "content"}}
-<div class="h-full flex flex-col {{if not .Prefs.ShowAvatar}}hide-avatars {{end}}{{if .Prefs.HideAvatarMobile}}hide-avatars-mobile {{end}}{{if eq .Prefs.AvatarShape "rounded"}}avatar-rounded {{else if eq .Prefs.AvatarShape "square"}}avatar-square {{end}}{{if not .Prefs.PreviewDesktop}}preview-hide-desktop {{end}}{{if not .Prefs.PreviewMobile}}preview-hide-mobile {{end}}" x-data="mimuxUI" :data-filter="filter"
+<div class="h-full flex flex-col {{if not .Prefs.ShowAvatar}}hide-avatars {{end}}{{if .Prefs.HideAvatarMobile}}hide-avatars-mobile {{end}}{{if eq .Prefs.AvatarShape "rounded"}}avatar-rounded {{else if eq .Prefs.AvatarShape "square"}}avatar-square {{end}}{{if not .Prefs.PreviewDesktop}}preview-hide-desktop {{end}}{{if not .Prefs.PreviewMobile}}preview-hide-mobile {{end}}" x-data="mimuxUI" :data-filter="filter" {{if .Prefs.CloseOnMarkRead}}data-close-on-mark-read{{end}}
      {{/* Row gesture prefs and the preview vars live here (not on
           #message-list, which htmx swaps for search results and folder
           switches — this wrapper survives, and the vars cascade to every
@@ -15,29 +16,39 @@
   <div class="flex-1 flex min-h-0 relative">
     {{template "sidebar" .}}
     <main id="main-content" class="flex-1 flex min-w-0 relative">
-      {{if .SearchView}}
-      {{template "search_results" .SearchView}}
-      {{else if or .Unified .Folder}}
-      {{template "message_list" .}}
-      {{else}}
-      <section id="message-list" class="w-full md:w-96 lg:w-[26rem] shrink-0 border-r border-zinc-800 overflow-y-auto">
-        <div class="empty-state h-full flex flex-col items-center justify-center gap-2 text-center p-8">
-          <span class="text-3xl">🌱</span>
-          <p class="text-zinc-400">You're all caught up. Go touch some grass.</p>
+      <div class="mail-list-column relative flex flex-col min-w-0 shrink-0 border-r border-zinc-800">
+        <div id="mail-list-scroll" tabindex="-1" class="flex flex-1 min-h-0 flex-col overflow-y-auto">
+          {{template "mail_search" .}}
+          {{if .SearchView}}
+          {{template "search_results" .SearchView}}
+          {{else if or .Unified .Folder}}
+          {{template "message_list" .}}
+          {{else}}
+          <section id="message-list" class="flex flex-col">
+            <div class="empty-state flex flex-1 flex-col items-center justify-center gap-2 text-center p-8">
+              {{template "ui_icon" (dict "Name" "inbox" "Class" "size-8 text-zinc-500")}}
+              <p class="text-zinc-400">You're all caught up. Go touch some grass.</p>
+            </div>
+          </section>
+          {{end}}
         </div>
-      </section>
-      {{end}}
+        <div id="ptr-indicator" aria-hidden="true">
+          {{template "ui_icon" (dict "Name" "arrow-path" "Class" "size-4")}}
+        </div>
+        <div id="list-skeleton" class="htmx-indicator absolute inset-x-0 bottom-0 z-10 bg-zinc-900 overflow-hidden pointer-events-none" aria-hidden="true">
+          {{template "skeleton_row" .}}{{template "skeleton_row" .}}{{template "skeleton_row" .}}{{template "skeleton_row" .}}
+          {{template "skeleton_row" .}}{{template "skeleton_row" .}}{{template "skeleton_row" .}}{{template "skeleton_row" .}}
+        </div>
+        {{template "mail_date_dialog" .}}
+      </div>
       <div id="list-resizer" class="hidden md:block shrink-0 w-1.5 -ml-0.5 cursor-col-resize z-20 transition-colors duration-150" title="Drag to resize (or focus and use arrow keys)"
            role="separator" aria-orientation="vertical" aria-label="Resize message list" tabindex="0" aria-valuemin="240" aria-valuemax="700"></div>
-      <div id="list-skeleton" class="htmx-indicator absolute inset-y-0 left-0 z-10 w-full md:w-96 lg:w-[26rem] bg-zinc-900 overflow-hidden pointer-events-none" aria-hidden="true">
-        {{template "skeleton_row" .}}{{template "skeleton_row" .}}{{template "skeleton_row" .}}{{template "skeleton_row" .}}
-        {{template "skeleton_row" .}}{{template "skeleton_row" .}}{{template "skeleton_row" .}}{{template "skeleton_row" .}}
-      </div>
       {{/* min-w-0: without it this flex item sizes to its content's intrinsic
            width (long unbroken lines in a message) and overflows the page. */}}
       <section id="reading-pane" class="empty-state flex-1 min-w-0 flex items-center justify-center text-zinc-600">
-        <p id="reading-pane-empty">Select a message to read it here.</p>
+        {{template "reading_pane_empty" .}}
       </section>
+      <template id="reading-empty-template">{{template "reading_pane_empty" .}}</template>
       <template id="reading-skeleton-single">{{template "reading_skeleton" (dict "Thread" false)}}</template>
       <template id="reading-skeleton-thread">{{template "reading_skeleton" (dict "Thread" true)}}</template>
     </main>
@@ -50,20 +61,64 @@
 {{template "accounts-overlay" .}}
 {{end}}
 
+{{define "mail_date_dialog"}}
+<dialog id="mail-date-dialog" aria-labelledby="mail-date-title">
+  <form id="mail-date-form" method="dialog" hx-sync="#mail-list-scroll:replace" class="grid gap-4 p-4 md:p-5">
+    <header class="flex items-center justify-between gap-4">
+      <h2 id="mail-date-title" class="font-semibold text-zinc-100">Jump to date</h2>
+      <button type="button" data-mail-date-close class="mail-list-icon" title="Close" aria-label="Close">
+        {{template "ui_icon" (dict "Name" "x-mark" "Class" "size-4")}}
+      </button>
+    </header>
+    <label class="grid gap-1.5 text-sm text-zinc-300">
+      Date
+      <input name="date" type="date" required min="0001-01-01" max="9999-12-31" class="workspace-field min-h-11 px-3" autofocus>
+    </label>
+    <p data-mail-date-error hidden role="alert" class="text-sm text-red-400"></p>
+    <footer class="flex justify-end gap-2">
+      <button type="button" data-mail-date-close class="min-h-11 rounded-md px-3 text-zinc-300 hover:bg-zinc-800">Cancel</button>
+      <button type="submit" class="min-h-11 rounded-md bg-indigo-500 px-4 font-medium text-white hover:bg-indigo-400 disabled:opacity-60">
+        <span data-mail-date-idle>Jump</span><span data-mail-date-pending hidden role="status">Finding messages…</span>
+      </button>
+    </footer>
+  </form>
+</dialog>
+{{end}}
+
 {{define "reading_skeleton"}}
-<div data-reading-skeleton role="status" aria-live="polite" aria-label="Loading message" class="w-full h-full overflow-hidden text-zinc-500">
-  <span class="sr-only">Loading message…</span>
-  {{/* Revealed by app.js (armReadingWait) a couple of seconds in, when the
-       request is still open. A pane that will sit here for 30s because a sync
-       sweep holds the connection has to say so rather than pulse like it is
-       about to arrive. */}}
-  <p data-reading-waiting hidden class="px-4 pt-3 text-xs text-zinc-500">Waiting for this account to finish syncing…</p>
-  <div class="p-4 border-b border-zinc-800 animate-pulse">
-    <div class="flex items-center gap-3"><div class="w-9 h-9 rounded-full bg-zinc-800 shrink-0"></div><div class="flex-1 space-y-2"><div class="h-4 w-3/4 max-w-xl rounded bg-zinc-800"></div><div class="h-3 w-1/2 max-w-sm rounded bg-zinc-800"></div></div></div>
+<div data-reading-skeleton role="status" aria-live="polite" class="flex h-full w-full flex-col overflow-hidden text-zinc-500">
+  <span class="sr-only">Loading {{if .Thread}}thread{{else}}message{{end}}…</span>
+  <div class="shrink-0 animate-pulse border-b border-zinc-800 p-4" aria-hidden="true">
+    <div class="flex h-8 items-center gap-5 md:h-7">
+      <div class="size-4 rounded bg-zinc-800 md:hidden"></div>
+      <div class="ml-auto flex items-center gap-5">
+        <div class="size-3.5 rounded bg-zinc-800"></div>
+        <div class="size-3.5 rounded bg-zinc-800"></div>
+        <div class="size-3.5 rounded bg-zinc-800"></div>
+        <div class="size-3.5 rounded bg-zinc-800"></div>
+        <div class="size-3.5 rounded bg-zinc-800"></div>
+      </div>
+    </div>
+    <div class="mt-3 flex items-start gap-3">
+      {{if not .Thread}}<div class="sender-avatar size-9 shrink-0 rounded-full bg-zinc-800"></div>{{end}}
+      <div class="min-w-0 flex-1">
+        <div class="flex h-[1.375rem] items-center"><div class="h-4 w-3/5 max-w-sm rounded bg-zinc-800"></div></div>
+        {{if .Thread}}
+        <div class="mt-1 flex h-4 items-center"><div class="h-2.5 w-2/5 max-w-44 rounded bg-zinc-800"></div></div>
+        {{else}}
+        <div class="mt-1.5 space-y-1">
+          <div class="flex h-4 items-center"><div class="h-2.5 w-4/5 max-w-64 rounded bg-zinc-800"></div></div>
+          <div class="flex h-4 items-center"><div class="h-2.5 w-2/3 max-w-48 rounded bg-zinc-800"></div></div>
+          <div class="flex h-4 items-center"><div class="h-2.5 w-2/5 max-w-32 rounded bg-zinc-800"></div></div>
+        </div>
+        {{end}}
+      </div>
+    </div>
   </div>
-  <div class="p-4 space-y-3 animate-pulse">
-    <div class="h-3 w-full rounded bg-zinc-800"></div><div class="h-3 w-5/6 rounded bg-zinc-800"></div><div class="h-3 w-3/4 rounded bg-zinc-800"></div><div class="h-3 w-2/3 rounded bg-zinc-800"></div>
+  <div class="relative grid min-h-0 flex-1 place-items-center">
+    {{template "ui_icon" (dict "Name" "loader" "Class" "size-7 text-indigo-400 motion-safe:animate-spin")}}
+    {{/* armReadingWait reveals this underneath the spinner during a slow fetch. */}}
+    <p data-reading-waiting hidden class="absolute inset-x-0 top-[calc(50%+1.5rem)] px-4 text-center text-xs">Waiting for this account to finish syncing…</p>
   </div>
-  {{if .Thread}}<div class="mx-4 mt-2 space-y-3"><div class="rounded-lg border border-zinc-800 p-4 space-y-3 animate-pulse"><div class="h-3 w-2/5 rounded bg-zinc-800"></div><div class="h-3 w-full rounded bg-zinc-800"></div><div class="h-3 w-4/5 rounded bg-zinc-800"></div></div><div class="rounded-lg border border-zinc-800 p-4 space-y-3 animate-pulse"><div class="h-3 w-1/3 rounded bg-zinc-800"></div><div class="h-3 w-5/6 rounded bg-zinc-800"></div></div></div>{{end}}
 </div>
 {{end}}

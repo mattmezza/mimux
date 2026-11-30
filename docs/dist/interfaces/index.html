@@ -41,6 +41,8 @@
 <p class="nav-group">Using mimux</p>
 <ul>
 <li><a href="../interfaces/" class="here" aria-current="page">Web UI, PWA, notifications</a></li>
+<li><a href="../calendar/">Calendar</a></li>
+<li><a href="../people/">People</a></li>
 <li><a href="../cli/">Command line</a></li>
 </ul>
 <p class="nav-group">Automation (pro)</p>
@@ -71,8 +73,8 @@
   <li>A <strong>unified inbox</strong> across every configured account, plus a
     per-account view and a full folder tree per account
     (inbox/sent/drafts/archive/spam/trash) with unread counts.</li>
-  <li><strong>Conversation threading</strong>, with the reading pane ordered
-    oldest first.</li>
+  <li><strong>Conversation threading</strong>, with the newest message expanded by
+    default and earlier messages available above it.</li>
   <li><strong>Compose, reply, reply-all and forward</strong> over SMTP — plain
     text, rich text or Markdown — with attachment reminders that exclude
     recognizable quoted reply text, visible sending feedback, local draft
@@ -96,6 +98,34 @@
   <strong>blocked</strong> until you click <em>Load external content</em> or
   allow a sender permanently.
 </p>
+
+<p>
+  In the message list, use <strong>Jump to date</strong> to go to older mail.
+  Opening a conversation takes you to its newest message. Starring a
+  conversation stars each message in it. Under <strong>Settings → Reading</strong>,
+  turn on <strong>Close the open message when I mark it as read</strong> if you
+  use your unread list to track messages you still need to deal with. The setting
+  applies to manual actions on messages and conversations.
+</p>
+
+<p>
+  On desktop, the compose controls let you switch between a pop-up, a modal and
+  full screen while keeping your draft open.
+</p>
+
+<h2 id="calendar-and-people"><span id="calendar-and-contacts"></span>Calendar and People</h2>
+
+<p>
+  Switch between Mail, Calendar and People from the app header. Calendar and
+  People each start with a <strong>Personal</strong> collection on your mimux
+  server. You can also connect compatible providers and work across multiple
+  accounts in one view.
+</p>
+
+<ul class="cards">
+  <li><a href="../calendar/"><strong>Calendar</strong><span>Connect calendars, create recurring events, and send or respond to invitations.</span></a></li>
+  <li><a href="../people/"><strong>People</strong><span>Find and manage contacts, connect CardDAV address books, and import or export vCards.</span></a></li>
+</ul>
 
 <h2>AI summaries</h2>
 
@@ -128,6 +158,8 @@
     <tr><td><code>!</code></td><td>Mark as spam</td><td><code>?</code></td><td>Toggle the shortcut list</td></tr>
     <tr><td><code>g</code> <code>i</code></td><td>Go to inbox</td><td><code>g</code> <code>s</code></td><td>Go to starred</td></tr>
     <tr><td><code>g</code> <code>d</code></td><td>Go to drafts</td><td><code>g</code> <code>t</code></td><td>Go to sent</td></tr>
+    <tr><td><code>g</code> <code>c</code></td><td>Go to Calendar</td><td><code>g</code> <code>p</code></td><td>Go to People</td></tr>
+    <tr><td><code>n</code> <code>e</code></td><td>New event in Calendar</td><td><code>n</code> <code>p</code></td><td>New contact in People</td></tr>
     <tr><td><code>0</code></td><td>Unified inbox</td><td><code>1</code>–<code>9</code></td><td>Nth account's inbox</td></tr>
   </tbody>
 </table>
@@ -243,8 +275,8 @@
 </ul>
 </main>
         <footer class="site-footer">
-  <p>mimux is a self-hosted email client. The client is AGPL-3.0; the automation
-  layer in <code>pro/</code> is Elastic Licence 2.0 &mdash; see
+  <p>mimux is a self-hosted client for mail, calendars and contacts. The client uses
+  AGPL-3.0 and the automation layer in <code>pro/</code> uses Elastic Licence 2.0. See
   <a href="https://github.com/mattmezza/mimux/blob/main/LICENSING.md">LICENSING.md</a>.</p>
   <p><a href="https://mimux.dev/">mimux.dev</a> &middot;
   <a href="https://github.com/mattmezza/mimux">Source</a> &middot;

@@ -1,0 +1,94 @@
+{{define "workspace_sync_footer"}}
+<footer class="hidden h-7 shrink-0 items-center justify-between gap-3 border-t border-zinc-800 bg-zinc-900 px-4 text-[11px] text-zinc-500 md:flex">
+  <div id="workspace-sync-status" class="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto"
+    hx-get="{{.WorkspaceSync.Path}}/status" hx-trigger="every 30s, workspace:sync-status from:body" hx-target="this" hx-swap="innerHTML" hx-sync="this:replace" hx-push-url="false">
+    {{template "workspace_sync_rows" (dict "View" .WorkspaceSync "Mobile" false)}}
+  </div>
+  <div class="flex shrink-0 items-center gap-1">
+    <a href="https://github.com/mattmezza/mimux/releases/tag/{{.ReleaseTag}}" target="_blank" rel="noopener" title="Open release page"
+      class="rounded px-2 py-1 hover:bg-zinc-800 hover:text-zinc-300">{{.Version}}</a>
+    <button type="button" onclick="document.dispatchEvent(new CustomEvent('mimux:about'))"
+      class="rounded px-2 py-1 hover:bg-zinc-800 hover:text-zinc-300">About</button>
+  </div>
+</footer>
+{{end}}
+
+{{define "workspace_sync_mobile"}}
+<footer class="workspace-sync-mobile mt-auto shrink-0 border-t border-zinc-800 pt-2 md:hidden" id="workspace-sync-mobile" {{if .OOB}}hx-swap-oob="outerHTML"{{end}}>
+  {{template "workspace_sync_rows" (dict "View" .View "Mobile" true)}}
+</footer>
+{{end}}
+
+{{define "workspace_sync_update"}}
+{{template "workspace_sync_rows" (dict "View" . "Mobile" false)}}
+{{template "workspace_sync_mobile" (dict "View" . "OOB" true)}}
+{{end}}
+
+{{define "workspace_sync_rows"}}
+{{if .View.Error}}<span class="px-2 text-amber-400">{{.View.Error}}</span>{{else}}
+{{range .View.Accounts}}
+  <button type="button" class="workspace-sync-row flex min-w-0 items-center gap-1.5 rounded px-2 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 {{if $.Mobile}}min-h-11 w-full text-left text-xs{{else}}shrink-0 text-[11px]{{end}}"
+    data-workspace-sync-open="{{.URL}}" data-workspace-sync-state="{{.State}}" aria-haspopup="dialog" aria-label="Sync details for {{.Name}}"
+    title="{{.Name}} · {{template "workspace_sync_age" .}}" hx-get="{{.URL}}" hx-target="#workspace-sync-detail" hx-swap="innerHTML" hx-sync="#workspace-sync-detail:replace" hx-push-url="false">
+    <span class="workspace-sync-dot" aria-hidden="true"></span>
+    <span class="min-w-0 truncate {{if $.Mobile}}flex-1{{end}}">{{.Name}}</span>
+    <span class="shrink-0 text-zinc-500" data-workspace-sync-age>{{template "workspace_sync_age" .}}</span>
+  </button>
+{{else}}<span class="px-2 text-[11px] text-zinc-500">Ready</span>{{end}}
+{{end}}
+{{end}}
+
+{{define "workspace_sync_age"}}
+{{- if eq .State "syncing"}}Syncing…{{else if eq .State "waiting"}}First sync pending{{else}}{{if eq .State "error"}}Sync issue{{if not .LastSynced.IsZero}} · {{end}}{{end}}{{if not .LastSynced.IsZero}}{{relTime .LastSynced}}{{if ne (relTime .LastSynced) "now"}} ago{{end}}{{end}}{{end -}}
+{{end}}
+
+{{define "workspace_sync_dialog"}}
+<dialog id="workspace-sync-dialog" aria-labelledby="workspace-sync-title" class="workspace-sync-dialog">
+  <header class="flex items-center justify-between gap-3 border-b border-zinc-800 px-4 py-2">
+    <h2 id="workspace-sync-title" class="font-semibold text-zinc-100">{{if eq .Workspace "calendar"}}Calendar sync{{else}}People sync{{end}}</h2>
+    <button type="button" data-workspace-sync-close aria-label="Close" title="Close" autofocus
+      class="grid size-11 shrink-0 place-items-center rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 md:size-9">
+      {{template "ui_icon" (dict "Name" "x-mark" "Class" "size-5")}}
+    </button>
+  </header>
+  <div id="workspace-sync-detail" class="min-h-0 overflow-y-auto"></div>
+  <template data-workspace-sync-loading>
+    <p role="status" class="flex items-center gap-2.5 p-4 text-zinc-400">{{template "ui_icon" (dict "Name" "loader" "Class" "size-4 animate-spin text-indigo-400")}} Loading sync details…</p>
+  </template>
+</dialog>
+{{end}}
+
+{{define "workspace_sync_account"}}
+{{$account := .Account}}
+<div class="workspace-sync-detail" data-workspace-sync-state="{{$account.State}}">
+  <div class="space-y-2 px-4 pt-4 md:px-5">
+    <h3 class="flex items-center gap-2 text-lg font-semibold [overflow-wrap:anywhere]">{{if $account.Origin.Account}}{{template "workspace_origin_dot" $account.Origin.Color}}{{end}}{{$account.Name}}</h3>
+    <div class="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
+      {{if $account.Server}}<span>{{$account.Server}}</span>{{end}}
+      <span class="workspace-sync-dot" aria-hidden="true"></span>
+      <span>{{template "workspace_sync_age" $account}}</span>
+    </div>
+    {{if .Feedback}}<p role="status" class="text-sm text-zinc-300">{{.Feedback}}</p>{{end}}
+    {{template "action_toast" (dict "Message" .Notice)}}
+  </div>
+  <ul class="divide-y divide-zinc-800 px-4 py-3 md:px-5">
+    {{range $account.Collections}}
+    <li class="grid gap-1 py-3">
+      <strong class="break-words text-sm font-medium text-zinc-100">{{.Name}}</strong>
+      <span class="text-xs text-zinc-400">{{if .Syncing}}Syncing…{{else if .LastSynced.IsZero}}Awaiting first sync{{else}}Last synced {{absTime .LastSynced}}{{end}}</span>
+      {{with .Error}}<p class="text-xs text-red-400 [overflow-wrap:anywhere]">{{.}}</p>{{end}}
+    </li>
+    {{else}}<li class="py-3 text-sm text-zinc-400">Waiting for collections from this account.</li>{{end}}
+  </ul>
+  <form method="post" action="{{$account.URL}}" hx-post="{{$account.URL}}" hx-target="#workspace-sync-detail" hx-swap="innerHTML"
+    hx-disabled-elt="find button[type=submit]" hx-push-url="false" hx-sync="#workspace-sync-detail:drop" data-workspace-sync-form="{{$account.URL}}"
+    class="flex items-center justify-end gap-2 border-t border-zinc-800 px-4 py-3 md:px-5">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <button type="button" data-workspace-sync-close class="min-h-11 rounded-md px-3 text-zinc-300 hover:bg-zinc-800">Close</button>
+    <button type="submit" {{if or (eq $account.State "syncing") (not $account.Collections)}}disabled{{end}} class="inline-flex min-h-11 items-center gap-1.5 rounded-md bg-indigo-500 px-4 font-medium text-white hover:bg-indigo-400 disabled:opacity-70">
+      <span data-workspace-sync-idle>Sync now</span>
+      <span data-workspace-sync-pending aria-live="polite">{{template "ui_icon" (dict "Name" "loader" "Class" "size-4 animate-spin")}} Syncing…</span>
+    </button>
+  </form>
+</div>
+{{end}}

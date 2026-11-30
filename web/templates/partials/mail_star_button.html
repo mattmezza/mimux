@@ -1,0 +1,14 @@
+{{define "mail_star_button"}}
+{{$label := "Star"}}{{$action := "star"}}{{if .All}}{{$label = "Unstar"}}{{$action = "unstar"}}{{end}}
+{{$path := "/messages/"}}{{if .Thread}}{{$path = "/t/"}}{{$label = printf "%s thread" $label}}{{end}}
+<button type="button" {{if .Thread}}data-star-thread="{{.ID}}"{{else}}data-star-message="{{.ID}}"{{end}}
+  title="{{$label}} (s)" aria-label="{{$label}}" aria-pressed="{{if .All}}true{{else if .Any}}mixed{{else}}false{{end}}"
+  {{if .Row}}onclick="event.stopPropagation()"{{end}}
+  hx-post="{{$path}}{{.ID}}/{{$action}}" hx-target="this" hx-swap="none" hx-push-url="false"
+  hx-headers='{"Accept":"application/json"}' hx-sync="#main-content:queue all" hx-disabled-elt="this"
+  hx-on::after-request="applyMailStarResponse(event)"
+  class="star-btn {{.Class}} hover:text-amber-400 disabled:opacity-60">
+  <span data-star-icon class="inline-flex shrink-0{{if .Any}} text-amber-400{{end}}">{{template "ui_icon" (dict "Name" "star" "Class" .Icon "Filled" .All)}}</span>
+  {{if .Menu}}<span data-star-label>{{$label}}</span>{{end}}
+</button>
+{{end}}

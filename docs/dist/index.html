@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Documentation — mimux docs</title>
-    <meta name="description" content="Documentation for mimux — the self-hosted, keyboard-driven email client and its pro automation layer: install, architecture, REST API, MCP server, webhooks and CLI." />
+    <meta name="description" content="Documentation for mimux, the self-hosted client for mail, calendars and contacts. Learn how to install it, connect accounts and use Pro automation." />
     <link rel="stylesheet" href="style.css" />
     <link
       rel="icon"
@@ -41,6 +41,8 @@
 <p class="nav-group">Using mimux</p>
 <ul>
 <li><a href="interfaces/">Web UI, PWA, notifications</a></li>
+<li><a href="calendar/">Calendar</a></li>
+<li><a href="people/">People</a></li>
 <li><a href="cli/">Command line</a></li>
 </ul>
 <p class="nav-group">Automation (pro)</p>
@@ -56,16 +58,16 @@
         <main class="prose" id="content">
 <h1>mimux documentation</h1>
 <p class="lede">
-  mimux is a fast, keyboard-driven email client you run yourself. Point it at
-  the mailboxes you already have and read, search, triage and send from one
-  unified inbox — in the browser or as an installed app on your phone. Your
-  mail, your credentials, your machine.
+  mimux is a keyboard-driven client for mail, calendars and contacts that you
+  run yourself. Read, search, triage and send from one inbox, manage events
+  and invitations, and find people across your address books. Use it in the
+  browser or install it as an app on your phone.
 </p>
 
 <p>
   One <code>docker compose up</code>. One SQLite file holds everything. Under the
   hood it is a single Go binary serving htmx&nbsp;+&nbsp;Alpine.js&nbsp;+&nbsp;Tailwind,
-  talking IMAP and SMTP.
+  using IMAP and SMTP for mail, CalDAV for calendars and CardDAV for contacts.
 </p>
 
 <pre><code>docker compose up
@@ -83,30 +85,29 @@
   <li><a href="how-it-works/"><strong>How mimux works</strong><span>The model: one binary, one file, the mailboxes you already have. What mimux is and what it is not.</span></a></li>
   <li><a href="architecture/"><strong>Architecture</strong><span>Sync, storage, threading, search, filters, and the build-tag split between the free client and the pro layer.</span></a></li>
   <li><a href="install/"><strong>Installation</strong><span>Docker Compose, prebuilt binaries, environment variables, OAuth, HTTPS, upgrading, backup.</span></a></li>
-  <li><a href="interfaces/"><strong>Web UI, PWA, notifications</strong><span>Keyboard shortcuts, installing mimux as an app, Web Push and ntfy.</span></a></li>
+  <li><a href="interfaces/"><strong>Web UI, PWA and notifications</strong><span>Use the web interface and keyboard shortcuts, install mimux as an app, and set up notifications.</span></a></li>
+  <li><a href="calendar/"><strong>Calendar</strong><span>Connect and share calendars, create recurring events, send invitations and respond to them.</span></a></li>
+  <li><a href="people/"><strong>People</strong><span>Connect address books, search across accounts, and import or export contacts.</span></a></li>
   <li><a href="cli/"><strong>Command line</strong><span>Every subcommand the binary has — which is fewer than you would expect, on purpose.</span></a></li>
   <li><a href="automation/"><strong>The automation layer</strong><span>API tokens, scopes, rate limits, the licence key and the trial. Start here before the API.</span></a></li>
   <li><a href="api/"><strong>REST API guide</strong><span>Auth, envelopes, pagination, idempotency and the common flows, in prose.</span></a></li>
   <li><a href="reference/"><strong>API reference</strong><span>The generated OpenAPI reference: every endpoint, every field, request samples in six languages.</span></a></li>
-  <li><a href="mcp/"><strong>MCP server</strong><span>Connect an agent over streamable HTTP or the stdio bridge. Nine tools, gated by scope.</span></a></li>
+  <li><a href="mcp/"><strong>MCP server</strong><span>Connect an agent over streamable HTTP or the stdio bridge. Tools are gated by token scope.</span></a></li>
   <li><a href="webhooks/"><strong>Webhooks</strong><span>Signed deliveries, the retry ladder, auto-disable, and the delivery log with replay.</span></a></li>
 </ul>
 
 <h2>Free and paid, in one paragraph</h2>
 
 <p>
-  <strong>The mail client is free, AGPL-3.0, and complete — forever.</strong>
-  Multi-account unified inbox, sync, threading, search, compose, filters,
-  keyboard shortcuts, PWA, push. Nothing in it is held back, time-limited or
-  behind a licence key.
+  <strong>The web client is free and AGPL-3.0.</strong> Mail, Calendar and People,
+  including calendar and address book sync, do not require a licence key.
 </p>
 
 <p>
-  <strong>The paid layer is automation only.</strong> A REST API, an MCP server
-  for AI agents, and webhooks. The rule: if a <em>human</em> drives mimux, that
-  is free; if something <em>else</em> drives it, that is
-  <a href="automation/">mimux pro</a>. AI compose is human-driven, so it stays
-  free. The full mapping of directory to licence is in
+  <strong>The paid layer is automation only.</strong>
+  <a href="automation/">mimux pro</a> includes a REST API, a CLI, an MCP server
+  and webhooks. AI compose is part of the free web client. The full mapping of
+  directory to licence is in
   <a href="https://github.com/mattmezza/mimux/blob/main/LICENSING.md">LICENSING.md</a>.
 </p>
 
@@ -123,8 +124,8 @@
 </p>
 </main>
         <footer class="site-footer">
-  <p>mimux is a self-hosted email client. The client is AGPL-3.0; the automation
-  layer in <code>pro/</code> is Elastic Licence 2.0 &mdash; see
+  <p>mimux is a self-hosted client for mail, calendars and contacts. The client uses
+  AGPL-3.0 and the automation layer in <code>pro/</code> uses Elastic Licence 2.0. See
   <a href="https://github.com/mattmezza/mimux/blob/main/LICENSING.md">LICENSING.md</a>.</p>
   <p><a href="https://mimux.dev/">mimux.dev</a> &middot;
   <a href="https://github.com/mattmezza/mimux">Source</a> &middot;

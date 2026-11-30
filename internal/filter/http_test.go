@@ -7,7 +7,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/mattmezza/mimux/web"
 )
 
 // stubRuleStore is a minimal RuleStore for exercising the HTTP handlers
@@ -36,13 +37,15 @@ func (s *stubRuleStore) RecentInbox(account string, limit int) ([]MessageMeta, e
 	return s.recent, nil
 }
 
-func testFuncs() template.FuncMap {
-	return template.FuncMap{
-		"folderLabel": func(f any) string { return "" },
-		"acctLabel":   func(s string) string { return s },
-		"relTime":     func(t time.Time) string { return "" },
-		"highlight":   func(s string, terms []string) template.HTML { return template.HTML(s) }, // #nosec G203 -- test stub mirroring prod funcmap
+func testTemplates() *template.Template {
+	funcs := template.FuncMap{
+		"acctLabel": func(s string) string { return s },
+		"dict": func(nameKey, name, classKey, class string) map[string]string {
+			return map[string]string{nameKey: name, classKey: class}
+		},
 	}
+	return template.Must(template.New("").Funcs(funcs).ParseFS(web.FS,
+		"templates/pages/filters.html", "templates/layouts/base.html", "templates/partials/ui_icon.html"))
 }
 
 var testRule = Rule{
@@ -58,7 +61,7 @@ var testRule = Rule{
 // of the row: a rule reads back as the sentence its author wrote.
 func TestListRendersFullPage(t *testing.T) {
 	rs := &stubRuleStore{rules: []Rule{testRule}}
-	r := Routes(rs, false, testFuncs(), nil)
+	r := Routes(rs, false, testTemplates(), nil)
 
 	req := httptest.NewRequest("GET", "/", nil)
 	w := httptest.NewRecorder()
@@ -87,7 +90,7 @@ func TestDryRunListsMatches(t *testing.T) {
 			{From: "alice@example.com", Subject: "Lunch?"},
 		},
 	}
-	r := Routes(rs, false, testFuncs(), nil)
+	r := Routes(rs, false, testTemplates(), nil)
 
 	req := httptest.NewRequest("GET", "/?edit=1&test=1", nil)
 	w := httptest.NewRecorder()
@@ -107,7 +110,7 @@ func TestDryRunListsMatches(t *testing.T) {
 // the stale value. Storing it would render the rule as `Star Archive`.
 func TestArgLessActionDropsItsArgument(t *testing.T) {
 	rs := &stubRuleStore{}
-	r := Routes(rs, false, testFuncs(), nil)
+	r := Routes(rs, false, testTemplates(), nil)
 
 	form := url.Values{
 		"name":       {"Star it"},

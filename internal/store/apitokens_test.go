@@ -105,10 +105,11 @@ func TestValidScopesAndHasScope(t *testing.T) {
 	}{
 		{nil, DefaultAPIScope},
 		{[]string{"nope"}, DefaultAPIScope},
-		{[]string{"mail:send", "mail:read"}, "mail:read mail:send"},           // APIScopes order
-		{[]string{"mail:read", "mail:read"}, "mail:read"},                     // deduped
-		{[]string{" mail:send ", "drop table"}, "mail:send"},                  // trimmed, filtered
+		{[]string{"mail:send", "mail:read"}, "mail:read mail:send"}, // APIScopes order
+		{[]string{"mail:read", "mail:read"}, "mail:read"},           // deduped
+		{[]string{" mail:send ", "drop table"}, "mail:send"},        // trimmed, filtered
 		{[]string{"webhooks:manage", "accounts:read"}, "accounts:read webhooks:manage"},
+		{[]string{"people:read", "contacts:read", "contacts:write"}, "people:read people:write"},
 	}
 	for _, c := range cases {
 		if got := ValidScopes(c.in); got != c.want {
@@ -122,6 +123,10 @@ func TestValidScopesAndHasScope(t *testing.T) {
 	}
 	if got := tok.ScopeList(); len(got) != 2 {
 		t.Errorf("ScopeList = %q", got)
+	}
+	legacy := APIToken{Scopes: "contacts:read"}
+	if !legacy.HasScope("people:read") || legacy.HasScope("people:write") {
+		t.Errorf("legacy token has incorrect People grants: %q", legacy.Scopes)
 	}
 
 	// An unknown scope cannot be stored even if the caller passes one directly.

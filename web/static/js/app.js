@@ -21,7 +21,7 @@ function bindingConflict(input, value) {
 window.beginKeyRecording = function (input) {
 	if (recordingKeybinding === input && input.hasAttribute("data-recording")) return;
   if (recordingKeybinding) {
-    recordingKeybinding.value = recordingKeybinding.dataset.beforeRecording || recordingKeybinding.defaultValue;
+    recordingKeybinding.value = recordingKeybinding.dataset.beforeRecording ?? recordingKeybinding.defaultValue;
     recordingKeybinding.removeAttribute("data-recording");
   }
   recordingKeybinding = input;
@@ -55,7 +55,7 @@ document.addEventListener("keydown", (e) => {
   e.stopImmediatePropagation();
 	if (e.repeat) return;
   if (e.key === "Escape") {
-    input.value = input.dataset.beforeRecording || input.defaultValue;
+    input.value = input.dataset.beforeRecording ?? input.defaultValue;
     input.removeAttribute("data-recording");
     recordingKeybinding = null;
     keybindingError("Recording cancelled. Escape is reserved for closing dialogs and panes.");
@@ -89,7 +89,7 @@ document.addEventListener("keydown", (e) => {
 }, true);
 document.addEventListener("submit", () => {
   if (!recordingKeybinding) return;
-  recordingKeybinding.value = recordingKeybinding.dataset.beforeRecording || recordingKeybinding.defaultValue;
+  recordingKeybinding.value = recordingKeybinding.dataset.beforeRecording ?? recordingKeybinding.defaultValue;
   recordingKeybinding.removeAttribute("data-recording");
   recordingKeybinding = null;
   recordingKeys = [];
@@ -98,15 +98,29 @@ document.addEventListener("submit", () => {
 // Templates live outside the htmx swap target, so this keeps working after
 // every message/thread response replaces the pane's inner HTML.
 document.addEventListener("htmx:beforeRequest", (e) => {
-  if (e.detail?.target?.id !== "reading-pane") return;
-  const path = e.detail.requestConfig?.path || "";
-  const template = document.getElementById(path.startsWith("/t/") ? "reading-skeleton-thread" : "reading-skeleton-single");
-  if (template && /^\/(?:messages|t)\//.test(path)) e.detail.target.replaceChildren(template.content.cloneNode(true));
-  armReadingWait(e.detail.target, e.detail.xhr);
+  const { elt, target, requestConfig, xhr } = e.detail;
+  if (target?.id !== "reading-pane" || requestConfig?.verb !== "get") return;
+  const match = /^\/(messages|t)\/(\d+)(?:\?|$)/.exec(requestConfig.path);
+  if (!match) return;
+  const row = document.getElementById(`msg-${match[2]}`);
+  const thread = match[1] === "t" && (!row || row.querySelector("[data-thread-size]"));
+  if (elt?.hasAttribute("data-message-row") && elt.closest("[data-close-on-mark-read]")) {
+    const open = target.querySelector("#message-detail")?.dataset;
+    const sameView = thread ? open?.threadSeedId === match[2] : !open?.threadSeedId && open?.messageId === match[2];
+    // A desktop double-click starts with a normal click. Keep the open pane
+    // intact so the read action can still identify and close it.
+    if (sameView) {
+      e.preventDefault();
+      return;
+    }
+  }
+  const template = document.getElementById(thread ? "reading-skeleton-thread" : "reading-skeleton-single");
+  if (template) target.replaceChildren(template.content.cloneNode(true));
+  armReadingWait(target, xhr);
 });
 document.addEventListener("htmx:afterRequest", (e) => {
   const pane = e.detail?.target;
-  if (pane?.id !== "reading-pane") return;
+  if (pane?.id !== "reading-pane" || e.detail.requestConfig?.verb !== "get") return;
   clearReadingWait(e.detail.xhr);
   if (!e.detail.failed || !pane.querySelector("[data-reading-skeleton]")) return;
   pane.innerHTML = '<div role="alert" class="m-auto p-6 text-center text-sm text-red-300">Couldn\'t load this message. Please try again.</div>';
@@ -338,12 +352,12 @@ function pushUI(vapidKey) {
 // signed in.
 document.addEventListener("submit", (e) => {
   const form = e.target;
-  if (!form || form.getAttribute("action") !== "/logout" || form.dataset.pushCleared) return;
+  if (e.defaultPrevented || !form || form.getAttribute("action") !== "/logout" || form.dataset.pushCleared) return;
   if (!pushSupported()) return;
   e.preventDefault();
   form.dataset.pushCleared = "1";
-  navigator.serviceWorker.ready
-    .then((reg) => reg.pushManager.getSubscription())
+  navigator.serviceWorker.getRegistration()
+    .then((reg) => reg?.pushManager.getSubscription())
     .then((sub) => {
       if (!sub) return null;
       return postAction("/push/unsubscribe", { body: { endpoint: sub.endpoint } }).then(() => sub.unsubscribe());
@@ -411,6 +425,79 @@ document.addEventListener("alpine:init", () => {
   });
 });
 
+// The workspace link lives in the browser because HTMX may have changed the
+// URL since rendering the link. Keep it per tab across Settings sections,
+// redirects and refreshes.
+{
+  const storageKey = "mimux.settingsReturn";
+  function workspace(value) {
+    let url;
+    try { url = new URL(value); } catch { return null; }
+    if (url.origin !== location.origin) return null;
+    if (/^\/calendar(?:\/|$)/.test(url.pathname)) return { url, name: "Calendar" };
+    url.pathname = url.pathname.replace(/^\/contacts(?=\/|$)/, "/people");
+    if (/^\/people(?:\/|$)/.test(url.pathname)) return { url, name: "People" };
+    if (/^\/(?:search|drafts|outgoing|u)?$/.test(url.pathname) || /^\/(?:f|t|messages)\/\d+$/.test(url.pathname)) {
+      return { url, name: "Mail" };
+    }
+    return null;
+  }
+
+  function remember(origin) {
+    try { sessionStorage.setItem(storageKey, origin.url.href); } catch {}
+  }
+
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest?.("[data-settings-link]")) return;
+    const origin = workspace(location.href);
+    if (origin) remember(origin);
+  }, true);
+
+  function updateSettingsNavigation() {
+    const back = document.querySelector("[data-settings-back]");
+    if (!back) return;
+    const current = document.querySelector("#settings-shell nav [aria-current='page']");
+    const menu = current?.closest("ul");
+    if (menu && menu.scrollWidth > menu.clientWidth) {
+      current.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+    let saved;
+    try { saved = workspace(sessionStorage.getItem(storageKey)); } catch {}
+    const referrer = workspace(document.referrer);
+    const samePage = saved && referrer &&
+      referrer.url.pathname === saved.url.pathname && referrer.url.search === saved.url.search;
+    const origin = samePage ? saved : referrer ?? saved;
+    if (origin) {
+      remember(origin);
+      back.href = origin.url.href;
+      back.title = "Back to " + origin.name;
+      back.setAttribute("aria-label", back.title);
+    }
+  }
+
+  updateSettingsNavigation();
+  document.addEventListener("htmx:afterSwap", (event) => {
+    if (event.target.id === "settings-shell") updateSettingsNavigation();
+  });
+  document.addEventListener("htmx:historyRestore", updateSettingsNavigation);
+}
+
+// Keep slow workspace settings requests visible without replacing the settings
+// shell or moving the user's scroll position to show feedback above the fold.
+document.addEventListener("htmx:afterSettle", (event) => {
+  if (!["workspace-settings", "workspace-settings-feedback"].includes(event.target.id)) return;
+  const message = document.querySelector("#workspace-settings-feedback p");
+  if (!message) return;
+  const bounds = message.getBoundingClientRect();
+  const pane = document.getElementById("main-content")?.getBoundingClientRect();
+  if (!pane) return;
+  if (bounds.top < pane.top || bounds.bottom > pane.bottom) toast(message.textContent.trim());
+});
+document.addEventListener("htmx:afterRequest", (event) => {
+  if (event.detail.target?.id !== "workspace-settings" || !event.detail.failed) return;
+  toast("Couldn't update settings. Please try again.");
+});
+
 // --- offline banner: sw.js falls back to the last-cached page when a fetch
 // fails, but the user should know they're looking at stale data. ---
 function updateOfflineBanner() {
@@ -452,7 +539,10 @@ function toast(msg, opts) {
   el.appendChild(label);
   const dismiss = () => {
     el.style.opacity = "0";
-    setTimeout(() => el.remove(), 200);
+    setTimeout(() => {
+      el.remove();
+      if (!box.firstElementChild && typeof box.hidePopover === "function" && box.matches(":popover-open")) box.hidePopover();
+    }, 200);
   };
   if (opts && opts.onUndo) {
     const btn = document.createElement("button");
@@ -463,8 +553,34 @@ function toast(msg, opts) {
     el.appendChild(btn);
   }
   box.appendChild(el);
+  // Bring the shared stack above native dialogs, including when a dialog
+  // opened after an older toast.
+  if (typeof box.showPopover === "function") {
+    if (box.matches(":popover-open")) box.hidePopover();
+    box.popover = "manual";
+    box.showPopover();
+  }
   setTimeout(dismiss, opts && opts.onUndo ? 10000 : 5000);
 }
+
+function showActionToasts() {
+  for (const notice of document.querySelectorAll("[data-action-toast]")) {
+    toast(notice.dataset.actionToast);
+    notice.remove();
+    const param = notice.dataset.toastParam;
+    if (!param) continue;
+    const url = new URL(location.href);
+    if (!url.searchParams.has(param)) continue;
+    url.searchParams.delete(param);
+    history.replaceState(history.state, "", url);
+  }
+}
+document.addEventListener("DOMContentLoaded", showActionToasts);
+document.addEventListener("htmx:afterSwap", showActionToasts);
+document.addEventListener("htmx:historyRestore", () => {
+  document.getElementById("toasts")?.replaceChildren();
+  showActionToasts();
+});
 
 // Success toast with an Undo action for a just-moved message (archive/delete/
 // spam). id/folderId are the message id and its folder *before* the move.
@@ -605,6 +721,7 @@ document.body.addEventListener("htmx:afterSwap", (e) => {
 // window. Reads text already rendered for the human (h1, #list-title, the
 // compose header) rather than fetching or tracking anything new; fires off
 // the same htmx:afterSettle hooks the rest of the app already uses.
+const pageTitle = document.title;
 function updateViewTitle() {
   const composeH2 = document.querySelector("#compose-window h2");
   if (composeH2) { document.title = `${composeH2.textContent.trim()} — mimux`; return; }
@@ -620,7 +737,7 @@ function updateViewTitle() {
   // this fires on every list swap, refreshUnreadTitle doesn't, and a bare
   // overwrite here would drop the badge until the next unread fetch.
   const badge = (document.title.match(/^\(\d+\)\s+/) || [""])[0];
-  document.title = `${badge}${list ? list.textContent.trim() : "Inbox"} — mimux`;
+  document.title = badge + (list ? `${list.textContent.trim()} — mimux` : pageTitle);
 }
 document.addEventListener("htmx:afterSettle", (e) => {
   if (!e.target || !["message-list", "reading-pane", "compose-root"].includes(e.target.id)) return;
@@ -718,9 +835,11 @@ function syncSearchFolder() {
 let selBefore = null;
 document.addEventListener("htmx:beforeSwap", (e) => {
   if (!e.target || e.target.id !== "message-list") return;
+  const scroller = document.getElementById("mail-list-scroll");
+  if (!scroller) return;
   const r = selectedRow();
   selBefore = e.detail?.requestConfig?.elt?.id !== "message-list" ? null
-    : { id: r?.id, i: r ? listRows().indexOf(r) : -1, scroll: e.target.scrollTop, anchors: listRows().map((row) => ({ id: row.id, top: row.getBoundingClientRect().top })).filter((a) => a.top >= e.target.getBoundingClientRect().top), ids: new Set(listRows().map((x) => x.id)) };
+    : { id: r?.id, i: r ? listRows().indexOf(r) : -1, scroll: scroller.scrollTop, anchors: listRows().map((row) => ({ id: row.id, top: row.getBoundingClientRect().top })).filter((a) => a.top >= scroller.getBoundingClientRect().top), ids: new Set(listRows().map((x) => x.id)) };
 });
 // afterSettle, not afterSwap: with hx-swap="outerHTML" the new section is only
 // in the DOM by then — at afterSwap the class would land on the doomed one.
@@ -728,9 +847,11 @@ document.addEventListener("htmx:afterSettle", (e) => {
   if (!e.target || e.target.id !== "message-list" || !selBefore) return;
   const prev = selBefore;
   selBefore = null;
-  e.target.scrollTop = prev.scroll;
+  const scroller = document.getElementById("mail-list-scroll");
+  if (!scroller) return;
+  scroller.scrollTop = prev.scroll;
   const anchor = prev.anchors.find((a) => document.getElementById(a.id)?.offsetParent !== null && document.getElementById(a.id));
-  if (anchor) e.target.scrollTop += document.getElementById(anchor.id).getBoundingClientRect().top - anchor.top;
+  if (anchor) scroller.scrollTop += document.getElementById(anchor.id).getBoundingClientRect().top - anchor.top;
   // Rows that weren't in the pre-swap snapshot just arrived at the top — a
   // fresh render/folder switch/search takes no snapshot, so nothing animates then.
   listRows().forEach((row) => { if (!prev.ids.has(row.id)) row.classList.add("row-enter"); });
@@ -749,11 +870,18 @@ document.addEventListener("htmx:afterSettle", (e) => {
 // state its container actually has.
 document.addEventListener("htmx:afterSettle", (e) => {
   if (!e.target || e.target.id !== "message-list") return;
-  e.target.querySelectorAll("li[id^='sub-']:not(.hidden)").forEach((box) => {
+  e.target.querySelectorAll("li[id^='sub-']").forEach((box) => {
     const btn = box.previousElementSibling?.querySelector(".thread-toggle");
     if (!btn) return;
+    const rows = box.firstElementChild;
+    const stale = rows && rows.childElementCount !== Number(btn.dataset.threadSize);
+    if (box.classList.contains("hidden")) {
+      if (stale) box.replaceChildren();
+      return;
+    }
     btn.setAttribute("aria-expanded", "true");
     btn.firstElementChild.classList.add("rotate-90");
+    if (stale) htmx.trigger(btn, "mimux:thread-refresh");
   });
 });
 // A page appended by the #list-more sentinel can, in one race, repeat a row the
@@ -912,15 +1040,17 @@ function flagSelected(path) {
     // EVERY message in the thread. Swap nothing and flip the row in place —
     // swapping the single-message fragment in would clobber a multi-message
     // thread row.
-    markRead(id, path === "read", !sub);
+    markReadByUser(id, path === "read", !sub);
     return true;
   }
-  // Star/unstar: a real fragment swap, so keep htmx.ajax, but give it a
-  // source — without one it defaults to document.body and can sit on body's
-  // shared request lock behind another in-flight body-scoped request.
-  htmx.ajax("POST", `/messages/${id}/${path}${sub ? "?sub=1" : ""}`, {
-    source: row || `#msg-${id}`, target: row || `#msg-${id}`, swap: "outerHTML",
-  });
+  const button = row.querySelector(".star-btn");
+  if (button) button.click();
+  else {
+    // Search results don't render a star button but support the shortcut.
+    postAction(`/messages/${id}/${row.hasAttribute("data-starred") ? "unstar" : "star"}`, {
+      headers: { Accept: "application/json" },
+    }).then(response => response.json()).then(applyMailStars).catch(() => toast("Couldn't change the star."));
+  }
   return true;
 }
 function moveSelected(path, label) {
@@ -1000,16 +1130,18 @@ function cleanupDayGroup(group) {
 // list again (see app.css).
 function closeReadingPane() {
   const rp = document.getElementById("reading-pane");
-  if (rp) rp.innerHTML = '<p id="reading-pane-empty">Select a message to read it here.</p>';
-  // Plain innerHTML, not a swap, so htmx:afterSettle never fires: restore the
+  const placeholder = document.getElementById("reading-empty-template");
+  if (rp && placeholder) rp.replaceChildren(placeholder.content.cloneNode(true));
+  // No HTMX swap, so htmx:afterSettle never fires. Restore the
   // title ourselves, then the unread badge it doesn't carry (see refreshUnreadTitle).
   updateViewTitle();
   refreshUnreadTitle();
   // Opening a thread pushes ?t=<id>&src=<src> (bookmarkable); drop it now so a
   // refresh on the list reloads the list, not the closed message.
   const p = new URLSearchParams(location.search);
-  if (p.has("t")) {
+  if (p.has("t") || (location.pathname === "/" && p.has("m"))) {
     p.delete("t");
+    p.delete("m");
     p.delete("src");
     const qs = p.toString();
     history.replaceState(history.state, "", location.pathname + (qs ? "?" + qs : ""));
@@ -1040,6 +1172,15 @@ document.addEventListener("htmx:historyRestore", () => {
 // gesture entirely), and on desktop the thread's own message list (the pane
 // itself doesn't scroll there — only its children do).
 let hdrLastY = 0, hdrFrom = null, hdrGuardUntil = 0;
+function setReadingHeaderAway(pane, away, reclaim = false) {
+  const header = pane.firstElementChild;
+  if (!header || pane.classList.contains("hdr-away") === away) return;
+  pane.classList.toggle("hdr-away", away);
+  // An iframe or sibling scroller can use the freed space. Keep the header's
+  // space when the pane itself scrolls so its scroll position stays stable.
+  if (reclaim || header.style.marginBottom) hdrGuardUntil = performance.now() + 240;
+  header.style.marginBottom = reclaim && away ? -header.offsetHeight + "px" : "";
+}
 function hdrScroll(pane, scroller, y, reclaim) {
   // A different scroller (htmx swapped the message, or the gesture moved
   // between the pane and the body iframe) means a different coordinate space:
@@ -1056,16 +1197,7 @@ function hdrScroll(pane, scroller, y, reclaim) {
   if (reclaim && performance.now() < hdrGuardUntil) { hdrLastY = y; return; }
   const away = y > hdrLastY && y > 64;
   hdrLastY = y;
-  const hdr = pane.firstElementChild;
-  if (!hdr || pane.classList.contains("hdr-away") === away) return;
-  pane.classList.toggle("hdr-away", away);
-  // When the iframe scrolls, the pane stays put, so hiding the (sticky, still
-  // in-flow) header would leave a dead strip — pull the body up by its height.
-  // Never when the pane itself scrolls: that would shrink the very
-  // scrollHeight this function measures, and the clamped scrollTop reads back
-  // as an upward scroll, flip-flopping the header forever.
-  hdr.style.marginBottom = reclaim && away ? -hdr.offsetHeight + "px" : "";
-  if (reclaim) hdrGuardUntil = performance.now() + 240;
+  setReadingHeaderAway(pane, away, reclaim);
 }
 // Capture phase: scroll doesn't bubble, and #message-detail is swapped in by
 // htmx. Thread view scrolls the pane itself on mobile.
@@ -1080,31 +1212,83 @@ document.addEventListener("scroll", (e) => {
     hdrScroll(p.parentElement, p, p.scrollTop, true);
   }
 }, true);
-// A single message's body iframe is 100dvh and scrolls its own document, so
-// the gesture never reaches the pane — read it from inside instead.
+
+// An upward gesture can begin at the scroll boundary, or in a short body that
+// fits once the header is hidden. Those gestures never fire a scroll event.
+function watchHeaderReveal(target, getPane) {
+  const reveal = (event) => {
+    const pane = getPane(event);
+    if (pane) setReadingHeaderAway(pane, false);
+  };
+  target.addEventListener("wheel", (e) => {
+    if (!e.ctrlKey && !e.metaKey && !e.shiftKey && -e.deltaY > Math.abs(e.deltaX)) reveal(e);
+  }, { passive: true });
+
+  let start = null;
+  target.addEventListener("touchstart", (e) => {
+    start = e.touches.length === 1 ? e.touches[0] : null;
+  }, { passive: true });
+  target.addEventListener("touchmove", (e) => {
+    if (!start || e.touches.length !== 1) return;
+    const dx = e.touches[0].clientX - start.clientX;
+    const dy = e.touches[0].clientY - start.clientY;
+    if (Math.abs(dy) < 10 && Math.abs(dx) < 10) return;
+    if (dy > Math.abs(dx)) reveal(e);
+    start = null;
+  }, { passive: true });
+}
+watchHeaderReveal(document, (e) => e.target.closest?.("#message-detail"));
+document.addEventListener("focusin", (e) => {
+  const pane = e.target.closest?.("#message-detail.hdr-away");
+  if (pane?.firstElementChild.contains(e.target)) setReadingHeaderAway(pane, false);
+});
+
+// Gestures in the same-origin body iframe never bubble up to the pane.
 function watchBodyScroll(frame) {
   const doc = frame.contentDocument;
   const pane = frame.closest("#message-detail");
   if (doc && pane) {
     doc.addEventListener("scroll", () => hdrScroll(pane, doc, doc.scrollingElement.scrollTop, true), { passive: true });
+    watchHeaderReveal(doc, () => pane);
   }
 }
 
-// --- thread view: collapse/expand a message, lazy-loading its body iframe ---
+// --- thread view: collapse/expand a message, lazy-loading its content ---
 function toggleThreadMessage(header) {
   const item = header.closest("[data-thread-msg]");
   if (!item) return;
   const body = item.querySelector("[data-thread-body]");
   const expanded = item.classList.toggle("expanded");
+  header.setAttribute("aria-expanded", String(expanded));
   if (body) {
     body.hidden = !expanded;
     if (expanded) {
       const frame = body.querySelector("iframe[data-src]");
       if (frame && !frame.src) frame.src = frame.dataset.src;
+      for (const fragment of body.querySelectorAll("[data-thread-fragment]")) {
+        window.htmx?.trigger(fragment, "mimux:thread-expanded");
+      }
     }
   }
 }
 window.toggleThreadMessage = toggleThreadMessage;
+
+function scrollToLatestThreadMessage(detail) {
+  const messages = detail?.querySelector("[data-thread-messages]");
+  const latest = messages?.querySelector("[data-thread-latest]");
+  if (!latest?.previousElementSibling) return;
+
+  // On phones the whole pane scrolls and its header is sticky. On desktop
+  // only the messages scroll, with the header and summary outside that area.
+  const paneScrolls = getComputedStyle(messages).overflowY === "visible";
+  const scroller = paneScrolls ? detail : messages;
+  const inset = paneScrolls ? detail.firstElementChild.offsetHeight : 0;
+  const offset = latest.getBoundingClientRect().top - scroller.getBoundingClientRect().top - inset;
+  scroller.scrollTop += offset;
+  // Keep the back arrow visible on open. Subsequent user scrolls can hide it.
+  hdrFrom = scroller;
+  hdrLastY = scroller.scrollTop;
+}
 
 // --- resizable message-list column: drag #list-resizer to set --list-w on the
 // stable #main-content (so the width survives htmx list swaps), persisted. ---
@@ -1170,49 +1354,36 @@ window.toggleThreadMessage = toggleThreadMessage;
 // --- pull-to-refresh (mobile): drag the message list down while it's already
 // scrolled to the top to trigger a full re-sync (same as the Refresh button).
 // Desktop gets the same gesture from the wheel/trackpad — keep scrolling up
-// with the list already at the top. Both paths share one indicator, one
-// threshold and one trigger. Listeners live on document so they survive htmx
+// with the list already at the top. Both paths share one indicator and one
+// trigger. Listeners live on document so they survive htmx
 // list swaps.
 (function initPullToRefresh() {
-  const THRESHOLD = 70;
-  let startY = 0, pulling = false, dist = 0, busy = false;
-  function indicator() {
-    let el = document.getElementById("ptr-indicator");
-    if (!el) {
-      el = document.createElement("div");
-      el.id = "ptr-indicator";
-      el.innerHTML = '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99"/></svg>';
-      document.body.appendChild(el);
-    }
-    return el;
-  }
-  // Progressive reveal: the chip fades and slides in proportionally to how far
-  // past the top the list has been pulled, and goes solid once past THRESHOLD
-  // — the armed, "let go and it syncs" state.
-  function show(d) {
+  const TOUCH_THRESHOLD = 112, TOUCH_SLOP = 10;
+  const WHEEL_IDLE = 250, WHEEL_THRESHOLD = 720, WHEEL_WINDOW = 550, WHEEL_MAX_DELTA = 160;
+  let touch, wheel, busy = false;
+  const indicator = () => document.getElementById("ptr-indicator");
+  const listFor = target => target.closest?.("#message-list")?.closest("#mail-list-scroll");
+
+  function show(progress) {
     const el = indicator();
-    // The sidebar is user-resizable, so #message-list's screen offset isn't
-    // known at author time — read it fresh on every reveal instead of
-    // hardcoding a breakpoint. No #message-list (shouldn't happen): fall back
-    // to CSS's viewport-centered left: 50%.
-    const list = document.getElementById("message-list");
-    el.style.left = list ? `${list.getBoundingClientRect().left + list.offsetWidth / 2}px` : "";
-    if (d <= 0) { el.style.opacity = "0"; el.classList.remove("ready"); return; }
-    el.style.opacity = String(Math.min(1, d / THRESHOLD));
-    el.style.transform = `translate(-50%, ${Math.round(Math.min(d, THRESHOLD + 30) * 0.4)}px)`;
-    el.classList.toggle("ready", d > THRESHOLD);
+    if (!el) return;
+    const amount = Math.max(0, Math.min(progress, 1));
+    el.toggleAttribute("data-visible", amount > 0);
+    el.toggleAttribute("data-ready", amount === 1);
+    el.style.setProperty("--refresh-accent", `${amount * 70}%`);
+    el.style.setProperty("--refresh-scale", .82 + .25 * amount);
+    el.style.setProperty("--refresh-offset", `${amount * 38}px`);
   }
+
   function hide() {
-    const el = indicator();
-    el.classList.remove("spinning", "ready");
-    el.style.opacity = "0";
-    el.style.transform = "";
-    el.style.left = ""; // don't leak this gesture's offset into the next one
+    indicator()?.removeAttribute("data-loading");
+    show(0);
   }
+
   function trigger() {
-    if (busy) { hide(); return; }
-    busy = true; // one sync at a time: a second gesture mid-sync does nothing
-    indicator().classList.add("spinning");
+    if (busy) return;
+    busy = true;
+    indicator()?.setAttribute("data-loading", "");
     toast("Syncing all accounts…");
     // postAction, not htmx.ajax: swap:"none" body-scoped request (see
     // postMarkRead below) — a star/move firing at the same time could drop
@@ -1224,22 +1395,51 @@ window.toggleThreadMessage = toggleThreadMessage;
       .catch(() => {})
       .then(() => { busy = false; hide(); });
   }
+
+  function cancelTouch() {
+    if (touch) hide();
+    touch = null;
+  }
+
+  function clearWheel() {
+    clearTimeout(wheel?.timer);
+    wheel = null;
+  }
+
   document.addEventListener("touchstart", (e) => {
-    const list = e.target.closest && e.target.closest("#message-list");
-    pulling = !!list && list.scrollTop <= 0;
-    if (pulling) { startY = e.touches[0].clientY; dist = 0; }
+    const list = listFor(e.target);
+    if (!list || busy || list.scrollTop > 0 || e.touches.length !== 1) {
+      cancelTouch();
+      return;
+    }
+    clearWheel();
+    hide();
+    const finger = e.touches[0];
+    touch = { list, id: finger.identifier, x: finger.clientX, y: finger.clientY, distance: 0 };
   }, { passive: true });
   document.addEventListener("touchmove", (e) => {
-    if (!pulling) return;
-    dist = e.touches[0].clientY - startY;
-    show(dist);
+    if (!touch) return;
+    const finger = e.touches[0];
+    if (e.touches.length !== 1 || finger.identifier !== touch.id || !touch.list.isConnected || touch.list.scrollTop > 0) {
+      cancelTouch();
+      return;
+    }
+    const dx = Math.abs(finger.clientX - touch.x);
+    const dy = finger.clientY - touch.y;
+    if (dy < -TOUCH_SLOP || (dx > TOUCH_SLOP && dx >= dy)) {
+      cancelTouch();
+      return;
+    }
+    touch.distance = dy;
+    show((dy - TOUCH_SLOP) / (TOUCH_THRESHOLD - TOUCH_SLOP));
   }, { passive: true });
   document.addEventListener("touchend", () => {
-    if (!pulling) return;
-    pulling = false;
-    if (dist > THRESHOLD) trigger(); else hide();
-    dist = 0;
+    if (!touch) return;
+    const ready = touch.list.isConnected && touch.distance >= TOUCH_THRESHOLD;
+    touch = null;
+    if (ready) trigger(); else hide();
   });
+  document.addEventListener("touchcancel", cancelTouch, { passive: true });
 
   // Wheel/trackpad equivalent. There is no touchend to release, so the gesture
   // ends when the deltas stop: IDLE ms of quiet fires it (past the threshold)
@@ -1255,31 +1455,43 @@ window.toggleThreadMessage = toggleThreadMessage;
   // drift alone. WHEEL_WINDOW fixes that: the accumulator must clear
   // WHEEL_THRESHOLD within WHEEL_WINDOW ms of the pull starting, or it restarts
   // — turning this into a force/velocity check, not a patience check. A
-  // deliberate hard pull clears it easily; ambient drift never does. Threshold
-  // itself is also raised well past "one flick": ~5 mouse notches (~100px
-  // each) inside under half a second.
-  const IDLE = 250, WHEEL_THRESHOLD = 500, WHEEL_WINDOW = 450;
-  let wheelDist = 0, wheelAt = 0, wheelTimer = 0, startedAtTop = false, wheelSince = 0;
+  // deliberate overscroll clears it, while small follow-on deltas and single
+  // large accelerated events still leave the list alone.
   document.addEventListener("wheel", (e) => {
-    const list = e.target.closest && e.target.closest("#message-list");
-    if (!list || pulling || busy) return; // touchscreen laptop: touch path wins
-    const now = Date.now();
-    if (now - wheelAt > IDLE) { startedAtTop = list.scrollTop <= 0; wheelDist = 0; wheelSince = now; }
-    wheelAt = now;
-    // deltaMode 0 = pixels, 1 = lines, 2 = pages.
-    const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? list.clientHeight : 1);
-    if (!startedAtTop || dy >= 0 || list.scrollTop > 0) { // normal scrolling
-      if (wheelDist) { wheelDist = 0; hide(); }
+    if (touch || busy) return;
+    const list = listFor(e.target);
+    if (!list) {
+      if (wheel?.distance) hide();
+      clearWheel();
       return;
     }
-    if (now - wheelSince > WHEEL_WINDOW) { wheelDist = 0; wheelSince = now; hide(); } // drift, not a pull: restart the clock
-    wheelDist = Math.min(wheelDist - dy, WHEEL_THRESHOLD + 40);
-    show(wheelDist * THRESHOLD / WHEEL_THRESHOLD); // same reveal curve, longer pull
-    clearTimeout(wheelTimer);
-    wheelTimer = setTimeout(() => {
-      if (wheelDist >= WHEEL_THRESHOLD) trigger(); else hide();
-      wheelDist = 0;
-    }, IDLE);
+    const now = performance.now();
+    if (wheel?.list !== list || now - wheel.last > WHEEL_IDLE) {
+      clearWheel();
+      wheel = { list, fromTop: list.scrollTop <= 0, since: now, last: now, distance: 0 };
+    }
+    wheel.last = now;
+    // deltaMode 0 = pixels, 1 = lines, 2 = pages.
+    const dy = e.deltaY * (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? list.clientHeight : 1);
+    if (!wheel.fromTop || dy >= 0 || list.scrollTop > 0 || e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+      if (wheel.distance) hide();
+      clearTimeout(wheel.timer);
+      wheel.distance = 0;
+      wheel.fromTop = false;
+      return;
+    }
+    if (wheel.distance < WHEEL_THRESHOLD && now - wheel.since > WHEEL_WINDOW) {
+      wheel.distance = 0;
+      wheel.since = now;
+    }
+    wheel.distance = Math.min(wheel.distance + Math.min(-dy, WHEEL_MAX_DELTA), WHEEL_THRESHOLD);
+    show(wheel.distance / WHEEL_THRESHOLD);
+    clearTimeout(wheel.timer);
+    wheel.timer = setTimeout(() => {
+      const ready = list.isConnected && list.scrollTop <= 0 && wheel.distance === WHEEL_THRESHOLD;
+      clearWheel();
+      if (ready) trigger(); else hide();
+    }, WHEEL_IDLE);
   }, { passive: true });
 })();
 
@@ -1434,7 +1646,7 @@ window.previewAttachment = async function (btn, url, kind) {
   // Fetching the part means a live IMAP round-trip, so show the same spinner
   // the list header uses until the element fires load (or errors).
   holder.setAttribute("aria-busy", "true");
-  holder.innerHTML = `<span data-preview-spinner role="status" class="flex items-center gap-1.5 text-[11px] text-zinc-500"><svg class="w-3 h-3 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" d="M12 3a9 9 0 1 0 9 9"/></svg>Loading preview…</span>`;
+  holder.innerHTML = `<span data-preview-spinner role="status" class="flex items-center gap-1.5 text-[11px] text-zinc-500"><svg aria-hidden="true" class="size-3 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><use href="/static/icons/heroicons.svg#loader"/></svg>Loading preview…</span>`;
   if (kind === "pdf") {
     let state;
     try {
@@ -1483,7 +1695,10 @@ window.previewAttachment = async function (btn, url, kind) {
 // body states before it can return the mobile reading pane to the list.
 window.loadBody = function (frame, url) {
   if (!frame || !url) return;
-  if (frame.contentWindow) frame.contentWindow.location.replace(url);
+  if (frame.contentWindow) {
+    frame.closest("[data-mail-body-frame]")?.setAttribute("data-body-pending", "");
+    frame.contentWindow.location.replace(url);
+  }
 };
 
 // --- per-message dark/light: email bodies render light by default (many
@@ -1501,6 +1716,10 @@ function msgIdFromFrame(frame) {
 }
 window.applyBodyTheme = function (frame) {
   const doc = frame && frame.contentDocument;
+  // A collapsed thread message starts with an about:blank frame. Keep its
+  // spinner ready for the first expansion.
+  if (doc?.URL === "about:blank") return;
+  frame?.closest("[data-mail-body-frame]")?.removeAttribute("data-body-pending");
   if (!doc) return;
   const { dark, remember } = bodyThemePrefs();
   let wantDark = dark;
@@ -1599,20 +1818,52 @@ window.addEventListener("resize", () => {
     });
   }, 150);
 });
-// The detail-pane star button posts to /star or /unstar and syncs the
-// matching list row (hx-target/hx-swap above), but the button itself isn't
-// part of that swapped fragment — flip its own state here so the next click
-// posts the opposite action instead of repeating the same one forever.
-window.toggleStarBtn = function (btn) {
-  const nowStarred = btn.getAttribute("hx-post").endsWith("/star");
-  btn.setAttribute("hx-post", btn.getAttribute("hx-post").replace(/\/(star|unstar)$/, nowStarred ? "/unstar" : "/star"));
-  if (window.htmx) htmx.process(btn);
-  btn.classList.toggle("text-amber-400", nowStarred);
-  btn.classList.toggle("text-zinc-400", !nowStarred);
-  const svg = btn.querySelector("svg");
-  if (svg) svg.setAttribute("fill", nowStarred ? "currentColor" : "none");
-  btn.title = (nowStarred ? "Unstar" : "Star") + " (s)";
-  btn.setAttribute("aria-label", nowStarred ? "Unstar" : "Star");
+function paintMailStar(btn, any, all) {
+  const thread = btn.hasAttribute("data-star-thread");
+  const pressed = all ? "true" : any ? "mixed" : "false";
+  if (btn.getAttribute("aria-pressed") === pressed) return;
+  btn.setAttribute("aria-pressed", pressed);
+  btn.setAttribute("hx-post", btn.getAttribute("hx-post").replace(/\/(star|unstar)$/, all ? "/unstar" : "/star"));
+  btn.querySelector("[data-star-icon]").classList.toggle("text-amber-400", any);
+  btn.querySelector("svg").setAttribute("fill", all ? "currentColor" : "none");
+  const label = (all ? "Unstar" : "Star") + (thread ? " thread" : "");
+  btn.title = label + " (s)";
+  btn.setAttribute("aria-label", label);
+  const text = btn.querySelector("[data-star-label]");
+  if (text) text.textContent = label;
+  htmx.process(btn);
+}
+
+// Keep expanded rows and the currently open body intact when either kind of
+// star action changes the same conversation.
+function applyMailStars(state) {
+  for (const button of document.querySelectorAll("button[data-star-thread]")) {
+    const id = button.dataset.starThread;
+    if (!(id in state.messages)) continue;
+    paintMailStar(button, state.starred, state.all_starred);
+    button.closest("li[data-message-row]")?.toggleAttribute("data-starred", state.starred);
+  }
+  for (const button of document.querySelectorAll("button[data-star-message]")) {
+    const starred = state.messages[button.dataset.starMessage];
+    if (starred !== undefined) paintMailStar(button, starred, starred);
+  }
+  for (const id of Object.keys(state.messages)) {
+    const starred = state.messages[id];
+    const row = document.getElementById(`msg-${id}`);
+    if (row && !row.querySelector("[data-star-thread]")) row.toggleAttribute("data-starred", starred);
+    document.getElementById(`msg-s${id}`)?.toggleAttribute("data-starred", starred);
+    const message = document.querySelector(`[data-thread-msg][data-msg-id="${id}"] [data-thread-message-star]`);
+    if (message) message.hidden = !starred;
+  }
+}
+
+window.applyMailStarResponse = function (event) {
+  const { xhr, successful } = event.detail;
+  if (successful && xhr.getResponseHeader("Content-Type")?.includes("application/json")) {
+    applyMailStars(JSON.parse(xhr.responseText));
+  } else {
+    toast("Couldn't change the star.");
+  }
 };
 window.toggleBodyTheme = function (frame) {
   const doc = frame && frame.contentDocument;
@@ -1680,6 +1931,7 @@ function forceCloseCompose() {
   composeCloseAfterSave = false;
   clearComposeAutosaveTimer();
   composeSending = false;
+  if (location.pathname === "/compose") history.replaceState(history.state, "", "/");
   updateViewTitle();
 }
 window.forceCloseCompose = forceCloseCompose;
@@ -1696,22 +1948,34 @@ function closeCompose() {
 }
 window.closeCompose = closeCompose;
 
-// expandCompose promotes the bottom-right popup to the full-screen layout. The
-// target class strings are rendered into data-fs-* by the compose partial, so
-// the layouts stay defined in one place (the template).
-function expandCompose() {
+// Keep focus and the editor selection when a pointer clicks a layout button.
+document.addEventListener("mousedown", (e) => {
+  if (e.target.closest?.("[data-compose-layout]") && document.activeElement?.closest("#compose-form")) e.preventDefault();
+});
+
+// Change containers in place so the form, editor and selected files survive.
+document.addEventListener("click", (e) => {
+  const button = e.target.closest?.("[data-compose-layout]");
+  if (!button || button.hidden || composeSending) return;
   const outer = document.getElementById("compose-window");
   const panel = document.getElementById("compose-panel");
-  if (!outer || !panel) return;
-  outer.className = outer.dataset.fsOuter;
-  panel.className = panel.dataset.fsPanel;
-  outer.dataset.layout = "fullscreen";
-  panel.setAttribute("aria-modal", "true");
-  document.getElementById("compose-expand")?.remove();
-  const f = document.querySelector('#compose-form [name="layout"]');
-  if (f) f.value = "fullscreen";
-}
-window.expandCompose = expandCompose;
+  const form = document.getElementById("compose-form");
+  const from = outer.dataset.layout;
+  const layout = button.dataset.composeLayout;
+  outer.className = outer.dataset[layout];
+  panel.className = panel.dataset[layout];
+  outer.dataset.layout = form.elements.layout.value = layout;
+  if (layout === "popup") panel.removeAttribute("aria-modal");
+  else panel.setAttribute("aria-modal", "true");
+
+  const actions = button.closest("[data-compose-window-actions]");
+  actions.querySelectorAll("[data-compose-layout]").forEach((action) => {
+    action.hidden = action.dataset.composeLayout === layout;
+  });
+  if (!form.contains(document.activeElement)) {
+    actions.querySelector(`[data-compose-layout="${from}"]`)?.focus({ preventScroll: true });
+  }
+});
 
 // One compose window at a time. The popup layout leaves the app clickable
 // behind it, so hitting "c" or another message's Reply while writing is easy —
@@ -1876,6 +2140,7 @@ function addrSelect(opts, i) {
 function addrAccept(input, opt) {
   const cut = input.value.lastIndexOf(",");
   input.value = (cut < 0 ? "" : input.value.slice(0, cut + 1) + " ") + opt.dataset.addr + ", ";
+  input.dispatchEvent(new Event("change", { bubbles: true }));
   addrClose(input);
   input.focus();
 }
@@ -2208,26 +2473,24 @@ function focusComposeBody(root) {
 // typed in, on every single save; with autosave on, every three seconds.
 // Comparing the form node is what tells a real swap from that phantom one.
 let composeFormEl = null;
+function mountCompose(root) {
+  const form = root?.querySelector("#compose-form") ?? null;
+  if (form === composeFormEl) return;
+  composeFormEl = form;
+  clearComposeAutosaveTimer();
+  composeSending = false;
+  if (!form) return;
+  initComposeEditor();
+  snapshotComposeBaseline();
+  focusComposeBody(root);
+}
+function mountPageCompose() {
+  mountCompose(document.getElementById("compose-root"));
+}
+document.addEventListener("DOMContentLoaded", mountPageCompose);
+document.addEventListener("htmx:historyRestore", mountPageCompose);
 document.addEventListener("htmx:afterSwap", (e) => {
-  if (e.target && e.target.id === "compose-root") {
-    const form = e.target.querySelector("#compose-form");
-    if (form === composeFormEl) return; // nothing was replaced: a save, not a swap
-    composeFormEl = form;
-    // Every swap into compose-root (fresh open, reopened draft, undo-send
-    // restore, or a send-error re-render) means the old form is gone —
-    // a stray autosave timer must not fire into a dead/replaced form.
-    clearComposeAutosaveTimer();
-    composeSending = false;
-  }
-  if (e.target && e.target.id === "compose-root" && e.target.firstElementChild) {
-    initComposeEditor();
-    // Snapshot the initial state (after prefill + WYSIWYG normalization) so the
-    // close guard can tell real edits from a no-op open. Every entry point —
-    // new, reply prefill, reopened draft, undo-send — swaps here, so each gets
-    // its own clean baseline.
-    snapshotComposeBaseline();
-    focusComposeBody(e.target);
-  }
+  if (e.target?.id === "compose-root") mountCompose(e.target);
   // Format switch: only the editor block was replaced, so re-wire it and tell
   // the signature code which variant applies from now on.
   if (e.target && e.target.id === "compose-body-wrap") {
@@ -2239,6 +2502,7 @@ document.addEventListener("htmx:afterSwap", (e) => {
   if (e.target && e.target.id === "reading-pane") {
     const detail = e.target.querySelector("#message-detail");
     detail?.focus({ preventScroll: true });
+    scrollToLatestThreadMessage(detail);
     if (detail && detail.dataset.markReadPending) {
       // Delay configured: flip the row once the timer fires.
       scheduleMarkRead(detail);
@@ -2439,10 +2703,27 @@ function markRead(id, read, thread, offerUndo = false) {
 function toggleMessageRead(btn, id) {
   const block = btn.closest("[data-thread-msg]");
   const pane = document.getElementById("message-detail");
-  const read = block ? block.hasAttribute("data-unread") : pane?.dataset.isRead !== "1";
-  return markRead(id, read, false);
+  const row = block || (btn.closest("#row-ctx-menu") && rowsFor(id, false)[0]);
+  const read = row ? row.hasAttribute("data-unread") : pane?.dataset.isRead !== "1";
+  return markReadByUser(id, read, false);
 }
 window.toggleMessageRead = toggleMessageRead;
+
+function markReadByUser(id, read, thread, offerUndo = false) {
+  const result = markRead(id, read, thread, offerUndo);
+  if (!read) return result;
+  const pane = document.getElementById("message-detail");
+  if (!pane?.closest("[data-close-on-mark-read]")) return result;
+  const target = String(id);
+  const parent = thread ? document.getElementById(`msg-${target}`) : null;
+  const members = parent?.dataset.members?.trim().split(/\s+/) ?? [target];
+  const matches = pane.dataset.threadSeedId
+    ? (thread && pane.dataset.threadSeedId === target) ||
+      [...pane.querySelectorAll("[data-thread-msg].expanded")].some((item) => members.includes(item.dataset.msgId))
+    : members.includes(pane.dataset.messageId);
+  if (matches) closeReadingPane();
+  return result;
+}
 
 // Rows remain in the DOM for instant undo; the Unread filter removes them
 // from layout immediately. No network completion controls their visibility.
@@ -2564,19 +2845,22 @@ function markThreadRead(read, btn) {
   // row gestures do) and flip the row.
   const ctx = btn && btn.closest("#row-ctx-menu");
   if (ctx) {
-    markRead(ctx.dataset.mid, read, true);
+    markReadByUser(ctx.dataset.mid, read, true);
     return;
   }
   const pane = document.getElementById("message-detail");
   if (!pane) return;
+  let changed = false;
   pane.querySelectorAll("[data-thread-msg]").forEach((block) => {
     if (read === !block.hasAttribute("data-unread")) return; // already in desired state
     const id = block.dataset.msgId;
     if (!id) return;
+    changed = true;
     setThreadMsgRead(block, read);
     markRead(id, read, false);
   });
   syncThreadRow(pane);
+  if (read && changed && pane.closest("[data-close-on-mark-read]")) closeReadingPane();
 }
 
 window.markThreadRead = markThreadRead;
@@ -2592,7 +2876,7 @@ function toggleRowRead(row) {
   // X-Mimux-Thread tells the server this is a thread-level toggle: EVERY message in
   // the thread gets marked, not just the row's latest (the row id is the thread
   // root). Otherwise a refresh leaves the thread partially unread.
-  markRead(id, makeRead, !row.dataset.mid, true);
+  markReadByUser(id, makeRead, !row.dataset.mid, true);
 }
 
 // --- row gestures (double-click/tap + swipe) ------------------------------
@@ -2603,23 +2887,23 @@ function toggleRowRead(row) {
 const ROW_ACTIONS = {
   unread: {
     label: (r) => (r.hasAttribute("data-unread") ? "Mark read" : "Mark unread"),
-    icon: '<path stroke-linecap="round" stroke-linejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 0 1-2.25 2.25h-15a2.25 2.25 0 0 1-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0 0 19.5 4.5h-15a2.25 2.25 0 0 0-2.25 2.25m19.5 0v.243a2.25 2.25 0 0 1-1.07 1.916l-7.5 4.615a2.25 2.25 0 0 1-2.36 0L3.32 8.91a2.25 2.25 0 0 1-1.07-1.916V6.75"/>',
+    icon: "envelope",
   },
   star: {
-    label: (r) => (r.hasAttribute("data-starred") ? "Unstar" : "Star"),
-    icon: '<path stroke-linecap="round" stroke-linejoin="round" d="M11.48 3.5a.562.562 0 0 1 1.04 0l2.125 5.111a.563.563 0 0 0 .475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 0 0-.182.557l1.285 5.385a.562.562 0 0 1-.84.61l-4.725-2.885a.562.562 0 0 0-.586 0L6.982 20.54a.562.562 0 0 1-.84-.61l1.285-5.386a.562.562 0 0 0-.182-.557l-4.204-3.602a.562.562 0 0 1 .321-.988l5.518-.442a.563.563 0 0 0 .475-.345L11.48 3.5Z"/>',
+    label: (r) => r.querySelector(".star-btn")?.getAttribute("aria-label") || (r.hasAttribute("data-starred") ? "Unstar" : "Star"),
+    icon: "star",
   },
   archive: {
     label: () => "Archive",
-    icon: '<path stroke-linecap="round" stroke-linejoin="round" d="m20.25 7.5-.625 10.632a2.25 2.25 0 0 1-2.247 2.118H6.622a2.25 2.25 0 0 1-2.247-2.118L3.75 7.5m6 4.125 2.25 2.25m0 0 2.25 2.25M12 13.875l2.25-2.25M12 13.875l-2.25 2.25M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125Z"/>',
+    icon: "archive-box-arrow-down",
   },
   delete: {
     label: () => "Delete",
-    icon: '<path stroke-linecap="round" stroke-linejoin="round" d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0"/>',
+    icon: "trash",
   },
   open: {
     label: () => "Open",
-    icon: '<path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3"/>',
+    icon: "arrow-right",
   },
 };
 
@@ -2636,13 +2920,13 @@ function runRowAction(row, action) {
   if (action === "unread") return toggleRowRead(row);
   if (action === "open") return row.click();
   selectRow(row); // flagSelected/moveSelected act on the selected row
-  if (action === "star") flagSelected(row.querySelector('[hx-post*="unstar"]') ? "unstar" : "star");
+  if (action === "star") flagSelected("star");
   else if (action === "archive") moveSelected("archive", "Archived");
   else if (action === "delete") moveSelected("delete", "Deleted");
 }
 
-// Double-click (desktop) a list row. The single click that precedes it still
-// opens the message. Ignored while text is selected or when the double-click
+// Double-click (desktop) a list row. The preceding click can open a row that
+// isn't already displayed. Ignored while text is selected or when the double-click
 // landed on one of the row's own controls (star button, links, checkbox).
 document.addEventListener("dblclick", (e) => {
   const row = e.target.closest && e.target.closest("#message-list li[data-message-row]");
@@ -2693,7 +2977,7 @@ document.addEventListener("dblclick", (e) => {
     }
     if (pane.dataset.act !== action) {
       pane.dataset.act = action;
-      pane.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">${ROW_ACTIONS[action].icon}</svg><span>${ROW_ACTIONS[action].label(swRow)}</span>`;
+      pane.innerHTML = `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><use href="/static/icons/heroicons.svg#${ROW_ACTIONS[action].icon}"/></svg><span>${ROW_ACTIONS[action].label(swRow)}</span>`;
     }
     pane.classList.toggle("from-start", !left); // swipe right uncovers the left edge
     pane.classList.toggle("committed", dist > swRow.clientWidth * COMMIT);
@@ -2866,7 +3150,7 @@ document.addEventListener("dblclick", (e) => {
     e.stopPropagation();
   }, true);
 
-  // Capture, so it sees scrolls on #message-list (which don't bubble).
+  // Capture, so it sees scrolls on the list (which don't bubble).
   document.addEventListener("scroll", () => { lastScrollT = Date.now(); }, true);
 })();
 
@@ -2946,17 +3230,18 @@ document.addEventListener("scroll", (e) => {
   if (d && Date.now() - d.dataset.at > 250 && !e.target.closest?.("#row-ctx-menu")) closeRowMenu();
 }, true);
 
-// Restore a bookmarked open thread (?t=<id>&src=<src>) into the reading pane on
-// full page load. The list itself is rendered server-side (handleInbox reads
-// src); here we just open the thread and highlight its row.
+// Open a bookmarked thread or a specific email in the Mail reading pane.
 document.addEventListener("DOMContentLoaded", () => {
+  if (location.pathname !== "/" || !window.htmx) return;
   const p = new URLSearchParams(location.search);
-  const t = p.get("t");
-  if (!t || !window.htmx) return;
+  const message = p.get("m");
+  const id = message || p.get("t");
+  if (!/^\d+$/.test(id || "")) return;
   const src = p.get("src") || "u";
+  const path = message ? `/messages/${id}` : `/t/${id}?src=${encodeURIComponent(src)}`;
   // source, not just target — see openCompose above for why.
-  htmx.ajax("GET", `/t/${t}?src=${encodeURIComponent(src)}`, { source: "#reading-pane", target: "#reading-pane", swap: "innerHTML" });
-  document.getElementById(`msg-${t}`)?.classList.add("bg-zinc-800");
+  htmx.ajax("GET", path, { source: "#reading-pane", target: "#reading-pane", swap: "innerHTML" });
+  document.getElementById(`msg-${id}`)?.classList.add("bg-zinc-800");
 });
 
 // Mark-as-read-after-N-seconds: when the server defers read-marking (a delay is
@@ -3423,12 +3708,25 @@ function readingScroller() {
     .find((e) => e && e.scrollHeight > e.clientHeight + 4) || null;
 }
 
+function openWorkspaceEditor(workspace, fallbackURL) {
+  if (document.querySelector("dialog[open], #help-overlay:not([hidden]), #accounts-overlay:not([hidden]), #about-overlay:not([hidden]), #compose-root > [data-layout]:not([data-layout='popup'])")) {
+    return false;
+  }
+  const links = document.getElementById(workspace)?.querySelectorAll("[data-workspace-new]");
+  const trigger = links && [...links].find((link) => link.getClientRects().length);
+  if (trigger) trigger.click();
+  else window.location.assign(fallbackURL);
+  return true;
+}
+
 const actionKeymap = {
   focus_list: () => focusSection(-1),
   focus_reading: () => focusSection(1),
-  search: () => { const s = document.getElementById("search"); if (s) { s.focus(); return true; } },
+  search: () => window.focusMailSearch?.(),
   help: () => toggleHelp(),
   compose: () => openCompose(""),
+  new_calendar_event: () => openWorkspaceEditor("calendar-body", "/calendar/events/new"),
+  new_contact: () => openWorkspaceEditor("contacts-workspace", "/people/new"),
   next: () => moveSelection(1),
   previous: () => moveSelection(-1),
   last: () => jumpEdge(1),
@@ -3448,7 +3746,7 @@ const actionKeymap = {
   },
   mark_read: () => flagSelected("read"),
   mark_unread: () => flagSelected("unread"),
-  star: () => flagSelected(selectedRow()?.querySelector('[hx-post*="unstar"]') ? "unstar" : "star"),
+  star: () => flagSelected("star"),
   cycle_filter: () => cycleFilter(),
   archive: () => moveSelected("archive", "Archived"),
   delete: () => moveSelected("delete", "Deleted"),
@@ -3461,6 +3759,8 @@ const actionKeymap = {
   goto_sent: () => { jumpSent(); return true; },
   goto_starred: () => { starredSearch(); return true; },
   goto_drafts: () => { window.location.href = "/drafts"; return true; },
+  goto_calendar: () => { window.location.href = "/calendar"; return true; },
+  goto_contacts: () => { window.location.href = "/people"; return true; },
   goto_unified: () => jumpUnified(),
 };
 for (let n = 1; n <= 9; n++) {
@@ -3471,7 +3771,7 @@ const sequenceKeymap = {};
 const sequencePrefixes = new Set();
 Object.entries(window.SM_KEYBINDINGS || {}).forEach(([action, binding]) => {
   const fn = actionKeymap[action];
-  if (!fn || typeof binding !== "string") return;
+  if (!fn || typeof binding !== "string" || !binding) return;
   if (binding.includes(" ")) {
     sequenceKeymap[binding] = fn;
     sequencePrefixes.add(binding.split(" ")[0]);
@@ -3479,6 +3779,7 @@ Object.entries(window.SM_KEYBINDINGS || {}).forEach(([action, binding]) => {
 });
 let pendingSequence = "";
 let pendingSequenceTimer = 0;
+function hasPendingKeySequence() { return pendingSequence !== ""; }
 // f cycles the quick filters (All → Unread → Starred). Clicks the sidebar
 // buttons so Alpine keeps owning the state (persistence, ?filter= in the URL).
 function cycleFilter() {
@@ -3545,6 +3846,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target?.closest?.("#mail-date-dialog")) return;
   const composeRoot = document.getElementById("compose-root");
   const composeWin = composeRoot && composeRoot.firstElementChild;
   // The popup layout leaves the rest of the app visible and interactive, so it
@@ -3573,6 +3875,7 @@ document.addEventListener("keydown", (e) => {
     if (t.id === "search") {
       if (e.key === "Tab") { cycleScope(); e.preventDefault(); return; }
       if (e.key === "Escape") {
+        if (window.dismissMailSearch?.()) { e.preventDefault(); return; }
         t.value = "";
         document.getElementById("search-suggest")?.classList.add("hidden");
         t.blur();
@@ -3612,6 +3915,10 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.key === "Enter") { if (openSelected()) e.preventDefault(); return; }
   const key = e.key === " " ? "Space" : e.key;
+  if (e.repeat && (pendingSequence || sequencePrefixes.has(key))) {
+    e.preventDefault();
+    return;
+  }
   if (pendingSequence) {
     const fn = sequenceKeymap[`${pendingSequence} ${key}`];
     pendingSequence = "";
@@ -3656,18 +3963,21 @@ document.addEventListener("keydown", (e) => {
   });
 })();
 
-// --- preserve #message-list scroll across htmx history navigation. htmx
+// --- preserve the Mail list's scroll across htmx history navigation. htmx
 // restores the body HTML on Back but not an inner overflow container's
 // scrollTop, so returning to a search/inbox list would jump to the top. Stash
 // the list's scroll keyed by URL when htmx snapshots the page, reapply when it
 // restores. Fixes both list<->detail flows (inbox threads and search results).
 (function () {
   const pos = Object.create(null);
-  const list = () => document.getElementById("message-list");
-  const save = () => { const l = list(); if (l) pos[location.href] = l.scrollTop; };
+  const list = () => document.getElementById("mail-list-scroll");
+  // On popstate the address bar already points to the destination, while htmx
+  // saves the previous page. Its event path identifies the snapshot being saved.
+  const key = (e) => new URL(e.detail?.path || location.href, location.href).href;
+  const save = (e) => { const l = list(); if (l) pos[key(e)] = l.scrollTop; };
   document.addEventListener("htmx:beforeHistorySave", save);
-  document.addEventListener("htmx:historyRestore", () => {
-    const y = pos[location.href];
+  document.addEventListener("htmx:historyRestore", (e) => {
+    const y = pos[key(e)];
     if (y == null) return;
     requestAnimationFrame(() => { const l = list(); if (l) l.scrollTop = y; });
   });

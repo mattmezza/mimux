@@ -14,6 +14,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/mattmezza/mimux/internal/auth"
 	"github.com/mattmezza/mimux/internal/config"
 	"github.com/mattmezza/mimux/internal/mail"
 	"github.com/mattmezza/mimux/internal/store"
@@ -100,36 +101,101 @@ func listRouter(s *Server) http.Handler {
 	r.Get("/u", s.handleUnified)
 	r.Get("/f/{id}", s.handleFolder)
 	r.Get("/t/{id}", s.handleThread)
+	r.Get("/t/{id}/rows", s.handleThreadRows)
 	return r
+}
+
+func TestMailListJumpToDate(t *testing.T) {
+	var inbox int64
+	loc := time.Local
+	day := time.Date(2026, 1, 10, 0, 0, 0, 0, loc)
+	s := serverWith(t, []config.Account{{Name: "A"}, {Name: "B"}}, func(st *store.Store) {
+		var err error
+		inbox, err = st.UpsertFolder("A", "INBOX", "inbox", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, message := range []store.Message{
+			{Date: day.AddDate(0, 0, 1), Subject: "After boundary", MessageID: "new@x", InReplyTo: "old@x"},
+			{Date: day.AddDate(0, 0, 1).Add(-time.Minute), Subject: "On requested date", MessageID: "target@x"},
+			{Date: day.Add(-time.Minute), Subject: "Earlier conversation", MessageID: "earlier@x"},
+			{Date: day.Add(-time.Hour), Subject: "Old reply in newer thread", MessageID: "old@x"},
+		} {
+			message.Account, message.FolderID, message.UID = "A", inbox, uint32(i+1)
+			if err := st.UpsertMessage(&message); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	check := func(rec *httptest.ResponseRecorder) {
+		t.Helper()
+		body := rec.Body.String()
+		if rec.Code != http.StatusOK || !strings.Contains(body, "On requested date") || !strings.Contains(body, "Earlier conversation") ||
+			strings.Contains(body, "After boundary") || strings.Contains(body, "Old reply in newer thread") {
+			t.Fatalf("unexpected date window, status %d: %s", rec.Code, body)
+		}
+		if !strings.Contains(body, `data-list-day="2026-01-10"`) || !strings.Contains(body, `data-jump-date="2026-01-10"`) {
+			t.Fatal("date window lacks navigation metadata")
+		}
+	}
+	router := listRouter(s)
+	folder := strconv.FormatInt(inbox, 10)
+	for _, scope := range []struct{ fragment, page string }{{"/u", "u"}, {"/f/" + folder, folder}} {
+		page := "/?f=" + scope.page + "&date=2026-01-10"
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, scope.fragment+"?date=2026-01-10&jump=1", nil))
+		check(rec)
+		if rec.Header().Get("HX-Push-Url") != page {
+			t.Fatalf("unexpected jump URL: %s", rec.Header().Get("HX-Push-Url"))
+		}
+
+		rec = httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, scope.fragment+"?date=2026-01-10", nil))
+		check(rec)
+		if rec.Header().Get("HX-Push-Url") != "" {
+			t.Fatal("refresh changed history")
+		}
+
+		rec = httptest.NewRecorder()
+		s.handleInbox(rec, httptest.NewRequest(http.MethodGet, page, nil))
+		check(rec)
+	}
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/u?date=2026-02-30&jump=1", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid date returned %d", rec.Code)
+	}
 }
 
 // TestRenderThreadedUnifiedList seeds a 3-message conversation split across two
 // accounts and verifies the unified list renders a thread row with a count
 // badge, and the thread detail renders every message without a template error.
 func TestRenderThreadedViews(t *testing.T) {
-	var latestID int64
 	accounts := []config.Account{{Name: "A"}, {Name: "B"}}
 	s := serverWith(t, accounts, func(st *store.Store) {
 		fa, _ := st.UpsertFolder("A", "INBOX", "inbox", 0)
 		fb, _ := st.UpsertFolder("B", "INBOX", "inbox", 0)
+		sent, _ := st.UpsertFolder("B", "Sent", "sent", 0)
 		mk := func(acc string, folder int64, uid uint32, id, irt, refs, subj string, min int) {
 			_ = st.UpsertMessage(&store.Message{
 				Account: acc, FolderID: folder, UID: uid, MessageID: id,
 				InReplyTo: irt, Refs: refs, Subject: subj, FromName: id,
-				Date: time.Date(2026, 1, 1, 0, min, 0, 0, time.UTC), IsRead: true,
+				Date: time.Date(2026, 1, 1, 0, min, 0, 0, time.UTC),
 			})
 		}
 		mk("A", fa, 1, "a@x", "", "", "Deploy", 10)
 		mk("B", fb, 1, "b@x", "a@x", "<a@x>", "Re: Deploy", 20)
 		mk("A", fa, 2, "c@x", "b@x", "<a@x> <b@x>", "Re: Deploy", 30)
+		mk("B", sent, 1, "a@x", "", "", "Deploy", 10)
+		mk("B", sent, 2, "c@x", "b@x", "<a@x> <b@x>", "Re: Deploy", 30)
 	})
 	// Latest message id is c@x (uid 2 in folder A).
+	messageIDs := make(map[string]int64)
 	msgs, _ := s.store.ListUnifiedInbox(100)
 	for _, m := range msgs {
-		if m.MessageID == "c@x" {
-			latestID = m.ID
-		}
+		messageIDs[m.MessageID] = m.ID
 	}
+	latestID := messageIDs["c@x"]
 
 	// Unified list must contain one thread row with a "3" count badge.
 	rec := httptest.NewRecorder()
@@ -142,9 +208,18 @@ func TestRenderThreadedViews(t *testing.T) {
 		t.Errorf("/u missing thread count badge; body:\n%s", body)
 	}
 
+	rec = httptest.NewRecorder()
+	threadURL := "/t/" + strconv.FormatInt(latestID, 10)
+	listRouter(s).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, threadURL+"/rows", nil))
+	if rec.Code != http.StatusOK || strings.Count(rec.Body.String(), "data-mid=") != 3 {
+		t.Fatalf("expected three expanded list rows, got %d:\n%s", rec.Code, rec.Body.String())
+	}
+
 	// Thread detail must render all three senders.
 	rec = httptest.NewRecorder()
-	listRouter(s).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/t/"+strconv.FormatInt(latestID, 10)+"?src=u", nil))
+	req := httptest.NewRequest(http.MethodGet, threadURL+"?src=u", nil)
+	req.Header.Set("X-Mimux-No-Auto-Read", "1")
+	listRouter(s).ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("/t status = %d", rec.Code)
 	}
@@ -152,6 +227,20 @@ func TestRenderThreadedViews(t *testing.T) {
 	for _, want := range []string{"a@x", "b@x", "c@x", "3 messages"} {
 		if !strings.Contains(det, want) {
 			t.Errorf("thread detail missing %q", want)
+		}
+	}
+	if strings.Count(det, `aria-expanded="true"`) != 1 || strings.Count(det, `aria-expanded="false"`) != 2 ||
+		!strings.Contains(det, `data-msg-id="`+strconv.FormatInt(latestID, 10)+`" data-thread-latest class="expanded"`) {
+		t.Fatal("the thread must only expand and anchor to its newest message, even when all three are unread")
+	}
+	for _, id := range messageIDs {
+		trigger := "mimux:thread-expanded"
+		if id == latestID {
+			trigger = "load, " + trigger
+		}
+		invite := `hx-get="/messages/` + strconv.FormatInt(id, 10) + `/invite" hx-trigger="` + trigger
+		if !strings.Contains(det, invite) {
+			t.Errorf("message %d must load its own invitation on expansion", id)
 		}
 	}
 }
@@ -273,6 +362,36 @@ func TestOpenGraphFiltersUseRequestOrigin(t *testing.T) {
 	s.filtersPageData(httptest.NewRequest(http.MethodGet, "https://mail.example.test/filters?edit=73", nil), data)
 	if data["OGOrigin"] != "https://mail.example.test" {
 		t.Fatalf("origin = %v", data["OGOrigin"])
+	}
+}
+
+func TestFiltersRendersSharedIconsThroughMountedRoute(t *testing.T) {
+	s := serverWith(t, nil, nil)
+	if err := s.store.CreateUser("filters", "unused"); err != nil {
+		t.Fatal(err)
+	}
+	user, err := s.store.UserByName("filters")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const session = "filters-test-session"
+	if err := s.store.CreateSession(session, user.ID, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	handler := s.Handler()
+	for _, tc := range []struct{ path, icon string }{
+		{"/filters", "funnel"},
+		{"/filters?new=1", "x-mark"},
+	} {
+		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+		req.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: session})
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		body := rec.Body.String()
+		if rec.Code != http.StatusOK || !strings.Contains(body, "</html>") ||
+			!strings.Contains(body, "/static/icons/heroicons.svg#"+tc.icon) {
+			t.Errorf("%s status = %d, want a complete Filters page with the %s icon", tc.path, rec.Code, tc.icon)
+		}
 	}
 }
 

@@ -29,31 +29,32 @@ const listLimit = 200
 
 // templateFuncs are helpers available to every template.
 var templateFuncs = template.FuncMap{
-	"avatarColor":    mail.AvatarColor,
-	"avatarInitials": mail.AvatarInitials,
-	"faviconURL":     mail.FaviconURL,
-	"acctLabel":      acctLabel,
-	"relTime":        relTime,
-	"absTime":        absTime,
-	"dayLabel":       dayLabel,
-	"dayKey":         dayKey,
-	"untilTime":      untilTime,
-	"outSnippet":     outSnippet,
-	"folderLabel":    store.FolderLabel,
-	"folderTree":     store.FolderTree,
-	"messageLabels":  mail.MessageLabels,
-	"splitAddrs":     mail.SplitAddrList,
-	"labelToken":     mail.LabelToken,
-	"dict":           dict,
-	"highlight":      highlight,
-	"identities":     identities,
-	"receivedAlias":  receivedAlias,
-	"shortURL":       shortURL,
-	"composeHTML":    composeHTML,
-	"toJSON":         toJSON,
-	"humanBytes":     humanBytes,
-	"attachKind":     attachmentKind,
-	"translateLangs": func() []translate.Language { return translate.Languages },
+	"avatarColor":         mail.AvatarColor,
+	"avatarInitials":      mail.AvatarInitials,
+	"faviconURL":          mail.FaviconURL,
+	"acctLabel":           acctLabel,
+	"relTime":             relTime,
+	"absTime":             absTime,
+	"dayLabel":            dayLabel,
+	"dayKey":              dayKey,
+	"untilTime":           untilTime,
+	"outSnippet":          outSnippet,
+	"folderLabel":         store.FolderLabel,
+	"folderTree":          store.FolderTree,
+	"messageLabels":       mail.MessageLabels,
+	"splitAddrs":          mail.SplitAddrList,
+	"labelToken":          mail.LabelToken,
+	"dict":                dict,
+	"highlight":           highlight,
+	"identities":          identities,
+	"receivedAlias":       receivedAlias,
+	"shortURL":            shortURL,
+	"calendarLocationURL": calendarLocationURL,
+	"composeHTML":         composeHTML,
+	"toJSON":              toJSON,
+	"humanBytes":          humanBytes,
+	"attachKind":          attachmentKind,
+	"translateLangs":      func() []translate.Language { return translate.Languages },
 	// The reasoning scale lives in the store (AllReasoningEfforts), not in the
 	// markup: the same list is the write-time contract, so the two cannot drift.
 	"reasoningEfforts": func() []struct{ ID, Label string } { return store.AllReasoningEfforts },
@@ -114,35 +115,6 @@ func (s *Server) quickActionLists(pref string, supported map[string]bool) (bar, 
 	}
 	bar, menu = store.SplitQuickActions(pref)
 	return keep(bar), keep(menu)
-}
-
-// threadMsgActions builds the per-message action row shown in each expanded
-// thread message: the configured-visible actions (bar then menu order) except
-// archive, with dark, refetch and translate(when enabled) always included —
-// they replace the old per-message text-link footer, so they show even if the
-// user placed them Hidden. NOTE: bar∪menu order, not a separate pref.
-func threadMsgActions(bar, menu []string, translate bool) []string {
-	seen := map[string]bool{"archive": true}
-	var out []string
-	add := func(id string) {
-		if seen[id] {
-			return
-		}
-		seen[id] = true
-		out = append(out, id)
-	}
-	for _, id := range bar {
-		add(id)
-	}
-	for _, id := range menu {
-		add(id)
-	}
-	add("dark")
-	add("refetch")
-	if translate {
-		add("translate")
-	}
-	return out
 }
 
 // accountAliases maps account name -> its configured alias addresses, set once
@@ -247,15 +219,30 @@ func (s *Server) sidebarData() []sidebarAccount {
 }
 
 // fillList populates a template data map with one page of the threaded message
-// list. folder is nil for the unified view; before is the page cursor the
-// previous page handed out ("" for the first page).
-func (s *Server) fillList(data map[string]any, folder *store.Folder, unified bool, before string) {
+// list. folder is nil for the unified view. before is the previous page's
+// cursor, and day optionally caps the window at the end of that local date.
+func (s *Server) fillList(data map[string]any, folder *store.Folder, unified bool, before string, day time.Time) error {
 	var msgs []store.Message
 	var next string
+	var err error
+	var end time.Time
+	if !day.IsZero() {
+		end = day.AddDate(0, 0, 1)
+		data["JumpDate"] = day.Format(time.DateOnly)
+		data["JumpLabel"] = day.Format("2 Jan 2006")
+	}
 	if unified {
-		msgs, next, _ = s.store.ListUnifiedInboxPage(before, listLimit)
+		msgs, next, err = s.store.ListUnifiedInboxPageUntil(before, listLimit, end)
 	} else if folder != nil {
-		msgs, next, _ = s.store.ListMessagesPage(folder.ID, before, listLimit)
+		msgs, next, err = s.store.ListMessagesPageUntil(folder.ID, before, listLimit, end)
+	}
+	if err != nil {
+		return err
+	}
+	if date, _, ok := strings.Cut(next, "_"); ok {
+		if t, parseErr := time.Parse(time.RFC3339, date); parseErr == nil {
+			data["PageThrough"] = dayKey(t)
+		}
 	}
 	// "" once the scope is exhausted, which is what drops the load-more sentinel.
 	data["NextCursor"] = next
@@ -270,12 +257,18 @@ func (s *Server) fillList(data map[string]any, folder *store.Folder, unified boo
 	data["Folder"] = folder
 	data["Unified"] = unified
 	threads := mail.BuildThreads(msgs)
-	// The list query is inbox-scoped and windowed, so a thread's own Count misses
-	// the Sent replies gmail.com counts: stamp each row with the whole
-	// conversation's size (one store-wide pass, not one query per row).
-	if sizes, err := s.store.ConversationSizes(); err == nil {
+	ids := make([]int64, len(threads))
+	for i := range threads {
+		ids[i] = threads[i].RootID()
+	}
+	// Use the reader's count and star state, including members outside the list window.
+	if summaries, err := s.mail.ConversationSummaries(ids); err == nil {
 		for i := range threads {
-			threads[i].Total = sizes[threads[i].RootID()]
+			summary := summaries[threads[i].RootID()]
+			threads[i].Total = summary.Size
+			if summary.Size > 1 {
+				threads[i].Starred, threads[i].AllStarred = summary.Starred, summary.AllStarred
+			}
 		}
 	}
 	data["Threads"] = threads
@@ -309,12 +302,15 @@ func (s *Server) fillList(data map[string]any, folder *store.Folder, unified boo
 	data["DraftLinks"] = s.draftLinks(latest)
 	if unified {
 		data["ListURL"] = "/u"
+		data["ListPageURL"] = "/?f=u"
 		data["Src"] = "u"
 	} else if folder != nil {
 		data["CurrentFolder"] = folder.ID
 		data["ListURL"] = "/f/" + strconv.FormatInt(folder.ID, 10)
+		data["ListPageURL"] = "/?f=" + strconv.FormatInt(folder.ID, 10)
 		data["Src"] = strconv.FormatInt(folder.ID, 10)
 	}
+	return nil
 }
 
 // --- handlers ---
@@ -373,19 +369,31 @@ func (s *Server) handleFolder(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	before := r.URL.Query().Get("before")
-	data := map[string]any{"CSRF": auth.EnsureCSRF(w, r, s.secure)}
-	s.fillList(data, f, false, before)
-	data["PreviousDay"] = r.URL.Query().Get("previous_day")
-	s.renderPartial(w, listTemplate(before), data)
+	s.renderMessageList(w, r, f, false)
 }
 
 // handleUnified renders the "All inboxes" threaded list partial.
 func (s *Server) handleUnified(w http.ResponseWriter, r *http.Request) {
-	before := r.URL.Query().Get("before")
+	s.renderMessageList(w, r, nil, true)
+}
+
+func (s *Server) renderMessageList(w http.ResponseWriter, r *http.Request, folder *store.Folder, unified bool) {
+	query := r.URL.Query()
+	before := query.Get("before")
+	day, err := time.ParseInLocation(time.DateOnly, query.Get("date"), time.Local)
+	if query.Get("date") != "" && (err != nil || day.Year() < 1) {
+		http.Error(w, "Choose a valid date.", http.StatusBadRequest)
+		return
+	}
 	data := map[string]any{"CSRF": auth.EnsureCSRF(w, r, s.secure)}
-	s.fillList(data, nil, true, before)
-	data["PreviousDay"] = r.URL.Query().Get("previous_day")
+	if err := s.fillList(data, folder, unified, before, day); err != nil {
+		http.Error(w, "Couldn't load messages.", http.StatusInternalServerError)
+		return
+	}
+	if query.Get("jump") == "1" && before == "" && !day.IsZero() {
+		w.Header().Set("HX-Push-Url", data["ListPageURL"].(string)+"&date="+day.Format(time.DateOnly))
+	}
+	data["PreviousDay"] = query.Get("previous_day")
 	s.renderPartial(w, listTemplate(before), data)
 }
 
@@ -421,7 +429,7 @@ func (s *Server) handleThread(w http.ResponseWriter, r *http.Request) {
 	// from) renders the empty pane rather than a message whose body no longer
 	// fetches — same rule as before, just checked before the thread is built.
 	if !s.messageInScope(id, unified, scopeFolder) {
-		_, _ = w.Write([]byte(readingPaneEmpty))
+		s.renderPartial(w, "reading_pane_empty", nil)
 		return
 	}
 	thread := s.conversationOf(id)
@@ -480,7 +488,8 @@ func (s *Server) handleThread(w http.ResponseWriter, r *http.Request) {
 		"RememberTheme":    prefs.RememberMsgTheme,
 		"QABar":            qaBar,
 		"QAMenu":           qaMenu,
-		"QAMsg":            threadMsgActions(msgQABar, msgQAMenu, translateOn),
+		"MsgQABar":         msgQABar,
+		"MsgQAMenu":        msgQAMenu,
 		"Known":            s.knownLabels(),
 	})
 }
@@ -961,11 +970,72 @@ func (s *Server) handleStar(star bool) http.HandlerFunc {
 		if msg == nil {
 			return
 		}
-		_, _ = s.store.SetStarred(msg.ID, star)
+		if r.Header.Get("Accept") == "application/json" {
+			s.changeMailStars(w, msg, star, false)
+			return
+		}
+		if _, err := s.store.SetStarred(msg.ID, star); err != nil {
+			http.Error(w, "Could not change message star.", http.StatusInternalServerError)
+			return
+		}
 		msg.IsStarred = star
-		s.background(func(ctx context.Context) error { return s.mail.SetStarred(ctx, msg, star) })
+		s.pushMailStars(msg.Account)
 		s.renderRow(w, r, msg)
 	}
+}
+
+func (s *Server) handleThreadStar(star bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if msg := s.messageFromReq(w, r); msg != nil {
+			s.changeMailStars(w, msg, star, true)
+		}
+	}
+}
+
+type mailStarState struct {
+	Messages   map[string]bool `json:"messages"`
+	Starred    bool            `json:"starred"`
+	AllStarred bool            `json:"all_starred"`
+}
+
+// changeMailStars returns enough authoritative local state to update the list,
+// expanded rows and reader in place. The IMAP workers then push the same flags.
+func (s *Server) changeMailStars(w http.ResponseWriter, msg *store.Message, star, wholeThread bool) {
+	members, err := s.mail.ConversationMembers(msg.ID)
+	if err != nil {
+		http.Error(w, "Could not load message stars.", http.StatusInternalServerError)
+		return
+	}
+	if len(members) == 0 {
+		members = []store.Message{*msg}
+	}
+	ids := make([]int64, 0, len(members))
+	accounts := make(map[string]bool)
+	state := mailStarState{Messages: make(map[string]bool, len(members)), AllStarred: true}
+	for _, member := range members {
+		starred := member.IsStarred
+		if wholeThread || member.ID == msg.ID {
+			ids = append(ids, member.ID)
+			accounts[member.Account] = true
+			starred = star
+		}
+		state.Messages[strconv.FormatInt(member.ID, 10)] = starred
+		state.Starred = state.Starred || starred
+		state.AllStarred = state.AllStarred && starred
+	}
+	if err := s.store.SetThreadStarred(ids, star); err != nil {
+		http.Error(w, "Could not change message stars.", http.StatusInternalServerError)
+		return
+	}
+	for name := range accounts {
+		s.pushMailStars(name)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(state)
+}
+
+func (s *Server) pushMailStars(account string) {
+	s.background(func(ctx context.Context) error { return s.mail.PushStarred(ctx, account) })
 }
 
 // renderRow re-renders one list row after a star/read toggle — msg's own row
@@ -1048,12 +1118,6 @@ func (s *Server) handleUnsubscribe(w http.ResponseWriter, r *http.Request) {
 }
 
 // --- helpers ---
-
-// readingPaneEmpty is the placeholder htmx swaps into #reading-pane when there
-// is nothing to read — the same markup the client's closeReadingPane() writes,
-// and the #reading-pane-empty marker the mobile layout keys off to show the
-// list behind a closed pane.
-const readingPaneEmpty = `<p id="reading-pane-empty">Select a message to read it here.</p>`
 
 // messageInScope reports whether the message with id still belongs to the list
 // scope a thread row was opened from: the unified inbox, or one named folder.
