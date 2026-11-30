@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Pricing — mimux. Free client, flat-priced automation.</title>
-  <meta name="description" content="The mimux mail client is free and AGPL-3.0 forever. The automation layer — API, MCP, CLI, webhooks — is {{price:annual:eur}}/year or {{price:perpetual:eur}} once, with a 14-day trial.">
+  <meta name="description" content="Mail, Calendar and People are free and open source. Add REST API, MCP, CLI and webhooks for {{price:annual:eur}}/year or {{price:perpetual:eur}} once. 14-day trial.">
 
   <link rel="canonical" href="https://mimux.dev/pricing/">
 
@@ -12,7 +12,7 @@
   <meta property="og:site_name" content="mimux">
   <meta property="og:url" content="https://mimux.dev/pricing/">
   <meta property="og:title" content="Pricing — mimux. Free client, flat-priced automation.">
-  <meta property="og:description" content="A free AGPL-3.0 mail client, forever. The automation layer: {{price:annual:eur}}/year or {{price:perpetual:eur}} once, per instance, 14-day trial.">
+  <meta property="og:description" content="Mail, Calendar and People are free and open source. Add automation for {{price:annual:eur}}/year or {{price:perpetual:eur}} once per instance. 14-day trial.">
   <meta property="og:locale" content="en_US">
   <meta property="og:image" content="https://mimux.dev/img/og.png">
   <meta property="og:image:type" content="image/png">
@@ -21,7 +21,7 @@
   <meta property="og:image:alt" content="Cream airmail card reading &quot;One inbox. Every interface.&quot; with the mimux stamp.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Pricing — mimux. Free client, flat-priced automation.">
-  <meta name="twitter:description" content="A free AGPL-3.0 mail client, forever. The automation layer: {{price:annual:eur}}/year or {{price:perpetual:eur}} once, per instance, 14-day trial.">
+  <meta name="twitter:description" content="Mail, Calendar and People are free and open source. Add automation for {{price:annual:eur}}/year or {{price:perpetual:eur}} once per instance. 14-day trial.">
   <meta name="twitter:image" content="https://mimux.dev/img/og.png">
 
   <meta name="theme-color" content="#f6f1e7">
@@ -63,12 +63,12 @@
           {
             "@type": "Question",
             "name": "What is free, and for how long?",
-            "acceptedAnswer": { "@type": "Answer", "text": "The complete mail client — sync, search, compose, filters, notifications, PWA, AI compose with your own key — is free under the AGPL-3.0, forever. Nothing is metered and nothing will move behind a licence key later. Only the automation layer (REST API, MCP server, webhooks) is paid." }
+            "acceptedAnswer": { "@type": "Answer", "text": "The web app is free under AGPL-3.0, forever. That includes Mail, recurring events and invitations in Calendar, and contact management in People, with CalDAV and CardDAV sync. The paid licence covers the REST API, MCP server, CLI and webhooks." }
           },
           {
             "@type": "Question",
             "name": "What happens when an annual licence expires?",
-            "acceptedAnswer": { "@type": "Answer", "text": "You get a 45-day grace period with warnings. After that, only the automation layer stops — API, MCP and webhooks. The mail client itself keeps working forever, licensed or not. Your mail is never held hostage." }
+            "acceptedAnswer": { "@type": "Answer", "text": "You get a 45-day grace period with warnings. After that, the REST API, MCP server, CLI access to the server and webhooks stop. Mail, Calendar and People keep working in the web app." }
           },
           {
             "@type": "Question",
@@ -175,9 +175,8 @@
         <p class="kicker">Pricing</p>
         <h1 class="display mt-3 text-4xl sm:text-5xl lg:text-6xl mx-auto max-w-3xl">One line, and it doesn't move.</h1>
         <p class="mt-5 text-lg text-ink-600 max-w-2xl mx-auto leading-relaxed">
-          A human driving mimux is free, forever. A machine driving mimux — the API, the
-          MCP server, webhooks — is paid. Nothing ever crosses from the free side to the
-          paid side.
+          Mail, Calendar and People are free in the web app, forever. A Pro licence
+          adds automation through the REST API, MCP server, CLI and webhooks.
         </p>
         <div class="mt-8 flex justify-center">
           <div class="cur-switch" role="group" aria-label="Display prices in">
@@ -196,9 +195,11 @@
           <p class="mt-4 font-display text-4xl font-bold text-ink-950"><span data-usd="$0">€0</span></p>
           <p class="mt-1 font-mono text-xs text-ink-500">forever · AGPL-3.0</p>
           <ul class="mt-6 space-y-2.5 text-sm text-ink-600 flex-1">
-            <li class="flex gap-2.5"><span aria-hidden="true" class="text-ok-400">✓</span>The complete mail client</li>
+            <li class="flex gap-2.5"><span aria-hidden="true" class="text-ok-400">✓</span>Mail, Calendar and People</li>
             <li class="flex gap-2.5"><span aria-hidden="true" class="text-ok-400">✓</span>Unlimited accounts &amp; devices</li>
-            <li class="flex gap-2.5"><span aria-hidden="true" class="text-ok-400">✓</span>Sync, search, compose, filters</li>
+            <li class="flex gap-2.5"><span aria-hidden="true" class="text-ok-400">✓</span>Mail search, compose and filters</li>
+            <li class="flex gap-2.5"><span aria-hidden="true" class="text-ok-400">✓</span>CalDAV calendars and invitations</li>
+            <li class="flex gap-2.5"><span aria-hidden="true" class="text-ok-400">✓</span>CardDAV address books and vCards</li>
             <li class="flex gap-2.5"><span aria-hidden="true" class="text-ok-400">✓</span>PWA, encrypted push, ntfy</li>
             <li class="flex gap-2.5"><span aria-hidden="true" class="text-ok-400">✓</span>AI compose &amp; translate (your key)</li>
             <li class="flex gap-2.5"><span aria-hidden="true" class="text-ok-400">✓</span>Community support on GitHub</li>
@@ -213,6 +214,7 @@
           <p class="mt-1 font-mono text-xs text-ink-500">per instance · ELv2 · cancel anytime</p>
           <ul class="mt-6 space-y-2.5 text-sm text-ink-600 flex-1">
             <li class="flex gap-2.5"><span aria-hidden="true" class="text-ok-400">✓</span>Everything in the client</li>
+            <li class="flex gap-2.5"><span aria-hidden="true" class="text-ok-400">✓</span>Automate mail, calendars and contacts</li>
             <li class="flex gap-2.5"><span aria-hidden="true" class="text-ok-400">✓</span>REST API with OpenAPI spec</li>
             <li class="flex gap-2.5"><span aria-hidden="true" class="text-ok-400">✓</span>MCP server for AI agents</li>
             <li class="flex gap-2.5"><span aria-hidden="true" class="text-ok-400">✓</span>CLI for shells and scripts</li>
@@ -269,7 +271,7 @@
           </div>
           <div data-reveal data-reveal="60">
             <p class="font-mono text-xs text-accent-600 uppercase tracking-wider">Expiry</p>
-            <p class="mt-2 text-ink-600">Annual lapsed? 45 days of grace with warnings, then only the automation layer stops. Your mail client never does — that's a design guarantee, not a promise.</p>
+            <p class="mt-2 text-ink-600">The annual licence has a 45-day grace period with warnings. After that, automation pauses while Mail, Calendar and People keep working in the web app.</p>
           </div>
           <div data-reveal data-reveal="120">
             <p class="font-mono text-xs text-accent-600 uppercase tracking-wider">Source</p>
@@ -325,11 +327,11 @@
         <div class="mt-10">
           <details class="faq" data-reveal>
             <summary>What is free, and for how long?</summary>
-            <p class="faq-a">The complete mail client — sync, search, compose, filters, notifications, PWA, AI compose with your own key — is free under the AGPL-3.0, forever. Nothing is metered, and nothing will move behind a licence key later. Only the automation layer (REST API, MCP server, webhooks) is paid.</p>
+            <p class="faq-a">The web app is free under AGPL-3.0, forever. That includes Mail, recurring events and invitations in Calendar, and contact management in People, with CalDAV and CardDAV sync. The paid licence covers the REST API, MCP server, CLI and webhooks.</p>
           </details>
           <details class="faq">
             <summary>What happens when an annual licence expires?</summary>
-            <p class="faq-a">You get a 45-day grace period with warnings. After that, only the automation layer stops — API, MCP and webhooks. The mail client itself keeps working forever, licensed or not. Your mail is never held hostage.</p>
+            <p class="faq-a">You get a 45-day grace period with warnings. After that, the REST API, MCP server, CLI access to the server and webhooks stop. Mail, Calendar and People keep working in the web app.</p>
           </details>
           <details class="faq">
             <summary>What does the perpetual licence cover?</summary>

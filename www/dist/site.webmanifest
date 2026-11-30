@@ -1,7 +1,7 @@
 {
   "name": "mimux",
   "short_name": "mimux",
-  "description": "The self-hosted inbox your agents can act on.",
+  "description": "Self-hosted mail, calendar and contacts with optional automation.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f6f1e7",

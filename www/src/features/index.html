@@ -3,16 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Features — mimux, the self-hosted email client</title>
-  <meta name="description" content="Unified inbox, IMAP IDLE sync, deep search, Markdown compose with undo-send, server-side filters, PWA push. Free and AGPL-3.0.">
+  <title>Features — self-hosted Mail, Calendar and People | mimux</title>
+  <meta name="description" content="A unified inbox, CalDAV calendars with recurring events and RSVPs, and CardDAV contacts with vCard import. Free and AGPL-3.0.">
 
   <link rel="canonical" href="https://mimux.dev/features/">
 
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="mimux">
   <meta property="og:url" content="https://mimux.dev/features/">
-  <meta property="og:title" content="Features — mimux, the self-hosted email client">
-  <meta property="og:description" content="Unified inbox, IMAP IDLE sync, deep search, Markdown compose, server-side filters, PWA push. Free and AGPL-3.0.">
+  <meta property="og:title" content="Features — self-hosted Mail, Calendar and People | mimux">
+  <meta property="og:description" content="A unified inbox, CalDAV calendars with recurring events and RSVPs, and CardDAV contacts with vCard import. Free and AGPL-3.0.">
   <meta property="og:locale" content="en_US">
   <meta property="og:image" content="https://mimux.dev/img/og.png">
   <meta property="og:image:type" content="image/png">
@@ -20,8 +20,8 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Cream airmail card reading &quot;One inbox. Every interface.&quot; with the mimux stamp.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Features — mimux, the self-hosted email client">
-  <meta name="twitter:description" content="Unified inbox, IMAP IDLE sync, deep search, Markdown compose, server-side filters, PWA push. Free and AGPL-3.0.">
+  <meta name="twitter:title" content="Features — self-hosted Mail, Calendar and People | mimux">
+  <meta name="twitter:description" content="A unified inbox, CalDAV calendars with recurring events and RSVPs, and CardDAV contacts with vCard import. Free and AGPL-3.0.">
   <meta name="twitter:image" content="https://mimux.dev/img/og.png">
 
   <meta name="theme-color" content="#f6f1e7">
@@ -114,17 +114,21 @@
       <div aria-hidden="true" class="section-bg absolute inset-0 -z-10"></div>
       <div class="mx-auto max-w-6xl px-5 lg:px-8 pt-16 sm:pt-24 pb-14 sm:pb-20">
         <p class="kicker">Features</p>
-        <h1 class="display mt-3 text-4xl sm:text-5xl lg:text-6xl max-w-3xl">A complete client, not a demo.</h1>
+        <h1 class="display mt-3 text-4xl sm:text-5xl lg:text-6xl max-w-3xl">Mail, Calendar and People.</h1>
         <p class="mt-5 text-lg text-ink-600 max-w-2xl leading-relaxed">
-          Everything on this page ships in the free, AGPL-3.0 build. Nothing is metered,
-          nothing is held back to seed a paid tier, and nothing here will ever move behind
-          a licence key.
+          Bring your inboxes, calendars and address books together in the free, AGPL-3.0
+          web app. Use it in a browser or install it on your phone.
         </p>
+        <nav aria-label="Workspaces" class="mt-6 flex flex-wrap gap-x-6 gap-y-3 text-sm">
+          <a class="link" href="#inbox">Mail</a>
+          <a class="link" href="#calendar">Calendar</a>
+          <a class="link" href="#people">People</a>
+        </nav>
       </div>
     </section>
 
     <!-- ================================ Triage ================================ -->
-    <section id="inbox" aria-labelledby="inbox-h" class="border-t border-ink-950/15">
+    <section id="inbox" aria-labelledby="inbox-h" class="scroll-mt-16 border-t border-ink-950/15">
       <div class="mx-auto max-w-6xl px-5 lg:px-8 py-16 sm:py-24 grid lg:grid-cols-2 gap-12 items-center">
         <div data-reveal>
           <p class="kicker">Triage</p>
@@ -136,9 +140,10 @@
             mail appears without a refresh.
           </p>
           <ul class="mt-6 space-y-3 text-sm text-ink-600">
-            <li class="flex gap-3"><span aria-hidden="true" class="text-accent-600 font-mono">→</span><span><strong class="text-ink-950 font-medium">Conversation threading</strong> that follows references across accounts and folders.</span></li>
+            <li class="flex gap-3"><span aria-hidden="true" class="text-accent-600 font-mono">→</span><span><strong class="text-ink-950 font-medium">Conversation threading</strong> follows references across accounts and folders. Star or unstar a whole thread in one action.</span></li>
             <li class="flex gap-3"><span aria-hidden="true" class="text-accent-600 font-mono">→</span><span><strong class="text-ink-950 font-medium">The full folder tree</strong> per account — inbox, sent, drafts, archive, spam, trash — plus a unified view across all of them.</span></li>
-            <li class="flex gap-3"><span aria-hidden="true" class="text-accent-600 font-mono">→</span><span><strong class="text-ink-950 font-medium">Calendar invites</strong> render inline; accept or decline without leaving the message.</span></li>
+            <li class="flex gap-3"><span aria-hidden="true" class="text-accent-600 font-mono">→</span><span><strong class="text-ink-950 font-medium">Jump to a date</strong> in the message list to pick up an older conversation.</span></li>
+            <li class="flex gap-3"><span aria-hidden="true" class="text-accent-600 font-mono">→</span><span><strong class="text-ink-950 font-medium">Invitation previews</strong> show the meeting and its time in the message. Open the invitation to check for overlaps or reply.</span></li>
           </ul>
         </div>
         <figure class="panel" data-reveal data-reveal="100" aria-hidden="true">
@@ -161,6 +166,93 @@
             unified view <span class="text-accent-300">0</span> · per-account <span class="text-accent-300">1</span>–<span class="text-accent-300">9</span>
           </div>
         </figure>
+      </div>
+    </section>
+
+    <!-- ================================ Calendar ================================ -->
+    <section id="calendar" aria-labelledby="calendar-h" class="scroll-mt-16 border-t border-ink-950/15 bg-paper-200/60">
+      <div class="mx-auto max-w-6xl px-5 lg:px-8 py-16 sm:py-24 grid lg:grid-cols-2 gap-12 items-center">
+        <div data-reveal>
+          <p class="kicker">Calendar</p>
+          <h2 id="calendar-h" class="display mt-3 text-3xl sm:text-4xl">See your whole schedule.</h2>
+          <p class="mt-4 text-ink-600 leading-relaxed">
+            Overlay work and personal calendars, including shared CalDAV calendars you
+            can access and read-only iCalendar feeds. Start with your built-in Personal
+            calendar or find calendars using an existing Mail account that supports CalDAV.
+          </p>
+          <ul class="mt-6 space-y-3 text-sm text-ink-600">
+            <li class="flex gap-3"><span aria-hidden="true" class="text-accent-600 font-mono">→</span><span><strong class="text-ink-950 font-medium">Find room in your day.</strong> Switch between agenda, time grid and month or year views. Show extra time zones and adjust the grid to suit your schedule.</span></li>
+            <li class="flex gap-3"><span aria-hidden="true" class="text-accent-600 font-mono">→</span><span><strong class="text-ink-950 font-medium">Make plans that repeat.</strong> Create one-off and recurring events on writable calendars. Drag to move or resize a timed event, or edit one occurrence of a series.</span></li>
+            <li class="flex gap-3"><span aria-hidden="true" class="text-accent-600 font-mono">→</span><span><strong class="text-ink-950 font-medium">Keep track of invitations.</strong> Send invites and updates using a connected mail account and see guests’ replies. Check for overlaps, respond with an optional note, or set an invitation aside for later.</span></li>
+          </ul>
+          <p class="mt-6 text-sm"><a href="https://docs.mimux.dev/calendar/" class="link">Calendar setup and invitations →</a></p>
+        </div>
+        <figure class="panel" data-reveal="100" aria-hidden="true">
+          <div class="panel-bar"><span>Calendar · Agenda</span><span>Fri, 4 Dec</span></div>
+          <div class="flex flex-wrap gap-x-5 gap-y-2 border-b border-white/10 px-4 py-3 text-xs text-screen-300">
+            <span class="flex items-center gap-2"><span class="size-2 rounded-full bg-post-300"></span>Work</span>
+            <span class="flex items-center gap-2"><span class="size-2 rounded-full bg-accent-300"></span>Personal</span>
+          </div>
+          <ul class="divide-y divide-white/10 text-sm">
+            <li class="flex gap-4 border-l-2 border-post-300 px-4 py-3.5">
+              <span class="w-12 shrink-0 font-mono text-xs text-screen-400">09:30</span>
+              <span class="min-w-0"><span class="block text-screen-100">Stand-up</span><span class="mt-0.5 block text-xs text-screen-400">Work · repeats on weekdays</span></span>
+            </li>
+            <li class="flex gap-4 border-l-2 border-post-300 bg-post-500/10 px-4 py-3.5">
+              <span class="w-12 shrink-0 font-mono text-xs text-screen-400">10:00</span>
+              <span class="min-w-0"><span class="block text-screen-50">Friday planning</span><span class="mt-0.5 block text-xs text-post-300">Work · awaiting your reply</span></span>
+            </li>
+            <li class="flex gap-4 border-l-2 border-accent-300 px-4 py-3.5">
+              <span class="w-12 shrink-0 font-mono text-xs text-screen-400">18:30</span>
+              <span class="min-w-0"><span class="block text-screen-100">Dinner with Maya</span><span class="mt-0.5 block text-xs text-screen-400">Personal · accepted</span></span>
+            </li>
+          </ul>
+        </figure>
+      </div>
+    </section>
+
+    <!-- ================================ People ================================ -->
+    <section id="people" aria-labelledby="people-h" class="scroll-mt-16 border-t border-ink-950/15">
+      <div class="mx-auto max-w-6xl px-5 lg:px-8 py-16 sm:py-24 grid lg:grid-cols-2 gap-12 items-center">
+        <figure class="panel order-last lg:order-first" data-reveal="100" aria-hidden="true">
+          <div class="panel-bar"><span>People</span><span>All address books</span></div>
+          <div class="m-3 rounded border border-white/10 bg-screen-800 px-3 py-2 text-sm text-screen-400">Search contacts</div>
+          <div class="bg-screen-800 px-4 py-1 font-mono text-[11px] text-screen-400">L</div>
+          <ul class="divide-y divide-white/10 text-sm">
+            <li class="flex items-center gap-3 px-4 py-3">
+              <span class="grid size-8 shrink-0 place-items-center rounded-full bg-post-500/20 font-mono text-[11px] text-post-300">LP</span>
+              <span class="min-w-0"><span class="block text-screen-100">Lena Park</span><span class="block truncate text-xs text-screen-400">lena@example.com</span></span>
+              <span class="ml-auto text-xs text-screen-400">Work</span>
+            </li>
+          </ul>
+          <div class="bg-screen-800 px-4 py-1 font-mono text-[11px] text-screen-400">M</div>
+          <ul class="divide-y divide-white/10 text-sm">
+            <li class="flex items-center gap-3 px-4 py-3">
+              <span class="grid size-8 shrink-0 place-items-center rounded-full bg-accent-500/20 font-mono text-[11px] text-accent-300">MS</span>
+              <span class="min-w-0"><span class="block text-screen-100">Maya Singh</span><span class="block truncate text-xs text-screen-400">maya@example.com</span></span>
+              <span class="ml-auto text-xs text-screen-400">Personal</span>
+            </li>
+            <li class="flex items-center gap-3 px-4 py-3">
+              <span class="grid size-8 shrink-0 place-items-center rounded-full bg-ok-400/20 font-mono text-[11px] text-ok-300">MR</span>
+              <span class="min-w-0"><span class="block text-screen-100">Milo Reyes</span><span class="block truncate text-xs text-screen-400">milo@example.com</span></span>
+              <span class="ml-auto text-xs text-screen-400">Work</span>
+            </li>
+          </ul>
+        </figure>
+        <div data-reveal>
+          <p class="kicker">People</p>
+          <h2 id="people-h" class="display mt-3 text-3xl sm:text-4xl">Find the right person, fast.</h2>
+          <p class="mt-4 text-ink-600 leading-relaxed">
+            Bring your CardDAV address books together and keep personal contacts on your
+            own server. Browse by letter or search by name, email or other contact details.
+            Narrow the list to the address books that matter right now.
+          </p>
+          <ul class="mt-6 space-y-3 text-sm text-ink-600">
+            <li class="flex gap-3"><span aria-hidden="true" class="text-accent-600 font-mono">→</span><span><strong class="text-ink-950 font-medium">Take your contacts with you.</strong> Import vCards, edit contacts in writable address books and export a contact as a vCard when you need to share it.</span></li>
+            <li class="flex gap-3"><span aria-hidden="true" class="text-accent-600 font-mono">→</span><span><strong class="text-ink-950 font-medium">Reuse the details you already have.</strong> Find address suggestions as you type in Mail or add invitees in Calendar.</span></li>
+          </ul>
+          <p class="mt-6 text-sm"><a href="https://docs.mimux.dev/people/" class="link">Set up People →</a></p>
+        </div>
       </div>
     </section>
 
@@ -310,8 +402,9 @@
           <p class="kicker">Everywhere</p>
           <h2 id="pwa-h" class="display mt-3 text-3xl sm:text-4xl">An app on your phone, without an app store.</h2>
           <p class="mt-4 text-ink-600 leading-relaxed">
-            mimux installs as a PWA on desktop and mobile, with an offline fallback to
-            your last-synced inbox. Notifications reach you even when it's closed:
+            Install mimux as a PWA on desktop or mobile. Browse your calendar and contacts
+            with touch-friendly layouts. The PWA also offers an offline fallback to your
+            last-synced inbox and can notify you about new mail when closed.
           </p>
         </div>
         <div class="mt-10 grid sm:grid-cols-2 gap-5 max-w-3xl">
@@ -340,7 +433,7 @@
         <div class="mt-10 grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
           <div class="card p-6" data-reveal>
             <h3 class="font-display font-semibold text-ink-950">Backup is <code class="font-mono text-accent-600 text-sm">cp</code></h3>
-            <p class="mt-2 text-sm text-ink-600 leading-relaxed">Accounts, credentials, cache, sessions, filters, tokens — one SQLite file holds all of it. Copy the directory, and you've backed up everything.</p>
+            <p class="mt-2 text-sm text-ink-600 leading-relaxed">Back up your data directory for a full copy. The portable Settings export includes your local events and contacts, provider connections and preferences.</p>
           </div>
           <div class="card p-6" data-reveal data-reveal="60">
             <h3 class="font-display font-semibold text-ink-950">Zero required config</h3>

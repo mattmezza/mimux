@@ -1,19 +1,18 @@
-# mimux — the self-hosted inbox your agents can act on
+# mimux — self-hosted mail, calendar and contacts
 
-> A self-hosted email gateway: connect any IMAP mailbox and reach it through
-> every interface — a fast, free web client (AGPL-3.0) for humans, and a paid
-> automation layer (REST API, MCP server, CLI, signed webhooks; GraphQL on the
-> roadmap) for scripts and AI agents. One Go binary, on your own hardware.
+> A self-hosted web app for IMAP mail, CalDAV calendars and CardDAV contacts.
+> The web app is free and AGPL-3.0. Pro adds a REST API, MCP server, CLI and
+> signed webhooks for scripts and AI agents.
 
 Canonical site: <https://mimux.dev/>. This document mirrors the site's content
-for language-model consumption. Current release: v0.23.0.
+for language-model consumption.
 
 ## What it is
 
-mimux is a fast, keyboard-driven email client you run yourself. Point it at the
-mailboxes you already have, and read, search, triage and send from one unified
-inbox — in the browser or as an installed PWA on your phone. Your mail, your
-credentials, your machine.
+mimux brings Mail, Calendar and People together in one app you run yourself.
+Use it in a browser or install it as a PWA. Connect your mailboxes for a unified
+inbox, your calendars for a combined schedule and your address books for one
+searchable directory.
 
 - Source: <https://github.com/mattmezza/mimux>
 - Docs: <https://docs.mimux.dev>
@@ -43,21 +42,21 @@ curl -fsSL https://mimux.dev/install.sh | bash -s -- pro  # + the automation lay
    for Gmail and Zoho, app passwords everywhere else. Changes take effect
    without a restart.
 
-Releases carry full three-part semver tags (`v0.23.0`). Images are published as
-`:latest`, the exact `:v0.23.0`, and a floating `:v0.23` that tracks patches of
-that minor — pin the minor and security fixes arrive, features do not. Pro
-images carry the same tags with a `-pro` suffix, plus `:pro`. `mimux upgrade`
-replaces a binary install in place (`--check` reports, `--version vX.Y.Z` pins).
+Releases carry three-part semver tags (`vX.Y.Z`). Images are published as
+`:latest`, the exact `:vX.Y.Z` and a floating `:vX.Y` that tracks patches of
+that minor. Pro images carry the versioned tags with a `-pro` suffix, plus
+`:pro`. `mimux upgrade` replaces a binary install in place (`--check` reports,
+`--version vX.Y.Z` pins). See [published releases](https://github.com/mattmezza/mimux/releases).
 
-One Go binary serves the UI (htmx + Alpine.js + Tailwind) and talks IMAP and
-SMTP; one SQLite file holds everything — accounts, credentials, message cache,
-sessions, filters, OAuth tokens, API tokens. Back up the directory and you have
-backed up everything.
+One Go binary serves the UI and connects to your providers over IMAP, SMTP,
+CalDAV and CardDAV. SQLite stores configuration, synced data and the Personal
+calendar and address book. Back up the data directory for a full copy.
 
 ## Features (all free, AGPL-3.0)
 
 - **Unified inbox** across every configured account, plus per-account views,
   conversation threading, unread counts, and the full folder tree per account.
+  Jump to a date in the message list or star an entire thread in one action.
 - **Background sync** over IMAP IDLE with polling fallback, one connection per
   account. Gmail and Zoho over OAuth2, everything else over (app) passwords.
 - **A folder set, not just the inbox**: every sync cycle walks the inbox, Sent
@@ -86,45 +85,65 @@ backed up everything.
   Help (default: ?) shows the current map.
 - **PWA & notifications**: installable app with offline fallback; Web Push with
   end-to-end encrypted payloads from your own server, or a POST to an ntfy topic.
-- **Calendar invites** render inline; accept or decline in place.
+- **[Calendar](https://docs.mimux.dev/calendar/)** overlays local calendars,
+  compatible CalDAV calendars, shared calendars you have access to, and
+  read-only iCalendar feeds. Set a preferred view, density and time zones.
+  On writable calendars, create one-off and recurring events, move or resize
+  timed events on the grid, and edit one occurrence or a whole series. Create,
+  rename or share provider calendars where the provider grants those permissions.
+- **Invitations** appear in Mail and in Calendar. Check for conflicts, accept,
+  say maybe or decline with an optional note, or set an invitation aside for
+  later. Send invitations, updates and cancellations for events you organise.
+  A Personal calendar event can use a connected mail account for invitations
+  and track guest replies without connecting a calendar provider.
+- **[People](https://docs.mimux.dev/people/)** combines the built-in Personal
+  address book with connected CardDAV books. Filter by book, browse by letter,
+  search contacts, import vCards and manage contacts in writable address books.
+  Use contact suggestions when composing mail or adding invitees.
+- **Calendar and People setup** supports manual provider connections and
+  discovery using compatible Mail accounts. Personal events and contacts
+  live on your mimux server. Use a connected provider when you need to sync
+  with other calendar and contacts apps through the same account.
 - **AI compose/reply, message and thread summaries, and translate**, optional
   and bring-your-own-key (OpenRouter, Google Translate). Thread summaries have
   independent enablement, model and default detail settings; keys stay in your
   database.
 - **Settings is one page per section** — appearance, reading, keybindings,
-  composing, quick actions, notifications, syncing, search, accounts,
+  composing, quick actions, notifications, syncing, search, accounts, Calendar, People,
   signatures, templates, API, webhooks, integrations, backup, licence — each at
   its own URL.
 - **Backup = cp**: all state in one SQLite file. Settings → Backup & restore
   also exports a portable JSON copy of the configuration: accounts with their
   credentials and OAuth tokens, preferences, filters, signatures, templates,
   saved searches, trusted senders, labels, API tokens, webhook endpoints and
-  per-folder sync choices. No mail travels in it. It holds passwords and API
-  keys in plain text — treat the file accordingly.
+  per-folder sync choices. It also includes calendar and address book
+  connections, preferences and local events and contacts. It excludes
+  synced provider data and mail. It holds passwords and API keys in plain text.
 
 ## mimux pro — the automation layer for agents and scripts
 
-If something other than a human drives mimux, that is the paid layer. All three
-interfaces are the same product underneath, authenticated by the same scoped API
-tokens from Settings → API:
+Pro adds the REST API, MCP server, CLI and signed webhooks. API, MCP and CLI
+use scoped API tokens from Settings → API. Calendar and People require an
+additional opt-in per calendar or address book, and provider permissions still
+apply. Inviting and responding have separate scopes.
 
 - **REST API**: accounts, folders, messages (including archive/spam/trash,
   labels, attachment download, raw headers and .eml download), search — local or an async deep-search job —
-  drafts, send, filters, token introspection and the whole webhooks family, over
-  plain HTTP. Self-documented — the binary serves its own OpenAPI spec at
-  `/api/v1/openapi.json`, rendered at <https://docs.mimux.dev>.
+  drafts, send, filters, calendar events and occurrences, invitation details and
+  RSVP, contact search and editing, token introspection and webhook management.
+  The binary serves its OpenAPI spec at `/api/v1/openapi.json`. Browse the
+  [generated reference](https://docs.mimux.dev/reference/).
 - **MCP server** at `/api/mcp` (streamable HTTP, stateless; plus a stdio bridge
   via `mimux mcp`): tools for reading raw messages and making reviewable .eml
   forward drafts alongside inbox, search, triage and send-draft operations —
-  plus a `mimux://inbox/summary` resource. The tool list is built
-  per request from the token's scopes, so a credential that cannot do something
-  is never shown the tool for it.
+  plus a `mimux://inbox/summary` resource. Calendar and People tools cover
+  upcoming events, pending invitations and their details, event changes, RSVPs
+  and contact lookup and editing. The tool list follows the token's scopes.
 - **CLI** (`mimux mail`): a thin HTTP client of a running instance — `login`,
   `use`, `logout`, `whoami`, `accounts`, `folders`, `list`, `search`, `read`,
   `header`, `download`, `mark-read`, `star`, `move`, `draft`, `forward-eml`,
-  `send`, `webhooks listen`. It mirrors the
-  MCP tools one for one, in plain text or `--json`, so the inbox pipes into jq,
-  an LLM, or the next script. `mimux mail login <url>` opens a browser to approve
+  `send`, `calendar`, `people` and `webhooks listen`. Commands can output plain
+  text or JSON for use in scripts. `mimux mail login <url>` opens a browser to approve
   a token (authorization code with PKCE over a loopback port) — nothing is
   pasted, and the token is an ordinary revocable one from Settings → API.
   `mimux completion bash|zsh` prints a completion script generated from the same
@@ -135,7 +154,10 @@ tokens from Settings → API:
 - **Signed webhooks**: `message.received`, `message.sent`, `message.updated`
   (carrying what changed and whether the origin was `mimux` or `external`),
   `message.deleted`, `sync.error` and `search.completed`, pushed to n8n, Home
-  Assistant or your own scripts. Each endpoint has its own secret;
+  Assistant or your own scripts. Workspace events include `calendar.event.*`,
+  `calendar.invitation.*` and `people.contact.*`. Invitation events cover
+  incoming invitations and updates, cancellations, guest replies and outgoing
+  scheduling activity. Each endpoint has its own secret.
   `X-Mimux-Signature` is `t=<unix>,v1=HMAC-SHA256(secret, "<t>.<body>")` over the
   stored body bytes, so a retry verifies exactly as the first attempt did.
   Failures walk a seven-step ladder over ~24 hours, then the endpoint is
@@ -149,10 +171,10 @@ tokens from Settings → API:
   the JSON payload on stdin and `MIMUX_EVENT`/`MIMUX_DELIVERY_ID` in the
   environment — nothing is queued while no listener is connected.
 - **GraphQL endpoint**: on the roadmap; part of pro when it ships, same price.
-- **Guardrails by architecture**: agents draft, but sending is a separate,
-  explicit call (two-step send); moving to trash needs an extra confirmation;
-  API tokens carry scopes and the tool list an agent sees is filtered by them;
-  everything runs on your server, so mail never transits a vendor cloud.
+- **Access controls**: drafting and sending email use separate actions and
+  scopes. A draft-only token lets an agent prepare messages for review. Moving
+  to trash needs explicit confirmation. Choose which calendars and address
+  books to expose to automation and use scoped tokens to grant access.
 
 ## Pricing
 
@@ -168,7 +190,7 @@ tokens from Settings → API:
 - **Licence enforcement is offline**: Ed25519 signature verification inside the
   binary. No activation server, no machine fingerprint, no phone-home. If an
   annual licence lapses there is a 45-day grace period, then only the
-  automation layer stops — the mail client never stops working.
+  automation layer stops. Mail, Calendar and People keep working in the web app.
 - Purchase via Stripe at <https://account.mimux.dev>; 14-day money-back
   guarantee on first purchase.
 

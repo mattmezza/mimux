@@ -3,16 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>mimux — one inbox, every interface. Self-hosted mail</title>
-  <meta name="description" content="Any IMAP mailbox, served every way you need: a free web client for you, plus REST API, MCP server, CLI and webhooks for your agents.">
+  <title>mimux — self-hosted mail, calendar and contacts</title>
+  <meta name="description" content="A free, self-hosted web app for IMAP mail, CalDAV calendars and CardDAV contacts. Add Pro for REST API, MCP, CLI and signed webhooks.">
 
   <link rel="canonical" href="https://mimux.dev/">
 
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="mimux">
   <meta property="og:url" content="https://mimux.dev/">
-  <meta property="og:title" content="mimux — one inbox, every interface. Self-hosted mail">
-  <meta property="og:description" content="A free web client for you. REST API, MCP, CLI and webhooks for your agents. Any IMAP mailbox, your hardware.">
+  <meta property="og:title" content="mimux — self-hosted mail, calendar and contacts">
+  <meta property="og:description" content="Your inbox, calendars and contacts in one free web app you run yourself. Add Pro for REST API, MCP, CLI and signed webhooks.">
   <meta property="og:locale" content="en_US">
   <meta property="og:image" content="https://mimux.dev/img/og.png">
   <meta property="og:image:type" content="image/png">
@@ -20,8 +20,8 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Cream airmail card reading &quot;One inbox. Every interface.&quot; with the mimux stamp.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="mimux — one inbox, every interface. Self-hosted mail">
-  <meta name="twitter:description" content="A free web client for you. REST API, MCP, CLI and webhooks for your agents. Any IMAP mailbox, your hardware.">
+  <meta name="twitter:title" content="mimux — self-hosted mail, calendar and contacts">
+  <meta name="twitter:description" content="Your inbox, calendars and contacts in one free web app you run yourself. Add Pro for REST API, MCP, CLI and signed webhooks.">
   <meta name="twitter:image" content="https://mimux.dev/img/og.png">
 
   <meta name="theme-color" content="#f6f1e7">
@@ -54,14 +54,14 @@
         "@type": "SoftwareApplication",
         "@id": "https://mimux.dev/#app",
         "name": "mimux",
-        "description": "A self-hosted email gateway: connect any IMAP mailbox and get a fast, free web client plus a paid automation layer — REST API, MCP server, CLI and signed webhooks — for scripts and AI agents. One Go binary, one SQLite file, zero configuration.",
+        "description": "A self-hosted web app for IMAP mail, CalDAV calendars and CardDAV contacts. The client is free and open source. Pro adds a REST API, MCP server, CLI and signed webhooks for scripts and AI agents.",
         "applicationCategory": "EmailClient",
         "operatingSystem": "Docker, Linux, macOS, Windows (self-hosted); any modern browser",
         "url": "https://mimux.dev/",
         "license": "https://www.gnu.org/licenses/agpl-3.0.html",
         "codeRepository": "https://github.com/mattmezza/mimux",
         "offers": [
-          { "@type": "Offer", "name": "mimux client", "price": "0", "priceCurrency": "EUR", "description": "The complete mail client. Free and AGPL-3.0, forever." },
+          { "@type": "Offer", "name": "mimux client", "price": "0", "priceCurrency": "EUR", "description": "Mail, Calendar and People. Free and AGPL-3.0, forever." },
           { "@type": "Offer", "name": "mimux pro — annual", "price": "{{amount:annual:eur}}", "priceCurrency": "EUR", "url": "https://account.mimux.dev", "description": "REST API, MCP server, CLI and webhooks. Per instance, per year." },
           { "@type": "Offer", "name": "mimux pro — perpetual", "price": "{{amount:perpetual:eur}}", "priceCurrency": "EUR", "url": "https://account.mimux.dev", "description": "One payment, covers all builds released within one year of purchase, runs forever." }
         ],
@@ -142,18 +142,16 @@
             One inbox. Every&nbsp;interface.
           </h1>
           <p class="mt-6 text-lg text-ink-600 max-w-xl text-pretty leading-relaxed">
-            mimux connects to the mailboxes you already have and serves them out however
-            the job needs: a fast, keyboard-driven web app for you — free, forever — and
-            a REST API, MCP server, CLI and webhooks for your scripts, pipelines and AI
-            agents. All of it on your hardware, none of it through a SaaS.
+            Read your mail, plan your week and find your contacts in one fast web app
+            you run yourself. Connect the accounts you already use. The web app is free,
+            and Pro adds a REST API, MCP server, CLI and webhooks for your scripts and agents.
           </p>
           <div class="mt-8 flex flex-wrap items-center gap-3">
             <a href="#install" class="btn btn-primary">Install in one command</a>
             <a href="#interfaces" class="btn btn-secondary">See the interfaces</a>
           </div>
           <p class="mt-6 font-mono text-xs text-ink-500">
-            IMAP in <span aria-hidden="true" class="text-accent-600">→</span> web · REST · MCP · CLI · webhooks out
-            <span aria-hidden="true" class="text-accent-600">·</span> one Go binary, zero config
+            IMAP · CalDAV · CardDAV <span aria-hidden="true" class="text-accent-600">→</span> web · REST · MCP · CLI · webhooks
           </p>
         </div>
 
@@ -213,8 +211,8 @@
             <li class="flex items-center gap-3 px-4 py-3 border-l-2 border-transparent">
               <span class="font-mono text-[10px] text-screen-400 w-12 shrink-0">05:47</span>
               <span class="min-w-0">
-                <span class="block truncate text-screen-100">OAuth token refreshed — Gmail</span>
-                <span class="block truncate text-xs text-screen-400">automatic · no action needed</span>
+                <span class="block truncate text-screen-100">Invite: Friday planning</span>
+                <span class="block truncate text-xs text-screen-400">Fri · 10:00–10:30 · awaiting your reply</span>
               </span>
               <span class="ml-auto shrink-0"><kbd class="kbd">s</kbd></span>
             </li>
@@ -256,9 +254,9 @@
         <p class="kicker">The gateway</p>
         <h2 id="interfaces-h" class="display mt-3 text-3xl sm:text-4xl">Connect a mailbox once. Reach it every way.</h2>
         <p class="mt-4 text-ink-600 leading-relaxed">
-          Your provider stays exactly where it is — mimux speaks IMAP and SMTP to it,
-          keeps a synced copy in SQLite, and exposes it through whichever interface the
-          job calls for. Humans get the app, free. Machines get the licence.
+          mimux syncs your existing mailboxes over IMAP and sends through your SMTP
+          provider. Connect calendars over CalDAV and address books over CardDAV from the
+          same app. Use the web app for free or enable Pro to automate it.
         </p>
       </div>
 
@@ -271,7 +269,7 @@
         <a href="/features/" class="card card-hover p-6 block" data-reveal data-reveal="40">
           <p class="font-mono text-[10px] uppercase tracking-wider text-ok-400 border border-ok-400/40 rounded px-1.5 py-0.5 inline-block">free</p>
           <h3 class="mt-3 font-display font-semibold text-ink-950">Web app</h3>
-          <p class="mt-2 text-sm text-ink-600 leading-relaxed">The full client in any browser — unified inbox, deep search, filters, Markdown compose, keyboard everything.</p>
+          <p class="mt-2 text-sm text-ink-600 leading-relaxed">A unified inbox, a calendar and a contact directory. Search, schedule and compose from any modern browser.</p>
         </a>
         <a href="/features/#pwa" class="card card-hover p-6 block" data-reveal data-reveal="80">
           <p class="font-mono text-[10px] uppercase tracking-wider text-ok-400 border border-ok-400/40 rounded px-1.5 py-0.5 inline-block">free</p>
@@ -281,22 +279,22 @@
         <a href="/agents/#api" class="card card-hover p-6 block" data-reveal data-reveal="120">
           <p class="font-mono text-[10px] uppercase tracking-wider text-accent-600 border border-accent-500/50 rounded px-1.5 py-0.5 inline-block">pro</p>
           <h3 class="mt-3 font-display font-semibold text-ink-950">REST API</h3>
-          <p class="mt-2 text-sm text-ink-600 leading-relaxed">Everything over plain HTTP, self-documented — the binary serves its own OpenAPI spec.</p>
+          <p class="mt-2 text-sm text-ink-600 leading-relaxed">Read and update mail, calendar events and contacts over HTTP. Your server serves its own OpenAPI spec.</p>
         </a>
         <a href="/agents/#mcp" class="card card-hover p-6 block" data-reveal>
           <p class="font-mono text-[10px] uppercase tracking-wider text-accent-600 border border-accent-500/50 rounded px-1.5 py-0.5 inline-block">pro</p>
           <h3 class="mt-3 font-display font-semibold text-ink-950">MCP server</h3>
-          <p class="mt-2 text-sm text-ink-600 leading-relaxed">The mailbox as tools for Claude or any MCP-capable client — scope-filtered, revocable tokens.</p>
+          <p class="mt-2 text-sm text-ink-600 leading-relaxed">Give MCP-capable clients tools for mail, events, invitations and contacts. Scope and revoke their access with API tokens.</p>
         </a>
         <a href="/agents/#cli" class="card card-hover p-6 block" data-reveal data-reveal="40">
           <p class="font-mono text-[10px] uppercase tracking-wider text-accent-600 border border-accent-500/50 rounded px-1.5 py-0.5 inline-block">pro</p>
           <h3 class="mt-3 font-display font-semibold text-ink-950">CLI</h3>
-          <p class="mt-2 text-sm text-ink-600 leading-relaxed">Search, read, file and draft from your shell — plain text or JSON out, so your inbox pipes like any other stream.</p>
+          <p class="mt-2 text-sm text-ink-600 leading-relaxed">Triage mail, list upcoming events or look up a contact from your shell. Pipe the output as plain text or JSON.</p>
         </a>
         <a href="/agents/#webhooks" class="card card-hover p-6 block" data-reveal data-reveal="80">
           <p class="font-mono text-[10px] uppercase tracking-wider text-accent-600 border border-accent-500/50 rounded px-1.5 py-0.5 inline-block">pro</p>
           <h3 class="mt-3 font-display font-semibold text-ink-950">Webhooks</h3>
-          <p class="mt-2 text-sm text-ink-600 leading-relaxed">Signed pushes on new mail and rule matches — retries with backoff and a delivery log.</p>
+          <p class="mt-2 text-sm text-ink-600 leading-relaxed">Signed notifications for new mail, invitation activity, event changes and contact updates, with retries and a delivery log.</p>
         </a>
         <div class="card p-6 border-dashed" data-reveal data-reveal="120">
           <p class="font-mono text-[10px] uppercase tracking-wider text-ink-500 border border-ink-500/40 rounded px-1.5 py-0.5 inline-block">soon</p>
@@ -310,14 +308,27 @@
     <section id="features" aria-labelledby="features-h" class="mx-auto max-w-6xl px-5 lg:px-8 py-20 sm:py-28">
       <div class="max-w-2xl" data-reveal>
         <p class="kicker">The client</p>
-        <h2 id="features-h" class="display mt-3 text-3xl sm:text-4xl">Everything a serious mail client owes you.</h2>
+        <h2 id="features-h" class="display mt-3 text-3xl sm:text-4xl">Mail, Calendar and People.</h2>
         <p class="mt-4 text-ink-600 leading-relaxed">
-          The complete client is free and AGPL-3.0 — nothing on this page is held back,
-          metered, or waiting to be moved behind a licence key.
+          Clear your inbox, answer the invite and look up a guest from the same app.
+          All three workspaces are free and AGPL-3.0.
         </p>
       </div>
 
-      <div class="mt-12 grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+      <div class="mt-12 grid sm:grid-cols-2 gap-5">
+        <a href="/features/#calendar" class="card card-hover p-6 block" data-reveal>
+          <h3 class="font-display font-semibold text-ink-950">Calendar</h3>
+          <p class="mt-2 text-sm text-ink-600 leading-relaxed">See work and personal calendars side by side. Check for conflicts, send and answer invitations, and reschedule one event or a whole series.</p>
+          <span class="mt-4 inline-block text-sm font-medium text-accent-600">Explore Calendar →</span>
+        </a>
+        <a href="/features/#people" class="card card-hover p-6 block" data-reveal="60">
+          <h3 class="font-display font-semibold text-ink-950">People</h3>
+          <p class="mt-2 text-sm text-ink-600 leading-relaxed">Search across your address books and bring the right contact into a message or calendar invitation as you type.</p>
+          <span class="mt-4 inline-block text-sm font-medium text-accent-600">Explore People →</span>
+        </a>
+      </div>
+
+      <div class="mt-5 grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
         <a href="/features/#inbox" class="card card-hover p-6 block" data-reveal>
           <h3 class="font-display font-semibold text-ink-950">Unified inbox</h3>
           <p class="mt-2 text-sm text-ink-600 leading-relaxed">Every account in one view — threading, unread counts and the full folder tree per account. IMAP IDLE keeps it live without a refresh.</p>
@@ -357,15 +368,14 @@
           <p class="kicker">mimux pro</p>
           <h2 id="agents-h" class="display mt-3 text-3xl sm:text-4xl">Give your agents an inbox. Keep it on your hardware.</h2>
           <p class="mt-4 text-ink-600 leading-relaxed">
-            Agent frameworks ship with web search and code execution — and no way into a
-            mailbox that doesn't route your mail through someone else's cloud. mimux pro is
-            that missing tool: a REST API, an MCP server, a CLI and signed webhooks over
-            the inbox you already run.
+            Let an agent draft a reply, check your schedule or look up a contact through
+            the mimux server you already run. Pro adds a REST API, an MCP server, a CLI
+            and signed webhooks.
           </p>
           <ul class="mt-6 space-y-3.5 text-sm text-ink-600">
             <li class="flex gap-3"><span aria-hidden="true" class="text-accent-600 font-mono">→</span><span><strong class="text-ink-950 font-medium">MCP server at <code class="font-mono text-accent-600">/api/mcp</code>.</strong> Search, read, triage and draft from Claude, or any MCP-capable client.</span></li>
-            <li class="flex gap-3"><span aria-hidden="true" class="text-accent-600 font-mono">→</span><span><strong class="text-ink-950 font-medium">Sending takes two steps, by design.</strong> Agents draft; a separate, explicit call sends. No tool description can talk a model into skipping the checkpoint.</span></li>
-            <li class="flex gap-3"><span aria-hidden="true" class="text-accent-600 font-mono">→</span><span><strong class="text-ink-950 font-medium">Scoped API tokens.</strong> Read-only for the triage bot, draft-only for the assistant — minted and revoked in Settings → API.</span></li>
+            <li class="flex gap-3"><span aria-hidden="true" class="text-accent-600 font-mono">→</span><span><strong class="text-ink-950 font-medium">Separate draft and send actions.</strong> Give an agent permission to prepare email for review and keep sending under your control.</span></li>
+            <li class="flex gap-3"><span aria-hidden="true" class="text-accent-600 font-mono">→</span><span><strong class="text-ink-950 font-medium">You choose what automation sees.</strong> Each calendar and address book needs your opt-in. API token scopes control what a script or agent can do.</span></li>
           </ul>
           <div class="mt-8 flex flex-wrap gap-3">
             <a href="/agents/" class="btn btn-primary">Explore the agent layer</a>
@@ -489,14 +499,14 @@
             <h3 class="font-display font-semibold text-ink-950">The client</h3>
             <p class="mt-4 font-display text-4xl font-bold text-ink-950"><span data-usd="$0">€0</span></p>
             <p class="mt-1 font-mono text-xs text-ink-500">forever · AGPL-3.0</p>
-            <p class="mt-5 text-sm text-ink-600 leading-relaxed">The complete mail client: sync, search, compose, filters, PWA, push, AI compose with your own key. Nothing held back.</p>
+            <p class="mt-5 text-sm text-ink-600 leading-relaxed">Mail, Calendar and People. Sync your providers, send and answer invitations, and manage contacts from your browser or phone.</p>
             <a href="https://github.com/mattmezza/mimux" class="btn btn-secondary mt-7">Get the client</a>
           </div>
           <div class="card p-7 flex flex-col border-accent-500/40" data-reveal="80">
             <h3 class="font-display font-semibold text-ink-950">mimux pro</h3>
             <p class="mt-4 font-display text-4xl font-bold text-ink-950"><span data-usd="{{price:annual:usd}}">{{price:annual:eur}}</span><span class="text-lg text-ink-500 font-normal">/year</span></p>
             <p class="mt-1 font-mono text-xs text-ink-500">or <span data-usd="{{price:perpetual:usd}}">{{price:perpetual:eur}}</span> once, perpetual · 14-day free trial</p>
-            <p class="mt-5 text-sm text-ink-600 leading-relaxed">REST API, MCP server and signed webhooks over your whole inbox. Licensed per instance, verified offline.</p>
+            <p class="mt-5 text-sm text-ink-600 leading-relaxed">REST API, MCP server, CLI and signed webhooks for mail, calendars and contacts. Licensed per instance, verified offline.</p>
             <a href="/pricing/" class="btn btn-primary mt-7">See pricing</a>
           </div>
         </div>
