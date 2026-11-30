@@ -534,6 +534,28 @@ func (s *Server) renderContactsPage(w http.ResponseWriter, r *http.Request, scre
 func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc contactLocation, screen contactsScreen) {
 	ctx := r.Context()
 	mode, selected := screen.mode, screen.selected
+	w.Header().Add("Vary", "HX-Request, HX-Target, HX-History-Restore-Request, X-Mimux-Contacts-Search, X-Mimux-Contacts-Chunk")
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	pane := r.Method == http.MethodGet && (mode == "detail" || mode == "") &&
+		r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Target") == "contacts-reading-pane" &&
+		r.Header.Get("HX-History-Restore-Request") != "true"
+	accounts := s.accounts()
+	v := contactsPageView{
+		Mode: mode, Error: screen.message, Notice: screen.notice,
+		contactDetailsView: contactDetailsView{ListURL: loc.link(peoplePath), AllowCompose: len(accounts) > 0},
+		NewURL:             loc.link(peoplePath + "/new"),
+		ImportURL:          loc.link(peoplePath + "/import"),
+	}
+	if pane && selected == nil {
+		if screen.status != 0 {
+			http.Error(w, screen.message, screen.status)
+			return
+		}
+		w.Header().Set("X-Mimux-Contacts-Fragment", "true")
+		s.renderPartial(w, "contacts_reading_pane", v)
+		return
+	}
 	var previous contacts.Contact
 	if mode == "new" || mode == "import" {
 		id, _ := strconv.ParseInt(r.URL.Query().Get("from"), 10, 64)
@@ -552,29 +574,16 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 		return
 	}
 	nameFormat := s.contactsNameFormat()
-	offset := (loc.page - 1) * contactsPageSize
-	directory, err := s.contacts.Directory(ctx, loc.books, loc.query, nameFormat, offset, contactsPageSize)
-	if err != nil {
-		s.handleContactsError(w, r, err)
-		return
-	}
 	var singleBookID int64
 	if len(loc.books) == 1 {
 		singleBookID = loc.books[0]
 	}
 	bookScope := contactLocation{books: loc.books}
-	v := contactsPageView{
-		CSRF: auth.EnsureCSRF(w, r, s.secure), Mode: mode, Query: loc.query, Error: screen.message, Notice: screen.notice,
-		BookID: singleBookID, BookIDs: loc.books, BookScope: bookScope.link(""), BooksFiltered: loc.books != nil,
-		BookLabels: make(map[int64]contactBookLabel, len(books)), Page: loc.page,
-		contactDetailsView: contactDetailsView{ListURL: loc.link(peoplePath), AllowCompose: len(s.accounts()) > 0},
-		NewURL:             loc.link(peoplePath + "/new"), SaveURL: loc.link(peoplePath),
-		ImportURL:        loc.link(peoplePath + "/import"),
-		ClearURL:         bookScope.link(peoplePath),
-		WorkspaceSync:    s.workspaceSyncStatus(ctx, "people"),
-		DirectoryVersion: directory.Version,
-	}
-	v.BookGroups = contactBookGroups(books, v.WorkspaceSync.Accounts, s.accounts(), loc)
+	v.BookID, v.BookIDs, v.BookScope, v.BooksFiltered = singleBookID, loc.books, bookScope.link(""), loc.books != nil
+	v.BookLabels = make(map[int64]contactBookLabel, len(books))
+	v.SaveURL, v.ClearURL = v.ListURL, bookScope.link(peoplePath)
+	v.WorkspaceSync = s.workspaceSyncStatus(ctx, "people")
+	v.BookGroups = contactBookGroups(books, v.WorkspaceSync.Accounts, accounts, loc)
 	writable := make(map[int64]bool, len(books))
 	for _, group := range v.BookGroups {
 		for _, book := range group.Books {
@@ -634,6 +643,19 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 			}
 		}
 	}
+	if pane {
+		w.Header().Set("X-Mimux-Contacts-Fragment", "true")
+		s.renderPartial(w, "contacts_reading_pane", v)
+		return
+	}
+	offset := (loc.page - 1) * contactsPageSize
+	directory, err := s.contacts.Directory(ctx, loc.books, loc.query, nameFormat, offset, contactsPageSize)
+	if err != nil {
+		s.handleContactsError(w, r, err)
+		return
+	}
+	v.CSRF, v.Query, v.Page = auth.EnsureCSRF(w, r, s.secure), loc.query, loc.page
+	v.DirectoryVersion = directory.Version
 	if v.Notice == "" {
 		switch r.URL.Query().Get("result") {
 		case "saved":
@@ -672,9 +694,6 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 		}
 		section.Rows = append(section.Rows, row)
 	}
-	w.Header().Add("Vary", "HX-Request, HX-Target, HX-History-Restore-Request, X-Mimux-Contacts-Search, X-Mimux-Contacts-Chunk")
-	w.Header().Set("Cache-Control", "private, no-store")
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if r.Method == http.MethodGet && r.URL.Path == peoplePath && r.Header.Get("X-Mimux-Contacts-Chunk") == "true" {
 		w.Header().Set("X-Mimux-Contacts-Chunk", "true")
 		s.renderPartial(w, "contacts_list_chunk", v)

@@ -215,6 +215,8 @@
     const nextEdge = chunk.querySelector(`[data-contacts-edge="${direction}"]`);
     if (nextEdge) edge.replaceWith(nextEdge);
     else edge.remove();
+    const selected = root()?.querySelector("#contacts-reading-pane")?.dataset.selectedContact;
+    rows.find(row => row.id === `contact-row-${selected}`)?.setAttribute("aria-current", "page");
     if (anchor) list.scrollTop += anchor.getBoundingClientRect().top - anchorTop;
     if (focused) (earlier ? rows.at(-1) : rows[0])?.focus();
     const status = list.parentElement.querySelector("[data-contacts-load-announcement]");
@@ -228,7 +230,7 @@
 
   async function loadDirectoryEdge(edge) {
     const loader = directoryLoader;
-    if (!loader || loader.request || pending || !edge.isConnected || !inViewport(loader.list)) return;
+    if (!loader || loader.request || (pending && !pending.pane) || !edge.isConnected || !inViewport(loader.list)) return;
     const { list } = loader;
     const link = edge.querySelector("[data-contacts-load]");
     const message = edge.querySelector("[data-contacts-load-message]");
@@ -466,6 +468,7 @@
   });
   document.addEventListener("htmx:replacedInHistory", markHistoryPosition);
   window.addEventListener("popstate", (event) => {
+    stopPaneRequest();
     const position = event.state?.contactsPosition;
     if (!root() || position === undefined) return;
     if (interruptedHistoryPosition !== undefined) {
@@ -496,6 +499,19 @@
     pending.xhr.abort();
   }
 
+  function stopPaneRequest() {
+    if (pending?.target.id !== "contacts-reading-pane") return;
+    pending.superseded = true;
+    pending.xhr.abort();
+  }
+
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest?.("[data-contacts-cancel-open]")) return;
+    const row = pending?.elt;
+    stopPaneRequest();
+    row?.focus({ preventScroll: true });
+  });
+
   function queueSearch(event) {
     const input = event.target;
     if (input.id !== "contacts-query") return;
@@ -518,7 +534,8 @@
   // apply the newest checkbox state before htmx takes its workspace lock.
   document.addEventListener("htmx:confirm", (event) => {
     const { elt, target, triggeringEvent, verb, issueRequest } = event.detail;
-    if (target?.id !== "contacts-workspace") return;
+    if (!["contacts-workspace", "contacts-reading-pane"].includes(target?.id)) return;
+    stopPaneRequest();
     if (triggeringEvent?.type !== "contacts:search") {
       stopListRequest("contacts-search");
     }
@@ -541,26 +558,43 @@
 
   document.addEventListener("htmx:beforeRequest", (event) => {
     const { elt, target, xhr, requestConfig } = event.detail;
-    if (target?.id !== "contacts-workspace") return;
-    if (pending) {
+    const pane = target?.id === "contacts-reading-pane";
+    if (!pane && target?.id !== "contacts-workspace") return;
+    if (pending || (pane && elt.matches('.contacts-row[aria-current="page"]'))) {
       event.preventDefault();
       return;
     }
     clearTimeout(searchTimer);
-    stopDirectoryLoader();
+    if (!pane) stopDirectoryLoader();
+    const workspace = root();
     const inDialog = elt.closest("#contacts-dialog");
-    const status = (inDialog || target)?.querySelector("[data-contacts-status]");
+    const status = (inDialog || workspace)?.querySelector("[data-contacts-status]");
     const progress = status.querySelector("[data-contacts-progress]");
     const progressText = progress.querySelector("[data-contacts-progress-text]");
     const error = status.querySelector("[data-contacts-request-error]");
     const mutation = requestConfig.verb !== "get";
     const message = elt.dataset.contactsPending || "Loading contacts…";
-    const state = { target, elt, xhr, error, progress, progressText, mutation };
+    const state = { target, elt, xhr, error, progress, progressText, mutation, pane, workspace };
     if (elt.id === "contacts-book-filter") state.bookFocus = requestConfig.triggeringEvent?.target?.id;
     pending = state;
     syncPageLeaveGuard();
     requestState.set(xhr, state);
     error.textContent = "";
+    if (pane) {
+      state.mode = workspace.dataset.mode;
+      state.content = target.querySelector("[data-contacts-pane-content]");
+      state.wait = target.querySelector("[data-contacts-pane-wait]");
+      state.content.setAttribute("aria-busy", "true");
+      if (elt.matches(".contacts-row")) {
+        elt.dataset.contactPending = "";
+        state.show = setTimeout(() => {
+          state.content.hidden = true;
+          state.wait.hidden = false;
+          workspace.dataset.mode = "detail";
+        }, 140);
+      }
+      return;
+    }
     progressText.textContent = message;
     if (mutation) progress.dataset.visible = "";
     else state.show = setTimeout(() => { progress.dataset.visible = ""; }, 140);
@@ -587,6 +621,7 @@
     event.detail.isError = false;
     closeRowMenu();
     state.validFragment = true;
+    if (state.pane) return;
     if (xhr.status >= 400 && state.elt === editor?.form) state.editorBaseline = editor.baseline;
     const list = state.target.querySelector("#contacts-results");
     state.scroll = list?.scrollTop;
@@ -613,16 +648,27 @@
     clearTimeout(state.timer);
     if (pending === state) pending = null;
     syncPageLeaveGuard();
+    if (state.pane) {
+      delete state.elt.dataset.contactPending;
+      state.content.removeAttribute("aria-busy");
+      if (state.target.isConnected) {
+        state.workspace.dataset.mode = state.mode;
+        state.content.hidden = false;
+        state.wait.hidden = true;
+      }
+    }
     delete state.progress.dataset.visible;
     state.progressText.textContent = "";
     state.elt.removeAttribute("aria-busy");
     if (state.validFragment || !state.target.isConnected) return;
-    startDirectoryLoader(state.target.querySelector("#contacts-results"));
+    startDirectoryLoader(state.workspace.querySelector("#contacts-results"));
     if (state.superseded) return;
     if (state.elt.id === "contacts-book-filter") {
       for (const input of state.elt.querySelectorAll('input[type="checkbox"]')) input.checked = input.defaultChecked;
     }
-    if (xhr.status === 413) {
+    if (state.pane && xhr.status === 404) {
+      state.error.textContent = "This contact is no longer available.";
+    } else if (xhr.status === 413) {
       state.error.textContent = "Choose a vCard file up to 4 MB.";
     } else if (xhr.status === 401 || xhr.status === 403 || /\/login(?:\?|$)/.test(xhr.responseURL)) {
       state.error.textContent = "Your session could not be verified. Sign in again to continue.";
@@ -637,6 +683,26 @@
     const state = requestState.get(event.detail.xhr);
     if (!state?.validFragment) return;
     const workspace = root();
+    if (state.pane) {
+      const pane = workspace.querySelector("#contacts-reading-pane");
+      const selected = pane.dataset.selectedContact;
+      const list = workspace.querySelector("#contacts-results");
+      const previous = list.querySelector('.contacts-row[aria-current="page"]');
+      previous?.removeAttribute("aria-current");
+      list.querySelector(`#contact-row-${selected}`)?.setAttribute("aria-current", "page");
+      workspace.dataset.mode = selected === "0" ? "" : "detail";
+      for (const link of workspace.querySelectorAll("[data-contacts-new-link], [data-contacts-import-link]")) {
+        const url = link.hasAttribute("data-contacts-new-link") ? pane.dataset.contactNewUrl : pane.dataset.contactImportUrl;
+        if (link.getAttribute("href") === url) continue;
+        link.setAttribute("href", url);
+        window.htmx?.process(link);
+      }
+      const focus = selected === "0" ? previous || workspace.querySelector("#contacts-list h1")
+        : pane.querySelector("[data-contacts-focus]");
+      focus?.focus({ preventScroll: true });
+      startDirectoryLoader(list);
+      return;
+    }
     showDialog(workspace, true, state.editorBaseline);
     showNotice(workspace);
     if (workspace?.querySelector("#contacts-results")?.dataset.jumpLetter) initIndex(workspace);

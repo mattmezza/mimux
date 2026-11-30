@@ -23,6 +23,18 @@
   padding-inline-end: calc(.75rem + var(--contacts-index-width) + var(--contacts-index-inset));
 }
 
+.contacts-row[aria-current="page"] {
+  background: color-mix(in srgb, var(--color-indigo-500) 10%, transparent);
+  border-inline-start: 2px solid var(--color-indigo-500);
+  padding-inline-start: .625rem;
+}
+
+.contacts-row[data-contact-pending] { background: var(--color-zinc-800); }
+
+[data-contacts-pane-content][hidden],
+[data-contacts-pane-wait][hidden],
+#contacts-workspace:not([data-mode=""]) .workspace-fab { display: none; }
+
 .contacts-list-edge {
   position: relative;
   flex: none;

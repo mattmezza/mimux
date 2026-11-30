@@ -89,6 +89,69 @@ func TestPeopleSidebarGroupsAddressBooksAndKeepsSearch(t *testing.T) {
 	}
 }
 
+func TestPeopleReadingPaneNavigation(t *testing.T) {
+	s := serverWith(t, nil, nil)
+	if _, err := s.contacts.Save(t.Context(), contacts.Contact{Name: "Mira Person", Emails: []string{"mira@example.test"}}); err != nil {
+		t.Fatal(err)
+	}
+	routes := chi.NewRouter()
+	s.mountContactRoutes(routes)
+
+	for _, tc := range []struct {
+		name, path      string
+		target, history string
+		status          int
+		want, absent    []string
+	}{
+		{
+			name: "switch contact", path: "/people/1?book=1&page=2&q=mira", target: "contacts-reading-pane", status: http.StatusOK,
+			want: []string{`data-selected-contact="1"`, "mira@example.test",
+				`href="/people?book=1&amp;page=2&amp;q=mira"`, `data-contact-new-url="/people/new?book=1&amp;page=2&amp;q=mira&amp;from=1"`},
+			absent: []string{`id="contacts-results"`, "<!DOCTYPE html>"},
+		},
+		{
+			name: "mobile back", path: "/people?book=1&q=mira", target: "contacts-reading-pane", status: http.StatusOK,
+			want:   []string{`data-selected-contact="0"`, "Select a contact", `data-contact-import-url="/people/import?book=1&amp;q=mira"`},
+			absent: []string{`id="contacts-results"`, "<!DOCTYPE html>"},
+		},
+		{
+			name: "history restore", path: "/people/1", target: "contacts-reading-pane", history: "true", status: http.StatusOK,
+			want: []string{"<title>People — mimux</title>", `id="contacts-results"`, `id="contact-row-1" href="/people/1" aria-current="page"`, "mira@example.test"},
+		},
+		{
+			name: "missing contact", path: "/people/1000", target: "contacts-reading-pane", status: http.StatusNotFound,
+			want: []string{"This contact is no longer available."}, absent: []string{`id="contacts-reading-pane"`, `id="contacts-results"`},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+			req.Header.Set("HX-Request", "true")
+			req.Header.Set("HX-Target", tc.target)
+			req.Header.Set("HX-History-Restore-Request", tc.history)
+			rec := httptest.NewRecorder()
+			routes.ServeHTTP(rec, req)
+			if rec.Code != tc.status {
+				t.Fatalf("status = %d, want %d", rec.Code, tc.status)
+			}
+			wantFragment := tc.history == "" && tc.status == http.StatusOK
+			if (rec.Header().Get("X-Mimux-Contacts-Fragment") == "true") != wantFragment {
+				t.Errorf("fragment header = %q, want fragment %t", rec.Header().Get("X-Mimux-Contacts-Fragment"), wantFragment)
+			}
+			body := rec.Body.String()
+			for _, want := range tc.want {
+				if !strings.Contains(body, want) {
+					t.Errorf("response is missing %q", want)
+				}
+			}
+			for _, absent := range tc.absent {
+				if strings.Contains(body, absent) {
+					t.Errorf("response includes %q", absent)
+				}
+			}
+		})
+	}
+}
+
 func TestPeopleAddressBookFilterCombinesSelectionWithSearch(t *testing.T) {
 	s := serverWith(t, nil, func(st *store.Store) {
 		if _, err := st.DB.Exec(`INSERT INTO contact_connections (id,name,url) VALUES (10,'Fixture','https://carddav.example.test/');

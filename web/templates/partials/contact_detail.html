@@ -1,6 +1,49 @@
+{{define "contacts_reading_pane"}}
+<section id="contacts-reading-pane" aria-label="Contact details" class="flex min-w-0 flex-1 flex-col"
+  data-selected-contact="{{.SelectedID}}" data-contact-new-url="{{.NewURL}}" data-contact-import-url="{{.ImportURL}}">
+  <div data-contacts-pane-content class="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
+    {{if gt .Contact.ID 0}}
+      {{template "contact_detail" .}}
+    {{else if .Backdrop}}
+      {{template "contact_detail" .Backdrop}}
+    {{else}}
+      <div class="empty-state flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
+        {{template "contacts_book_icon" .}}
+        <p class="text-zinc-400">Select a contact to view their details.</p>
+      </div>
+    {{end}}
+  </div>
+  <div data-contacts-pane-wait hidden class="flex min-h-0 flex-1 flex-col">
+    <div class="flex shrink-0 items-center justify-between border-b border-zinc-800 px-2 py-1 md:justify-end md:px-4">
+      <button type="button" data-contacts-cancel-open class="inline-flex min-h-11 items-center gap-1 rounded-md pl-1 pr-2 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 md:hidden">
+        {{template "contacts_back_icon" .}}People
+      </button>
+      <div aria-hidden="true" class="flex min-h-9 items-center gap-2 motion-safe:animate-pulse">
+        <div class="h-3 w-14 rounded bg-zinc-800"></div>
+        <div class="h-3 w-9 rounded bg-zinc-800"></div>
+      </div>
+    </div>
+    <div aria-hidden="true" class="w-full max-w-3xl px-4 pt-5 md:px-6 md:pt-6">
+      <div class="flex items-start gap-4 border-b border-zinc-800 pb-5 motion-safe:animate-pulse">
+        <div class="size-12 shrink-0 rounded-full bg-zinc-800"></div>
+        <div class="min-w-0 flex-1 space-y-2 py-1">
+          <div class="h-5 w-40 max-w-full rounded bg-zinc-800"></div>
+          <div class="h-3 w-24 rounded bg-zinc-800"></div>
+        </div>
+      </div>
+    </div>
+    <div role="status" class="grid flex-1 place-items-center p-5 text-indigo-400">
+      <svg aria-hidden="true" class="size-6 motion-safe:animate-spin" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 3a9 9 0 1 0 9 9"/></svg>
+      <span class="sr-only">Loading contact…</span>
+    </div>
+  </div>
+</section>
+{{end}}
+
 {{define "contact_detail"}}
 <div class="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-zinc-800 px-2 py-1 md:px-4">
-  <a href="{{.ListURL}}" aria-label="Back to People" class="inline-flex min-h-11 items-center gap-1 rounded-md pl-1 pr-2 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 md:hidden">
+  <a href="{{.ListURL}}" hx-target="#contacts-reading-pane" hx-swap="outerHTML show:none"
+    aria-label="Back to People" class="inline-flex min-h-11 items-center gap-1 rounded-md pl-1 pr-2 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 md:hidden">
     {{template "contacts_back_icon" .}}People
   </a>
   <div class="ml-auto flex flex-wrap items-center gap-1">

@@ -14,8 +14,8 @@
       class="flex w-full flex-col min-h-0 min-w-0 shrink-0 border-zinc-800 md:border-r">
       <header class="flex shrink-0 items-center gap-2 border-b border-zinc-800 bg-zinc-900 px-3 py-1">
         <h1 tabindex="-1" data-contacts-focus class="min-w-0 flex-1 truncate font-semibold text-zinc-100">{{if .SelectedBook.ID}}{{.SelectedBook.Name}}{{else}}People{{end}}</h1>
-        <a href="{{.ImportURL}}" class="inline-flex min-h-11 items-center rounded-md px-2 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800">Import</a>
-        <a href="{{.NewURL}}" id="contacts-new" data-workspace-new data-contacts-pending="Opening editor…"
+        <a href="{{.ImportURL}}" data-contacts-import-link class="inline-flex min-h-11 items-center rounded-md px-2 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800">Import</a>
+        <a href="{{.NewURL}}" id="contacts-new" data-contacts-new-link data-workspace-new data-contacts-pending="Opening editor…"
           class="hidden min-h-9 items-center gap-1.5 px-2.5 rounded-md bg-indigo-500 hover:bg-indigo-400 text-white font-medium md:inline-flex">
           <svg aria-hidden="true" class="size-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>New contact
         </a>
@@ -85,28 +85,14 @@
       </div>
     </section>
 
-    <section id="contacts-reading-pane" aria-label="Contact details"
-      class="flex min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain">
-      {{if gt .Contact.ID 0}}
-      {{template "contact_detail" .}}
-      {{else if .Backdrop}}
-      {{template "contact_detail" .Backdrop}}
-      {{else}}
-      <div class="empty-state flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
-        {{template "contacts_book_icon" .}}
-        <p class="text-zinc-400">Select a contact to view their details.</p>
-      </div>
-      {{end}}
-    </section>
+    {{template "contacts_reading_pane" .}}
     {{if and .Mode (ne .Mode "detail")}}
       {{template "contact_dialog" .}}
     {{end}}
   </div>
-  {{if not .Mode}}
-  <a href="{{.NewURL}}" class="workspace-fab" title="New contact" aria-label="New contact" data-workspace-new data-contacts-pending="Opening editor…">
+  <a href="{{.NewURL}}" class="workspace-fab" title="New contact" aria-label="New contact" data-contacts-new-link data-workspace-new data-contacts-pending="Opening editor…">
     {{template "workspace_add_icon" .}}
   </a>
-  {{end}}
   {{if .Sections}}{{template "contacts_row_menu" .}}{{end}}
 </div>
 {{end}}
@@ -134,9 +120,9 @@
   {{range .Rows}}
   <li>
     <a id="contact-row-{{.ID}}" href="{{.URL}}" {{if eq .ID $.SelectedID}}aria-current="page"{{end}}
-      data-contacts-pending="Opening contact…" aria-keyshortcuts="Shift+F10 ContextMenu"
+      hx-target="#contacts-reading-pane" hx-swap="outerHTML show:none" aria-keyshortcuts="Shift+F10 ContextMenu"
       data-contacts-export-url="{{.ExportURL}}" {{if .EditURL}}data-contacts-edit-url="{{.EditURL}}" data-contacts-delete-url="{{.DeleteURL}}"{{end}}
-      class="contacts-row flex min-h-14 items-center gap-3 px-3 py-2.5 border-b border-zinc-800/60 hover:bg-zinc-800/60 focus:bg-zinc-800 transition-colors {{if eq .ID $.SelectedID}}bg-indigo-500/10 border-l-2 border-l-indigo-500 !pl-2.5{{end}}">
+      class="contacts-row flex min-h-14 items-center gap-3 px-3 py-2.5 border-b border-zinc-800/60 hover:bg-zinc-800/60 focus:bg-zinc-800 transition-colors">
       {{template "contacts_avatar" (dict "Contact" .Contact "URL" .AvatarURL "Size" "size-8 text-xs")}}
       <span class="min-w-0 flex-1">
         <span class="block truncate font-medium text-zinc-100" data-contacts-row-name>{{.DisplayName}}</span>
