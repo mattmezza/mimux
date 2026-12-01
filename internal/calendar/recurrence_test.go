@@ -181,7 +181,8 @@ func TestProviderManagedOccurrenceCanReplyWithNote(t *testing.T) {
 	series := eventComponent(cal, item.UID, "")
 	instance := eventComponent(cal, item.UID, occurrence)
 	if series == nil || instance == nil || series.Props.Get(ical.PropOrganizer).Params.Get("SCHEDULE-AGENT") != "" ||
-		instance.Props.Get(ical.PropOrganizer).Params.Get("SCHEDULE-AGENT") != "CLIENT" || instance.Props.Get(ical.PropComment) != nil {
+		instance.Props.Get(ical.PropOrganizer).Params.Get("SCHEDULE-AGENT") != "CLIENT" ||
+		attendeeProp(instance, "alias@example.com").Params.Get("SCHEDULE-AGENT") != "CLIENT" || instance.Props.Get(ical.PropComment) != nil {
 		t.Fatal("only the occurrence should use client scheduling, and the private note must stay out of CalDAV")
 	}
 	if work, err := s.dispatch(ctx); err != nil || !work {

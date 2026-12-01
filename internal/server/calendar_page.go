@@ -15,6 +15,7 @@ import (
 
 	"github.com/mattmezza/mimux/internal/auth"
 	"github.com/mattmezza/mimux/internal/calendar"
+	"github.com/mattmezza/mimux/internal/store"
 )
 
 func (s *Server) mountCalendarRoutes(r chi.Router) {
@@ -37,10 +38,12 @@ func (s *Server) mountCalendarRoutes(r chi.Router) {
 	r.Post("/calendar/events/{id}/remove", s.handleCalendarDelete)
 	r.Post("/calendar/events/{id}/respond", s.handleCalendarRespond)
 	r.Get("/calendar/events/{id}/reply-delivery", s.handleCalendarReplyDelivery)
+	r.Get("/calendar/events/{id}/email-invitees", s.handleCalendarEmailInvitees)
 	r.Post("/calendar/events/{id}/notify", s.handleCalendarNotify)
 	r.Post("/calendar/invitations/{id}/respond", s.handleCalendarPendingResponse)
 	r.Get("/messages/{id}/invite", s.handleInvite)
 	r.Get("/messages/{id}/invite/activity", s.handleInviteActivity)
+	r.Get("/messages/{id}/invite/email-invitees", s.handleMailEmailInvitees)
 	r.Post("/messages/{id}/invite/forward", s.handleInviteForward)
 	r.Post("/messages/{id}/rsvp", s.handleRSVP)
 	r.Post("/messages/{id}/calendar-copy", s.handleCalendarCopy)
@@ -137,6 +140,8 @@ type calendarEditor struct {
 
 type calendarDetail struct {
 	calendar.Event
+	calendarInviteeActions
+	ReplyOptions                           calendarReplyOptions
 	CalendarName, Time, Status, StatusKey  string
 	Origin                                 workspaceMailOrigin
 	DetailURL, EditURL, RemoveURL, MailURL string
@@ -425,9 +430,12 @@ func (s *Server) renderCalendarWorkspace(w http.ResponseWriter, r *http.Request,
 			RemoveURL: q.eventURL(ev.ID, "/remove", q.Occurrence), RespondURL: q.eventURL(ev.ID, "/respond", q.Occurrence),
 			NotifyURL: q.eventURL(ev.ID, "/notify", q.Occurrence), Scope: q.eventScope(detail, action), Actions: q.EventActions,
 		}
-		if problem != "" && r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/respond") {
+		retry := problem != "" && r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/respond")
+		if retry {
 			view.Event.ResponseNote = r.PostFormValue("note")
 		}
+		view.Event.calendarInviteeActions = s.inviteeActions(detail.Organizer, detail.Attendees, q.eventURL(ev.ID, "/email-invitees", q.Occurrence))
+		var msg *store.Message
 		for _, guest := range detail.GuestResponses {
 			view.Event.Guests = append(view.Event.Guests, attendeeView{Name: guest.Name, Email: guest.Address, Status: partStatHuman(guest.Response)})
 		}
@@ -435,9 +443,13 @@ func (s *Server) renderCalendarWorkspace(w http.ResponseWriter, r *http.Request,
 			if view.Event.Origin.Account == "" {
 				view.Event.Origin = origins.accounts[ev.MailAccount]
 			}
-			if msg, err := s.store.MessageByID(ev.MessageID); err == nil && msg != nil {
+			msg, _ = s.store.MessageByID(ev.MessageID)
+			if msg != nil {
 				view.Event.MailURL = fmt.Sprintf("/?m=%d&src=%d", msg.ID, msg.FolderID)
 			}
+		}
+		if detail.CanRespond {
+			view.Event.ReplyOptions = s.calendarReplyOptions(r, msg, detail.InvitationAttendee, nil, 0, retry)
 		}
 	}
 	if !overlay && !q.Invitations {
@@ -910,7 +922,11 @@ func (s *Server) handleCalendarRespond(w http.ResponseWriter, r *http.Request) {
 		s.renderCalendarPage(w, r, q, &ev, nil, false, http.StatusUnprocessableEntity, "Choose Accept, Maybe, or Decline.")
 		return
 	}
-	saved, err := s.calendar.RespondOccurrenceWithNote(r.Context(), ev.ID, q.Occurrence, response, r.PostFormValue("note"))
+	var saved calendar.Event
+	options, err := calendarResponseOptions(r)
+	if err == nil {
+		saved, err = s.calendar.RespondWithOptions(r.Context(), ev.ID, q.Occurrence, response, options)
+	}
 	if err != nil && (saved.ID == 0 || saved.Response != response) {
 		status, problem := calendarError(err, "Couldn’t send this response.")
 		s.renderCalendarPage(w, r, q, &ev, nil, false, status, problem)
@@ -943,7 +959,11 @@ func (s *Server) handleCalendarPendingResponse(w http.ResponseWriter, r *http.Re
 	}
 	var saved calendar.Event
 	if err == nil {
-		saved, err = s.calendar.RespondToMessageOccurrence(r.Context(), msg, q.Occurrence, response, r.PostFormValue("note"))
+		var options calendar.ResponseOptions
+		options, err = calendarResponseOptions(r)
+		if err == nil {
+			saved, err = s.calendar.RespondToMessageWithOptions(r.Context(), msg, q.Occurrence, response, options)
+		}
 	}
 	if err != nil {
 		status, problem := calendarError(err, "Couldn’t respond to this invitation.")

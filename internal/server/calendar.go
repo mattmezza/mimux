@@ -110,7 +110,8 @@ type inviteView struct {
 	CopyAction        string
 	OpenURL           string
 	CopyURL           string
-	ReplyAs           string
+	ReplyOptions      calendarReplyOptions
+	calendarInviteeActions
 	Calendar          string
 	CalendarColor     int
 	Conflicts         []inviteConflict
@@ -370,6 +371,11 @@ func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf strin
 		}
 	}
 	v.AttendeeCount = len(ev.Attendees)
+	guests := make([]string, 0, len(ev.Attendees))
+	for _, attendee := range ev.Attendees {
+		guests = append(guests, attendee.Email)
+	}
+	v.calendarInviteeActions = s.inviteeActions(ev.Organizer.Email, guests, inviteScopeURL(messagePath+"/invite/email-invitees", v.Occurrence))
 	if copy, err := s.calendar.MessageCopy(ctx, msg.ID); err == nil {
 		v.CopyURL = invitationCalendarURL(q, copy)
 	}
@@ -387,7 +393,6 @@ func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf strin
 		}
 	}
 	if v.ShowButtons {
-		v.ReplyAs = attendee.Email
 		if v.ProviderSchedules {
 			// Keep the receiving mailbox and mail thread, but direct the note
 			// to the organizer rather than the provider's notification address.
@@ -404,6 +409,12 @@ func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf strin
 			}
 		}
 		v.Calendar, v.CalendarColor = source.Name, source.Color
+		var destinations []calendarSourceView
+		if matching.ID == 0 {
+			destinations = sources
+		}
+		v.ReplyOptions = s.calendarReplyOptions(r, msg, attendee.Email, destinations, source.ID,
+			r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/rsvp"))
 	}
 	if occurrence == "" && v.CopyURL == "" && v.OpenURL == "" && !v.Cancelled && history.NewerID == 0 && (inv.Method == "REQUEST" || inv.Method == "PUBLISH" || inv.Method == "") {
 		for _, source := range sources {
@@ -593,7 +604,11 @@ func (s *Server) handleRSVP(w http.ResponseWriter, r *http.Request) {
 		s.renderInvite(w, r, msg, inv, "", "Choose Accept, Maybe, or Decline.")
 		return
 	}
-	event, err := s.calendar.RespondToMessageOccurrence(r.Context(), msg, r.URL.Query().Get("occurrence"), response, r.PostFormValue("note"))
+	var event calendar.Event
+	options, err := calendarResponseOptions(r)
+	if err == nil {
+		event, err = s.calendar.RespondToMessageWithOptions(r.Context(), msg, r.URL.Query().Get("occurrence"), response, options)
+	}
 	if err != nil {
 		if event.ID != 0 && event.Response == response {
 			s.renderInvite(w, r, msg, inv, "", "")

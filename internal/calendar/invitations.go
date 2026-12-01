@@ -324,6 +324,13 @@ func normalizeResponse(response string) (string, error) {
 	}
 }
 
+// ResponseOptions controls placement of a new invitation and the mail identity
+// used to deliver the reply. From does not replace the invited attendee.
+type ResponseOptions struct {
+	CalendarID int64
+	From, Note string
+}
+
 func (s *Service) RespondToMessage(ctx context.Context, msg *store.Message, response string) (Event, error) {
 	return s.RespondToMessageWithNote(ctx, msg, response, "")
 }
@@ -335,6 +342,10 @@ func (s *Service) RespondToMessageWithNote(ctx context.Context, msg *store.Messa
 }
 
 func (s *Service) RespondToMessageOccurrence(ctx context.Context, msg *store.Message, occurrence, response, note string) (Event, error) {
+	return s.RespondToMessageWithOptions(ctx, msg, occurrence, response, ResponseOptions{Note: note})
+}
+
+func (s *Service) RespondToMessageWithOptions(ctx context.Context, msg *store.Message, occurrence, response string, options ResponseOptions) (Event, error) {
 	response, err := normalizeResponse(response)
 	if err != nil {
 		return Event{}, err
@@ -374,7 +385,7 @@ func (s *Service) RespondToMessageOccurrence(ctx context.Context, msg *store.Mes
 			return Event{}, ErrConflict
 		}
 	}
-	return s.respondInvitation(ctx, inv, r, response, note)
+	return s.respondInvitation(ctx, inv, r, response, options)
 }
 
 func (s *Service) ensureCurrentInvitation(ctx context.Context, inv invitation) error {
@@ -400,6 +411,10 @@ func (s *Service) RespondWithNote(ctx context.Context, id int64, response, note 
 }
 
 func (s *Service) RespondOccurrenceWithNote(ctx context.Context, id int64, occurrence, response, note string) (Event, error) {
+	return s.RespondWithOptions(ctx, id, occurrence, response, ResponseOptions{Note: note})
+}
+
+func (s *Service) RespondWithOptions(ctx context.Context, id int64, occurrence, response string, options ResponseOptions) (Event, error) {
 	response, err := normalizeResponse(response)
 	if err != nil {
 		return Event{}, err
@@ -437,7 +452,7 @@ func (s *Service) RespondOccurrenceWithNote(ctx context.Context, id int64, occur
 	if inv.messageID != 0 {
 		inv.message, _ = s.store.MessageByID(inv.messageID)
 	}
-	return s.respondInvitation(ctx, inv, r, response, note)
+	return s.respondInvitation(ctx, inv, r, response, options)
 }
 
 func invitationOccurrence(inv invitation, key string) (invitation, error) {
@@ -466,19 +481,22 @@ func invitationOccurrence(inv invitation, key string) (invitation, error) {
 	return inv, nil
 }
 
-// InvitationOccurrence can preview an instance before the series or any
-// response has been saved to a calendar.
+// InvitationOccurrence previews the email invitation or a specific occurrence
+// before the series or any response has been saved to a calendar.
 func (s *Service) InvitationOccurrence(ctx context.Context, msg *store.Message, key string) (Event, error) {
 	inv, err := s.readInvitation(ctx, msg)
 	if err != nil {
 		return Event{}, err
 	}
-	inv, err = invitationOccurrence(inv, key)
-	if err != nil {
-		return Event{}, err
+	if key != "" {
+		inv, err = invitationOccurrence(inv, key)
+		if err != nil {
+			return Event{}, err
+		}
 	}
 	item := eventView(inv.component)
 	item.CanRespond, item.Occurrence = inv.canReply(), inv.key.recurrence
+	item.MessageID, item.MailAccount, item.InvitationAttendee = inv.messageID, inv.account, inv.attendee
 	return item, nil
 }
 
@@ -515,8 +533,8 @@ func (s *Service) SeriesInvitationMessage(ctx context.Context, msg *store.Messag
 	return id, err
 }
 
-func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry, response, note string) (Event, error) {
-	note = strings.TrimSpace(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(note))
+func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry, response string, options ResponseOptions) (Event, error) {
+	note := strings.TrimSpace(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(options.Note))
 	if utf8.RuneCountInString(note) > 2000 || strings.ContainsRune(note, 0) {
 		return Event{}, fmt.Errorf("%w: use a message of up to 2,000 characters", ErrInvalid)
 	}
@@ -524,10 +542,42 @@ func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry
 	if err != nil || identity(account, inv.attendee) == "" {
 		return Event{}, fmt.Errorf("%w: the attendee must match a mailbox identity", ErrInvalid)
 	}
+	sendAccount, sender := inv.account, identity(account, inv.attendee)
+	if wanted := strings.TrimSpace(options.From); wanted != "" {
+		if sender = identity(account, wanted); sender == "" {
+			accounts, err := s.store.ListAccounts()
+			if err != nil {
+				return Event{}, err
+			}
+			for _, candidate := range accounts {
+				if addr := identity(candidate, wanted); addr != "" {
+					sendAccount, sender = candidate.Name, addr
+					break
+				}
+			}
+		}
+		if sender == "" {
+			return Event{}, fmt.Errorf("%w: choose a configured reply address", ErrInvalid)
+		}
+	}
+	alternateSender := !strings.EqualFold(sender, inv.attendee)
+
 	var src source
+	calendarID := options.CalendarID
+	if response == "declined" {
+		calendarID = 0
+	}
 	switch {
 	case r.id != 0:
+		if calendarID != 0 && calendarID != r.calendarID {
+			return Event{}, fmt.Errorf("%w: this invitation is already on another calendar", ErrInvalid)
+		}
 		src, err = s.source(ctx, r.calendarID)
+	case calendarID != 0:
+		src, err = s.source(ctx, calendarID)
+		if errors.Is(err, ErrNotFound) {
+			return Event{}, fmt.Errorf("%w: choose an available calendar", ErrInvalid)
+		}
 	default:
 		var dst Calendar
 		dst, err = s.DefaultCalendar(ctx, inv.account)
@@ -575,12 +625,20 @@ func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry
 		}
 	}
 	sameReply := sameSequence && r.entryKey == inv.key && (r.response == response || native && existingResponse == response)
-	if sameReply && note != "" {
-		lastNote, err := s.latestReplyNote(ctx, r.id, inv.key)
+	if sameReply && (note != "" || options.From != "") {
+		lastNote, lastSender, err := s.latestReply(ctx, r.id, inv.key)
 		if err != nil {
 			return Event{}, err
 		}
-		sameReply = lastNote == note
+		if note != "" {
+			sameReply = lastNote == note
+		}
+		if options.From != "" {
+			if lastSender == "" {
+				lastSender = inv.attendee
+			}
+			sameReply = sameReply && strings.EqualFold(lastSender, sender)
+		}
 	}
 	if sameReply {
 		if r.scheduleStatus == "failed" {
@@ -618,12 +676,12 @@ func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry
 			p.Params.Del(ical.ParamRSVP)
 		}
 	}
-	if native && note != "" {
-		// CalDAV automatic replies have no note field. Delegate delivery of
-		// this component to Mimux so only one iTIP reply reaches the organizer.
-		component.Props.Get(ical.PropOrganizer).Params.Set("SCHEDULE-AGENT", "CLIENT")
+	if native && (note != "" || alternateSender) {
+		// CalDAV automatic replies use the provider's identity and have no
+		// note field. Opt out before letting Mimux deliver the single reply.
 		native = false
-	} else if src.Kind == "caldav" && !native {
+	}
+	if src.Kind == "caldav" && !native {
 		disableProviderScheduling(component)
 	}
 	raw, err := encodeCalendar(cal)
@@ -662,11 +720,14 @@ func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry
 		}
 	} else {
 		reply := replyComponent(component, inv.attendee, response)
+		if alternateSender {
+			reply.Props.Get(ical.PropAttendee).Params.Set("SENT-BY", "mailto:"+sender)
+		}
 		if note != "" {
 			reply.Props.SetText(ical.PropComment, note)
 		}
 		event := eventView(component)
-		event.MailAccount, event.Organizer = inv.account, inv.attendee
+		event.MailAccount, event.Organizer = sendAccount, sender
 		organizer := inviter(component)
 		job := meetingJob(id, src, event, "REPLY", []string{organizer})
 		if inv.message != nil {
@@ -683,7 +744,7 @@ func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry
 		if legacyErr != nil {
 			return Event{}, legacyErr
 		}
-		if note != "" || inv.key.recurrence != "" || r.id != 0 || !recorded ||
+		if note != "" || alternateSender || inv.key.recurrence != "" || r.id != 0 || !recorded ||
 			legacy.Sequence != sequence(component) || !strings.EqualFold(legacy.PartStat, response) {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM calendar_scheduling WHERE event_id=? AND method='REPLY' AND state='pending'`, id); err != nil {
 				return Event{}, err
@@ -703,24 +764,24 @@ func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry
 	return s.Event(ctx, id)
 }
 
-func (s *Service) latestReplyNote(ctx context.Context, id int64, key entryKey) (string, error) {
+func (s *Service) latestReply(ctx context.Context, id int64, key entryKey) (note, sender string, err error) {
 	var data string
-	err := s.store.DB.QueryRowContext(ctx, `SELECT data FROM calendar_scheduling
-		WHERE event_id=? AND method='REPLY' ORDER BY id DESC LIMIT 1`, id).Scan(&data)
+	err = s.store.DB.QueryRowContext(ctx, `SELECT data,sender FROM calendar_scheduling
+		WHERE event_id=? AND occurrence=? AND method='REPLY' ORDER BY id DESC LIMIT 1`, id, key.recurrence).Scan(&data, &sender)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
+		return "", "", nil
 	}
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	cal, err := parseCalendar([]byte(data))
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if reply := eventComponent(cal, key.uid, key.recurrence); reply != nil {
-		return field(reply.Props, ical.PropComment), nil
+		note = field(reply.Props, ical.PropComment)
 	}
-	return "", nil
+	return note, sender, nil
 }
 
 func legacyRSVP(ctx context.Context, tx *sql.Tx, account, uid string) (store.RSVP, bool, error) {

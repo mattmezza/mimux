@@ -166,7 +166,7 @@ func (s *Server) handleComposeNew(w http.ResponseWriter, r *http.Request) {
 	if replyID, err := strconv.ParseInt(r.URL.Query().Get("reply"), 10, 64); err == nil && replyID > 0 {
 		if orig, err := s.store.MessageByID(replyID); err == nil && orig != nil {
 			mode := r.URL.Query().Get("mode")
-			s.prefillReply(r.Context(), &view, orig, mode, prefs)
+			s.prefillReply(r.Context(), &view, orig, mode, prefs, "")
 			if mode == "forward-eml" {
 				view.ForwardEMLID = orig.ID
 				view.ForwardEMLName = mail.MessageFilename(orig.Subject, orig.ID)
@@ -293,7 +293,7 @@ func mailtoPrefill(view *composeView, raw string) {
 
 // prefillReply fills the To/Cc/Subject/Body/threading fields of view for a
 // reply, reply-all or forward of orig.
-func (s *Server) prefillReply(ctx context.Context, view *composeView, orig *store.Message, mode string, prefs store.Prefs) {
+func (s *Server) prefillReply(ctx context.Context, view *composeView, orig *store.Message, mode string, prefs store.Prefs, fallbackText string) {
 	view.Account = orig.Account
 	self := orig.Account
 	if ac, ok := s.accountByName(orig.Account); ok {
@@ -328,6 +328,9 @@ func (s *Server) prefillReply(ctx context.Context, view *composeView, orig *stor
 		return
 	}
 	text, htmlBody := s.quoteSource(ctx, orig)
+	if strings.TrimSpace(text) == "" && strings.TrimSpace(htmlBody) == "" {
+		text = fallbackText
+	}
 	if view.Kind == "forward" {
 		// A forward carries the whole original, whatever the reply-quote
 		// preference says: that setting is about how much of a message your

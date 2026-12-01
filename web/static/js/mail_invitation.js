@@ -285,8 +285,14 @@
         const observer = new MutationObserver(() => {
           if (target.firstElementChild) return;
           observer.disconnect();
+          if (!initialDialog.isConnected || document.querySelector("dialog[open]")) return;
           initialDialog.showModal();
-          initialDialog.querySelector("[data-mail-invite-more] > summary")?.focus();
+          const trigger = event.detail.requestConfig?.elt;
+          if (trigger?.matches("[data-mail-invite-more] *")) {
+            initialDialog.querySelector("[data-mail-invite-more] > summary")?.focus();
+          } else if (trigger?.isConnected) {
+            trigger.focus({ preventScroll: true });
+          }
         });
         observer.observe(target, { childList: true });
       }

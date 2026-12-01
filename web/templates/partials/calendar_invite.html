@@ -96,15 +96,15 @@
             {{if and .OccurrenceURL (eq .Scope "Entire series")}} · <a class="mail-invite-link" href="{{.OccurrenceURL}}" hx-boost="false" data-mail-invite-latest>Respond to the first occurrence</a>{{end}}
           </p>
         {{end}}
-        <div class="mail-invite-meta">
-          <p>Reply as {{.ReplyAs}}</p>
-          {{if .Calendar}}<p>{{if .MyStatus}}Calendar{{else}}Accept to add to{{end}} <span class="inline-flex items-center gap-1 font-medium"><span class="calendar-picker-dot" data-calendar-color="{{.CalendarColor}}" aria-hidden="true"></span>{{.Calendar}}</span></p>{{end}}
-        </div>
+        {{if and .Calendar (not .ReplyOptions.Calendars)}}
+        <p class="mail-invite-meta">Calendar: <span class="inline-flex items-center gap-1 font-medium"><span class="calendar-picker-dot" data-calendar-color="{{.CalendarColor}}" aria-hidden="true"></span>{{.Calendar}}</span></p>
+        {{end}}
         <form method="post" action="{{.RSVPAction}}" hx-post="{{.RSVPAction}}" data-mail-invite-rsvp
               hx-target="closest [data-mail-invite-content]" hx-swap="innerHTML show:none"
               hx-disabled-elt="find fieldset" hx-sync="closest [data-mail-invite-content]:drop">
           <input type="hidden" name="csrf_token" value="{{.CSRF}}">
           <fieldset class="min-w-0" aria-label="Respond to invitation">
+            {{template "calendar_rsvp_options" .ReplyOptions}}
             <div class="mail-invite-response-buttons">
               <button type="submit" name="response" value="accepted" data-rsvp-response="accepted" aria-pressed="{{eq .MyStatus "accepted"}}" class="mail-invite-button workspace-field">{{template "ui_icon" (dict "Name" "check" "Class" "size-4 shrink-0")}} Accept</button>
               <button type="submit" name="response" value="tentative" data-rsvp-response="tentative" aria-pressed="{{eq .MyStatus "tentative"}}" class="mail-invite-button workspace-field">{{template "ui_icon" (dict "Name" "question-mark-circle" "Class" "size-4 shrink-0")}} Maybe</button>
@@ -149,6 +149,7 @@
       {{if .Attendees}}
       <section class="mail-invite-guests" aria-label="Invitees">
         <h3>Invitees <span class="mail-invite-meta">· {{.AttendeeCount}}</span></h3>
+        {{template "calendar_invitee_actions" (dict "Event" . "MailDialog" true)}}
         <ul class="mail-invite-guests-list">
           {{range .Attendees}}{{template "calendar_invite_guest" .}}{{end}}
         </ul>
