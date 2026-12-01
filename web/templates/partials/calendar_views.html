@@ -57,10 +57,12 @@
 </div>
 {{end}}
 
+{{define "calendar_event_end"}}data-calendar-ends-at="{{.At.UnixMilli}}"{{if .Past}} data-calendar-past{{end}}{{end}}
+
 {{define "calendar_card"}}
 {{$c := .Card}}{{$kind := .Kind}}{{$locationURL := calendarLocationURL $c.Location}}
 <div class="{{if eq $kind "time"}}calendar-time-event{{else if eq $kind "all-day"}}calendar-all-day-event{{else}}calendar-month-event{{end}}"
-  {{if eq $kind "time"}}style="{{$c.Style}}"{{end}} data-calendar-color="{{$c.Color}}" data-calendar-action-row
+  {{if eq $kind "time"}}style="{{$c.Style}}"{{end}} data-calendar-color="{{$c.Color}}" data-calendar-action-row {{template "calendar_event_end" $c.EndTiming}}
   {{if $c.StatusKey}}data-calendar-rsvp="{{$c.StatusKey}}"{{end}}
   {{if $c.GridEditURL}}draggable="false" data-calendar-grid-edit="{{$c.GridEditURL}}" data-calendar-revision="{{$c.Revision}}"
     data-calendar-start="{{$c.GridStart}}" data-calendar-end="{{$c.GridEnd}}" {{if $c.AllDay}}data-calendar-all-day{{end}}
@@ -132,7 +134,7 @@
             {{end}}
           </div>
           {{if $p.YearGrid}}
-            {{if and .EventCount (not .OutsideMonth)}}<span class="calendar-year-dot" {{if .InvitationNeedsResponse}}data-calendar-rsvp="needs-action"{{end}} aria-hidden="true"></span>{{end}}
+            {{if and .EventCount (not .OutsideMonth)}}<span class="calendar-year-dot" {{template "calendar_event_end" .LatestEnd}} {{if .InvitationNeedsResponse}}data-calendar-rsvp="needs-action"{{end}} aria-hidden="true"></span>{{end}}
           {{else}}
             {{range .Preview}}{{template "calendar_card" (dict "Card" . "Kind" "month")}}{{end}}
             {{if .More}}<a class="calendar-day-more" href="{{.DayURL}}" hx-sync="#calendar-body:replace">+{{.More}} more</a>{{end}}
@@ -166,7 +168,7 @@
       <h2 class="calendar-agenda-day" {{if .Today}}data-calendar-agenda-today{{end}}>{{if .Today}}Today · {{end}}<span class="calendar-desktop-only">{{.Label}}</span><span class="calendar-mobile-only">{{.CompactLabel}}</span>{{if $p.Display.WeekNumbers}}<span class="calendar-week-number" title="Week {{.WeekNumber}}" aria-label="Week {{.WeekNumber}}">W{{.WeekNumber}}</span>{{end}}</h2>
       <ul>
         {{range .Agenda}}
-        <li class="calendar-agenda-item" data-calendar-color="{{.Color}}" data-calendar-action-row>
+        <li class="calendar-agenda-item" data-calendar-color="{{.Color}}" data-calendar-action-row {{template "calendar_event_end" .EndTiming}}>
           <details class="calendar-agenda-event">
             <summary>
               <span class="calendar-event-time">{{.Time}}</span>

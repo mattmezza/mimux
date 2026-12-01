@@ -424,11 +424,12 @@ func (q calendarQuery) applyView(view *calendarPageView, layout calendarLayout, 
 }
 
 func calendarDays(events []calendar.Event, q calendarQuery, visible calendarRange, byID map[int64]calendarSourceView, activeID int64) (days []calendarDayView, hasEvents, hasAllDay bool) {
-	now := calendarCivil(time.Now().In(q.displayLocation()))
-	for day := visible.Start; day.Before(visible.End); day = day.AddDate(0, 0, 1) {
-		days = append(days, calendarDayViewFor(q, day, now))
-	}
 	loc := q.displayLocation()
+	now := time.Now().In(loc)
+	today := calendarCivil(now)
+	for day := visible.Start; day.Before(visible.End); day = day.AddDate(0, 0, 1) {
+		days = append(days, calendarDayViewFor(q, day, today))
+	}
 	for _, event := range events {
 		source, exists := byID[event.CalendarID]
 		if !exists || !source.Checked || event.Cancelled {
@@ -448,6 +449,11 @@ func calendarDays(events []calendar.Event, q calendarQuery, visible calendarRang
 		if !first.Before(last) {
 			continue
 		}
+		endsAt := end
+		if event.AllDay {
+			// An all-day event ends at its exclusive civil date in the display zone.
+			endsAt = calendarDateBoundary(end, loc)
+		}
 		if event.Title == "" {
 			event.Title = "Untitled event"
 		}
@@ -461,6 +467,7 @@ func calendarDays(events []calendar.Event, q calendarQuery, visible calendarRang
 			URL: detail, DetailURL: detail, Time: calendarEventTime(event, loc, false),
 			Selected: event.ID != 0 && event.ID == activeID && (q.Occurrence == "" || q.Occurrence == event.Occurrence),
 			Status:   calendarStatus(event), StatusKey: calendarStatusKey(event), MailActivity: mailInvitation,
+			EndTiming: calendarEventEndView{At: endsAt, Past: !now.Before(endsAt)},
 		}
 		card.ActionURL = calendarEventAction(q, event, "/actions")
 		if mailInvitation {
@@ -479,6 +486,9 @@ func calendarDays(events []calendar.Event, q calendarQuery, visible calendarRang
 			index := int(day.Sub(visible.Start) / (24 * time.Hour))
 			view := &days[index]
 			view.InvitationNeedsResponse = view.InvitationNeedsResponse || card.StatusKey == "needs-action"
+			if endsAt.After(view.LatestEnd.At) {
+				view.LatestEnd = card.EndTiming
+			}
 			segment := card
 			segment.ResizeStart = calendarCivil(start).Equal(day)
 			if event.AllDay {

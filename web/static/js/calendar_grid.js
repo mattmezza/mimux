@@ -15,9 +15,13 @@
   let droppedCard;
 
   function updateClock() {
+    const now = new Date();
+    const nowMillis = now.getTime();
+    for (const card of root.querySelectorAll("[data-calendar-ends-at]")) {
+      card.toggleAttribute("data-calendar-past", Number(card.dataset.calendarEndsAt) <= nowMillis);
+    }
     const timeline = root.querySelector("[data-calendar-timeline]");
     if (!timeline) return;
-    const now = new Date();
     const { calendarClockZone, calendarClockOffset } = timeline.dataset;
     let date, minute;
     if (calendarClockZone) {

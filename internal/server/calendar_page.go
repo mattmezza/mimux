@@ -74,6 +74,11 @@ type calendarSourceView struct {
 	Origin  workspaceMailOrigin
 }
 
+type calendarEventEndView struct {
+	At   time.Time
+	Past bool
+}
+
 type calendarCard struct {
 	calendar.Event
 	CalendarName string
@@ -90,6 +95,7 @@ type calendarCard struct {
 	MailActivity bool
 	Color        int
 	Selected     bool
+	EndTiming    calendarEventEndView
 	ResizeStart  bool
 	ResizeEnd    bool
 	DayStart     int
@@ -105,6 +111,7 @@ type calendarDayView struct {
 	Agenda, AllDay, Timed        []calendarCard
 	Preview                      []calendarCard
 	More, EventCount             int
+	LatestEnd                    calendarEventEndView
 	WeekNumber                   int
 	InvitationNeedsResponse      bool
 }
