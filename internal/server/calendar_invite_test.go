@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/gob"
 	"fmt"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -16,6 +17,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/mattmezza/mimux/internal/calendar"
+	"github.com/mattmezza/mimux/internal/config"
 	"github.com/mattmezza/mimux/internal/mail"
 	"github.com/mattmezza/mimux/internal/store"
 )
@@ -28,7 +30,7 @@ func TestMailInvitationPreviewAndActivity(t *testing.T) {
 	}
 	err = s.store.UpsertMessage(&store.Message{Account: "Personal", FolderID: folder, UID: 1,
 		Subject: "Planning invitation", MessageID: "planning@example.com", Refs: "<previous@example.com>",
-		FromAddress: "host@example.com", Date: time.Now()})
+		FromAddress: "host@example.com", ToAddresses: "me@gmail.com", Date: time.Now()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,9 +90,18 @@ func TestMailInvitationPreviewAndActivity(t *testing.T) {
 		`data-mail-invite-sheet="forward"`, `name="recipients" type="email" multiple required`, "Queueing forward",
 		`href="https://meet.example.com/planning" target="_blank" rel="noopener noreferrer"`,
 		"View invitation email", fmt.Sprintf(`href="/?m=%d&amp;src=%d"`, msg.ID, msg.FolderID),
+		`name="reply_from"`, `value="me@gmail.com" selected`, `name="reply_calendar"`, `value="1" selected>Personal</option>`,
+		`data-copy-addr="me@gmail.com, design@example.com, qa@example.com, ops@example.com"`, "Reply all by email",
 	} {
 		if !strings.Contains(modal, expected) {
 			t.Errorf("activity dialog missing %q: %s", expected, modal)
+		}
+	}
+	compose := request(http.MethodGet, "/messages/1/invite/email-invitees", true, nil).Body.String()
+	for _, want := range []string{"host@example.com, design@example.com, qa@example.com, ops@example.com", "Re: Planning invitation",
+		"Review the release schedule.", `name="in_reply_to" value="planning@example.com"`} {
+		if !strings.Contains(compose, want) {
+			t.Errorf("reply composer missing %q: %s", want, compose)
 		}
 	}
 	calendarModal := request(http.MethodGet, "/messages/1/invite/activity?from="+calendarInvitationSource, true, nil).Body.String()
@@ -111,7 +122,18 @@ func TestMailInvitationPreviewAndActivity(t *testing.T) {
 		strings.Contains(copied, `data-mail-invite-sheet="save-copy"`) {
 		t.Fatalf("save-copy did not update the activity or counted itself as a conflict: %s", copied)
 	}
-	rec := request(http.MethodPost, "/messages/1/rsvp", true, url.Values{"response": {"tentative"}, "note": {"I will try to join."}})
+	invalidRSVP := request(http.MethodPost, "/messages/1/rsvp", true, url.Values{
+		"response": {"accepted"}, "reply_from": {"me@gmail.com"}, "reply_calendar": {"-1"}, "note": {"Keep this note."},
+	}).Body.String()
+	for _, want := range []string{"choose an available calendar", "Keep this note.", `value="me@gmail.com" selected`} {
+		if !strings.Contains(invalidRSVP, want) {
+			t.Errorf("invalid RSVP response missing %q", want)
+		}
+	}
+	rec := request(http.MethodPost, "/messages/1/rsvp", true, url.Values{
+		"response": {"tentative"}, "note": {"I will try to join."},
+		"reply_from": {"me@gmail.com"}, "reply_calendar": {strconv.FormatInt(calendar.LocalID, 10)},
+	})
 	if !strings.Contains(rec.Body.String(), `data-mail-invite-reply-state="pending"`) ||
 		!strings.Contains(rec.Body.String(), "Sending response…") || strings.Contains(rec.Body.String(), "Response saved.") ||
 		strings.Contains(rec.Body.String(), "data-mail-invite-dialog") || rec.Header().Get("HX-Trigger-After-Swap") != "mimux:invite-1" {
@@ -122,6 +144,13 @@ func TestMailInvitationPreviewAndActivity(t *testing.T) {
 	if err := s.store.DB.QueryRow(`SELECT event_id, reply_subject, in_reply_to, mail_references FROM calendar_scheduling WHERE method='REPLY'`).
 		Scan(&eventID, &replySubject, &inReplyTo, &references); err != nil {
 		t.Fatal(err)
+	}
+	eventDetail := request(http.MethodGet, fmt.Sprintf("/calendar/events/%d", eventID), true, nil).Body.String()
+	for _, want := range []string{`name="reply_from"`, `data-copy-addr="me@gmail.com, design@example.com, qa@example.com, ops@example.com"`,
+		fmt.Sprintf(`/calendar/events/%d/email-invitees`, eventID)} {
+		if !strings.Contains(eventDetail, want) {
+			t.Errorf("event detail missing %q", want)
+		}
 	}
 	if replySubject != "Planning invitation" || inReplyTo != "planning@example.com" || references != "<previous@example.com> <planning@example.com>" {
 		t.Fatalf("reply metadata = %q, %q, %q", replySubject, inReplyTo, references)
@@ -191,5 +220,51 @@ func TestMailInvitationPreviewAndActivity(t *testing.T) {
 	parsed := mail.ParseCalendar(raw)
 	if parsed == nil || len(parsed.Events) != 1 || parsed.Events[0].UID != "mail-invite-test" {
 		t.Fatalf("forward calendar payload is no longer readable: %+v", parsed)
+	}
+}
+
+func TestCalendarReplyFromUsesDeliveredAlias(t *testing.T) {
+	s := serverWith(t, nil, func(st *store.Store) {
+		if err := st.UpsertAccount(config.Account{Name: "Work", Email: "me@example.test", IMAPHost: "imap.example.test", SMTPHost: "smtp.example.test",
+			Aliases: []config.Alias{{Email: "alias@example.test"}}}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	msg := &store.Message{Account: "Work", ToAddresses: `"Work" <ALIAS@example.test>`}
+	if got := s.calendarReplyFrom(msg, "me@example.test"); got != "alias@example.test" {
+		t.Fatalf("delivered alias = %q", got)
+	}
+	msg.ToAddresses = "not-alias@example.test"
+	if got := s.calendarReplyFrom(msg, "me@example.test"); got != "me@example.test" {
+		t.Fatalf("unrelated recipient matched as %q", got)
+	}
+}
+
+func TestCalendarInviteeReplyWithoutInvitationEmail(t *testing.T) {
+	s := testServer(t)
+	start := time.Date(2027, 1, 5, 11, 0, 0, 0, time.UTC)
+	event, err := s.calendar.SaveEvent(t.Context(), calendar.Event{
+		CalendarID: calendar.LocalID, MailAccount: "Personal", Organizer: "me@gmail.com",
+		Title: "Planning", Start: start, End: start.Add(time.Hour), Description: "Bring notes.",
+		Attendees: []string{"me@gmail.com", "guest+tag@example.test"},
+	}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := chi.NewRouter()
+	s.mountCalendarRoutes(r)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/calendar/events/%d/email-invitees", event.ID), nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("composer = %d, %s", rec.Code, rec.Body)
+	}
+	for _, want := range []string{`data-from="me@gmail.com"`, `value="guest+tag@example.test"`, `value="Re: Planning"`,
+		`name="in_reply_to" value=""`, "Invitation: Planning", "Bring notes."} {
+		if !strings.Contains(html.UnescapeString(rec.Body.String()), want) {
+			t.Errorf("composer missing %q", want)
+		}
+	}
+	if queued, err := s.store.ListScheduled(); err != nil || len(queued) != 0 {
+		t.Fatalf("opening the composer queued mail: %+v, %v", queued, err)
 	}
 }

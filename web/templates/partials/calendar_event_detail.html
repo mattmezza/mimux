@@ -39,6 +39,7 @@
   {{if and (not $e.Actions) (or $e.Organizer $e.Attendees)}}
   <details class="calendar-detail-invitees">
     <summary class="font-medium text-zinc-200">Invitees{{if $e.Attendees}} · {{len $e.Attendees}}{{end}} {{template "calendar_chevron_icon" .}}</summary>
+    {{template "calendar_invitee_actions" (dict "Event" $e "MailDialog" false)}}
     {{if $e.Organizer}}<p class="break-words text-xs text-zinc-400">Organized by {{$e.Organizer}}</p>{{end}}
     {{if $e.Guests}}
     <ul class="divide-y divide-zinc-800 text-sm text-zinc-300">
@@ -57,6 +58,7 @@
   <form method="post" action="{{$e.RespondURL}}" hx-post="{{$e.RespondURL}}" class="calendar-rsvp" hx-sync="closest [data-invite-reply-scope]:drop" data-calendar-mutation="{{if $e.ProviderSchedules}}Submitting response{{else}}Sending response{{end}}" aria-label="Respond to invitation">
     <input type="hidden" name="csrf_token" value="{{.CSRF}}">
     <input type="hidden" name="revision" value="{{$e.Revision}}">
+    {{template "calendar_rsvp_options" $e.ReplyOptions}}
     {{template "calendar_rsvp_actions" (dict "Response" $e.Response "ProviderSchedules" $e.ProviderSchedules "Note" $e.ResponseNote)}}
   </form>
   {{end}}
@@ -78,6 +80,46 @@
     {{if $e.CanDelete}}<a class="calendar-action-button calendar-danger workspace-field" href="{{$e.RemoveURL}}" hx-get="{{$e.RemoveURL}}" data-calendar-open>{{if $e.Scope.Single}}Remove occurrence{{else if $e.Recurring}}Remove series{{else}}Remove{{end}}</a>{{end}}
   </footer>{{end}}
 </article>
+{{end}}
+{{end}}
+
+{{define "calendar_invitee_actions"}}
+{{if or .Event.InviteeEmails .Event.InviteeReplyURL}}
+<div class="mt-2 mb-2 flex flex-wrap gap-2">
+  {{with .Event.InviteeEmails}}
+  <button type="button" class="workspace-field" data-copy-addr="{{.}}" data-copy-label="invitee emails">Copy invitee emails</button>
+  {{end}}
+  {{with .Event.InviteeReplyURL}}
+  <button type="button" class="workspace-field" {{if $.MailDialog}}data-mail-invite-compose{{else}}data-calendar-compose{{end}}
+          hx-get="{{.}}" hx-target="#compose-root" hx-swap="innerHTML" hx-disabled-elt="this">Reply all by email</button>
+  {{end}}
+</div>
+{{end}}
+{{end}}
+
+{{define "calendar_rsvp_options"}}
+{{if or .Calendars .Senders}}
+<div class="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+  {{if .Calendars}}
+  <label class="calendar-field min-w-0">
+    <span>Calendar for Accept or Maybe</span>
+    <select class="workspace-field w-full" name="reply_calendar">
+      {{$selected := .CalendarID}}
+      {{range .Calendars}}<option value="{{.ID}}" {{if eq .ID $selected}}selected{{end}}>{{.Name}}</option>{{end}}
+    </select>
+  </label>
+  {{end}}
+  {{if .Senders}}
+  <label class="calendar-field min-w-0">
+    <span>Reply from</span>
+    <select class="workspace-field w-full" name="reply_from">
+      {{$from := .From}}
+      {{range .Senders}}<option value="{{.Address}}" {{if eq .Address $from}}selected{{end}}>{{.Address}}</option>{{end}}
+    </select>
+  </label>
+  {{end}}
+  {{if gt (len .Senders) 1}}<p class="text-xs text-zinc-400 sm:col-span-2">Some organizers only track replies from the invited address.</p>{{end}}
+</div>
 {{end}}
 {{end}}
 

@@ -144,12 +144,16 @@ description: Set up local calendars, CalDAV and iCalendar subscriptions in mimux
 <p>
   When an invitation arrives in Mail, open its calendar card, or choose
   <strong>Review invitations</strong> or <strong>View invitations</strong> in
-  Calendar. The invitation shows your reply identity and destination calendar.
-  A newer version can show the previous and new times, and the overlap button
+  Calendar. Before accepting a new invitation, choose a writable destination
+  calendar. The same choice applies to <strong>Maybe</strong>. An invitation
+  already on a calendar stays where it is. A newer version can show the previous and new times, and the overlap button
   opens the conflicting events when there are any. When your connected address
   or an alias is an attendee, choose <strong>Accept</strong>,
-  <strong>Maybe</strong> or <strong>Decline</strong>. Use <strong>Add a
-  message</strong> to include a note when mimux sends the RSVP by email. If your
+  <strong>Maybe</strong> or <strong>Decline</strong>. <strong>Reply from</strong>
+  defaults to the address that received the invitation when mimux can identify
+  it. You can use another configured address, but some organizers only track
+  replies from the invited address. Use <strong>Add a message</strong> to
+  include a note when mimux sends the RSVP by email. If your
   provider sends the RSVP, use <strong>Email the organizer</strong> when
   available. The response status distinguishes an in-progress send from a sent
   response or delivery problem.
@@ -157,12 +161,18 @@ description: Set up local calendars, CalDAV and iCalendar subscriptions in mimux
 
 <p>
   In <strong>Settings → Calendar → Invitation defaults by mailbox</strong>,
-  choose where to put invitations for each receiving address. If an invitation
-  already matches an event on a connected calendar, mimux uses that event when
-  possible. The <strong>Other actions</strong> menu offers
+  set the initial calendar choice for each mailbox. The <strong>Other
+  actions</strong> menu offers
   <strong>View invitation email</strong>, <strong>Forward invite</strong> and
   <strong>Save without replying</strong> where available. Saving without
   replying puts a separate copy on a writable calendar without sending an RSVP.
+</p>
+
+<p>
+  Under <strong>Invitees</strong>, <strong>Copy invitee emails</strong> copies
+  the attendee list. <strong>Reply all by email</strong> opens an editable
+  message to the organizer and other invitees, with the invitation context
+  filled in. It does not send anything automatically.
 </p>
 
 <dl>

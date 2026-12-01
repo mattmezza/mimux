@@ -396,6 +396,22 @@
   document.addEventListener("htmx:sendAbort", (event) => finish(event.detail));
   document.addEventListener("htmx:afterSwap", (event) => {
     const { target, requestConfig, xhr } = event.detail;
+    const trigger = requestConfig?.elt;
+    if (target?.id === "compose-root" && trigger?.matches("[data-calendar-compose]") && target.firstElementChild) {
+      const dialog = trigger.closest("[data-calendar-dialog]");
+      if (!dialog?.open) return;
+      // A native modal would otherwise sit above the regular compose popup.
+      dialog.close();
+      const observer = new MutationObserver(() => {
+        if (target.firstElementChild) return;
+        observer.disconnect();
+        if (!dialog.isConnected || root.querySelector("dialog[open]")) return;
+        dialog.showModal();
+        trigger.focus({ preventScroll: true });
+      });
+      observer.observe(target, { childList: true });
+      return;
+    }
     if (!isWorkspaceTarget(target)) return;
     if (!requestConfig?.elt?.matches("[data-calendar-source-form]")) setSidebarAfterNavigation();
     // An unsuccessful edit returns a new form with the user's input. Keep
