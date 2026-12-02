@@ -19,7 +19,7 @@ import (
 )
 
 var (
-	ErrGoogleReauthorize = errors.New("Google Calendar authorization expired")
+	ErrGoogleReauthorize = errors.New("authorization for Google Calendar expired")
 	ErrGoogleAccount     = errors.New("choose the Google Account already connected to these calendars")
 )
 
