@@ -68,6 +68,9 @@ func (s *Service) CreateCalendar(ctx context.Context, accountCalendar int64, nam
 	if err != nil {
 		return Calendar{}, err
 	}
+	if src.GoogleCalendar {
+		return Calendar{}, ErrUnsupported
+	}
 	created, err := createRemoteCalendar(ctx, src, name, key)
 	if err != nil {
 		return Calendar{}, err

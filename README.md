@@ -97,7 +97,7 @@ below.
 
 ## Calendar and People
 
-Use **Settings → Calendar** to connect a CalDAV account, a shared CalDAV
+Use **Settings → Calendar** to connect [Google Calendar with OAuth](https://docs.mimux.dev/calendar/#google-calendar), a CalDAV account, a shared CalDAV
 collection, or an iCalendar feed. Shared calendars use the supplied URL and
 credentials, with editing subject to what the provider grants. An iCalendar
 feed is read-only and can use a username and password if the feed requires

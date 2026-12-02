@@ -152,6 +152,26 @@
     <h3 id="calendar-connect-heading" class="text-sm font-semibold text-zinc-100">Connect a calendar</h3>
     {{template "workspace_settings_close" (dict "URL" "/settings/calendar" "Label" "Close calendar setup")}}
   </div>
+  <details {{if .View.GoogleConnect}}open{{end}}>
+    <summary class="settings-workspace-summary">Google Calendar</summary>
+    <form action="/settings/calendar/google/start" method="post" hx-boost="false" class="space-y-3">
+      {{template "workspace_settings_csrf" .CSRF}}
+      <p class="text-sm text-zinc-400">Enable the CalDAV API in Google Cloud and add this authorized redirect URI to your web application OAuth client.</p>
+      <code class="block break-all text-xs text-zinc-300">{{.View.GoogleRedirectURL}}</code>
+      <div class="grid gap-3 sm:grid-cols-2">
+        <label class="grid min-w-0 gap-1 text-sm text-zinc-200">
+          <span>OAuth client ID</span>
+          <input name="client_id" required maxlength="512" autocomplete="off" autocapitalize="none" spellcheck="false" class="workspace-field block min-h-11 w-full text-base">
+        </label>
+        <label class="grid min-w-0 gap-1 text-sm text-zinc-200">
+          <span>OAuth client secret</span>
+          <input name="client_secret" type="password" required maxlength="1024" autocomplete="off" class="workspace-field block min-h-11 w-full text-base">
+        </label>
+      </div>
+      {{template "workspace_settings_submit" (dict "Label" "Continue with Google" "Primary" true)}}
+      <a hx-boost="false" href="https://docs.mimux.dev/calendar/#google-calendar" target="_blank" rel="noopener noreferrer" class="settings-workspace-link">Setup guide</a>
+    </form>
+  </details>
   {{if .View.MailAccounts}}
   <form action="/settings/calendar/discover-mail" method="post" class="flex flex-wrap items-end gap-2">
     {{template "workspace_settings_csrf" .CSRF}}

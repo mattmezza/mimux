@@ -39,6 +39,7 @@ type Calendar struct {
 	SyncError    string    `json:"sync_error,omitempty"`
 	PaletteColor int       `json:"palette_color,omitempty"`
 
+	GoogleCalendar    bool   `json:"-"`
 	ConnectionAccount string `json:"-"`
 	ConnectionHost    string `json:"-"`
 	ConnectionLogin   string `json:"-"`
@@ -99,6 +100,8 @@ type Service struct {
 	store *store.Store
 	mail  mailer
 
+	googleRefresh sync.Mutex
+
 	// A provider write cannot be part of a SQLite transaction. Serialize it
 	// with sync and scheduling so an older snapshot cannot overwrite its result.
 	mutations sync.Mutex
@@ -123,10 +126,12 @@ type source struct {
 	syncToken, schedulingAddresses           string
 	autoSchedule                             bool
 	generation                               int64
+	googleAccount                            string
+	googleAccessToken                        func(context.Context) (string, error)
 }
 
 const sourceColumns = `id, name, kind, writable, automation, last_synced, sync_error,
-	endpoint, collection, username, password, sync_token, scheduling_addresses, auto_schedule, generation, connection_account, palette_color`
+	endpoint, collection, username, password, sync_token, scheduling_addresses, auto_schedule, generation, connection_account, palette_color, google_account`
 
 type scanner interface {
 	Scan(...any) error
@@ -136,7 +141,8 @@ func scanSource(row scanner) (source, error) {
 	var s source
 	var synced int64
 	err := row.Scan(&s.ID, &s.Name, &s.Kind, &s.Writable, &s.Automation, &synced, &s.SyncError,
-		&s.endpoint, &s.collection, &s.username, &s.password, &s.syncToken, &s.schedulingAddresses, &s.autoSchedule, &s.generation, &s.ConnectionAccount, &s.PaletteColor)
+		&s.endpoint, &s.collection, &s.username, &s.password, &s.syncToken, &s.schedulingAddresses, &s.autoSchedule, &s.generation, &s.ConnectionAccount, &s.PaletteColor, &s.googleAccount)
+	s.GoogleCalendar = s.googleAccount != ""
 	if synced > 0 {
 		s.LastSynced = time.Unix(synced, 0)
 	}
@@ -156,6 +162,10 @@ func (s *Service) source(ctx context.Context, id int64) (source, error) {
 		if src.password == "" {
 			src.Writable = false
 		}
+	}
+	if err == nil && src.googleAccount != "" {
+		subject := src.googleAccount
+		src.googleAccessToken = func(ctx context.Context) (string, error) { return s.googleAccessToken(ctx, subject) }
 	}
 	return src, err
 }
@@ -245,8 +255,19 @@ func (s *Service) Disconnect(ctx context.Context, id int64) error {
 	if src.Kind == "local" {
 		return ErrReadOnly
 	}
-	result, err := s.store.DB.ExecContext(ctx, "DELETE FROM calendar_sources WHERE id = ?", id)
-	return requireUpdated(result, err)
+	tx, err := s.store.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	result, err := tx.ExecContext(ctx, "DELETE FROM calendar_sources WHERE id = ?", id)
+	if err := requireUpdated(result, err); err != nil {
+		return err
+	}
+	if err := store.DeleteUnusedGoogleCalendarAccount(ctx, tx, src.googleAccount); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func requireUpdated(result sql.Result, err error) error {

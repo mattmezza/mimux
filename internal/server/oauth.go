@@ -2,11 +2,13 @@
 package server
 
 import (
+	"log"
 	"log/slog"
 	"net/http"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
 	"golang.org/x/oauth2"
 
 	"github.com/mattmezza/mimux/internal/auth"
@@ -15,6 +17,11 @@ import (
 )
 
 const oauthStateCookie = "mimux_oauth_state"
+const mailOAuthCallback = "/oauth/callback"
+
+func isOAuthCallback(path string) bool {
+	return path == mailOAuthCallback || path == googleCalendarOAuthCallback
+}
 
 // handleOAuthStart redirects to the provider consent screen. The state param
 // carries "<account>:<nonce>"; the nonce is also set in a short-lived cookie
@@ -81,4 +88,23 @@ func (s *Server) handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mail.Wake(name)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+type oauthRequestLogFormatter struct {
+	*middleware.DefaultLogFormatter
+}
+
+func (f oauthRequestLogFormatter) NewLogEntry(r *http.Request) middleware.LogEntry {
+	if isOAuthCallback(r.URL.Path) {
+		request := *r
+		request.RequestURI = r.URL.EscapedPath()
+		r = &request
+	}
+	return f.DefaultLogFormatter.NewLogEntry(r)
+}
+
+func oauthSafeRequestLogger(next http.Handler) http.Handler {
+	return middleware.RequestLogger(oauthRequestLogFormatter{&middleware.DefaultLogFormatter{
+		Logger: log.Default(), NoColor: !middleware.IsTTY,
+	}})(next)
 }

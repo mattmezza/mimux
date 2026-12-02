@@ -50,6 +50,7 @@ type calendarLinkExport struct {
 	Name              string `json:"name"`
 	Password          string `json:"password,omitempty"`
 	ConnectionAccount string `json:"connection_account,omitempty"`
+	GoogleAccount     string `json:"google_account,omitempty"`
 	Automation        bool   `json:"automation"`
 	Color             int    `json:"palette_color,omitempty"`
 }
@@ -155,10 +156,10 @@ func (s *Store) exportWorkspace() (*WorkspaceExport, error) {
 		&out.CalendarAutomation, &out.ContactsAutomation); err != nil {
 		return nil, err
 	}
-	out.Calendars, err = portableRows(tx, `SELECT kind,endpoint,collection,username,name,password,connection_account,automation,palette_color
+	out.Calendars, err = portableRows(tx, `SELECT kind,endpoint,collection,username,name,password,connection_account,automation,palette_color,google_account
 		FROM calendar_sources WHERE kind<>'local' ORDER BY kind,endpoint,collection,username`,
 		func(rows *sql.Rows, c *calendarLinkExport) error {
-			return rows.Scan(append(c.scanArgs(), &c.Name, &c.Password, &c.ConnectionAccount, &c.Automation, &c.Color)...)
+			return rows.Scan(append(c.scanArgs(), &c.Name, &c.Password, &c.ConnectionAccount, &c.Automation, &c.Color, &c.GoogleAccount)...)
 		})
 	if err != nil {
 		return nil, err
@@ -275,18 +276,22 @@ func (s *Store) importWorkspace(e ConfigExport, sum *ImportSummary) error {
 		if c.ConnectionAccount != "" && (!caldav || c.Password != "") {
 			return errors.New("import: invalid calendar Mail account link")
 		}
-		const credentialsChanged = "password<>excluded.password OR connection_account<>excluded.connection_account"
+		if c.GoogleAccount != "" && (!caldav || c.Endpoint != GoogleCalDAVOrigin || !strings.HasPrefix(c.Collection, "/caldav/v2/") ||
+			c.Username == "" || c.Password != "" || c.ConnectionAccount != "" || len(c.GoogleAccount) > 255) {
+			return errors.New("import: invalid Google Calendar connection")
+		}
+		const credentialsChanged = "password<>excluded.password OR connection_account<>excluded.connection_account OR google_account<>excluded.google_account"
 		if _, err := tx.Exec(`INSERT INTO calendar_sources
-			(kind,endpoint,collection,username,name,password,connection_account,automation,palette_color) VALUES(?,?,?,?,?,?,?,?,?)
+			(kind,endpoint,collection,username,name,password,connection_account,automation,palette_color,google_account) VALUES(?,?,?,?,?,?,?,?,?,?)
 			ON CONFLICT(kind,endpoint,collection,username) DO UPDATE SET name=excluded.name,
-				password=excluded.password,connection_account=excluded.connection_account,automation=excluded.automation,palette_color=excluded.palette_color,
+				password=excluded.password,connection_account=excluded.connection_account,automation=excluded.automation,palette_color=excluded.palette_color,google_account=excluded.google_account,
 				writable=CASE WHEN `+credentialsChanged+` THEN 0 ELSE writable END,
 				auto_schedule=CASE WHEN `+credentialsChanged+` THEN 0 ELSE auto_schedule END,
 				scheduling_addresses=CASE WHEN `+credentialsChanged+` THEN '' ELSE scheduling_addresses END,
 				sync_token=CASE WHEN `+credentialsChanged+` THEN '' ELSE sync_token END,
 				last_synced=CASE WHEN `+credentialsChanged+` THEN 0 ELSE last_synced END,
 				generation=generation+(`+credentialsChanged+`)`,
-			c.Kind, c.Endpoint, c.Collection, c.Username, c.Name, c.Password, c.ConnectionAccount, c.Automation, c.Color); err != nil {
+			c.Kind, c.Endpoint, c.Collection, c.Username, c.Name, c.Password, c.ConnectionAccount, c.Automation, c.Color, c.GoogleAccount); err != nil {
 			return err
 		}
 		sum.CalendarSources++

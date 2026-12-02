@@ -71,7 +71,7 @@ func (s *Server) calendarManagement(r *http.Request, sources []calendar.Calendar
 			continue
 		}
 		seen[key] = true
-		if link.Label == "Zoho Calendar" || link.Label == "Purelymail" {
+		if link.Label == "Zoho Calendar" || link.Label == "Purelymail" || src.GoogleCalendar {
 			view.CreateLinks = append(view.CreateLinks, link)
 			continue
 		}
@@ -88,6 +88,8 @@ func (s *Server) calendarManagement(r *http.Request, sources []calendar.Calendar
 
 func providerCalendarPage(src calendar.Calendar) calendarProviderPage {
 	switch src.ConnectionHost {
+	case "apidata.googleusercontent.com":
+		return calendarProviderPage{"https://calendar.google.com/calendar/", "Google Calendar"}
 	case "purelymail.com":
 		return calendarProviderPage{"https://purelymail.com/manage/createCaldavCalendar", "Purelymail"}
 	case "caldav.fastmail.com":

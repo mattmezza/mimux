@@ -38,9 +38,40 @@ description: Set up local calendars, CalDAV and iCalendar subscriptions in mimux
   the server. An iCalendar subscription is always read-only, including a
   private feed that requires credentials. Use the provider’s calendar or
   feed URL. A link to the calendar’s page in a browser may be a different URL.
-  Google and Microsoft connections depend on whether the provider exposes a
-  compatible CalDAV endpoint and supports the supplied credentials. A feed
-  URL is another option for read-only viewing.
+  A feed URL is another option for read-only viewing. For Microsoft or another
+  provider, use a compatible CalDAV endpoint and credentials if available.
+</p>
+
+<h2 id="google-calendar">Google Calendar</h2>
+
+<p>
+  Google Calendar uses its own OAuth connection. You can keep using an app
+  password for Gmail in mimux.
+</p>
+<ol>
+  <li>In <a href="https://console.cloud.google.com/">Google Cloud</a>, create or
+    choose a project, enable <strong>CalDAV API</strong>, and configure your
+    OAuth consent screen. If the app is in Testing, add your Google Account
+    as a test user.</li>
+  <li>Create a <strong>Web application</strong> OAuth client, or use an existing
+    one in that project. Add <code>&lt;MIMUX_BASE_URL&gt;/settings/calendar/google/callback</code>
+    as an authorized redirect URI. Use the exact URI displayed in the mimux
+    form. Google requires HTTPS for public origins and permits HTTP on localhost.</li>
+  <li>In mimux, go to <strong>Settings → Calendar → Connect calendar →
+    Google Calendar</strong>, enter the client ID and secret, and choose
+    <strong>Continue with Google</strong>.</li>
+  <li>Grant calendar access, then select the calendars to sync and choose
+    <strong>Connect selected</strong>. Google determines which calendars you
+    can edit.</li>
+</ol>
+<p>
+  If authorization expires or you revoke access, manage a connected calendar
+  and choose <strong>Reconnect Google Calendar</strong>. Google refresh tokens
+  for External apps in Testing expire after seven days. Portable configuration
+  backups preserve the calendar links but require Google authorization again
+  after restoring to a new instance. For protocol and app setup details, see
+  <a href="https://developers.google.com/workspace/calendar/caldav/v2/guide">Google's CalDAV guide</a>
+  and <a href="https://developers.google.com/identity/protocols/oauth2#expiration">Google's refresh token rules</a>.
 </p>
 
 <h2 id="manage-calendars">Manage calendars and sharing</h2>

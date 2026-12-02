@@ -19,11 +19,13 @@ import (
 	"github.com/emersion/go-webdav/caldav"
 
 	"github.com/mattmezza/mimux/internal/dav"
+	"github.com/mattmezza/mimux/internal/store"
 )
 
 type Setup struct {
 	Kind, Name, URL, Username, Password string
 	mailAccount                         string
+	google                              *store.GoogleCalendarAccount
 }
 
 type DiscoveredCalendar struct {
@@ -51,11 +53,15 @@ type davProperties struct {
 			} `xml:"DAV: resourcetype"`
 			Privileges []struct {
 				Write           *struct{} `xml:"DAV: write"`
+				WriteContent    *struct{} `xml:"DAV: write-content"`
 				All             *struct{} `xml:"DAV: all"`
 				Bind            *struct{} `xml:"DAV: bind"`
 				WriteProperties *struct{} `xml:"DAV: write-properties"`
 				Share           *struct{} `xml:"DAV: share"`
 			} `xml:"DAV: current-user-privilege-set>privilege"`
+			HomeSet struct {
+				Hrefs []string `xml:"DAV: href"`
+			} `xml:"urn:ietf:params:xml:ns:caldav calendar-home-set"`
 			AddressSet struct {
 				Hrefs []string `xml:"DAV: href"`
 			} `xml:"urn:ietf:params:xml:ns:caldav calendar-user-address-set"`
@@ -66,39 +72,52 @@ type davProperties struct {
 type collectionInfo struct {
 	calendar, writable, bind, writeProperties, share bool
 	addresses, href, name                            string
+	homes                                            []string
 }
 
-func probeCollection(ctx context.Context, client *dav.Client, path string) (collectionInfo, error) {
+func readDAVProperties(ctx context.Context, client *dav.Client, path, depth, body string) ([]davProperties, error) {
 	target, err := client.Resolve(path)
 	if err != nil {
-		return collectionInfo{}, err
+		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, "PROPFIND", target, strings.NewReader(collectionProps))
+	req, err := http.NewRequestWithContext(ctx, "PROPFIND", target, strings.NewReader(body))
 	if err != nil {
-		return collectionInfo{}, err
+		return nil, err
 	}
-	req.Header.Set("Depth", "0")
+	req.Header.Set("Depth", depth)
 	req.Header.Set("Content-Type", "application/xml")
 	resp, err := client.Do(req)
 	if err != nil {
-		return collectionInfo{}, err
+		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusMultiStatus {
 		if err := remoteStatus(resp.StatusCode); err != nil {
-			return collectionInfo{}, err
+			return nil, err
 		}
-		return collectionInfo{}, errors.New("the calendar server did not return DAV permissions")
+		return nil, errors.New("the calendar server did not return DAV permissions")
 	}
 	var result struct {
 		Responses []davProperties `xml:"DAV: response"`
 	}
 	if err := xml.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return collectionInfo{}, fmt.Errorf("invalid calendar permission response")
+		return nil, fmt.Errorf("invalid calendar permission response")
 	}
+	return result.Responses, nil
+}
+
+func probeCollection(ctx context.Context, client *dav.Client, path string) (collectionInfo, error) {
+	responses, err := readDAVProperties(ctx, client, path, "0", collectionProps)
+	if err != nil {
+		return collectionInfo{}, err
+	}
+	return readCollectionInfo(responses), nil
+}
+
+func readCollectionInfo(responses []davProperties) collectionInfo {
 	var info collectionInfo
 	var addresses []string
-	for _, item := range result.Responses {
+	for _, item := range responses {
 		for _, status := range item.PropStats {
 			if !strings.Contains(status.Status, " 200 ") {
 				continue
@@ -111,11 +130,12 @@ func probeCollection(ctx context.Context, client *dav.Client, path string) (coll
 				info.name = status.Prop.Name
 			}
 			for _, p := range status.Prop.Privileges {
-				info.writable = info.writable || p.Write != nil || p.All != nil
+				info.writable = info.writable || p.Write != nil || p.WriteContent != nil || p.All != nil
 				info.bind = info.bind || p.Bind != nil || p.Write != nil || p.All != nil
 				info.writeProperties = info.writeProperties || p.WriteProperties != nil || p.Write != nil || p.All != nil
 				info.share = info.share || p.Share != nil
 			}
+			info.homes = append(info.homes, status.Prop.HomeSet.Hrefs...)
 			for _, href := range status.Prop.AddressSet.Hrefs {
 				if address := mailbox(href); address != "" {
 					addresses = append(addresses, address)
@@ -124,7 +144,7 @@ func probeCollection(ctx context.Context, client *dav.Client, path string) (coll
 		}
 	}
 	info.addresses = strings.Join(addresses, " ")
-	return info, nil
+	return info
 }
 
 func autoScheduling(ctx context.Context, client *dav.Client, path string) bool {
@@ -291,19 +311,27 @@ func (s *Service) Connect(ctx context.Context, input Setup, paths []string) ([]C
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	var googleAccount string
+	if input.google != nil {
+		googleAccount = input.google.Subject
+		if err := saveGoogleAuthorization(ctx, tx, *input.google); err != nil {
+			return nil, err
+		}
+	}
 	result := make([]Calendar, 0, len(chosen))
 	for _, c := range chosen {
 		if len(chosen) == 1 && strings.TrimSpace(input.Name) != "" {
 			c.Name = strings.TrimSpace(input.Name)
 		}
 		connected, err := scanSource(tx.QueryRowContext(ctx, `INSERT INTO calendar_sources
-			(name,kind,endpoint,collection,username,password,connection_account,writable,auto_schedule,scheduling_addresses)
-			VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(kind,endpoint,collection,username) DO UPDATE SET
+			(name,kind,endpoint,collection,username,password,connection_account,writable,auto_schedule,scheduling_addresses,google_account)
+			VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(kind,endpoint,collection,username) DO UPDATE SET
 			name=excluded.name,password=excluded.password,connection_account=excluded.connection_account,
 			writable=excluded.writable,auto_schedule=excluded.auto_schedule,
 			scheduling_addresses=excluded.scheduling_addresses,sync_token='',generation=generation+1
+			WHERE calendar_sources.google_account=excluded.google_account
 			RETURNING `+sourceColumns, c.Name, input.Kind, discovered.client.Endpoint(), c.Path, input.Username,
-			password, input.mailAccount, c.Writable, discovered.auto, discovered.addresses))
+			password, input.mailAccount, c.Writable, discovered.auto, discovered.addresses, googleAccount))
 		if err != nil {
 			return nil, err
 		}
@@ -452,7 +480,7 @@ func pullSnapshot(ctx context.Context, src source) (snapshot, error) {
 	}
 	// A restored source has no trusted scheduling claims. Discover them from
 	// the provider before enabling server-side invitation delivery.
-	if src.LastSynced.IsZero() && info.writable && !src.autoSchedule {
+	if src.googleAccount == "" && src.LastSynced.IsZero() && info.writable && !src.autoSchedule {
 		probeCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 		defer cancel()
 		if principal, err := c.FindCurrentUserPrincipal(probeCtx); err == nil {
@@ -489,8 +517,15 @@ func (s *Service) Sync(ctx context.Context, id int64) error {
 	snap, err := pullSnapshot(ctx, src)
 	if err != nil {
 		if ctx.Err() == nil {
-			if errors.Is(err, ErrReadOnly) || errors.Is(err, ErrNotFound) {
-				_, _ = s.store.DB.ExecContext(ctx, "UPDATE calendar_sources SET sync_error=?,writable=0 WHERE id=? AND generation=?", err.Error(), id, src.generation)
+			if src.googleAccount != "" && errors.Is(err, dav.ErrUnauthorized) {
+				err = ErrGoogleReauthorize
+			}
+			message := err.Error()
+			if errors.Is(err, ErrGoogleReauthorize) {
+				message = "Google Calendar authorization expired. Reconnect Google Calendar to resume sync."
+			}
+			if errors.Is(err, ErrReadOnly) || errors.Is(err, ErrNotFound) || errors.Is(err, ErrGoogleReauthorize) {
+				_, _ = s.store.DB.ExecContext(ctx, "UPDATE calendar_sources SET sync_error=?,writable=0 WHERE id=? AND generation=?", message, id, src.generation)
 			} else {
 				_, _ = s.store.DB.ExecContext(ctx, "UPDATE calendar_sources SET sync_error=? WHERE id=? AND generation=?", err.Error(), id, src.generation)
 			}

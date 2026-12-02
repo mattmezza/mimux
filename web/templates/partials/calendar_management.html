@@ -66,16 +66,25 @@
   <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
     <div class="min-w-0">
       <p class="text-xs text-zinc-400">
-        {{if eq $calendar.Kind "ics"}}iCalendar subscription{{else}}CalDAV{{end}}
+        {{if $calendar.GoogleCalendar}}Google Calendar{{else if eq $calendar.Kind "ics"}}iCalendar subscription{{else}}CalDAV{{end}}
         {{with $calendar.ConnectionHost}} · {{.}}{{end}}
         {{if not $calendar.LastSynced.IsZero}} · Synced {{$calendar.LastSynced.Local.Format "Jan 2, 15:04"}}{{end}}
       </p>
       {{with $calendar.SyncError}}<p class="break-words text-sm text-red-400">{{.}}</p>{{end}}
     </div>
-    <form action="/settings/calendar/{{$calendar.ID}}/sync" method="post">
-      {{template "workspace_settings_csrf" .CSRF}}
-      {{template "workspace_settings_submit" (dict "Label" "Sync now" "Pending" "Syncing…")}}
-    </form>
+    <div class="flex flex-wrap gap-2">
+      {{if $calendar.GoogleCalendar}}
+      <form action="/settings/calendar/google/start" method="post" hx-boost="false">
+        {{template "workspace_settings_csrf" .CSRF}}
+        <input type="hidden" name="calendar_id" value="{{$calendar.ID}}">
+        {{template "workspace_settings_submit" (dict "Label" "Reconnect Google Calendar")}}
+      </form>
+      {{end}}
+      <form action="/settings/calendar/{{$calendar.ID}}/sync" method="post">
+        {{template "workspace_settings_csrf" .CSRF}}
+        {{template "workspace_settings_submit" (dict "Label" "Sync now" "Pending" "Syncing…")}}
+      </form>
+    </div>
   </div>
   {{end}}
 
