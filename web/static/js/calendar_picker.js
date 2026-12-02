@@ -3,6 +3,11 @@
   const initialized = new WeakSet();
   let currentPicker;
 
+  function setColor(dot, option) {
+    dot.dataset.calendarColor = option.dataset.calendarColor ?? "";
+    dot.style.setProperty("--calendar-color", option.dataset.accountColor ?? "");
+  }
+
   function initialize(picker) {
     if (initialized.has(picker)) return;
     const select = picker.querySelector("select");
@@ -18,7 +23,7 @@
       item.id = `${list.id}-${index}`;
       item.setAttribute("role", "option");
       const color = dot.cloneNode();
-      color.dataset.calendarColor = option.dataset.calendarColor;
+      setColor(color, option);
       const text = document.createElement("span");
       text.textContent = option.text;
       item.append(color, text);
@@ -33,7 +38,7 @@
       const selected = select.selectedIndex;
       if (selected < 0) return;
       name.textContent = options[selected].text;
-      dot.dataset.calendarColor = options[selected].dataset.calendarColor;
+      setColor(dot, options[selected]);
       for (const [index, item] of items.entries()) item.setAttribute("aria-selected", String(index === selected));
     }
 

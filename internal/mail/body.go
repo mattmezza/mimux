@@ -251,6 +251,22 @@ func (m *Manager) Headers(ctx context.Context, msg *store.Message) (raw string, 
 	return raw, parseHeaders(raw), nil
 }
 
+// CachedDeliveryRecipients returns envelope recipient headers already available
+// in the body cache. Older cached messages may only have the To and Cc fields
+// stored on the message itself.
+func (m *Manager) CachedDeliveryRecipients(id int64) []string {
+	body, ok := m.cachedBody(id)
+	if !ok || body.headers == "" {
+		return nil
+	}
+	headers := parseHeaders(body.headers)
+	var recipients []string
+	for _, field := range []string{"Delivered-To", "X-Original-To", "Envelope-To"} {
+		recipients = append(recipients, headers[field]...)
+	}
+	return recipients
+}
+
 // headerBlock returns a message's header block: everything up to and including
 // the blank line that ends it. Stored raw rather than as a parsed map because
 // parsing is not reversible — folding, field order and repeated Received: lines

@@ -21,20 +21,21 @@ type calendarReplyOptions struct {
 }
 
 func (s *Server) calendarReplyFrom(msg *store.Message, attendee string) string {
-	if msg != nil {
-		account, ok := s.accountByName(msg.Account)
-		if ok {
-			// Prefer the first exact match in To, then Cc. A missing recipient
-			// header (for example, Bcc) falls back to the invited identity.
-			senders := identities([]config.Account{account})
-			for _, header := range []string{msg.ToAddresses, msg.CcAddresses} {
-				addresses, _ := stdmail.ParseAddressList(header)
-				for _, address := range addresses {
-					for _, sender := range senders {
-						if strings.EqualFold(sender.Address, address.Address) {
-							return sender.Address
-						}
-					}
+	if msg == nil {
+		return attendee
+	}
+	account, ok := s.accountByName(msg.Account)
+	if !ok {
+		return attendee
+	}
+	senders := identities([]config.Account{account})
+	headers := append(s.mail.CachedDeliveryRecipients(msg.ID), msg.ToAddresses, msg.CcAddresses)
+	for _, header := range headers {
+		addresses, _ := stdmail.ParseAddressList(header)
+		for _, address := range addresses {
+			for _, sender := range senders {
+				if strings.EqualFold(sender.Address, address.Address) {
+					return sender.Address
 				}
 			}
 		}
@@ -50,14 +51,21 @@ func (s *Server) calendarReplyOptions(r *http.Request, msg *store.Message, atten
 			selected = from
 		}
 	}
-	seen := make(map[string]bool)
+	colors := s.store.AccountColors()
+	positions := make(map[string]int)
 	for _, id := range s.calendarIdentities() {
 		key := strings.ToLower(id.Address)
-		if seen[key] {
-			continue
+		id.Color = store.ValidHexColor(colors[id.Account], "#6366f1")
+		if index, exists := positions[key]; exists {
+			// Scheduling sends from the receiving mailbox when it owns the address.
+			if msg == nil || id.Account != msg.Account {
+				continue
+			}
+			options.Senders[index] = id
+		} else {
+			positions[key] = len(options.Senders)
+			options.Senders = append(options.Senders, id)
 		}
-		seen[key] = true
-		options.Senders = append(options.Senders, id)
 		if strings.EqualFold(selected, id.Address) {
 			options.From = id.Address
 		}

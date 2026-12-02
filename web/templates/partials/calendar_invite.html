@@ -104,7 +104,7 @@
               hx-disabled-elt="find fieldset" hx-sync="closest [data-mail-invite-content]:drop">
           <input type="hidden" name="csrf_token" value="{{.CSRF}}">
           <fieldset class="min-w-0" aria-label="Respond to invitation">
-            {{template "calendar_rsvp_options" .ReplyOptions}}
+            {{template "calendar_rsvp_options" (dict "Prefix" (printf "invite-%d-rsvp" .MsgID) "Options" .ReplyOptions)}}
             <div class="mail-invite-response-buttons">
               <button type="submit" name="response" value="accepted" data-rsvp-response="accepted" aria-pressed="{{eq .MyStatus "accepted"}}" class="mail-invite-button workspace-field">{{template "ui_icon" (dict "Name" "check" "Class" "size-4 shrink-0")}} Accept</button>
               <button type="submit" name="response" value="tentative" data-rsvp-response="tentative" aria-pressed="{{eq .MyStatus "tentative"}}" class="mail-invite-button workspace-field">{{template "ui_icon" (dict "Name" "question-mark-circle" "Class" "size-4 shrink-0")}} Maybe</button>
@@ -148,8 +148,10 @@
       {{if .Description}}<p class="mail-invite-description">{{.Description}}</p>{{end}}
       {{if .Attendees}}
       <section class="mail-invite-guests" aria-label="Invitees">
-        <h3>Invitees <span class="mail-invite-meta">· {{.AttendeeCount}}</span></h3>
-        {{template "calendar_invitee_actions" (dict "Event" . "MailDialog" true)}}
+        <div class="flex items-center justify-between gap-2">
+          <h3>Invitees <span class="mail-invite-meta">· {{.AttendeeCount}}</span></h3>
+          {{template "calendar_invitee_actions" (dict "Event" . "MailDialog" true)}}
+        </div>
         <ul class="mail-invite-guests-list">
           {{range .Attendees}}{{template "calendar_invite_guest" .}}{{end}}
         </ul>
@@ -190,7 +192,7 @@
 {{define "calendar_invite_guest"}}
 <li>
   <span class="min-w-0">{{if and .Name (ne .Name .Email)}}{{.Name}}<span class="mail-invite-meta block">{{.Email}}</span>{{else}}{{.Email}}{{end}}</span>
-  <span class="shrink-0 {{if eq .Status "Accepted"}}text-emerald-500{{else if eq .Status "Declined"}}text-red-400{{else if eq .Status "Tentative"}}text-amber-400{{else}}mail-invite-meta{{end}}">{{.Status}}</span>
+  {{template "calendar_invitee_status" .}}
 </li>
 {{end}}
 
@@ -281,7 +283,7 @@
     <input type="hidden" name="csrf_token" value="{{.CSRF}}">
     <fieldset class="mail-invite-sheet-body mail-invite-copy-fields">
       <p class="mail-invite-meta">Save an independent copy as a reminder. The organizer won’t receive a response. The copy won’t track future changes to the invitation.</p>
-      {{template "calendar_select" (dict "Prefix" (printf "invite-calendar-%d" .MsgID) "Sources" .Copies "Selected" .CopyDefault "ShowLabel" true)}}
+      {{template "calendar_select" (dict "Prefix" (printf "invite-calendar-%d" .MsgID) "Label" "Calendar" "Name" "calendar" "Sources" .Copies "Selected" .CopyDefault "Required" true)}}
       {{if .CopyError}}<p role="alert" class="mail-invite-feedback is-error" tabindex="-1">{{.CopyError}}</p>{{end}}
       <p role="alert" class="mail-invite-feedback is-error" tabindex="-1" data-mail-invite-error hidden></p>
       <footer class="mail-invite-sheet-footer">

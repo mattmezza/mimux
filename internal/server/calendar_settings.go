@@ -16,6 +16,7 @@ import (
 
 	"github.com/mattmezza/mimux/internal/auth"
 	"github.com/mattmezza/mimux/internal/calendar"
+	"github.com/mattmezza/mimux/internal/config"
 	"github.com/mattmezza/mimux/internal/store"
 )
 
@@ -57,9 +58,11 @@ type calendarEventDefaults = store.CalendarEventDefaults
 
 func (s *Server) calendarIdentities() []calendarIdentityView {
 	var usable []calendarIdentityView
-	for _, id := range identities(s.accounts()) {
-		if id.Address != "" {
-			usable = append(usable, calendarIdentityView{Address: id.Address, Label: id.Name})
+	for _, account := range s.accounts() {
+		for _, id := range identities([]config.Account{account}) {
+			if id.Address != "" {
+				usable = append(usable, calendarIdentityView{Address: id.Address, Label: id.Name, Account: account.Name})
+			}
 		}
 	}
 	return usable

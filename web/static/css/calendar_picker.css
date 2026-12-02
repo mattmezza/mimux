@@ -38,6 +38,7 @@
 .calendar-palette-choice:has(:focus-visible) { outline: 2px solid var(--color-indigo-400); outline-offset: -1px; }
 
 .calendar-picker { position: relative; display: grid; align-content: start; gap: .25rem; min-width: 0; }
+.calendar-picker > select.workspace-field { width: 100%; min-height: 2.75rem; }
 [data-calendar-picker] [hidden] { display: none !important; }
 .calendar-picker-choice {
   display: flex;

@@ -11,16 +11,17 @@
   </div>
   {{end}}{{end}}
 {{else}}
-  {{template "calendar_select" (dict "Prefix" "calendar-picker" "Sources" .Sources "Selected" $id "ShowLabel" true)}}
+  {{template "calendar_select" (dict "Prefix" "calendar-picker" "Label" "Calendar" "Name" "calendar" "Sources" .Sources "Selected" $id "Required" true)}}
 {{end}}
 {{end}}
 
 {{define "calendar_select"}}
 {{$prefix := .Prefix}}{{$id := .Selected}}
   <div class="calendar-field calendar-picker" data-calendar-picker>
-    <label for="{{$prefix}}-select" id="{{$prefix}}-label" {{if not .ShowLabel}}class="sr-only"{{end}}>Calendar</label>
-    <select class="workspace-field" id="{{$prefix}}-select" name="calendar" required>
-      {{range .Sources}}{{if .Writable}}<option value="{{.ID}}" data-calendar-color="{{.Color}}" {{if eq .ID $id}}selected{{end}}>{{.Name}}</option>{{end}}{{end}}
+    <label for="{{$prefix}}-select" id="{{$prefix}}-label">{{.Label}}</label>
+    <select class="workspace-field" id="{{$prefix}}-select" name="{{.Name}}" {{if .Required}}required{{end}}>
+      {{range .Sources}}{{if .Writable}}<option value="{{.ID}}" data-calendar-color="{{.Color}}"{{if eq .ID $id}} selected{{end}}>{{.Name}}</option>{{end}}{{end}}
+      {{range .Senders}}<option value="{{.Address}}" data-account-color="{{.Color}}"{{if eq .Address $id}} selected{{end}}>{{.Address}}</option>{{end}}
     </select>
     <button class="workspace-field calendar-picker-toggle" id="{{$prefix}}-toggle" type="button" role="combobox"
       aria-labelledby="{{$prefix}}-label" aria-describedby="{{$prefix}}-value"

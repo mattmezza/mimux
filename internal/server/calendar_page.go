@@ -122,6 +122,8 @@ type calendarDayView struct {
 type calendarIdentityView struct {
 	Address string
 	Label   string
+	Account string
+	Color   string
 }
 
 type calendarEditor struct {
@@ -437,7 +439,7 @@ func (s *Server) renderCalendarWorkspace(w http.ResponseWriter, r *http.Request,
 		view.Event.calendarInviteeActions = s.inviteeActions(detail.Organizer, detail.Attendees, q.eventURL(ev.ID, "/email-invitees", q.Occurrence))
 		var msg *store.Message
 		for _, guest := range detail.GuestResponses {
-			view.Event.Guests = append(view.Event.Guests, attendeeView{Name: guest.Name, Email: guest.Address, Status: partStatHuman(guest.Response)})
+			view.Event.Guests = append(view.Event.Guests, attendeeView{Name: guest.Name, Email: guest.Address, Response: calendarResponse(guest.Response)})
 		}
 		if ev.MessageID > 0 {
 			if view.Event.Origin.Account == "" {

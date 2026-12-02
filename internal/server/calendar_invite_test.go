@@ -24,6 +24,11 @@ import (
 
 func TestMailInvitationPreviewAndActivity(t *testing.T) {
 	s := testServer(t)
+	prefs := s.store.GetPrefs()
+	prefs.AccountColors["Personal"] = "#123456"
+	if err := s.store.SavePrefs(prefs); err != nil {
+		t.Fatal(err)
+	}
 	folder, err := s.store.UpsertFolder("Personal", "Inbox", "inbox", 0)
 	if err != nil {
 		t.Fatal(err)
@@ -42,8 +47,8 @@ func TestMailInvitationPreviewAndActivity(t *testing.T) {
 		"BEGIN:VEVENT", "UID:mail-invite-test", "DTSTAMP:20261126T123000Z", "DTSTART:20261127T123000Z", "DTEND:20261127T133000Z",
 		"SUMMARY:Planning session", `DESCRIPTION:Review the release schedule.\nBring notes\, please.`,
 		"LOCATION:https://meet.example.com/planning",
-		"ORGANIZER:mailto:host@example.com", "ATTENDEE:mailto:me@gmail.com", "ATTENDEE:mailto:design@example.com",
-		"ATTENDEE:mailto:qa@example.com", "ATTENDEE:mailto:ops@example.com", "END:VEVENT", "END:VCALENDAR", ""}, "\r\n")
+		"ORGANIZER:mailto:host@example.com", "ATTENDEE:mailto:me@gmail.com", "ATTENDEE;PARTSTAT=ACCEPTED:mailto:design@example.com",
+		"ATTENDEE;PARTSTAT=TENTATIVE:mailto:qa@example.com", "ATTENDEE;PARTSTAT=DECLINED:mailto:ops@example.com", "END:VEVENT", "END:VCALENDAR", ""}, "\r\n")
 	var buf bytes.Buffer
 	if err := gob.NewEncoder(&buf).Encode(struct{ Calendar []byte }{[]byte(ics)}); err != nil {
 		t.Fatal(err)
@@ -90,8 +95,12 @@ func TestMailInvitationPreviewAndActivity(t *testing.T) {
 		`data-mail-invite-sheet="forward"`, `name="recipients" type="email" multiple required`, "Queueing forward",
 		`href="https://meet.example.com/planning" target="_blank" rel="noopener noreferrer"`,
 		"View invitation email", fmt.Sprintf(`href="/?m=%d&amp;src=%d"`, msg.ID, msg.FolderID),
-		`name="reply_from"`, `value="me@gmail.com" selected`, `name="reply_calendar"`, `value="1" selected>Personal</option>`,
-		`data-copy-addr="me@gmail.com, design@example.com, qa@example.com, ops@example.com"`, "Reply all by email",
+		`name="reply_from"`, `value="me@gmail.com" data-account-color="#123456" selected`, `name="reply_calendar"`,
+		`data-calendar-color="0" selected>Personal</option>`,
+		`data-copy-addr="me@gmail.com, design@example.com, qa@example.com, ops@example.com"`,
+		`title="Copy invitee emails" aria-label="Copy invitee emails"`, `title="Reply all by email" aria-label="Reply all by email"`,
+		`data-rsvp-response="accepted" title="Accepted"`, `data-rsvp-response="tentative" title="Maybe"`,
+		`data-rsvp-response="declined" title="Declined"`, ">No response</span>",
 	} {
 		if !strings.Contains(modal, expected) {
 			t.Errorf("activity dialog missing %q: %s", expected, modal)
@@ -125,7 +134,7 @@ func TestMailInvitationPreviewAndActivity(t *testing.T) {
 	invalidRSVP := request(http.MethodPost, "/messages/1/rsvp", true, url.Values{
 		"response": {"accepted"}, "reply_from": {"me@gmail.com"}, "reply_calendar": {"-1"}, "note": {"Keep this note."},
 	}).Body.String()
-	for _, want := range []string{"choose an available calendar", "Keep this note.", `value="me@gmail.com" selected`} {
+	for _, want := range []string{"choose an available calendar", "Keep this note.", `value="me@gmail.com" data-account-color="#123456" selected`} {
 		if !strings.Contains(invalidRSVP, want) {
 			t.Errorf("invalid RSVP response missing %q", want)
 		}
@@ -237,6 +246,30 @@ func TestCalendarReplyFromUsesDeliveredAlias(t *testing.T) {
 	msg.ToAddresses = "not-alias@example.test"
 	if got := s.calendarReplyFrom(msg, "me@example.test"); got != "me@example.test" {
 		t.Fatalf("unrelated recipient matched as %q", got)
+	}
+	folder, err := s.store.UpsertFolder("Work", "Inbox", "inbox", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg.FolderID, msg.UID, msg.ToAddresses = folder, 1, "me@example.test"
+	if err := s.store.UpsertMessage(msg); err != nil {
+		t.Fatal(err)
+	}
+	msg, err = s.store.MessageByFolderUID(folder, 1)
+	if err != nil || msg == nil {
+		t.Fatalf("fixture message = %v, %v", msg, err)
+	}
+	var buf bytes.Buffer
+	if err := gob.NewEncoder(&buf).Encode(struct{ Headers string }{
+		"Delivered-To: outside@example.test\r\nX-Original-To: ALIAS@example.test\r\nTo: me@example.test\r\n\r\n",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.SaveMessageBody(msg.ID, buf.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.calendarReplyFrom(msg, "me@example.test"); got != "alias@example.test" {
+		t.Fatalf("cached delivery recipient = %q", got)
 	}
 }
 

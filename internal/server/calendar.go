@@ -18,9 +18,11 @@ import (
 
 // attendeeView is one entry in the invitation's invitee list.
 type attendeeView struct {
-	Name   string
-	Email  string
-	Status string // human PARTSTAT: "Accepted" | "Declined" | "Tentative" | "No response"
+	Name, Email, Response string
+}
+
+func (a attendeeView) Status() string {
+	return invitePreviewRSVP(a.Response).Label
 }
 
 type inviteConflict struct {
@@ -360,9 +362,9 @@ func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf strin
 	}
 	const visibleInvitees = 3
 	for i, a := range ev.Attendees {
-		entry := attendeeView{Name: a.Name, Email: a.Email, Status: partStatHuman(a.PartStat)}
+		entry := attendeeView{Name: a.Name, Email: a.Email, Response: calendarResponse(a.PartStat)}
 		if matched && v.MyStatus != "" && strings.EqualFold(a.Email, attendee.Email) {
-			entry.Status = partStatHuman(v.MyStatus)
+			entry.Response = calendarResponse(v.MyStatus)
 		}
 		if i < visibleInvitees {
 			v.Attendees = append(v.Attendees, entry)

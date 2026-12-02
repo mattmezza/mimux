@@ -212,7 +212,20 @@ dialog.mail-invite-dialog::backdrop { background: #09090b99; backdrop-filter: bl
 .mail-invite-guests h3 { font-size: .9375rem; font-weight: 650; }
 .mail-invite-guests > button { justify-self: start; }
 .mail-invite-guests-list { display: grid; gap: .5rem; font-size: .8125rem; }
-.mail-invite-guests-list li { display: flex; justify-content: space-between; gap: .75rem; }
+.mail-invite-guests-list li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.calendar-invitee-actions { display: flex; flex: none; gap: .25rem; }
+.calendar-invitee-actions > button {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  background: transparent;
+  color: var(--color-zinc-400);
+  cursor: pointer;
+}
+.calendar-invitee-actions > button:hover { background: var(--color-zinc-800); color: var(--color-zinc-100); }
+.calendar-invitee-actions > button:disabled { opacity: .6; cursor: wait; }
 
 .mail-invite-action-group {
   display: grid;
@@ -283,6 +296,8 @@ dialog.mail-invite-dialog::backdrop { background: #09090b99; backdrop-filter: bl
 :root[data-theme="light"] [data-rsvp-response="accepted"] { --rsvp-color: #06664f; }
 :root[data-theme="light"] [data-rsvp-response="tentative"] { --rsvp-color: #805009; }
 :root[data-theme="light"] [data-rsvp-response="declined"] { --rsvp-color: #aa173a; }
+.calendar-invitee-status { --calendar-rsvp-color: var(--rsvp-color); }
+.calendar-status-icon { width: .9375rem; height: .9375rem; flex: none; color: var(--calendar-rsvp-color, currentColor); }
 .workspace-field[data-rsvp-response] {
   gap: .375rem;
   padding-inline: .375rem;

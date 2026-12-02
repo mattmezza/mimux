@@ -37,28 +37,30 @@
   </div>
   {{end}}
   {{if and (not $e.Actions) (or $e.Organizer $e.Attendees)}}
-  <details class="calendar-detail-invitees">
-    <summary class="font-medium text-zinc-200">Invitees{{if $e.Attendees}} · {{len $e.Attendees}}{{end}} {{template "calendar_chevron_icon" .}}</summary>
-    {{template "calendar_invitee_actions" (dict "Event" $e "MailDialog" false)}}
-    {{if $e.Organizer}}<p class="break-words text-xs text-zinc-400">Organized by {{$e.Organizer}}</p>{{end}}
-    {{if $e.Guests}}
-    <ul class="divide-y divide-zinc-800 text-sm text-zinc-300">
-      {{range $e.Guests}}
-      <li class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
-        <span class="min-w-0 break-words">{{if .Name}}{{.Name}} <span class="text-zinc-400">{{.Email}}</span>{{else}}{{.Email}}{{end}}</span>
-        <span class="shrink-0 text-xs text-zinc-400">{{.Status}}</span>
-      </li>
+  <div class="calendar-detail-invitees">
+    <details>
+      <summary class="font-medium text-zinc-200">Invitees{{if $e.Attendees}} · {{len $e.Attendees}}{{end}} {{template "calendar_chevron_icon" .}}</summary>
+      {{if $e.Organizer}}<p class="break-words text-xs text-zinc-400">Organized by {{$e.Organizer}}</p>{{end}}
+      {{if $e.Guests}}
+      <ul class="divide-y divide-zinc-800 text-sm text-zinc-300">
+        {{range $e.Guests}}
+        <li class="flex items-center justify-between gap-3 py-2">
+          <span class="min-w-0 break-words">{{if .Name}}{{.Name}} <span class="text-zinc-400">{{.Email}}</span>{{else}}{{.Email}}{{end}}</span>
+          {{template "calendar_invitee_status" .}}
+        </li>
+        {{end}}
+      </ul>
       {{end}}
-    </ul>
-    {{end}}
-  </details>
+    </details>
+    {{template "calendar_invitee_actions" (dict "Event" $e "MailDialog" false)}}
+  </div>
   {{end}}
 
   {{if and $e.CanRespond (not $e.Cancelled)}}
   <form method="post" action="{{$e.RespondURL}}" hx-post="{{$e.RespondURL}}" class="calendar-rsvp" hx-sync="closest [data-invite-reply-scope]:drop" data-calendar-mutation="{{if $e.ProviderSchedules}}Submitting response{{else}}Sending response{{end}}" aria-label="Respond to invitation">
     <input type="hidden" name="csrf_token" value="{{.CSRF}}">
     <input type="hidden" name="revision" value="{{$e.Revision}}">
-    {{template "calendar_rsvp_options" $e.ReplyOptions}}
+    {{template "calendar_rsvp_options" (dict "Prefix" "calendar-event-rsvp" "Options" $e.ReplyOptions)}}
     {{template "calendar_rsvp_actions" (dict "Response" $e.Response "ProviderSchedules" $e.ProviderSchedules "Note" $e.ResponseNote)}}
   </form>
   {{end}}
@@ -85,41 +87,44 @@
 
 {{define "calendar_invitee_actions"}}
 {{if or .Event.InviteeEmails .Event.InviteeReplyURL}}
-<div class="mt-2 mb-2 flex flex-wrap gap-2">
+<div class="calendar-invitee-actions">
   {{with .Event.InviteeEmails}}
-  <button type="button" class="workspace-field" data-copy-addr="{{.}}" data-copy-label="invitee emails">Copy invitee emails</button>
+  <button type="button" class="workspace-field" title="Copy invitee emails" aria-label="Copy invitee emails"
+          data-copy-addr="{{.}}" data-copy-label="invitee emails">{{template "ui_icon" (dict "Name" "document-duplicate" "Class" "size-4")}}</button>
   {{end}}
   {{with .Event.InviteeReplyURL}}
-  <button type="button" class="workspace-field" {{if $.MailDialog}}data-mail-invite-compose{{else}}data-calendar-compose{{end}}
-          hx-get="{{.}}" hx-target="#compose-root" hx-swap="innerHTML" hx-disabled-elt="this">Reply all by email</button>
+  <button type="button" class="workspace-field" title="Reply all by email" aria-label="Reply all by email"
+          {{if $.MailDialog}}data-mail-invite-compose{{else}}data-calendar-compose{{end}}
+          hx-get="{{.}}" hx-target="#compose-root" hx-swap="innerHTML" hx-disabled-elt="this">{{template "ui_icon" (dict "Name" "envelope" "Class" "size-4")}}</button>
   {{end}}
 </div>
 {{end}}
 {{end}}
 
+{{define "calendar_invitee_status"}}
+{{if .Response}}
+<span class="calendar-invitee-status flex shrink-0 items-center" data-rsvp-response="{{.Response}}" title="{{.Status}}">
+  {{template "calendar_status_icon" .Response}}<span class="sr-only">{{.Status}}</span>
+</span>
+{{else}}
+<span class="shrink-0 text-xs text-zinc-400">{{.Status}}</span>
+{{end}}
+{{end}}
+
 {{define "calendar_rsvp_options"}}
+{{$prefix := .Prefix}}
+{{with .Options}}
 {{if or .Calendars .Senders}}
-<div class="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+<div class="mb-3 grid gap-2">
   {{if .Calendars}}
-  <label class="calendar-field min-w-0">
-    <span>Calendar for Accept or Maybe</span>
-    <select class="workspace-field w-full" name="reply_calendar">
-      {{$selected := .CalendarID}}
-      {{range .Calendars}}<option value="{{.ID}}" {{if eq .ID $selected}}selected{{end}}>{{.Name}}</option>{{end}}
-    </select>
-  </label>
+  {{template "calendar_select" (dict "Prefix" (printf "%s-calendar" $prefix) "Label" "Calendar for Accept or Maybe" "Name" "reply_calendar" "Sources" .Calendars "Selected" .CalendarID)}}
   {{end}}
   {{if .Senders}}
-  <label class="calendar-field min-w-0">
-    <span>Reply from</span>
-    <select class="workspace-field w-full" name="reply_from">
-      {{$from := .From}}
-      {{range .Senders}}<option value="{{.Address}}" {{if eq .Address $from}}selected{{end}}>{{.Address}}</option>{{end}}
-    </select>
-  </label>
+  {{template "calendar_select" (dict "Prefix" (printf "%s-from" $prefix) "Label" "Reply from" "Name" "reply_from" "Senders" .Senders "Selected" .From)}}
   {{end}}
-  {{if gt (len .Senders) 1}}<p class="text-xs text-zinc-400 sm:col-span-2">Some organizers only track replies from the invited address.</p>{{end}}
+  {{if gt (len .Senders) 1}}<p class="text-xs text-zinc-400">Some organizers only track replies from the invited address.</p>{{end}}
 </div>
+{{end}}
 {{end}}
 {{end}}
 

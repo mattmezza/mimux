@@ -329,7 +329,6 @@
 [data-calendar-rsvp="tentative"] { --calendar-rsvp-color: var(--color-indigo-300); }
 [data-calendar-rsvp="needs-action"], [data-calendar-rsvp="uncertain"] { --calendar-rsvp-color: var(--color-amber-300); }
 [data-calendar-rsvp="declined"], [data-calendar-rsvp="failed"] { --calendar-rsvp-color: var(--color-red-400); }
-.calendar-status-icon { width: .9375rem; height: .9375rem; flex: none; color: var(--calendar-rsvp-color, currentColor); }
 .calendar-status-pill {
   display: inline-flex; align-items: center; gap: .3rem; width: max-content; max-width: 100%;
   padding: .1875rem .4375rem; border-radius: 1rem; color: var(--calendar-rsvp-color);
@@ -805,8 +804,11 @@
 }
 .calendar-detail-source { display: flex; align-items: center; gap: .5rem; }
 .calendar-detail-notes { display: grid; gap: .625rem; }
-.calendar-detail-invitees > summary { gap: .5rem; list-style: none; }
-.calendar-detail-invitees[open] > summary svg { transform: rotate(180deg); }
+.calendar-detail-invitees { position: relative; }
+.calendar-detail-invitees summary { gap: .5rem; list-style: none; }
+.calendar-detail-invitees details[open] > summary svg { transform: rotate(180deg); }
+.calendar-detail-invitees:has(> .calendar-invitee-actions) summary { padding-inline-end: 5rem; }
+.calendar-detail-invitees > .calendar-invitee-actions { position: absolute; inset-block-start: .25rem; inset-inline-end: 0; }
 .calendar-detail-actions { padding-block-start: .75rem; border-top: 1px solid var(--calendar-border); }
 .calendar-event-detail summary { display: flex; align-items: center; min-height: 2.75rem; cursor: pointer; }
 .calendar-dialog.calendar-event-actions-dialog { width: min(30rem, calc(100vw - 2rem)); }
