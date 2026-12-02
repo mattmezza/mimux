@@ -12,6 +12,7 @@ import (
 	"github.com/emersion/go-ical"
 
 	"github.com/mattmezza/mimux/internal/config"
+	"github.com/mattmezza/mimux/internal/dav/davtest"
 	"github.com/mattmezza/mimux/internal/mail"
 	"github.com/mattmezza/mimux/internal/store"
 )
@@ -25,6 +26,7 @@ func TestRSVPIncludesNoteWithoutChangingCalendarDescription(t *testing.T) {
 	ctx := t.Context()
 	m := &calendarTestMail{data: map[int64]string{5: meetingRequest}}
 	s := newCalendarTest(t, m)
+	davtest.Calendar(t, s.store.DB, LocalID)
 	if err := s.SetAutomation(ctx, LocalID, true); err != nil {
 		t.Fatal(err)
 	}
@@ -69,6 +71,7 @@ func TestMailboxInvitationUpdatesAndCancellationForAutomation(t *testing.T) {
 	ctx := t.Context()
 	m := &calendarTestMail{data: map[int64]string{}}
 	s := newCalendarTest(t, m)
+	davtest.Calendar(t, s.store.DB, LocalID)
 	st := s.store
 	if err := s.SetAutomation(ctx, LocalID, true); err != nil {
 		t.Fatal(err)
@@ -291,6 +294,7 @@ func TestReplyUsesMatchingAliasAndKeepsOneCalendarEvent(t *testing.T) {
 	ctx := t.Context()
 	m := &calendarTestMail{data: map[int64]string{5: meetingRequest}}
 	s := newCalendarTest(t, m)
+	davtest.Calendar(t, s.store.DB, LocalID)
 	msg := &store.Message{ID: 5, Account: "work", FromAddress: "host@example.net"}
 	event, err := s.RespondToMessage(ctx, msg, "accept")
 	if err != nil || event.Response != "accepted" || event.ScheduleStatus != "pending" || event.MessageID != msg.ID {
@@ -343,6 +347,7 @@ func TestCalendarMailRetriesOnlyDefiniteFailures(t *testing.T) {
 	ctx := t.Context()
 	m := &calendarTestMail{sendError: errors.New("SMTP rejected")}
 	s := newCalendarTest(t, m)
+	davtest.Calendar(t, s.store.DB, LocalID)
 	start := time.Date(2026, 11, 27, 12, 30, 0, 0, time.UTC)
 	event, err := s.SaveEvent(ctx, Event{Title: "Planning", MailAccount: "work", Attendees: []string{"guest@example.net"},
 		Start: start, End: start.Add(time.Hour)}, true)
@@ -418,11 +423,17 @@ func TestCalendarInboxTracksUpdatesAndCancellation(t *testing.T) {
 	seed(2, request)
 	s.pollCalendarMail(ctx)
 	wantPending(msg.ID)
+	davtest.Calendar(t, st.DB, LocalID)
 	event, err := s.RespondToMessage(ctx, msg, "maybe")
 	if err != nil || event.Response != "tentative" {
 		t.Fatalf("response = %+v, %v", event, err)
 	}
 	wantPending()
+
+	// An already saved local invitation still tracks updates and cancellations.
+	if _, err := st.DB.Exec(`UPDATE calendar_sources SET kind='local', endpoint='', collection='' WHERE id=?`, event.CalendarID); err != nil {
+		t.Fatal(err)
+	}
 
 	update := strings.NewReplacer(stamp(now), stamp(now.Add(time.Second)), "SUMMARY:Planning", "SUMMARY:Planning update").Replace(request)
 	updated := seed(3, update)
@@ -453,6 +464,7 @@ func TestGuestReplyUpdatesOnlyMatchedInvitedAddress(t *testing.T) {
 	ctx := t.Context()
 	m := &calendarTestMail{}
 	s := newCalendarTest(t, m)
+	davtest.Calendar(t, s.store.DB, LocalID)
 	if err := s.SetAutomation(ctx, LocalID, true); err != nil {
 		t.Fatal(err)
 	}

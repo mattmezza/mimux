@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/mattmezza/mimux/internal/dav/davtest"
 	"github.com/mattmezza/mimux/internal/store"
 )
 
@@ -19,9 +20,10 @@ func openTestService(t *testing.T) *Service {
 	return New(st)
 }
 
-func TestLocalContactSearchAndRevision(t *testing.T) {
+func TestContactSearchAndRevision(t *testing.T) {
 	ctx := t.Context()
 	s := openTestService(t)
+	davtest.AddressBook(t, s.db, LocalBookID)
 	created, err := s.Save(ctx, Contact{
 		GivenName: "Zoë", FamilyName: "Müller",
 		Emails: []string{"Zoë Müller <Zoe@example.net>", "zoe@example.net"},
@@ -66,6 +68,7 @@ func TestLocalContactSearchAndRevision(t *testing.T) {
 
 func TestDirectoryFormatsSortsAndMatchesContacts(t *testing.T) {
 	s := openTestService(t)
+	davtest.AddressBook(t, s.db, LocalBookID)
 	for _, c := range []Contact{
 		{Name: "Good friend", GivenName: "Zoë", FamilyName: "Álvarez", Organization: "Native Lab",
 			Emails: []string{"zoe@work.example", "secondary@home.example"}, Phones: []string{"+41 (79) 123 45 67", "+41 43 555 01 02"}},

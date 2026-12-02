@@ -70,9 +70,6 @@ func (s *Service) SaveEvent(ctx context.Context, event Event, notify bool) (Even
 		if event.Occurrence != "" || event.ClearRecurrence {
 			return Event{}, fmt.Errorf("%w: the recurrence operation needs an existing event", ErrInvalid)
 		}
-		if event.CalendarID == 0 {
-			event.CalendarID = LocalID
-		}
 		event.UID = uuid.NewString() + "@mimux"
 		event.RecurrenceID = ""
 		cal = newCalendar()
@@ -133,10 +130,17 @@ func (s *Service) SaveEvent(ctx context.Context, event Event, notify bool) (Even
 		clearRecurrence(component)
 		event.Recurring = false
 	}
-	src, err := s.source(ctx, event.CalendarID)
+	var src source
+	var err error
+	if event.ID == 0 {
+		src, err = s.eventDestination(ctx, event.CalendarID, "")
+	} else {
+		src, err = s.source(ctx, event.CalendarID)
+	}
 	if err != nil {
 		return Event{}, err
 	}
+	event.CalendarID = src.ID
 	if !src.Writable {
 		return Event{}, ErrReadOnly
 	}

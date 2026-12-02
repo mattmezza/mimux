@@ -18,12 +18,14 @@ import (
 
 	"github.com/mattmezza/mimux/internal/calendar"
 	"github.com/mattmezza/mimux/internal/config"
+	"github.com/mattmezza/mimux/internal/dav/davtest"
 	"github.com/mattmezza/mimux/internal/mail"
 	"github.com/mattmezza/mimux/internal/store"
 )
 
 func TestMailInvitationPreviewAndActivity(t *testing.T) {
 	s := testServer(t)
+	davtest.Calendar(t, s.store.DB, 1)
 	prefs := s.store.GetPrefs()
 	prefs.AccountColors["Personal"] = "#123456"
 	if err := s.store.SavePrefs(prefs); err != nil {
@@ -276,6 +278,7 @@ func TestCalendarReplyFromUsesDeliveredAlias(t *testing.T) {
 
 func TestCalendarInviteeReplyWithoutInvitationEmail(t *testing.T) {
 	s := testServer(t)
+	davtest.Calendar(t, s.store.DB, 1)
 	start := time.Date(2027, 1, 5, 11, 0, 0, 0, time.UTC)
 	event, err := s.calendar.SaveEvent(t.Context(), calendar.Event{
 		CalendarID: calendar.LocalID, MailAccount: "Personal", Organizer: "me@gmail.com",

@@ -13,6 +13,7 @@ import (
 
 	"github.com/mattmezza/mimux/internal/calendar"
 	"github.com/mattmezza/mimux/internal/config"
+	"github.com/mattmezza/mimux/internal/dav/davtest"
 	"github.com/mattmezza/mimux/internal/store"
 )
 
@@ -23,6 +24,7 @@ func TestCalendarFragments(t *testing.T) {
 		}
 	})
 	router := chi.NewRouter()
+	davtest.Calendar(t, s.store.DB, 1)
 	s.mountCalendarRoutes(router)
 	const query = "?date=2026-11-27&density=15&secondary_timezone=Asia%2FTokyo&timezone=Europe%2FZurich&view=day"
 	request := func(method, path, target string, restore bool, form url.Values, status int, snippets ...string) *httptest.ResponseRecorder {

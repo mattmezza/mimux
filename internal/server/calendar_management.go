@@ -103,9 +103,21 @@ func providerCalendarPage(src calendar.Calendar) calendarProviderPage {
 
 func (s *Server) mountCalendarManagement(r chi.Router) {
 	r.Post(calendarSettingsPath+"/create", s.handleCalendarCreate)
+	r.Get(calendarSettingsPath+"/{id}/export", s.handleCalendarExport)
 	for _, action := range []string{"rename", "color", "share"} {
 		r.Post(calendarSettingsPath+"/{id}/"+action, s.handleCalendarManage(action))
 	}
+}
+
+func (s *Server) handleCalendarExport(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	data, err := s.calendar.ExportLocalCalendar(r.Context(), id)
+	if err != nil {
+		status, message := calendarError(err, "Couldn’t export this calendar.")
+		http.Error(w, message, status)
+		return
+	}
+	downloadWorkspaceFile(w, "text/calendar", "calendar.ics", data)
 }
 
 func (s *Server) handleCalendarCreate(w http.ResponseWriter, r *http.Request) {
@@ -158,7 +170,7 @@ func calendarManagementResult(success string, err error) string {
 		return success
 	case errors.Is(err, calendar.ErrInvalid):
 		return "manage-invalid"
-	case errors.Is(err, calendar.ErrReadOnly):
+	case errors.Is(err, calendar.ErrReadOnly), errors.Is(err, calendar.ErrNoWritableCalendar):
 		return "manage-read-only"
 	case errors.Is(err, calendar.ErrUnsupported):
 		return "manage-unsupported"

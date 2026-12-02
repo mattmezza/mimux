@@ -681,12 +681,20 @@ func (s *Service) saveRemote(ctx context.Context, b bookRecord, r contactRecord)
 		return Contact{}, err
 	}
 	create := r.ID == 0
-	if create {
+	importing := create && r.remotePath != ""
+	if create && !importing {
 		r.remotePath = strings.TrimRight(b.remotePath, "/") + "/" + r.UID + ".vcf"
-	} else if !validWriteETag(r.etag) {
+	} else if !create && !validWriteETag(r.etag) {
 		return Contact{}, ErrVersionUnavailable
 	}
 	res, err := remote.request(ctx, http.MethodPut, r.remotePath, r.raw, r.etag, create)
+	if importing && errors.Is(err, ErrConflict) {
+		// Recover the mirror if a previous import wrote to the provider
+		// successfully but the local save or response was interrupted.
+		if saved, fetchErr := remote.fetch(ctx, r.remotePath, r.BookID); fetchErr == nil && saved.UID == r.UID {
+			return s.saveRecord(ctx, saved, "provider")
+		}
+	}
 	if err != nil {
 		return Contact{}, err
 	}

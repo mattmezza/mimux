@@ -20,7 +20,7 @@
   <div class="calendar-field calendar-picker" data-calendar-picker>
     <label for="{{$prefix}}-select" id="{{$prefix}}-label">{{.Label}}</label>
     <select class="workspace-field" id="{{$prefix}}-select" name="{{.Name}}" {{if .Required}}required{{end}}>
-      {{range .Sources}}{{if .Writable}}<option value="{{.ID}}" data-calendar-color="{{.Color}}"{{if eq .ID $id}} selected{{end}}>{{.Name}}</option>{{end}}{{end}}
+      {{range .Sources}}{{if .CanAddEvents}}<option value="{{.ID}}" data-calendar-color="{{.Color}}"{{if eq .ID $id}} selected{{end}}>{{.Name}}</option>{{end}}{{end}}
       {{range .Senders}}<option value="{{.Address}}" data-account-color="{{.Color}}"{{if eq .Address $id}} selected{{end}}>{{.Address}}</option>{{end}}
     </select>
     <button class="workspace-field calendar-picker-toggle" id="{{$prefix}}-toggle" type="button" role="combobox"

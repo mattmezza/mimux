@@ -98,6 +98,7 @@ type inviteView struct {
 	Cancelled         bool
 	MyStatus          string // "accepted" | "tentative" | "declined" | "" (for button highlight)
 	ShowButtons       bool
+	NeedsCalendar     bool
 	ProviderSchedules bool
 	ForwardFrom       string
 	ForwardAction     string
@@ -417,10 +418,11 @@ func (s *Server) buildInviteView(r *http.Request, msg *store.Message, csrf strin
 		}
 		v.ReplyOptions = s.calendarReplyOptions(r, msg, attendee.Email, destinations, source.ID,
 			r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/rsvp"))
+		v.NeedsCalendar = matching.ID == 0 && len(v.ReplyOptions.Calendars) == 0
 	}
 	if occurrence == "" && v.CopyURL == "" && v.OpenURL == "" && !v.Cancelled && history.NewerID == 0 && (inv.Method == "REQUEST" || inv.Method == "PUBLISH" || inv.Method == "") {
 		for _, source := range sources {
-			if source.Writable {
+			if source.CanAddEvents() {
 				v.Copies = append(v.Copies, source)
 			}
 		}

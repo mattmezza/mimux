@@ -46,7 +46,8 @@ func workspaceFailure(err error) (int, string, string) {
 		return http.StatusForbidden, "insufficient_scope", permission.Error()
 	case errors.Is(err, calendar.ErrNotFound), errors.Is(err, contacts.ErrNotFound):
 		return http.StatusNotFound, "not_found", "No accessible resource with that ID."
-	case errors.Is(err, calendar.ErrReadOnly), errors.Is(err, contacts.ErrReadOnly):
+	case errors.Is(err, calendar.ErrReadOnly), errors.Is(err, contacts.ErrReadOnly),
+		errors.Is(err, calendar.ErrNoWritableCalendar), errors.Is(err, contacts.ErrNoWritableBook):
 		return http.StatusForbidden, "read_only", "This resource is read-only."
 	case errors.Is(err, calendar.ErrConflict), errors.Is(err, contacts.ErrConflict):
 		return http.StatusConflict, "conflict", "The resource changed. Read it again before retrying."
@@ -279,7 +280,16 @@ func (a *api) workspaceSaveEvent(ctx context.Context, token *store.APIToken, id 
 		}
 	} else {
 		if in.CalendarID == 0 {
-			in.CalendarID = calendar.LocalID
+			calendars, err := a.workspaceCalendars(ctx)
+			if err != nil {
+				return event, err
+			}
+			for _, c := range calendars.Data {
+				if c.CanAddEvents() {
+					in.CalendarID = c.ID
+					break
+				}
+			}
 		}
 		if err := a.workspaceCalendar(ctx, in.CalendarID); err != nil {
 			return event, err

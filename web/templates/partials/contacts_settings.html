@@ -30,6 +30,8 @@
         </div>
         {{if eq .ID $.View.ManageBook}}
         <div class="settings-workspace-editor">
+          <p class="text-sm text-zinc-400">Export these contacts to import into a connected address book.</p>
+          <a href="/settings/people/books/{{.ID}}/export" hx-boost="false" download class="settings-workspace-button">Export address book (.vcf)</a>
           {{template "contacts_book_access" (dict "Book" . "CSRF" $.CSRF)}}
         </div>
         {{end}}

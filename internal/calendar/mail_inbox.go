@@ -95,7 +95,7 @@ func (s *Service) CalendarMailInvitations(ctx context.Context) ([]PendingInvitat
 
 func (s *Service) queryPendingInvitations(ctx context.Context, recentOnly bool, limit int) ([]PendingInvitation, error) {
 	rows, err := s.store.DB.QueryContext(ctx, `SELECT m.id,COALESCE(m.pending_folder_id,m.folder_id),i.title,i.organizer,i.starts,i.ends,i.all_day,i.sequence,i.stamp,
-		i.account,i.attendee,i.uid,i.recurrence_id,COALESCE(src.id,?),COALESCE(i.recurrence_data,''),i.recurrence_data IS NULL,
+		i.account,i.attendee,i.uid,i.recurrence_id,COALESCE(i.recurrence_data,''),i.recurrence_data IS NULL,
 		COALESCE((SELECT group_concat(DISTINCT c.recurrence_id) FROM calendar_mail c WHERE c.account=i.account
 			AND c.uid=i.uid AND c.organizer=i.organizer AND c.method='CANCEL' AND c.recurrence_id<>''
 			AND (c.sequence,c.stamp)>=(i.sequence,i.stamp) AND NOT EXISTS
@@ -103,10 +103,8 @@ func (s *Service) queryPendingInvitations(ctx context.Context, recentOnly bool, 
 			AND u.recurrence_id=c.recurrence_id AND u.method='REQUEST' AND u.attendee=i.attendee
 			AND (u.sequence,u.stamp)>(c.sequence,c.stamp))), '')
 		FROM calendar_mail i JOIN messages m ON m.id=i.message_id
-		LEFT JOIN calendar_defaults d ON d.account=i.account
-		LEFT JOIN calendar_sources src ON src.id=d.calendar_id AND src.writable=1
 		WHERE i.state='pending' AND (NOT ? OR i.ends >= unixepoch()-86400 OR i.recurrence_data<>'')
-		ORDER BY i.starts,i.message_id LIMIT ?`, LocalID, recentOnly, limit)
+		ORDER BY i.starts,i.message_id LIMIT ?`, recentOnly, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +115,7 @@ func (s *Service) queryPendingInvitations(ctx context.Context, recentOnly bool, 
 		var start, end int64
 		var cancelled string
 		if err := rows.Scan(&inv.MessageID, &inv.FolderID, &inv.Title, &inv.Organizer, &start, &end, &inv.AllDay, &inv.Sequence, &inv.invitationStamp,
-			&inv.account, &inv.attendee, &inv.key.uid, &inv.key.recurrence, &inv.CalendarID, &inv.recurrenceData, &inv.legacyRecurrence, &cancelled); err != nil {
+			&inv.account, &inv.attendee, &inv.key.uid, &inv.key.recurrence, &inv.recurrenceData, &inv.legacyRecurrence, &cancelled); err != nil {
 			return nil, err
 		}
 		inv.Start, inv.End = time.Unix(start, 0).UTC(), time.Unix(end, 0).UTC()
@@ -137,8 +135,19 @@ func (s *Service) queryPendingInvitations(ctx context.Context, recentOnly bool, 
 		return nil, err
 	}
 	_ = rows.Close()
+	defaults := make(map[string]int64)
 	for i := range invitations {
 		item := &invitations[i]
+		id, loaded := defaults[item.account]
+		if !loaded {
+			dst, err := s.DefaultCalendar(ctx, item.account)
+			if err != nil {
+				return nil, err
+			}
+			id = dst.ID
+			defaults[item.account] = id
+		}
+		item.CalendarID = id
 		if item.key.recurrence == "" && item.legacyRecurrence && s.mail != nil {
 			// Older pending rows predate the indexed series payload.
 			item.recurrenceData = string(s.mail.CachedCalendarData(item.MessageID))
