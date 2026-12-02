@@ -97,6 +97,11 @@
     if (!area || area.dataset.calendarReady) return;
     area.dataset.calendarReady = "1";
     root.dispatchEvent(new Event("calendar:layout"));
+    restoreScheduleScroll(body, area);
+    prepareToolbarScroll(body, area);
+  }
+
+  function restoreScheduleScroll(body, area) {
     const sameRange = lastScroll?.date === body.dataset.calendarDate && lastScroll?.view === body.dataset.calendarView;
     const timeline = area.querySelector("[data-calendar-timeline]");
     const height = timeline?.querySelector(".calendar-hour")?.getBoundingClientRect().height;
@@ -129,6 +134,25 @@
       const gutter = timeline.querySelector(".calendar-corner");
       if (day && gutter) area.scrollLeft += day.getBoundingClientRect().left - area.getBoundingClientRect().left - gutter.offsetWidth;
     }
+  }
+
+  function prepareToolbarScroll(body, area) {
+    const toolbar = body.querySelector(".calendar-toolbar-container");
+    let previousTop = area.scrollTop;
+    area.addEventListener("scroll", () => {
+      const maxTop = area.scrollHeight - area.clientHeight;
+      const top = Math.max(0, Math.min(area.scrollTop, maxTop));
+      // The growing scrollport can clamp the old position as the toolbar slides away.
+      const delta = top - Math.min(previousTop, maxTop);
+      previousTop = top;
+      const hide = delta > 0;
+      if (desktop.matches || !delta || toolbar.hasAttribute("data-calendar-toolbar-hidden") === hide) return;
+      if (body.hasAttribute("aria-busy") || root.hasAttribute("data-calendar-dragging") ||
+          area.parentElement.querySelector("[data-calendar-zoom-hint]:not([hidden])")) return;
+      // Leave enough scroll room to reveal the toolbar again in short views.
+      if (hide && (maxTop <= toolbar.offsetHeight || toolbar.matches(":has(:focus-visible, [open])"))) return;
+      toolbar.toggleAttribute("data-calendar-toolbar-hidden", hide);
+    }, { passive: true });
   }
 
   function editorValues(form) {
@@ -271,6 +295,7 @@
   catch { root.dataset.calendarSidebar = "open"; }
   desktop.addEventListener("change", () => {
     showMobileZones = false;
+    root.querySelector(".calendar-toolbar-container")?.removeAttribute("data-calendar-toolbar-hidden");
     syncZoneVisibility();
     syncSidebarToggle();
   });

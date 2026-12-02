@@ -47,6 +47,7 @@
 .calendar-source input, .calendar-check input { width: 1rem; height: 1rem; flex: none; accent-color: var(--color-indigo-500); }
 .calendar-source-dot { display: block; width: .5rem; height: .5rem; flex: none; border-radius: 50%; background: var(--calendar-color); }
 
+.calendar-toolbar-container { flex: none; }
 .calendar-toolbar {
   display: flex;
   flex: none;
@@ -830,9 +831,24 @@
   .calendar-shell[data-calendar-mobile-sidebar="open"] .calendar-sidebar-backdrop {
     position: absolute; z-index: 40; inset: 3rem 0 0; display: block; background: rgb(5 8 14 / .6);
   }
+  .calendar-toolbar-container {
+    --calendar-toolbar-motion: 180ms ease-out;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    transition: grid-template-rows var(--calendar-toolbar-motion);
+  }
+  .calendar-toolbar-container:has(:focus-visible, [open]) { --calendar-toolbar-motion: 0s; }
+  .calendar-toolbar-container:not(:has(:focus-visible, [open])) { overflow: clip; }
+  .calendar-toolbar-container[data-calendar-toolbar-hidden]:not(:has(:focus-visible, [open])) {
+    grid-template-rows: minmax(0, 0fr);
+    --calendar-toolbar-translate: 0 -100%;
+  }
   .calendar-toolbar {
     display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .25rem .5rem;
+    align-self: start;
     padding: .25rem .625rem; background: var(--color-zinc-900);
+    translate: var(--calendar-toolbar-translate, none);
+    transition: translate var(--calendar-toolbar-motion);
   }
   .calendar-period { grid-column: 1 / -1; justify-content: space-between; flex-wrap: nowrap; gap: .375rem; }
   .calendar-period-title { font-size: 1rem; line-height: 1.25; text-align: start; }
