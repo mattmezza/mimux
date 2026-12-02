@@ -56,6 +56,8 @@
   </div>
   {{end}}
 
+  {{if $e.Reminder}}{{template "calendar_event_reminder" (dict "Reminder" $e.Reminder "Revision" $e.Revision "CSRF" .CSRF)}}{{end}}
+
   {{if and $e.CanRespond (not $e.Cancelled)}}
   <form method="post" action="{{$e.RespondURL}}" hx-post="{{$e.RespondURL}}" class="calendar-rsvp" hx-sync="closest [data-invite-reply-scope]:drop" data-calendar-mutation="{{if $e.ProviderSchedules}}Submitting response{{else}}Sending response{{end}}" aria-label="Respond to invitation">
     <input type="hidden" name="csrf_token" value="{{.CSRF}}">

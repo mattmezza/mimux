@@ -97,6 +97,7 @@ type mailer interface {
 	CalendarData(context.Context, *store.Message) ([]byte, error)
 	CachedCalendarData(int64) []byte
 	SendCalendarScheduling(context.Context, string, string, []string, mimuxmail.CalendarSchedulingMessage) error
+	SendCalendarReminder(context.Context, string, string, string, string) error
 }
 
 type Service struct {
@@ -109,16 +110,19 @@ type Service struct {
 	// with sync and scheduling so an older snapshot cannot overwrite its result.
 	mutations sync.Mutex
 	notify    chan struct{}
+	reminders chan struct{}
 	refresh   dav.RefreshWorker
 	syncing   dav.SyncActivity
 }
 
 func New(st *store.Store, mail mailer) *Service {
-	return &Service{store: st, mail: mail, notify: make(chan struct{}, 1), refresh: dav.NewRefreshWorker()}
+	return &Service{store: st, mail: mail, notify: make(chan struct{}, 1),
+		reminders: make(chan struct{}, 1), refresh: dav.NewRefreshWorker()}
 }
 
 func (s *Service) Start(ctx context.Context) {
 	s.startScheduler(ctx)
+	s.startEmailReminders(ctx)
 	s.startSync(ctx)
 	s.startCalendarMail(ctx)
 }

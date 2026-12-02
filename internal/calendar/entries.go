@@ -237,11 +237,15 @@ func (s *Service) CalendarSchedule(ctx context.Context, from, to time.Time) (Sch
 }
 
 func (s *Service) projectEvents(ctx context.Context, from, to time.Time, includeInvitations bool) (Schedule, error) {
+	return s.projectEventEntries(ctx, projectionEntries, from, to, includeInvitations)
+}
+
+func (s *Service) projectEventEntries(ctx context.Context, query string, from, to time.Time, includeInvitations bool) (Schedule, error) {
 	listOnly := includeInvitations && from.IsZero() && to.IsZero()
 	if !listOnly && (from.IsZero() || !to.After(from) || to.Sub(from) > 370*24*time.Hour) {
 		return Schedule{}, fmt.Errorf("%w: choose a date range of up to one year", ErrInvalid)
 	}
-	entries, err := s.queryEntries(ctx, projectionEntries)
+	entries, err := s.queryEntries(ctx, query)
 	if err != nil {
 		return Schedule{}, err
 	}

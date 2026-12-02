@@ -259,6 +259,10 @@ func (m *calendarTestMail) SendCalendarScheduling(_ context.Context, account, fr
 	return m.sendError
 }
 
+func (m *calendarTestMail) SendCalendarReminder(_ context.Context, _, _, _, _ string) error {
+	return nil
+}
+
 func newCalendarTest(t *testing.T, m *calendarTestMail) *Service {
 	t.Helper()
 	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
