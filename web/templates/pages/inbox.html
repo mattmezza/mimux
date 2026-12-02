@@ -5,7 +5,7 @@
 {{define "title"}}{{if .InitialCompose}}New message — mimux{{else if .SearchView}}Search — mimux{{else if or .Unified .Folder}}{{if .Unified}}All inboxes{{else}}{{folderLabel .Folder}}{{end}} — mimux{{else}}Inbox — mimux{{end}}{{end}}
 {{define "compose_initial"}}{{with .InitialCompose}}{{template "compose" .}}{{end}}{{end}}
 {{define "content"}}
-<div class="h-full flex flex-col {{if not .Prefs.ShowAvatar}}hide-avatars {{end}}{{if .Prefs.HideAvatarMobile}}hide-avatars-mobile {{end}}{{if eq .Prefs.AvatarShape "rounded"}}avatar-rounded {{else if eq .Prefs.AvatarShape "square"}}avatar-square {{end}}{{if not .Prefs.PreviewDesktop}}preview-hide-desktop {{end}}{{if not .Prefs.PreviewMobile}}preview-hide-mobile {{end}}" x-data="mimuxUI" :data-filter="filter" {{if .Prefs.CloseOnMarkRead}}data-close-on-mark-read{{end}}
+<div class="h-dvh md:h-full flex flex-col {{if not .Prefs.ShowAvatar}}hide-avatars {{end}}{{if .Prefs.HideAvatarMobile}}hide-avatars-mobile {{end}}{{if eq .Prefs.AvatarShape "rounded"}}avatar-rounded {{else if eq .Prefs.AvatarShape "square"}}avatar-square {{end}}{{if not .Prefs.PreviewDesktop}}preview-hide-desktop {{end}}{{if not .Prefs.PreviewMobile}}preview-hide-mobile {{end}}" x-data="mimuxUI" :data-filter="filter" {{if .Prefs.CloseOnMarkRead}}data-close-on-mark-read{{end}}
      {{/* Row gesture prefs and the preview vars live here (not on
           #message-list, which htmx swaps for search results and folder
           switches — this wrapper survives, and the vars cascade to every
@@ -54,6 +54,7 @@
     </main>
   </div>
   {{template "statusbar" .}}
+  {{template "workspace_bottom_nav" (dict "Workspace" "mail")}}
   {{template "compose_fab" .}}
 </div>
 {{template "help-overlay" .}}

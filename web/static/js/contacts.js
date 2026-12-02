@@ -7,6 +7,7 @@
   const desktop = matchMedia("(min-width: 48rem)");
   const requestState = new WeakMap();
   const indexSelection = new WeakMap();
+  const searchScrollTops = new WeakMap();
   let pending = null;
   let editor;
   let searchTimer;
@@ -113,7 +114,10 @@
   document.addEventListener("click", (event) => {
     if (rowMenu?.menu.contains(event.target) && event.target.closest?.("[data-contacts-action]")) closeRowMenu(true);
   });
-  window.addEventListener("resize", () => closeRowMenu(true));
+  window.addEventListener("resize", () => {
+    closeRowMenu(true);
+    queueDirectoryChrome(root()?.querySelector("#contacts-results"));
+  });
 
   function markIndex(list, letter) {
     const rail = list.parentElement.querySelector("[data-contacts-index]");
@@ -124,13 +128,28 @@
     next?.setAttribute("aria-current", "true");
   }
 
-  function markVisibleSection(list) {
+  function searchInset(list) {
+    const search = list.querySelector("#contacts-search");
+    return Math.max(0, search.getBoundingClientRect().bottom - list.getBoundingClientRect().top);
+  }
+
+  function updateSearchRow(list) {
+    const top = Math.max(0, Math.min(list.scrollTop, list.scrollHeight - list.clientHeight));
+    const previous = searchScrollTops.get(list) ?? top;
+    searchScrollTops.set(list, top);
+    if (top !== previous) list.toggleAttribute("data-search-revealed", top > 0 && top < previous);
+    const inset = searchInset(list);
+    list.parentElement.style.setProperty("--contacts-search-inset", `${inset}px`);
+    return inset;
+  }
+
+  function markVisibleSection(list, inset) {
     const position = list.scrollTop;
     if (indexSelection.get(list) === position) return;
     indexSelection.delete(list);
     let current;
     for (const heading of list.querySelectorAll("[data-contact-section]")) {
-      if (current && heading.offsetTop > position + 2) break;
+      if (current && heading.offsetTop > position + inset + 2) break;
       current = heading;
     }
     markIndex(list, current?.dataset.contactSection);
@@ -140,7 +159,11 @@
     const start = requireStart ? "[data-contacts-letter-start]" : "";
     const heading = list.querySelector(`[data-contact-section="${letter}"]${start}`);
     if (!heading) return false;
-    list.scrollTop = heading.offsetTop;
+    // Keep a visible search row clear of the jump target, including while dragging the index.
+    const keepSearch = searchInset(list) > 0;
+    list.toggleAttribute("data-search-revealed", keepSearch);
+    list.scrollTop = heading.offsetTop - (keepSearch ? list.querySelector("#contacts-search").offsetHeight : 0);
+    searchScrollTops.set(list, list.scrollTop);
     indexSelection.set(list, list.scrollTop);
     markIndex(list, letter);
     if (focus) heading.focus({ preventScroll: true });
@@ -150,7 +173,9 @@
   function initIndex(workspace) {
     const list = workspace?.querySelector("#contacts-results");
     if (!list) return;
-    if (!list.dataset.jumpLetter || !jumpToLetter(list, list.dataset.jumpLetter)) markVisibleSection(list);
+    const jumped = list.dataset.jumpLetter && jumpToLetter(list, list.dataset.jumpLetter);
+    const inset = updateSearchRow(list);
+    if (!jumped) markVisibleSection(list, inset);
     startDirectoryLoader(list);
   }
 
@@ -217,14 +242,17 @@
     else edge.remove();
     const selected = root()?.querySelector("#contacts-reading-pane")?.dataset.selectedContact;
     rows.find(row => row.id === `contact-row-${selected}`)?.setAttribute("aria-current", "page");
-    if (anchor) list.scrollTop += anchor.getBoundingClientRect().top - anchorTop;
+    if (anchor) {
+      list.scrollTop += anchor.getBoundingClientRect().top - anchorTop;
+      searchScrollTops.set(list, list.scrollTop);
+    }
     if (focused) (earlier ? rows.at(-1) : rows[0])?.focus();
     const status = list.parentElement.querySelector("[data-contacts-load-announcement]");
     if (rows.length) status.textContent = `${rows.length} more contacts loaded.`;
     if (pinnedLetter) indexSelection.set(list, list.scrollTop);
     else {
       indexSelection.delete(list);
-      markVisibleSection(list);
+      markVisibleSection(list, updateSearchRow(list));
     }
   }
 
@@ -284,16 +312,29 @@
     loadDirectoryEdge(link.parentElement);
   });
 
+  function queueDirectoryChrome(list) {
+    if (!list || indexFrame) return;
+    indexFrame = requestAnimationFrame(() => {
+      indexFrame = undefined;
+      if (!list.isConnected) return;
+      const inset = updateSearchRow(list);
+      if (!indexPointer) markVisibleSection(list, inset);
+    });
+  }
+
   document.addEventListener("scroll", (event) => {
     const list = event.target;
     if (list.id !== "contacts-results") return;
     closeRowMenu(true);
-    if (indexFrame) return;
-    indexFrame = requestAnimationFrame(() => {
-      indexFrame = undefined;
-      if (list.isConnected && !indexPointer) markVisibleSection(list);
-    });
+    queueDirectoryChrome(list);
   }, { capture: true, passive: true });
+
+  function searchFocusChanged(event) {
+    const search = event.target.closest?.("#contacts-search");
+    queueDirectoryChrome(search?.parentElement);
+  }
+  document.addEventListener("focusin", searchFocusChanged);
+  document.addEventListener("focusout", searchFocusChanged);
 
   document.addEventListener("click", (event) => {
     const link = event.target.closest?.("[data-contacts-index-letter]");

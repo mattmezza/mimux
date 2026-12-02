@@ -12,30 +12,10 @@
     {{template "contacts_book_sidebar" .}}
     <section id="contacts-list" aria-label="Contact list"
       class="flex w-full flex-col min-h-0 min-w-0 shrink-0 border-zinc-800 md:border-r">
-      <header class="flex shrink-0 items-center gap-2 border-b border-zinc-800 bg-zinc-900 px-3 py-1">
-        <h1 tabindex="-1" data-contacts-focus class="min-w-0 flex-1 truncate font-semibold text-zinc-100">{{if .SelectedBook.ID}}{{.SelectedBook.Name}}{{else}}People{{end}}</h1>
-        <a href="{{.ImportURL}}" data-contacts-import-link class="inline-flex min-h-11 items-center rounded-md px-2 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800">Import</a>
-        <a href="{{.NewURL}}" id="contacts-new" data-contacts-new-link data-workspace-new data-contacts-pending="Opening editor…"
-          class="hidden min-h-9 items-center gap-1.5 px-2.5 rounded-md bg-indigo-500 hover:bg-indigo-400 text-white font-medium md:inline-flex">
-          <svg aria-hidden="true" class="size-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>New contact
-        </a>
-      </header>
-      <form id="contacts-search" role="search" method="get" action="/people" data-contacts-pending="Searching contacts…"
-        hx-trigger="submit, contacts:search" hx-disabled-elt="find button[type=submit]"
-        class="shrink-0 grid gap-2 border-b border-zinc-800 px-3 py-2">
-        {{if and .BooksFiltered (not .BookIDs)}}<input type="hidden" name="filter" value="1">{{end}}
-        {{range .BookIDs}}<input type="hidden" name="book" value="{{.}}">{{end}}
-        <div class="workspace-search-field flex min-w-0 items-stretch">
-          <button type="submit" id="contacts-search-submit" aria-label="Search contacts" title="Search contacts"
-            class="grid min-h-11 w-10 shrink-0 place-items-center rounded-l-md text-zinc-500 hover:bg-zinc-700 hover:text-zinc-100 disabled:opacity-60 md:min-h-8 md:w-8">
-            <svg aria-hidden="true" class="size-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><circle cx="10.9" cy="10.9" r="7.1"/><path stroke-linecap="round" d="m16 16 5 5"/></svg>
-          </button>
-          <input type="search" id="contacts-query" name="q" value="{{.Query}}" maxlength="200" aria-label="Search contacts" placeholder="Search contacts" autocomplete="off"
-            class="workspace-search-input">
-        </div>
-      </form>
+      <h1 tabindex="-1" data-contacts-focus class="sr-only">{{if .SelectedBook.ID}}{{.SelectedBook.Name}}{{else}}People{{end}}</h1>
       <div class="contacts-directory">
       <div id="contacts-results" data-jump-letter="{{.JumpLetter}}" data-directory-version="{{.DirectoryVersion}}" class="relative flex min-h-0 min-w-0 flex-col overflow-y-auto overscroll-contain">
+        {{template "contacts_search" .}}
         {{with .PrevURL}}{{template "contacts_list_edge" (dict "URL" . "Direction" "previous")}}{{end}}
         {{if .Sections}}
         {{template "contacts_list_sections" .}}
@@ -95,6 +75,22 @@
   </a>
   {{if .Sections}}{{template "contacts_row_menu" .}}{{end}}
 </div>
+{{end}}
+
+{{define "contacts_search"}}
+<form id="contacts-search" role="search" method="get" action="/people" data-contacts-pending="Searching contacts…"
+  hx-trigger="submit, contacts:search" hx-disabled-elt="find button[type=submit]" class="workspace-search-row">
+  {{if and .BooksFiltered (not .BookIDs)}}<input type="hidden" name="filter" value="1">{{end}}
+  {{range .BookIDs}}<input type="hidden" name="book" value="{{.}}">{{end}}
+  <div class="workspace-search-field flex items-center">
+    <button type="submit" id="contacts-search-submit" aria-label="Search contacts" title="Search contacts"
+      class="grid w-8 shrink-0 place-items-center self-stretch rounded-l-md text-zinc-500 hover:bg-zinc-700 hover:text-zinc-100 disabled:opacity-60">
+      {{template "ui_icon" (dict "Name" "magnifying-glass" "Class" "size-4")}}
+    </button>
+    <input type="search" id="contacts-query" name="q" value="{{.Query}}" maxlength="200" aria-label="Search contacts" placeholder="Search contacts" autocomplete="off"
+      class="workspace-search-input">
+  </div>
+</form>
 {{end}}
 
 {{define "contacts_list_edge"}}
@@ -164,6 +160,14 @@
       {{template "settings_icon" .}}
     </a>
   </div>
+  <a href="{{.NewURL}}" id="contacts-new" data-contacts-new-link data-workspace-new data-contacts-pending="Opening editor…"
+    class="hidden min-h-9 shrink-0 items-center gap-2 rounded-md bg-indigo-500 px-2.5 font-medium text-white hover:bg-indigo-400 md:inline-flex">
+    {{template "ui_icon" (dict "Name" "plus" "Class" "size-4 shrink-0")}}New contact
+  </a>
+  <a href="{{.ImportURL}}" data-contacts-import-link data-contacts-pending="Opening import…" @click="sidebarOpen = false"
+    class="flex min-h-11 shrink-0 items-center gap-2 rounded-md px-2.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 md:min-h-9">
+    {{template "ui_icon" (dict "Name" "arrow-up-tray" "Class" "size-4 shrink-0")}}Import
+  </a>
   <form id="contacts-book-filter" method="get" action="/people" aria-label="Filter by address book"
     class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1" hx-trigger="submit, change"
     hx-headers='{"X-Mimux-Contacts-Search":"book"}' data-contacts-pending="Filtering address books…">

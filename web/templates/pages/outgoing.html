@@ -1,6 +1,6 @@
 {{define "title"}}Outgoing — mimux{{end}}
 {{define "content"}}
-<div class="h-full flex flex-col" x-data="mimuxUI" :data-filter="filter">
+<div class="h-dvh md:h-full flex flex-col" x-data="mimuxUI" :data-filter="filter">
   {{template "topbar" .}}
   <div class="flex-1 flex min-h-0">
     {{template "sidebar" .}}
@@ -19,6 +19,7 @@
     </main>
   </div>
   {{template "statusbar" .}}
+  {{template "workspace_bottom_nav" (dict "Workspace" "mail")}}
   {{template "compose_fab" .}}
 </div>
 {{template "accounts-overlay" .}}

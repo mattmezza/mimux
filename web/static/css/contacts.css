@@ -1,6 +1,8 @@
 .contacts-directory {
   --contacts-index-width: 1.875rem;
   --contacts-index-inset: .5rem;
+  --contacts-search-inset: 3rem;
+  --contacts-fab-clearance: 0px;
   display: grid;
   grid-template: "results" minmax(0, 1fr) / minmax(0, 1fr);
   flex: 1;
@@ -16,7 +18,13 @@
 #contacts-results {
   scrollbar-width: thin;
   overflow-anchor: none;
+  scroll-padding-top: var(--contacts-search-inset);
+  padding-bottom: var(--contacts-fab-clearance);
 }
+
+#contacts-search { position: relative; z-index: 2; }
+#contacts-results[data-search-revealed] > #contacts-search,
+#contacts-search:focus-within { position: sticky; top: 0; }
 
 .contacts-row,
 .contacts-directory:has(> .contacts-index) .contacts-list-edge {
@@ -111,7 +119,8 @@
   align-self: center;
   justify-self: end;
   width: var(--contacts-index-width);
-  height: min(100%, 34rem);
+  height: min(calc(100% - var(--contacts-search-inset) - var(--contacts-fab-clearance)), 34rem);
+  margin-block: var(--contacts-search-inset) var(--contacts-fab-clearance);
   margin-inline-end: var(--contacts-index-inset);
   padding-block: .25rem;
   font-size: .6875rem;
@@ -323,13 +332,9 @@ textarea.contacts-field[data-autogrow] {
   }
   .contacts-drawer:not([data-mobile-open="true"]) { display: none; }
 
-  #contacts-results { padding-bottom: calc(4.5rem + env(safe-area-inset-bottom)); }
-
-  .contacts-directory { --contacts-index-inset: 0rem; }
-
-  .contacts-index {
-    height: min(calc(100% - 4.5rem - env(safe-area-inset-bottom)), 34rem);
-    margin-block-end: calc(4.5rem + env(safe-area-inset-bottom));
+  .contacts-directory {
+    --contacts-index-inset: 0rem;
+    --contacts-fab-clearance: 4.5rem;
   }
 }
 

@@ -843,7 +843,7 @@
   .calendar-display-control { width: 2.75rem; padding: 0; }
   .calendar-display-word, .calendar-new { display: none; }
   .calendar-network { top: 3.25rem; right: .5rem; max-width: calc(100% - 1rem); }
-  .calendar-body:has(> .workspace-fab) .calendar-scroll { padding-bottom: calc(4.5rem + env(safe-area-inset-bottom)); }
+  .calendar-body:has(> .workspace-fab) .calendar-scroll { padding-bottom: 4.5rem; }
   .calendar-timeline { --calendar-zone-width: 2.75rem; --calendar-day-width: 7rem; }
   .calendar-timeline[data-calendar-zones-mobile] {
     --calendar-zone-columns: var(--calendar-secondary-count);

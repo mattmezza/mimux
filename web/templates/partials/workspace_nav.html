@@ -6,11 +6,17 @@
 </nav>
 {{end}}
 
+{{define "workspace_bottom_nav"}}
+<div class="workspace-bottom-bar">
+  {{template "workspace_links" .}}
+</div>
+{{end}}
+
 {{define "workspace_link"}}
 <a href="{{.URL}}" aria-label="{{.Label}}" {{if eq .Current .ID}}aria-current="page"{{end}}
   class="workspace-link {{if eq .Current .ID}}text-indigo-300{{else}}text-zinc-400 hover:text-zinc-100{{end}}">
   {{template "workspace_app_icon" .ID}}
-  {{if eq .ID "calendar"}}<span class="md:hidden">Cal</span><span class="hidden md:inline">{{.Label}}</span>{{else}}<span>{{.Label}}</span>{{end}}
+  <span>{{.Label}}</span>
 </a>
 {{end}}
 
