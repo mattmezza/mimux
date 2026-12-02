@@ -79,7 +79,8 @@
 
 {{define "contacts_search"}}
 <form id="contacts-search" role="search" method="get" action="/people" data-contacts-pending="Searching contacts…"
-  hx-trigger="submit, contacts:search" hx-disabled-elt="find button[type=submit]" class="workspace-search-row">
+  hx-trigger="submit, contacts:search" hx-disabled-elt="find button[type=submit]"
+  class="shrink-0 border-b border-zinc-700 bg-zinc-900 px-3 py-2">
   {{if and .BooksFiltered (not .BookIDs)}}<input type="hidden" name="filter" value="1">{{end}}
   {{range .BookIDs}}<input type="hidden" name="book" value="{{.}}">{{end}}
   <div class="workspace-search-field flex items-center">
