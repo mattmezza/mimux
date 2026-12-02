@@ -147,6 +147,14 @@ END:VCALENDAR
 		resp := response(http.StatusNoContent, "")
 		resp.Header.Set("ETag", `"updated-etag"`)
 		return resp, nil
+	case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, googleTestPath):
+		raw, err := io.ReadAll(r.Body)
+		if err != nil || r.Header.Get("If-None-Match") != "*" || !strings.Contains(string(raw), "SUMMARY:New Google event") {
+			t.Fatal("new event did not reach Google with the create precondition")
+		}
+		resp := response(http.StatusCreated, "")
+		resp.Header.Set("ETag", `"created-etag"`)
+		return resp, nil
 	default:
 		t.Fatalf("unexpected Google CalDAV request %s %s", r.Method, r.URL)
 		return nil, errors.New("unexpected DAV request")
@@ -227,10 +235,10 @@ func TestGoogleCalendarOAuthConnectSyncAndReconnect(t *testing.T) {
 		t.Fatalf("connect selected: %d %s", w.Code, w.Header().Get("Location"))
 	}
 	sources, err := s.calendar.Calendars(ctx)
-	if err != nil || len(sources) != 2 || !sources[1].GoogleCalendar || !sources[1].Writable {
+	if err != nil || len(sources) != 1 || !sources[0].GoogleCalendar || !sources[0].CanAddEvents() {
 		t.Fatalf("unexpected calendars: %v, %v", sources, err)
 	}
-	sourceID := sources[1].ID
+	sourceID := sources[0].ID
 	manageURL := calendarSettingsPath + "?manage=" + strconv.FormatInt(sourceID, 10)
 	settings := request(http.MethodGet, manageURL, nil, "test-session").Body.String()
 	for _, want := range []string{`aria-label="Google Calendar"`, googleTestEmail, "Reconnect Google Calendar"} {
@@ -254,6 +262,12 @@ func TestGoogleCalendarOAuthConnectSyncAndReconnect(t *testing.T) {
 	events[0].Title = "Updated fixture"
 	if _, err := s.calendar.SaveEvent(ctx, events[0], false); err != nil || g.eventUpdates != 1 {
 		t.Fatalf("could not update Google event: %v", err)
+	}
+	created, err := s.calendar.SaveEvent(ctx, calendar.Event{
+		Title: "New Google event", Start: from.Add(14 * time.Hour), End: from.Add(15 * time.Hour),
+	}, false)
+	if err != nil || created.CalendarID != sourceID {
+		t.Fatalf("new event did not default to connected Google Calendar: %+v, %v", created, err)
 	}
 	expire := func() {
 		t.Helper()
@@ -328,10 +342,10 @@ func TestGoogleCalendarOAuthConnectSyncAndReconnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	imported, err := restored.calendar.Calendars(ctx)
-	if err != nil || len(imported) != 2 || !imported[1].GoogleCalendar {
+	if err != nil || len(imported) != 1 || !imported[0].GoogleCalendar {
 		t.Fatalf("Google calendar link was not restored: %+v %v", imported, err)
 	}
-	if err := restored.calendar.Sync(ctx, imported[1].ID); !errors.Is(err, calendar.ErrGoogleReauthorize) {
+	if err := restored.calendar.Sync(ctx, imported[0].ID); !errors.Is(err, calendar.ErrGoogleReauthorize) {
 		t.Fatalf("restored connection did not require fresh Google authorization: %v", err)
 	}
 	if err := s.calendar.Disconnect(ctx, sourceID); err != nil {
