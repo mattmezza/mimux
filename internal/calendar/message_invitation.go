@@ -73,10 +73,11 @@ func (s *Service) AutomationMessageInvitation(ctx context.Context, msg *store.Me
 		if err != nil {
 			return MessageInvitation{}, err
 		}
-		current = current && !newerInvitation(component, inv.component)
+		version := compareInvitationToSaved(inv.component, component, match.kind)
+		current = current && version >= 0
 		if current {
 			item.ID, item.Revision = match.id, match.revision
-			if !newerInvitation(inv.component, component) {
+			if version == 0 {
 				saved, err := s.Event(ctx, match.id)
 				if err != nil {
 					return MessageInvitation{}, err

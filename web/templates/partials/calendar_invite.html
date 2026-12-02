@@ -101,7 +101,7 @@
         {{end}}
         <form method="post" action="{{.RSVPAction}}" hx-post="{{.RSVPAction}}" data-mail-invite-rsvp
               hx-target="closest [data-mail-invite-content]" hx-swap="innerHTML show:none"
-              hx-disabled-elt="find fieldset" hx-sync="closest [data-mail-invite-content]:drop">
+              hx-disabled-elt="find fieldset" hx-disinherit="hx-disabled-elt" hx-sync="closest [data-mail-invite-content]:drop">
           <input type="hidden" name="csrf_token" value="{{.CSRF}}">
           <fieldset class="min-w-0" aria-label="Respond to invitation">
             {{template "calendar_rsvp_options" (dict "Prefix" (printf "invite-%d-rsvp" .MsgID) "Options" .ReplyOptions)}}

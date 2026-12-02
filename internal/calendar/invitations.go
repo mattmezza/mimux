@@ -380,8 +380,9 @@ func (s *Service) RespondToMessageWithOptions(ctx context.Context, msg *store.Me
 		if err != nil {
 			return Event{}, err
 		}
-		if (inv.key.recurrence == r.recurrence && newerInvitation(c, inv.component)) ||
-			(eventView(c).Cancelled && (r.recurrence == "" || !newerInvitation(inv.component, c))) {
+		version := compareInvitationToSaved(inv.component, c, r.kind)
+		if (inv.key.recurrence == r.recurrence && version < 0) ||
+			(eventView(c).Cancelled && (r.recurrence == "" || version <= 0)) {
 			return Event{}, ErrConflict
 		}
 	}
@@ -606,18 +607,19 @@ func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry
 	native := component != nil && r.providerManaged(component, inv.attendee)
 	if component == nil && r.id != 0 && r.recurrence == "" {
 		master := eventComponent(cal, r.uid, "")
-		if inv.generated && newerInvitation(master, inv.component) {
+		version := compareInvitationToSaved(inv.component, master, r.kind)
+		if inv.generated && version < 0 {
 			return Event{}, ErrConflict
 		}
 		if r.providerManaged(master, inv.attendee) {
-			if !inv.generated || newerInvitation(inv.component, master) {
+			if !inv.generated || version > 0 {
 				return Event{}, fmt.Errorf("%w: refresh the provider calendar before replying to this update", ErrConflict)
 			}
 			component, native = inv.component, true
 			cal.Children = append(cal.Children, component)
 		}
 	}
-	sameSequence := component != nil && sequence(component) == sequence(inv.component) && !newerInvitation(inv.component, component)
+	sameSequence := component != nil && sequence(component) == sequence(inv.component) && compareInvitationToSaved(inv.component, component, r.kind) <= 0
 	var existingResponse string
 	if component != nil {
 		if p := attendeeProp(component, inv.attendee); p != nil {

@@ -2,6 +2,7 @@
 package calendar
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -313,7 +314,8 @@ func (s *Service) processCalendarMail(ctx context.Context, id int64) error {
 			if reply != nil {
 				response, _ = normalizeResponse(reply.Params.Get(ical.ParamParticipationStatus))
 			}
-			if newerInvitation(inv.component, c) || !newerInvitation(c, inv.component) &&
+			version := compareInvitationToSaved(inv.component, c, match.kind)
+			if version > 0 || version == 0 &&
 				(match.recurrence != inv.key.recurrence || match.response == "" && response == "" && !eventView(c).Cancelled) {
 				state = "pending"
 			}
@@ -369,6 +371,16 @@ func invitationStamp(c *ical.Component) int64 {
 
 func newerInvitation(a, b *ical.Component) bool {
 	return sequence(a) > sequence(b) || sequence(a) == sequence(b) && invitationStamp(a) > invitationStamp(b)
+}
+
+func compareInvitationToSaved(request, saved *ical.Component, calendarKind string) int {
+	version := cmp.Compare(sequence(request), sequence(saved))
+	if version != 0 || calendarKind == "caldav" {
+		// A CalDAV resource's DTSTAMP can change when the provider rewrites
+		// the event. SEQUENCE is shared with the organizer's email request.
+		return version
+	}
+	return cmp.Compare(invitationStamp(request), invitationStamp(saved))
 }
 
 func (s *Service) indexCalendarMail(ctx context.Context, inv invitation, organizer, state string, match entry) error {
@@ -540,7 +552,7 @@ func (s *Service) MessageInvitationHistory(ctx context.Context, msg *store.Messa
 	case inv.canReply():
 		r, err := s.locateInvitation(ctx, inv)
 		if err == nil {
-			if _, previous, err := r.calendarData(); err == nil && r.recurrence == inv.key.recurrence && newerInvitation(inv.component, previous) {
+			if _, previous, err := r.calendarData(); err == nil && r.recurrence == inv.key.recurrence && compareInvitationToSaved(inv.component, previous, r.kind) > 0 {
 				info.Previous = eventView(previous)
 			}
 		}

@@ -144,6 +144,7 @@ func TestMailInvitationPreviewAndActivity(t *testing.T) {
 		"reply_from": {"me@gmail.com"}, "reply_calendar": {strconv.FormatInt(calendar.LocalID, 10)},
 	})
 	if !strings.Contains(rec.Body.String(), `data-mail-invite-reply-state="pending"`) ||
+		!strings.Contains(rec.Body.String(), `hx-disinherit="hx-disabled-elt"`) ||
 		!strings.Contains(rec.Body.String(), "Sending response…") || strings.Contains(rec.Body.String(), "Response saved.") ||
 		strings.Contains(rec.Body.String(), "data-mail-invite-dialog") || rec.Header().Get("HX-Trigger-After-Swap") != "mimux:invite-1" {
 		t.Fatalf("incorrect activity update: %s, headers = %v", rec.Body, rec.Header())
