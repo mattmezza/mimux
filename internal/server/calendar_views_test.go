@@ -104,11 +104,11 @@ func TestCalendarMonthAndYearRespectCivilDates(t *testing.T) {
 		t.Errorf("event ending at midnight spilled into the next day: %+v", day)
 	}
 	card := feb29.Timed[0]
-	if !card.Selected || !strings.Contains(card.EditURL, "/events/2/edit?") || card.URL != card.EditURL ||
+	if !card.Selected || !strings.Contains(card.EditURL, "/events/2/edit?") ||
 		!strings.Contains(card.DetailURL, "/events/2?") {
 		t.Errorf("editable event card = %+v", card)
 	}
-	if readOnly := feb29.AllDay[0]; readOnly.EditURL != "" || readOnly.URL != readOnly.DetailURL {
+	if readOnly := feb29.AllDay[0]; readOnly.EditURL != "" || !strings.Contains(readOnly.DetailURL, "/events/1?") {
 		t.Errorf("read-only event card = %+v", readOnly)
 	}
 	months := calendarMonthViews(days, q, layout)

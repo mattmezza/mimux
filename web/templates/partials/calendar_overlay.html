@@ -19,16 +19,31 @@
           </span>
           <span class="calendar-desktop-only"><span class="sr-only">Close</span>{{template "calendar_close_icon" .}}</span>
         </a>
+        {{if and $p.Event $p.Event.CanEdit (not (or $p.Event.Actions $p.Event.ConfirmRemove))}}
+        {{$e := $p.Event}}
+        <a class="calendar-event-command calendar-event-command-primary calendar-event-header-edit" href="{{$e.EditURL}}" hx-get="{{$e.EditURL}}" data-calendar-open
+           aria-label="{{if $e.Scope.Single}}Edit occurrence{{else if $e.Recurring}}Edit series{{else}}Edit event{{end}}">
+          {{template "ui_icon" (dict "Name" "pencil-square" "Class" "size-4 shrink-0")}}<span>Edit</span>
+        </a>
+        {{end}}
         {{if $p.Editor}}
         {{with $p.Editor}}
         {{if or .DetailURL .RemoveURL}}
         <details class="calendar-popover calendar-editor-options" data-calendar-menu>
           <summary class="calendar-control calendar-icon" aria-label="Event actions" title="Event actions">
-            <svg class="size-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
+            {{template "ui_icon" (dict "Name" "ellipsis-horizontal" "Class" "size-5")}}
           </summary>
           <div class="calendar-popover-menu calendar-editor-menu">
-            {{if .DetailURL}}<a href="{{.DetailURL}}" hx-get="{{.DetailURL}}" data-calendar-open>Event details</a>{{end}}
-            {{if .RemoveURL}}<a class="calendar-danger" href="{{.RemoveURL}}" hx-get="{{.RemoveURL}}" data-calendar-open>Remove event</a>{{end}}
+            {{if .DetailURL}}
+            <a class="calendar-event-command" href="{{.DetailURL}}" hx-get="{{.DetailURL}}" data-calendar-open>
+              {{template "ui_icon" (dict "Name" "document-text" "Class" "size-4 shrink-0")}}<span>Event details</span>
+            </a>
+            {{end}}
+            {{if .RemoveURL}}
+            <a class="calendar-event-command calendar-event-command-danger" href="{{.RemoveURL}}" hx-get="{{.RemoveURL}}" data-calendar-open>
+              {{template "ui_icon" (dict "Name" "trash" "Class" "size-4 shrink-0")}}<span>{{if .Scope.Single}}Remove occurrence{{else if .Recurring}}Remove series{{else}}Remove event{{end}}</span>
+            </a>
+            {{end}}
           </div>
         </details>
         {{end}}

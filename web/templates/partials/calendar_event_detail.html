@@ -68,20 +68,37 @@
   {{end}}
   {{if $e.ReplyDelivery.State}}<div class="calendar-reply-live" role="status">{{template "calendar_invite_reply_state" $e.ReplyDelivery}}</div>{{end}}
 
-  {{if or $e.Actions $e.CanEdit $e.CanDelete $e.MailURL}}<footer class="calendar-actions calendar-detail-actions">
-    {{if $e.Actions}}<a class="calendar-action-button workspace-field" href="{{$e.DetailURL}}" hx-get="{{$e.DetailURL}}" data-calendar-open>Event details</a>{{end}}
-    {{if $e.CanEdit}}
-    <a class="calendar-action-button calendar-action-accent workspace-field" href="{{$e.EditURL}}" hx-get="{{$e.EditURL}}" data-calendar-open>{{if $e.Scope.Single}}Edit occurrence{{else if $e.Recurring}}Edit series{{else}}Edit event{{end}}</a>
-    {{if and $e.MailAccount $e.Attendees (not $e.Cancelled) (ne $e.ScheduleStatus "pending") (ne $e.ScheduleStatus "uncertain")}}
+  {{$canNotify := and $e.CanEdit $e.MailAccount $e.Attendees (not $e.Cancelled) (ne $e.ScheduleStatus "pending") (ne $e.ScheduleStatus "uncertain")}}
+  {{if or $e.Actions $e.CanDelete $canNotify $e.MailURL}}<footer class="calendar-detail-actions">
+    {{if $e.Actions}}
+    <a class="calendar-event-command" href="{{$e.DetailURL}}" hx-get="{{$e.DetailURL}}" data-calendar-open>
+      {{template "ui_icon" (dict "Name" "document-text" "Class" "size-4 shrink-0")}}<span>Event details</span>
+    </a>
+    {{end}}
+    {{if and $e.Actions $e.CanEdit}}
+    <a class="calendar-event-command calendar-event-command-primary" href="{{$e.EditURL}}" hx-get="{{$e.EditURL}}" data-calendar-open>
+      {{template "ui_icon" (dict "Name" "pencil-square" "Class" "size-4 shrink-0")}}<span>{{if $e.Scope.Single}}Edit occurrence{{else if $e.Recurring}}Edit series{{else}}Edit event{{end}}</span>
+    </a>
+    {{end}}
+    {{if $canNotify}}
     <form method="post" action="{{$e.NotifyURL}}" hx-post="{{$e.NotifyURL}}" data-calendar-mutation="Submitting invitations">
       <input type="hidden" name="csrf_token" value="{{.CSRF}}">
       <input type="hidden" name="revision" value="{{$e.Revision}}">
-      <button class="calendar-action-button workspace-field" type="submit">{{if eq $e.ScheduleStatus "failed"}}Retry invitations{{else if eq $e.ScheduleStatus "sent"}}Send update{{else}}Send invitations{{end}}</button>
+      <button class="calendar-event-command" type="submit">
+        {{template "ui_icon" (dict "Name" "paper-airplane" "Class" "size-4 shrink-0")}}<span>{{if eq $e.ScheduleStatus "failed"}}Retry invitations{{else if eq $e.ScheduleStatus "sent"}}Send update{{else}}Send invitations{{end}}</span>
+      </button>
     </form>
     {{end}}
+    {{if $e.MailURL}}
+    <a class="calendar-event-command" href="{{$e.MailURL}}" hx-boost="false">
+      {{template "ui_icon" (dict "Name" "envelope" "Class" "size-4 shrink-0")}}<span>View invitation email</span>
+    </a>
     {{end}}
-    {{if $e.MailURL}}<a class="calendar-action-button workspace-field" href="{{$e.MailURL}}" hx-boost="false">View invitation email</a>{{end}}
-    {{if $e.CanDelete}}<a class="calendar-action-button calendar-danger workspace-field" href="{{$e.RemoveURL}}" hx-get="{{$e.RemoveURL}}" data-calendar-open>{{if $e.Scope.Single}}Remove occurrence{{else if $e.Recurring}}Remove series{{else}}Remove{{end}}</a>{{end}}
+    {{if $e.CanDelete}}
+    <a class="calendar-event-command calendar-event-command-danger" href="{{$e.RemoveURL}}" hx-get="{{$e.RemoveURL}}" data-calendar-open>
+      {{template "ui_icon" (dict "Name" "trash" "Class" "size-4 shrink-0")}}<span>{{if $e.Scope.Single}}Remove occurrence{{else if $e.Recurring}}Remove series{{else}}Remove{{end}}</span>
+    </a>
+    {{end}}
   </footer>{{end}}
 </article>
 {{end}}
@@ -132,11 +149,25 @@
 
 {{define "calendar_event_scope"}}
 {{if and .OccurrenceURL .SeriesURL}}
+{{template "calendar_scope_selector" (dict "OccurrenceURL" .OccurrenceURL "SeriesURL" .SeriesURL "Single" .Single)}}
+{{end}}
+{{end}}
+
+{{define "calendar_scope_selector"}}
 <nav class="calendar-event-scope" aria-label="Recurring event scope">
-  <a class="workspace-field" href="{{.OccurrenceURL}}" hx-get="{{.OccurrenceURL}}" data-calendar-open {{if .Single}}aria-current="page"{{end}}>This occurrence</a>
-  <a class="workspace-field" href="{{.SeriesURL}}" hx-get="{{.SeriesURL}}" data-calendar-open {{if not .Single}}aria-current="page"{{end}}>Entire series</a>
+  {{template "calendar_scope_choice" (dict "URL" .OccurrenceURL "Current" .Single "Icon" "calendar-days" "Label" (or .OccurrenceLabel "This occurrence") "MailDialog" .MailDialog)}}
+  {{template "calendar_scope_choice" (dict "URL" .SeriesURL "Current" (not .Single) "Icon" "arrow-path" "Label" "Entire series" "MailDialog" .MailDialog)}}
 </nav>
 {{end}}
+
+{{define "calendar_scope_choice"}}
+{{if .URL}}
+<a class="calendar-scope-choice" href="{{.URL}}" {{if .MailDialog}}hx-boost="false" data-mail-invite-latest{{else}}hx-get="{{.URL}}" data-calendar-open{{end}}{{if .Current}} aria-current="page"{{end}}>
+{{else}}
+<span class="calendar-scope-choice" aria-current="page">
+{{end}}
+  {{template "ui_icon" (dict "Name" .Icon "Class" "size-4 shrink-0")}}<span>{{.Label}}</span>
+{{if .URL}}</a>{{else}}</span>{{end}}
 {{end}}
 
 {{define "calendar_rsvp_actions"}}

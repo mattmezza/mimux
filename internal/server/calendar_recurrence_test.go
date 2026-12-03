@@ -96,8 +96,17 @@ func TestCalendarRecurringEditorAndActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	const selection = "?date=" + date + "&timezone=UTC&occurrence=" + occurrence
+	grid := request(http.MethodGet, "/calendar?date="+date+"&timezone=UTC&view=week", nil, false, http.StatusOK,
+		`class="calendar-card-open" data-calendar-event draggable="false" href="`+path.Path+"?",
+		`data-calendar-grid-edit="`+path.Path+"/time?")
+	if strings.Contains(grid.Body.String(), `data-calendar-event draggable="false" href="`+path.Path+"/edit?") {
+		t.Error("a calendar card opened straight into the editor")
+	}
+	request(http.MethodGet, path.Path+selection, nil, true, http.StatusOK,
+		"Event details", `class="calendar-event-command calendar-event-command-primary calendar-event-header-edit"`, `aria-label="Edit occurrence"`)
 	actions := request(http.MethodGet, path.Path+"/actions"+selection, nil, true, http.StatusOK,
-		"Event actions", "Event details", "Edit occurrence", "Remove occurrence", "This occurrence", "Entire series")
+		"Event actions", "Event details", "Edit occurrence", "Remove occurrence", "This occurrence", "Entire series",
+		`aria-label="Recurring event scope"`, `heroicons.svg#pencil-square`, `heroicons.svg#trash`)
 	if actions.Header().Get("HX-Push-Url") != "false" {
 		t.Error("opening the context menu pushed a new browser history entry")
 	}

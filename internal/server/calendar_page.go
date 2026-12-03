@@ -86,7 +86,6 @@ type calendarEventEndView struct {
 type calendarCard struct {
 	calendar.Event
 	CalendarName string
-	URL          string
 	DetailURL    string
 	EditURL      string
 	ActionURL    string

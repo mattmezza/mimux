@@ -90,11 +90,12 @@
       {{if .ShowButtons}}
       <section class="mail-invite-action-group" aria-labelledby="mail-invite-respond-title">
         <h3 id="mail-invite-respond-title">Your response</h3>
-        {{if .Scope}}
-          <p class="mail-invite-meta">{{.Scope}}
-            {{if and .SeriesURL (eq .Scope "This occurrence")}} · <a class="mail-invite-link" href="{{.SeriesURL}}" hx-boost="false" data-mail-invite-latest>Respond to the entire series</a>{{end}}
-            {{if and .OccurrenceURL (eq .Scope "Entire series")}} · <a class="mail-invite-link" href="{{.OccurrenceURL}}" hx-boost="false" data-mail-invite-latest>Respond to the first occurrence</a>{{end}}
-          </p>
+        {{if and .SeriesURL (eq .Scope "This occurrence")}}
+          {{template "calendar_scope_selector" (dict "Single" true "SeriesURL" .SeriesURL "MailDialog" true)}}
+        {{else if and .OccurrenceURL (eq .Scope "Entire series")}}
+          {{template "calendar_scope_selector" (dict "OccurrenceURL" .OccurrenceURL "OccurrenceLabel" "First occurrence" "MailDialog" true)}}
+        {{else if .Scope}}
+          <p class="mail-invite-meta">{{.Scope}}</p>
         {{end}}
         {{if and .Calendar (not .ReplyOptions.Calendars)}}
         <p class="mail-invite-meta">Calendar: <span class="inline-flex items-center gap-1 font-medium"><span class="calendar-picker-dot" data-calendar-color="{{.CalendarColor}}" aria-hidden="true"></span>{{.Calendar}}</span></p>

@@ -104,8 +104,12 @@ func TestCalendarInvitationPaginationPerTab(t *testing.T) {
 				t.Fatal("second page should show the last row after sorting and keep its page in the detail link")
 			}
 			for _, item := range list.Tabs {
-				if strings.Contains(item.URL, "page=") || item.Count != len(rows) {
-					t.Fatal("tabs should link to their first page and show the full count")
+				wantCount := 0
+				if item.Key == "pending" {
+					wantCount = len(rows)
+				}
+				if strings.Contains(item.URL, "page=") || item.Count != wantCount {
+					t.Errorf("tab %q links to %q with count %d, want a first-page link and count %d", item.Key, item.URL, item.Count, wantCount)
 				}
 			}
 		})

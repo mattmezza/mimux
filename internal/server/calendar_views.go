@@ -464,7 +464,7 @@ func calendarDays(events []calendar.Event, q calendarQuery, visible calendarRang
 		}
 		card := calendarCard{
 			Event: event, CalendarName: source.Name, Color: source.Color,
-			URL: detail, DetailURL: detail, Time: calendarEventTime(event, loc, false),
+			DetailURL: detail, Time: calendarEventTime(event, loc, false),
 			Selected: event.ID != 0 && event.ID == activeID && (q.Occurrence == "" || q.Occurrence == event.Occurrence),
 			Status:   calendarStatus(event), StatusKey: calendarStatusKey(event), MailActivity: mailInvitation,
 			EndTiming: calendarEventEndView{At: endsAt, Past: !now.Before(endsAt)},
@@ -475,7 +475,6 @@ func calendarDays(events []calendar.Event, q calendarQuery, visible calendarRang
 		}
 		if event.CanEdit {
 			card.EditURL = calendarEventAction(q, event, "/edit")
-			card.URL = card.EditURL
 			if (!event.Recurring || event.Occurrence != "") && end.After(start) {
 				card.GridEditURL = calendarEventAction(q, event, "/time")
 				card.GridStart = start.Format(calendarGridWallLayout)

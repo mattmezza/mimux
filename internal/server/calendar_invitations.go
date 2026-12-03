@@ -241,7 +241,11 @@ func (list *calendarInvitationList) selectPage(q *calendarQuery, now time.Time) 
 		link := *q
 		link.InvitationTab = group.key
 		link.InvitationPage = 1
-		list.Tabs = append(list.Tabs, calendarInvitationTab{group.key, group.label, link.invitationPath(calendarInvitationsPath), len(group.rows), selected})
+		count := 0
+		if group.key == "pending" {
+			count = len(group.rows)
+		}
+		list.Tabs = append(list.Tabs, calendarInvitationTab{group.key, group.label, link.invitationPath(calendarInvitationsPath), count, selected})
 		if selected {
 			rows = group.rows
 			list.ActiveLabel = group.label
