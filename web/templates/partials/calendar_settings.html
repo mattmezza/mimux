@@ -35,7 +35,7 @@
                   {{else}}{{template "workspace_settings_sync_dot" "ok"}} Synced {{relTime .LastSynced}}{{end}}
                   {{if not .Writable}}<span>· Read-only</span>{{end}}
                 </p>
-                {{end}}
+                {{else}}<p class="text-xs text-zinc-500">Local calendar</p>{{end}}
               </div>
               {{if and $.View.Management.Selected (eq .ID $.View.Management.Selected.ID)}}
               <a id="calendar-manage-{{.ID}}" href="/settings/calendar" class="settings-workspace-button" aria-expanded="true" aria-label="Close settings for {{.Name}}">Done</a>
@@ -87,7 +87,7 @@
       {{else if not .View.Create}}
       <div class="flex flex-wrap gap-2">
         <a href="/settings/calendar?connect=1" class="settings-workspace-button settings-workspace-primary">{{template "ui_icon" (dict "Name" "plus" "Class" "size-4")}} Connect calendar</a>
-        <a href="/settings/calendar?create=1" class="settings-workspace-button">Create calendar</a>
+        {{if or .View.Management.Targets .View.Management.CreateLinks}}<a href="/settings/calendar?create=1" class="settings-workspace-button">Create calendar</a>{{end}}
       </div>
       {{end}}
       {{if .View.Create}}{{template "calendar_create" .}}{{end}}
@@ -121,7 +121,7 @@
       {{template "workspace_settings_submit" (dict "Label" "Save event defaults" "Primary" true)}}
     </form>
 
-    {{if .View.Defaults}}
+    {{if and .View.Writable .View.Defaults}}
     <details>
       <summary class="settings-workspace-summary">Invitation defaults by mailbox</summary>
       <div class="space-y-3 pt-2">

@@ -1,6 +1,6 @@
 <!--
 title: Calendar
-description: Set up local calendars, CalDAV and iCalendar subscriptions in mimux, create recurring events, send invitations and respond from Calendar or Mail.
+description: Connect CalDAV calendars and iCalendar subscriptions in mimux, create recurring events, send invitations and respond from Calendar or Mail.
 -->
 <h1>Calendar</h1>
 <p class="lede">
@@ -11,11 +11,9 @@ description: Set up local calendars, CalDAV and iCalendar subscriptions in mimux
 <h2 id="connect">Connect a calendar</h2>
 
 <p>
-  <strong>Personal</strong> is ready to use. Its events live on your mimux
-  server and are available wherever you sign in to that instance. To see or
-  edit the same events in another calendar app, save them to a connected
-  CalDAV calendar that the other app also uses. mimux connects as a CalDAV
-  client, with Personal accessible through mimux.
+  Connect a writable CalDAV calendar to add events. To work with the same
+  events in another calendar app, connect both apps to the same provider
+  calendar.
 </p>
 
 <ol>
@@ -77,11 +75,9 @@ description: Set up local calendars, CalDAV and iCalendar subscriptions in mimux
 <h2 id="manage-calendars">Manage calendars and sharing</h2>
 
 <p>
-  Use <strong>Settings → Calendar → Create calendar</strong> to make another
-  local calendar. A compatible CalDAV provider can also appear under
-  <strong>Create in</strong> if your account can create calendars there.
-  Otherwise, create the calendar in the provider’s interface and connect it
-  afterward.
+  Use <strong>Settings → Calendar → Create calendar</strong> to create a
+  calendar with a compatible connected provider. You can also create a calendar
+  in the provider’s interface and connect it afterward.
 </p>
 
 <p>
@@ -92,6 +88,14 @@ description: Set up local calendars, CalDAV and iCalendar subscriptions in mimux
   remove access. For other providers, manage sharing at the provider.
   Disconnecting a remote calendar removes it from mimux and leaves it at the
   provider.
+</p>
+
+<p>
+  If you already have events in Personal or another local calendar, you can
+  still view and edit them in mimux. In <strong>Settings → Calendar</strong>,
+  open <strong>Manage</strong> beside that calendar and choose
+  <strong>Export calendar (.ics)</strong>. Import the file in your provider’s
+  calendar app. You can remove the local events once you’ve checked the import.
 </p>
 
 <h2 id="views">Views and controls</h2>
@@ -165,20 +169,20 @@ description: Set up local calendars, CalDAV and iCalendar subscriptions in mimux
 <h2 id="invitations">Send and respond to invitations</h2>
 
 <p>
-  You can send a meeting invitation from Personal with a connected Mail
-  account as the sending identity. Recipients can RSVP in their usual calendar
-  app. When an email reply arrives and matches the event and invitee, mimux
-  updates the response under <strong>Invitees</strong> in the event details.
+  You can send a meeting invitation using a connected Mail account as the
+  sending identity. Recipients can RSVP in their usual calendar app. When an
+  email reply matches the event and invitee, mimux updates the response under
+  <strong>Invitees</strong> in the event details.
   Some CalDAV providers send and receive scheduling updates themselves.
 </p>
 
 <p>
   When an invitation arrives in Mail, open its calendar card, or choose
   <strong>Review invitations</strong> or <strong>View invitations</strong> in
-  Calendar. Before accepting a new invitation, choose a writable destination
-  calendar. The same choice applies to <strong>Maybe</strong>. An invitation
-  already on a calendar stays where it is. A newer version can show the previous and new times, and the overlap button
-  opens the conflicting events when there are any. When your connected address
+  Calendar. Choose a writable connected calendar when you respond to a new
+  invitation. An invitation already on a calendar stays where it is. A newer
+  version can show the previous and new times, and the overlap button opens
+  any conflicting events. When your connected address
   or an alias is an attendee, choose <strong>Accept</strong>,
   <strong>Maybe</strong> or <strong>Decline</strong>. <strong>Reply from</strong>
   defaults to the address that received the invitation when mimux can identify

@@ -1,6 +1,6 @@
 <!--
 title: People
-description: Use the local address book in mimux, connect CardDAV address books from multiple accounts, search contacts, and import or export vCards.
+description: Connect CardDAV address books from multiple accounts, search contacts, and import or export vCards in mimux.
 -->
 <h1>People</h1>
 <p class="lede">
@@ -11,11 +11,9 @@ description: Use the local address book in mimux, connect CardDAV address books 
 <h2 id="connect">Connect address books</h2>
 
 <p>
-  People starts with a writable <strong>Personal</strong> address book. It
-  stores contacts on your mimux server and makes them available on any device
-  signed in to that instance. To use the same contacts in an external contacts
-  app, connect an address book from your CardDAV provider in both apps. mimux
-  uses CardDAV as a client, with Personal accessible through mimux.
+  Connect a writable CardDAV address book to create or import contacts. To
+  use the same contacts in another app, connect both apps to the same address
+  book.
 </p>
 
 <ol>
@@ -71,12 +69,22 @@ description: Use the local address book in mimux, connect CardDAV address books 
 </p>
 
 <p>
-  Choose <strong>Import</strong> to upload a vCard file containing one or more
-  contacts, up to 4 MiB. The contacts go into Personal. Open a contact and choose
+  In the address book sidebar, choose <strong>Import</strong>, select a
+  writable CardDAV address book and upload a vCard file of up to 4 MiB. If an
+  import is interrupted, retry the same file. mimux skips contacts already
+  saved with the same vCard UID. Open a contact and choose
   <strong>Export vCard</strong> (<strong>Export</strong> on mobile) to download
   that contact. Changes to a writable CardDAV book also go to the provider.
   If a contact changed on the provider while you were editing, refresh the
   book and reopen the contact before retrying.
+</p>
+
+<p>
+  If you already have contacts in Personal, you can still view and edit them.
+  To migrate them, open <strong>Settings → People</strong>, choose
+  <strong>Manage</strong> beside Personal and select
+  <strong>Export address book (.vcf)</strong>. Import the file into a connected
+  address book, then check your contacts before removing the local copies.
 </p>
 
 <h2 id="sync">Sync and backup</h2>
@@ -96,8 +104,8 @@ description: Use the local address book in mimux, connect CardDAV address books 
   the connection to view sync details or disconnect it. Disconnecting removes
   the synced address books from mimux and leaves them at the provider.
   <a href="../install/#backup">Backup &amp; restore</a> includes contacts in
-  Personal, CardDAV connections and selected address books, the name format,
-  and sync preferences. Connected address books are fetched again after restore.
+  existing local address books, CardDAV connections and selected address
+  books, the name format, and sync preferences. Connected address books are fetched again after restore.
 </p>
 
 <h2 id="automation">Automation</h2>

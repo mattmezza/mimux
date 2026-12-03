@@ -54,7 +54,6 @@ func TestCalendarSidebarGroupsAllSourcesWhileFiltering(t *testing.T) {
 		body := res.Body.String()
 		groups := regexp.MustCompile(`(?s)<fieldset class="calendar-source-group">(.*?)</fieldset>`).FindAllStringSubmatch(body, -1)
 		want := [][]string{
-			{`>Local</legend>`, `id="calendar-source-1"`},
 			{`title="Work"`, `background-color:#22c55e`, `id="calendar-source-2"`, `id="calendar-source-3" name="source" value="3" checked`, "Read-only", "Sync unavailable", "Last synced", `id="calendar-source-9"`},
 			{`title="Home"`, `background-color:#6366f1`, `id="calendar-source-4"`},
 			{`>dav.example.test</legend>`, `id="calendar-source-6" name="source" value="6" checked`, `id="calendar-source-7"`},

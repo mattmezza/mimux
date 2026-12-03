@@ -76,7 +76,7 @@ func (s *Server) calendarEventDefaults(cals []calendar.Calendar, senders []calen
 		_ = json.Unmarshal([]byte(value), &saved)
 	}
 	for _, source := range cals {
-		if !source.Writable {
+		if !source.CanAddEvents() {
 			continue
 		}
 		if defaults.CalendarID == 0 || source.ID == saved.CalendarID {
@@ -119,7 +119,7 @@ func (s *Server) calendarSettings(r *http.Request) calendarSettingsView {
 		return v
 	}
 	for _, src := range v.Calendars {
-		if src.Writable {
+		if src.CanAddEvents() {
 			v.Writable = append(v.Writable, src)
 		}
 	}
@@ -378,7 +378,7 @@ func (s *Server) handleCalendarEventDefaults(w http.ResponseWriter, r *http.Requ
 	if id != "" {
 		value, err := strconv.ParseInt(id, 10, 64)
 		source, lookupErr := s.calendar.Calendar(r.Context(), value)
-		if err != nil || lookupErr != nil || !source.Writable {
+		if err != nil || lookupErr != nil || !source.CanAddEvents() {
 			s.finishCalendarSettings(w, r, nil, "error", true)
 			return
 		}

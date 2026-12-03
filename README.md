@@ -102,14 +102,14 @@ collection, or an iCalendar feed. Shared calendars use the supplied URL and
 credentials, with editing subject to what the provider grants. An iCalendar
 feed is read-only and can use a username and password if the feed requires
 them. Choose an **Invitation default** for each mailbox to control where
-accepted or tentative invitations are saved. The Personal calendar works
-without a provider.
+invitations are saved. Adding events requires a writable connected calendar.
 
 Use **Settings → People** to connect a CardDAV server or address book with
-its URL and, if needed, a username and password or app password. The Personal
-address book is available immediately and accepts vCard imports. Google and
-Microsoft connections require a compatible endpoint and authentication
-supported by these generic connectors. See the [workspace and provider guide](https://docs.mimux.dev/interfaces/#calendar-and-people).
+its URL and, if needed, a username and password or app password. Creating and
+importing contacts requires a writable CardDAV address book. If you already have
+local events or contacts, you can export them from their collection’s settings.
+Google and Microsoft connections require an endpoint and authentication
+supported by the connector. See the [workspace and provider guide](https://docs.mimux.dev/interfaces/#calendar-and-people).
 
 ## Development
 

@@ -112,10 +112,10 @@ func TestDiscoverCalendarsWithMailCredentials(t *testing.T) {
 	}
 	restoredSvc := New(restored, nil)
 	restoredCalendars, err := restoredSvc.Calendars(t.Context())
-	if err != nil || len(restoredCalendars) != 2 || restoredCalendars[1].ConnectionAccount != account.Name {
+	if err != nil || len(restoredCalendars) != 1 || restoredCalendars[0].ConnectionAccount != account.Name {
 		t.Fatalf("restored calendar link is invalid, err = %v", err)
 	}
-	if err := restoredSvc.Sync(t.Context(), restoredCalendars[1].ID); err != nil {
+	if err := restoredSvc.Sync(t.Context(), restoredCalendars[0].ID); err != nil {
 		t.Fatalf("restored calendar could not authenticate, err = %v", err)
 	}
 

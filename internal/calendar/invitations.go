@@ -563,27 +563,17 @@ func (s *Service) respondInvitation(ctx context.Context, inv invitation, r entry
 	}
 	alternateSender := !strings.EqualFold(sender, inv.attendee)
 
-	var src source
 	calendarID := options.CalendarID
-	if response == "declined" {
-		calendarID = 0
-	}
-	switch {
-	case r.id != 0:
-		if calendarID != 0 && calendarID != r.calendarID {
+	var src source
+	if r.id != 0 {
+		if response != "declined" && calendarID != 0 && calendarID != r.calendarID {
 			return Event{}, fmt.Errorf("%w: this invitation is already on another calendar", ErrInvalid)
 		}
 		src, err = s.source(ctx, r.calendarID)
-	case calendarID != 0:
-		src, err = s.source(ctx, calendarID)
+	} else {
+		src, err = s.eventDestination(ctx, calendarID, inv.account)
 		if errors.Is(err, ErrNotFound) {
 			return Event{}, fmt.Errorf("%w: choose an available calendar", ErrInvalid)
-		}
-	default:
-		var dst Calendar
-		dst, err = s.DefaultCalendar(ctx, inv.account)
-		if err == nil {
-			src, err = s.source(ctx, dst.ID)
 		}
 	}
 	if err != nil {
@@ -845,22 +835,12 @@ func (s *Service) AddMessageCopy(ctx context.Context, msg *store.Message, calend
 	}
 	s.mutations.Lock()
 	defer s.mutations.Unlock()
-	if calendarID == 0 {
-		dst, err := s.DefaultCalendar(ctx, inv.account)
-		if err != nil {
-			return Event{}, err
-		}
-		calendarID = dst.ID
-	}
-	if existing, err := s.messageCopy(ctx, msg.ID, calendarID); !errors.Is(err, ErrNotFound) {
-		return existing, err
-	}
-	src, err := s.source(ctx, calendarID)
+	src, err := s.eventDestination(ctx, calendarID, inv.account)
 	if err != nil {
 		return Event{}, err
 	}
-	if !src.Writable {
-		return Event{}, ErrReadOnly
+	if existing, err := s.messageCopy(ctx, msg.ID, src.ID); !errors.Is(err, ErrNotFound) {
+		return existing, err
 	}
 	cal := newCalendar()
 	uid := uuid.NewString() + "@mimux"

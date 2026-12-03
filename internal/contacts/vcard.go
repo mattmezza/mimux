@@ -185,7 +185,13 @@ func (s *Service) ExportContact(ctx context.Context, id int64) (string, error) {
 	return encodeEditedCard(r.Contact, "", "3.0")
 }
 
-func (s *Service) ImportLocal(ctx context.Context, data io.Reader) (imported int, skipped int, err error) {
+func (s *Service) Import(ctx context.Context, bookID int64, data io.Reader) (imported int, skipped int, err error) {
+	s.mutations.Lock()
+	defer s.mutations.Unlock()
+	book, err := s.contactDestination(ctx, bookID)
+	if err != nil {
+		return 0, 0, err
+	}
 	raw, err := io.ReadAll(io.LimitReader(data, MaxVCardImportBytes+1))
 	if err != nil {
 		return 0, 0, err
@@ -207,48 +213,77 @@ func (s *Service) ImportLocal(ctx context.Context, data io.Reader) (imported int
 			return 0, 0, fmt.Errorf("%w: import up to 5,000 contacts at a time", ErrInvalid)
 		}
 		c := fromCard(card)
+		if card.Value(vcard.FieldVersion) == "" {
+			card.SetValue(vcard.FieldVersion, book.version)
+		}
 		if c.UID == "" {
-			c.UID = uuid.NewString()
+			raw, err := encodeCard(card)
+			if err != nil {
+				return 0, 0, err
+			}
+			c.UID = uuid.NewSHA1(uuid.NameSpaceOID, []byte(raw)).String()
 			card.SetValue(vcard.FieldUID, c.UID)
 		}
-		if card.Value(vcard.FieldVersion) == "" {
-			card.SetValue(vcard.FieldVersion, "3.0")
-		}
-		c.BookID = LocalBookID
+		c.BookID = book.ID
 		raw, err := encodeCard(card)
 		if err != nil {
 			return 0, 0, err
 		}
-		records = append(records, contactRecord{Contact: c, raw: raw})
+		// A supplied UID need not be safe to use as a URL path segment.
+		pathID := uuid.NewSHA1(uuid.NameSpaceURL, []byte(c.UID))
+		href := strings.TrimRight(book.remotePath, "/") + "/" + pathID.String() + ".vcf"
+		records = append(records, contactRecord{Contact: c, raw: raw, remotePath: href})
 	}
 	if len(records) == 0 {
 		return 0, 0, fmt.Errorf("%w: choose a file containing at least one vCard", ErrInvalid)
 	}
 
-	s.mutations.Lock()
-	defer s.mutations.Unlock()
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, 0, err
-	}
-	defer func() { _ = tx.Rollback() }()
 	for _, r := range records {
 		var exists bool
-		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM contacts WHERE book_id=? AND uid=?)`, r.BookID, r.UID).Scan(&exists)
+		err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM contacts WHERE book_id=? AND uid=?)`, book.ID, r.UID).Scan(&exists)
 		if err != nil {
-			return 0, 0, err
+			return imported, skipped, err
 		}
 		if exists {
 			skipped++
 			continue
 		}
-		if _, err := saveRecordTx(ctx, tx, r, "mimux"); err != nil {
-			return 0, 0, err
+		if _, err := s.saveRemote(ctx, book, r); err != nil {
+			return imported, skipped, err
 		}
 		imported++
 	}
-	if err := tx.Commit(); err != nil {
-		return 0, 0, err
-	}
 	return imported, skipped, nil
+}
+
+func (s *Service) ExportLocalBook(ctx context.Context, id int64) (string, error) {
+	book, err := s.book(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	if book.Kind != "local" {
+		return "", ErrNotFound
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT "+contactColumns+" FROM contacts WHERE book_id=? ORDER BY id", id)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = rows.Close() }()
+	var out strings.Builder
+	for rows.Next() {
+		r, err := scanContact(rows)
+		if err != nil {
+			return "", err
+		}
+		raw := r.raw
+		if raw == "" {
+			raw, err = encodeEditedCard(r.Contact, "", "3.0")
+			if err != nil {
+				return "", err
+			}
+		}
+		out.WriteString(strings.TrimRight(raw, "\r\n"))
+		out.WriteString("\r\n")
+	}
+	return out.String(), rows.Err()
 }

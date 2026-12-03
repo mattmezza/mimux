@@ -13,6 +13,14 @@ import (
 
 func TestWorkspaceSettingsHTMX(t *testing.T) {
 	s := serverWith(t, nil, nil)
+	if _, err := s.store.DB.Exec(`INSERT INTO calendar_objects (calendar_id,href,data)
+		VALUES (1,'legacy-event.ics','BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Fixture//EN
+END:VCALENDAR
+')`); err != nil {
+		t.Fatal(err)
+	}
 	router := chi.NewRouter()
 	router.Get("/settings/{section}", s.handleSettingsSection)
 	s.mountCalendarSettings(router)

@@ -12,6 +12,7 @@ import (
 
 	"github.com/emersion/go-ical"
 
+	"github.com/mattmezza/mimux/internal/dav/davtest"
 	"github.com/mattmezza/mimux/internal/store"
 )
 
@@ -19,6 +20,7 @@ func TestRecurringMeetingScopesAndScheduling(t *testing.T) {
 	ctx := t.Context()
 	m := &calendarTestMail{}
 	s := newCalendarTest(t, m)
+	davtest.Calendar(t, s.store.DB, LocalID)
 	if err := s.SetAutomation(ctx, LocalID, true); err != nil {
 		t.Fatal(err)
 	}
@@ -115,6 +117,7 @@ func TestRecurringMeetingScopesAndScheduling(t *testing.T) {
 func TestAllDayRecurrenceStartsOnFirstMatchingDate(t *testing.T) {
 	ctx := t.Context()
 	s := newCalendarTest(t, &calendarTestMail{})
+	davtest.Calendar(t, s.store.DB, LocalID)
 	start := time.Date(2026, time.November, 28, 0, 0, 0, 0, time.UTC)
 	event, err := s.SaveEvent(ctx, Event{Title: "Weekly focus", AllDay: true,
 		Start: start, End: start.AddDate(0, 0, 1), RecurrenceRule: "FREQ=WEEKLY;BYDAY=MO,TH;COUNT=3"}, false)
@@ -198,6 +201,7 @@ func TestRecurringInvitationOccurrenceRSVPAndSeriesDefault(t *testing.T) {
 	payload := strings.Replace(meetingRequest, "SUMMARY:Planning", "RRULE:FREQ=DAILY;COUNT=3\nSUMMARY:Planning", 1)
 	m := &calendarTestMail{data: map[int64]string{}}
 	s := newCalendarTest(t, m)
+	davtest.Calendar(t, s.store.DB, LocalID)
 	folder, err := s.store.UpsertFolder("work", "Inbox", "inbox", 0)
 	if err != nil {
 		t.Fatal(err)

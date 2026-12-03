@@ -26,6 +26,7 @@
     <h3 id="calendar-create-heading" class="text-sm font-semibold text-zinc-100">Create a calendar</h3>
     {{template "workspace_settings_close" (dict "URL" "/settings/calendar" "Label" "Close calendar creation")}}
   </div>
+  {{if .View.Management.Targets}}
   <form action="/settings/calendar/create" method="post" class="space-y-3">
     {{template "workspace_settings_csrf" .CSRF}}
     <input type="hidden" name="key" value="{{.View.Management.CreateKey}}">
@@ -33,20 +34,19 @@
       <span class="text-sm text-zinc-200">Calendar name</span>
       <input name="name" required maxlength="120" placeholder="e.g. Projects" class="workspace-field block min-h-11 w-full text-base">
     </label>
-    {{with .View.Management.Targets}}
     <label class="block space-y-1">
       <span class="text-sm text-zinc-200">Create in</span>
       <select name="target" class="workspace-field block min-h-11 w-full text-base">
-        <option value="0">On this mimux server</option>
-        {{range .}}<option value="{{.ID}}">{{.Label}}</option>{{end}}
+        {{range .View.Management.Targets}}<option value="{{.ID}}">{{.Label}}</option>{{end}}
       </select>
     </label>
-    {{else}}
-    <input type="hidden" name="target" value="0">
-    {{end}}
     {{template "calendar_color_choices" (dict "Current" 0 "Colors" .View.Management.Colors)}}
     {{template "workspace_settings_submit" (dict "Label" "Create calendar" "Pending" "Creating…" "Primary" true)}}
   </form>
+  {{else if not .View.Management.CreateLinks}}
+  <p class="text-sm text-zinc-400">Connect a calendar account first.</p>
+  {{template "calendar_connect_action" .}}
+  {{end}}
   {{with .View.Management.CreateLinks}}
   <details>
     <summary class="settings-workspace-summary">Create with your provider</summary>
@@ -62,6 +62,12 @@
 {{define "calendar_collection_editor"}}
 <section id="calendar-collection-editor" class="settings-workspace-editor space-y-4" aria-label="Manage {{.View.Selected.Name}}">
   {{$calendar := .View.Selected}}
+  {{if eq $calendar.Kind "local"}}
+  <div class="space-y-2">
+    <p class="text-sm text-zinc-400">Export these events and import the file with your calendar provider.</p>
+    <a href="/settings/calendar/{{$calendar.ID}}/export" hx-boost="false" download class="settings-workspace-button">Export calendar (.ics)</a>
+  </div>
+  {{end}}
   {{if ne $calendar.Kind "local"}}
   <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
     <div class="min-w-0">

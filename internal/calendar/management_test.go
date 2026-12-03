@@ -152,14 +152,10 @@ func TestCalendarCollectionOperationsRespectDAVPermissions(t *testing.T) {
 		t.Fatalf("unexpected provider writes, rename=%d share=%d accidental=%d",
 			renameRequests.Load(), shareRequests.Load(), accidentalWrites.Load())
 	}
-	local, err := s.CreateCalendar(ctx, 0, "Local", 2, key)
-	if err != nil || local.ID == LocalID || local.Kind != "local" || !local.Writable {
-		t.Fatalf("created local calendar = %+v, %v", local, err)
+	if _, err := s.CreateCalendar(ctx, 0, "Local", 2, key); !errors.Is(err, ErrNoWritableCalendar) {
+		t.Fatalf("local creation = %v", err)
 	}
-	if again, err := s.CreateCalendar(ctx, 0, "Local", 2, key); err != nil || again.ID != local.ID {
-		t.Fatalf("retried local creation = %+v, %v", again, err)
-	}
-	if err := s.Disconnect(ctx, local.ID); !errors.Is(err, ErrReadOnly) {
+	if err := s.Disconnect(ctx, LocalID); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("disconnecting a local collection = %v", err)
 	}
 }

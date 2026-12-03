@@ -23,6 +23,7 @@ import (
 var (
 	ErrNotFound           = errors.New("contact or address book not found")
 	ErrReadOnly           = errors.New("address book is read-only")
+	ErrNoWritableBook     = errors.New("connect a writable CardDAV address book to add contacts")
 	ErrInvalid            = errors.New("invalid contact or address book")
 	ErrConflict           = errors.New("contact changed since it was opened")
 	ErrVersionUnavailable = errors.New("the CardDAV provider did not supply a usable contact version")
@@ -39,6 +40,8 @@ type Book struct {
 	LastSynced time.Time `json:"last_synced,omitempty"`
 	SyncError  string    `json:"sync_error,omitempty"`
 }
+
+func (b Book) CanAddContacts() bool { return b.Kind == "carddav" && b.Writable }
 
 type Contact struct {
 	ID           int64    `json:"id"`
@@ -105,7 +108,9 @@ func scanBook(row rowScanner) (bookRecord, error) {
 }
 
 func (s *Service) Books(ctx context.Context) ([]Book, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+bookColumns+` FROM contact_books ORDER BY kind DESC, name COLLATE NOCASE, id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+bookColumns+` FROM contact_books
+		WHERE kind <> 'local' OR EXISTS (SELECT 1 FROM contacts WHERE book_id=contact_books.id)
+		ORDER BY kind DESC, name COLLATE NOCASE, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -115,6 +120,9 @@ func (s *Service) Books(ctx context.Context) ([]Book, error) {
 		b, err := scanBook(rows)
 		if err != nil {
 			return nil, err
+		}
+		if b.Kind == "carddav" && b.connectionID == 0 {
+			b.Writable = false
 		}
 		books = append(books, b.Book)
 	}
@@ -128,6 +136,29 @@ func (s *Service) book(ctx context.Context, id int64) (bookRecord, error) {
 func (s *Service) Book(ctx context.Context, id int64) (Book, error) {
 	b, err := s.book(ctx, id)
 	return b.Book, err
+}
+
+func (s *Service) contactDestination(ctx context.Context, id int64) (bookRecord, error) {
+	if id == 0 {
+		books, err := s.Books(ctx)
+		if err != nil {
+			return bookRecord{}, err
+		}
+		for _, book := range books {
+			if book.CanAddContacts() {
+				id = book.ID
+				break
+			}
+		}
+		if id == 0 {
+			return bookRecord{}, ErrNoWritableBook
+		}
+	}
+	b, err := s.book(ctx, id)
+	if err == nil && (!b.CanAddContacts() || b.connectionID == 0) {
+		return bookRecord{}, ErrNoWritableBook
+	}
+	return b, err
 }
 
 func (s *Service) SetAutomation(ctx context.Context, id int64, enabled bool) error {
@@ -237,15 +268,19 @@ func (s *Service) Save(ctx context.Context, c Contact) (Contact, error) {
 		if c.ID < 0 {
 			return Contact{}, ErrInvalid
 		}
-		if c.BookID == 0 {
-			c.BookID = LocalBookID
-		}
 		c.UID = uuid.NewString()
 	}
-	b, err := s.book(ctx, c.BookID)
+	var b bookRecord
+	var err error
+	if c.ID == 0 {
+		b, err = s.contactDestination(ctx, c.BookID)
+	} else {
+		b, err = s.book(ctx, c.BookID)
+	}
 	if err != nil {
 		return Contact{}, err
 	}
+	c.BookID = b.ID
 	if !b.Writable {
 		return Contact{}, ErrReadOnly
 	}

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -77,6 +78,7 @@ func (s *Server) mountContactRoutes(r chi.Router) {
 	r.Get(peoplePath+"/{contactID}/delete", s.contactPage("delete"))
 	r.Post(peoplePath+"/{contactID}/delete", s.handleContactDelete)
 	r.Post(peopleSettingsPath+"/books/{bookID}/automation", s.handleContactsAutomation)
+	r.Get(peopleSettingsPath+"/books/{bookID}/export", s.handleLocalBookExport)
 	r.Post(peopleSettingsPath+"/display", s.handleContactsDisplay)
 	r.Post(peopleSettingsPath+"/connect", s.handleContactsConnect)
 	r.Post(peopleSettingsPath+"/discover-mail", s.handleContactsMailDiscover)
@@ -607,12 +609,9 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 		if b.ID == singleBookID {
 			v.SelectedBook = b
 		}
-		if b.Writable {
-			writable[b.ID] = true
+		writable[b.ID] = b.Writable
+		if b.CanAddContacts() {
 			v.WritableBooks = append(v.WritableBooks, b)
-			if mode == "new" && b.ID == singleBookID {
-				v.Contact.BookID = b.ID
-			}
 		}
 		if selected != nil && b.ID == selected.BookID {
 			v.ContactBook = b
@@ -642,6 +641,9 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 				v.ImportURL = contactEditorOrigin(v.ImportURL, v.Contact.ID)
 			}
 		}
+	}
+	if (mode == "new" || mode == "import") && v.Contact.BookID == 0 && loc.books != nil && v.SelectedBook.CanAddContacts() {
+		v.Contact.BookID = singleBookID
 	}
 	if pane {
 		w.Header().Set("X-Mimux-Contacts-Fragment", "true")
@@ -735,9 +737,9 @@ func isContactsFragment(r *http.Request) bool {
 }
 
 func contactsImportNotice(count, skipped int) string {
-	notice := fmt.Sprintf("Imported %d into Personal.", count)
+	notice := fmt.Sprintf("Imported %d contacts.", count)
 	if skipped > 0 {
-		notice += fmt.Sprintf(" Skipped %d already in Personal.", skipped)
+		notice += fmt.Sprintf(" Skipped %d already in the address book.", skipped)
 	}
 	return notice
 }
@@ -751,20 +753,29 @@ func (s *Server) handleContactsImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { _ = file.Close() }()
-	count, skipped, err := s.contacts.ImportLocal(r.Context(), file)
+	bookID, _ := strconv.ParseInt(r.PostFormValue("book_id"), 10, 64)
+	if bookID <= 0 {
+		s.renderContactsPage(w, r, contactsScreen{mode: "import", message: "Choose a writable CardDAV address book.", status: http.StatusBadRequest})
+		return
+	}
+	count, skipped, err := s.contacts.Import(r.Context(), bookID, file)
 	if err != nil {
 		message, status := contactMutationError(err)
-		s.renderContactsPage(w, r, contactsScreen{mode: "import", message: message, status: status})
+		if count > 0 || skipped > 0 {
+			message = contactsImportNotice(count, skipped) + " " + message
+		}
+		destination := contacts.Contact{BookID: bookID}
+		s.renderContactsPage(w, r, contactsScreen{mode: "import", selected: &destination, message: message, status: status})
 		return
 	}
 	if isContactsFragment(r) {
-		loc := contactLocation{books: []int64{contacts.LocalBookID}, page: 1}
+		loc := contactLocation{books: []int64{bookID}, page: 1}
 		w.Header().Set("HX-Replace-Url", loc.link(peoplePath))
 		s.renderContactsView(w, r, loc, contactsScreen{notice: contactsImportNotice(count, skipped)})
 		return
 	}
 	params := url.Values{
-		"book": {strconv.FormatInt(contacts.LocalBookID, 10)}, "result": {"imported"},
+		"book": {strconv.FormatInt(bookID, 10)}, "result": {"imported"},
 		"count": {strconv.Itoa(count)}, "skipped": {strconv.Itoa(skipped)},
 	}
 	http.Redirect(w, r, peoplePath+"?"+params.Encode(), http.StatusSeeOther)
@@ -776,10 +787,23 @@ func (s *Server) handleContactExport(w http.ResponseWriter, r *http.Request) {
 		s.handleContactsError(w, r, err)
 		return
 	}
-	w.Header().Set("Content-Type", "text/vcard; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="contact.vcf"`)
+	downloadWorkspaceFile(w, "text/vcard", "contact.vcf", raw)
+}
+
+func (s *Server) handleLocalBookExport(w http.ResponseWriter, r *http.Request) {
+	raw, err := s.contacts.ExportLocalBook(r.Context(), contactPathID(r, "bookID"))
+	if err != nil {
+		s.handleContactsError(w, r, err)
+		return
+	}
+	downloadWorkspaceFile(w, "text/vcard", "contacts.vcf", raw)
+}
+
+func downloadWorkspaceFile(w http.ResponseWriter, mediaType, filename, raw string) {
+	w.Header().Set("Content-Type", mediaType+"; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
 	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write([]byte(raw))
+	_, _ = io.WriteString(w, raw)
 }
 
 func (s *Server) handleContactsError(w http.ResponseWriter, r *http.Request, err error) {
@@ -870,6 +894,8 @@ func contactMutationError(err error) (string, int) {
 	switch {
 	case errors.Is(err, contacts.ErrInvalid):
 		return strings.TrimPrefix(err.Error(), contacts.ErrInvalid.Error()+": "), http.StatusBadRequest
+	case errors.Is(err, contacts.ErrNoWritableBook):
+		return "Connect a writable CardDAV address book to add contacts.", http.StatusForbidden
 	case errors.Is(err, contacts.ErrReadOnly):
 		return "This address book is read-only.", http.StatusForbidden
 	case errors.Is(err, contacts.ErrConflict):

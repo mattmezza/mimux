@@ -40,7 +40,10 @@
           {{else if and (eq .SelectedBook.Kind "carddav") .SelectedBook.LastSynced.IsZero}}
           <p class="text-sm text-zinc-400">Contacts will appear after the first sync.</p>
           <a href="/settings/people" data-settings-link hx-boost="false" hx-push-url="false" class="inline-flex min-h-11 items-center rounded-md px-2 text-indigo-300 hover:text-indigo-200">Address book settings</a>
-          {{else if or (not .SelectedBook.ID) .SelectedBook.Writable}}
+          {{else if not .WritableBooks}}
+          <p class="text-sm text-zinc-400">Connect a writable CardDAV address book to add contacts.</p>
+          {{template "contacts_connect_action" .}}
+          {{else if or (not .SelectedBook.ID) .SelectedBook.CanAddContacts}}
           <p class="text-sm text-zinc-400">Add a contact or import a vCard to get started.</p>
           {{else}}<p class="text-sm text-zinc-400">This address book is read-only.</p>{{end}}
           {{end}}
@@ -70,9 +73,11 @@
       {{template "contact_dialog" .}}
     {{end}}
   </div>
+  {{if .WritableBooks}}
   <a href="{{.NewURL}}" class="workspace-fab" title="New contact" aria-label="New contact" data-contacts-new-link data-workspace-new data-contacts-pending="Opening editor…">
     {{template "workspace_add_icon" .}}
   </a>
+  {{end}}
   {{if .Sections}}{{template "contacts_row_menu" .}}{{end}}
 </div>
 {{end}}
@@ -161,6 +166,7 @@
       {{template "settings_icon" .}}
     </a>
   </div>
+  {{if .WritableBooks}}
   <a href="{{.NewURL}}" id="contacts-new" data-contacts-new-link data-workspace-new data-contacts-pending="Opening editor…"
     class="hidden min-h-9 shrink-0 items-center gap-2 rounded-md bg-indigo-500 px-2.5 font-medium text-white hover:bg-indigo-400 md:inline-flex">
     {{template "ui_icon" (dict "Name" "plus" "Class" "size-4 shrink-0")}}New contact
@@ -169,6 +175,7 @@
     class="flex min-h-11 shrink-0 items-center gap-2 rounded-md px-2.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 md:min-h-9">
     {{template "ui_icon" (dict "Name" "arrow-up-tray" "Class" "size-4 shrink-0")}}Import
   </a>
+  {{else}}{{template "contacts_connect_action" .}}{{end}}
   <form id="contacts-book-filter" method="get" action="/people" aria-label="Filter by address book"
     class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1" hx-trigger="submit, change"
     hx-headers='{"X-Mimux-Contacts-Search":"book"}' data-contacts-pending="Filtering address books…">
@@ -192,6 +199,11 @@
   </form>
   {{template "workspace_sync_mobile" (dict "View" .WorkspaceSync)}}
 </aside>
+{{end}}
+
+{{define "contacts_connect_action"}}
+<a href="/settings/people?connect=1" data-settings-link hx-boost="false"
+  class="inline-flex min-h-11 shrink-0 items-center rounded-md px-2.5 font-medium text-indigo-300 hover:bg-zinc-800 hover:text-indigo-200 md:min-h-9">Connect address book</a>
 {{end}}
 
 {{define "contacts_request_status"}}
@@ -229,12 +241,25 @@
   </header>
   {{template "contacts_request_status" .}}
   {{with .Error}}<p role="alert" tabindex="-1" data-contacts-error class="shrink-0 border-b border-red-500/25 bg-red-500/5 px-3 py-2 text-sm text-red-400 md:px-5">{{.}}</p>{{end}}
-  {{if eq .Mode "import"}}
+  {{if and (or (eq .Mode "new") (eq .Mode "import")) (not .WritableBooks)}}
+  <div class="contacts-form">
+    <div class="contacts-form-body space-y-2">
+      <p>Connect a writable CardDAV address book to add contacts.</p>
+      {{template "contacts_connect_action" .}}
+    </div>
+    <footer class="contacts-form-footer">{{template "contacts_cancel" .}}</footer>
+  </div>
+  {{else if eq .Mode "import"}}
   <form method="post" action="{{.ImportURL}}" hx-post="{{.ImportURL}}" enctype="multipart/form-data" hx-encoding="multipart/form-data"
     hx-push-url="false" hx-disabled-elt="find button[type=submit]" data-contacts-pending="Importing contacts…" class="contacts-form">
     <div class="contacts-form-body space-y-3">
       <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-      <p class="text-zinc-400">Add contacts in a .vcf file to your Personal address book.</p>
+      <label class="block min-w-0 space-y-1">
+        <span class="block text-xs font-medium text-zinc-300">Address book</span>
+        <select name="book_id" required class="contacts-field workspace-field">
+          {{range .WritableBooks}}<option value="{{.ID}}" {{if eq .ID $.Contact.BookID}}selected{{end}}>{{.Name}}</option>{{end}}
+        </select>
+      </label>
       <label class="block min-w-0 space-y-1">
         <span class="block text-xs font-medium text-zinc-300">vCard file</span>
         <input type="file" name="vcard" required accept=".vcf,text/vcard,text/x-vcard" class="contacts-field workspace-field">
@@ -242,7 +267,7 @@
     </div>
     <footer class="contacts-form-footer">
       {{template "contacts_cancel" .}}
-      <button type="submit" class="contacts-save">Import into Personal</button>
+      <button type="submit" class="contacts-save">Import contacts</button>
     </footer>
   </form>
   {{else if eq .Mode "delete"}}
@@ -262,7 +287,7 @@
     {{template "contact_editor" .}}
   {{end}}
 </dialog>
-{{if or (eq .Mode "new") (and (eq .Mode "edit") .ContactBook.Writable)}}
+{{if or (and (eq .Mode "new") .WritableBooks) (and (eq .Mode "edit") .ContactBook.Writable)}}
 <dialog class="contacts-discard-dialog" aria-labelledby="contacts-discard-title" data-contacts-discard-dialog>
   <form method="dialog" hx-boost="false">
     <h2 id="contacts-discard-title" class="mb-4 font-semibold">Discard unsaved changes?</h2>

@@ -15,11 +15,13 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/mattmezza/mimux/internal/calendar"
+	"github.com/mattmezza/mimux/internal/dav/davtest"
 	"github.com/mattmezza/mimux/internal/store"
 )
 
 func TestCalendarInvitationPagination(t *testing.T) {
 	s := testServer(t)
+	davtest.Calendar(t, s.store.DB, 1)
 	folder, err := s.store.UpsertFolder("Personal", "Inbox", "inbox", 0)
 	if err != nil {
 		t.Fatal(err)
@@ -116,6 +118,7 @@ func TestCalendarInvitationListAndGridStatuses(t *testing.T) {
 		VALUES(7,'local','/local/4f22d5fb-067b-4a4a-a74f-20bbd2886290/','Project Calendar',1)`); err != nil {
 		t.Fatal(err)
 	}
+	davtest.Calendar(t, s.store.DB, 7)
 	if err := s.calendar.SetDefault(t.Context(), "Personal", 7); err != nil {
 		t.Fatal(err)
 	}
@@ -258,6 +261,11 @@ func TestCalendarInvitationListAndGridStatuses(t *testing.T) {
 	if strings.Contains(kept.Body.String(), "New time for sync") {
 		t.Fatal("ignored proposal replaced the saved event before calendar reconciliation")
 	}
+	// Mail updates can reconcile an existing legacy event directly.
+	if _, err := s.store.DB.Exec(`UPDATE calendar_sources SET kind='local', endpoint='' WHERE id=7`); err != nil {
+		t.Fatal(err)
+	}
+
 	message, err := s.store.MessageByID(updatedSyncID)
 	if err != nil || message == nil {
 		t.Fatalf("fetch update fixture: %v", err)

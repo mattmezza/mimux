@@ -18,6 +18,7 @@ import (
 	"github.com/mattmezza/mimux/internal/calendar"
 	"github.com/mattmezza/mimux/internal/config"
 	"github.com/mattmezza/mimux/internal/contacts"
+	"github.com/mattmezza/mimux/internal/dav/davtest"
 	"github.com/mattmezza/mimux/internal/ext"
 	"github.com/mattmezza/mimux/internal/mail"
 	"github.com/mattmezza/mimux/internal/store"
@@ -25,6 +26,8 @@ import (
 
 func TestWorkspaceAPIRequiresScopeAndSourceOptIn(t *testing.T) {
 	st := openStore(t)
+	davtest.Calendar(t, st.DB, calendar.LocalID)
+	davtest.AddressBook(t, st.DB, contacts.LocalBookID)
 	cfg := &config.Config{}
 	m := mail.NewManager(cfg, st)
 	cal, adr := calendar.New(st, m), contacts.New(st)
@@ -98,6 +101,7 @@ func TestWorkspaceAPIRequiresScopeAndSourceOptIn(t *testing.T) {
 
 func TestWorkspacePendingInvitationsRequireMailAndCalendarAccess(t *testing.T) {
 	st := openStore(t)
+	davtest.Calendar(t, st.DB, calendar.LocalID)
 	ctx := t.Context()
 	cfg := &config.Config{}
 	m := mail.NewManager(cfg, st)
@@ -188,6 +192,7 @@ func seedMeetingMessage(t *testing.T, st *store.Store) (messageID, folderID int6
 
 func TestWorkspaceAPIReadsInvitationMessageOnlyWithBothScopesAndOptIn(t *testing.T) {
 	st := openStore(t)
+	davtest.Calendar(t, st.DB, calendar.LocalID)
 	ctx := t.Context()
 	id, folder := seedMeetingMessage(t, st)
 	cfg := &config.Config{}
@@ -230,6 +235,7 @@ func TestWorkspaceAPIReadsInvitationMessageOnlyWithBothScopesAndOptIn(t *testing
 
 func TestWorkspaceAPIAddressesMovedOccurrencesByOriginalKey(t *testing.T) {
 	st := openStore(t)
+	davtest.Calendar(t, st.DB, calendar.LocalID)
 	cfg := &config.Config{}
 	manager := mail.NewManager(cfg, st)
 	cal := calendar.New(st, manager)
@@ -282,7 +288,8 @@ func TestWorkspaceAPIAddressesMovedOccurrencesByOriginalKey(t *testing.T) {
 }
 
 func TestWorkspaceMCPRecurringOccurrence(t *testing.T) {
-	cs, api, _ := mcpSession(t, "calendar:read calendar:write")
+	cs, api, st := mcpSession(t, "calendar:read calendar:write")
+	davtest.Calendar(t, st.DB, calendar.LocalID)
 	if err := api.deps.Calendar.SetAutomation(t.Context(), calendar.LocalID, true); err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +307,8 @@ func TestWorkspaceMCPRecurringOccurrence(t *testing.T) {
 }
 
 func TestWorkspaceMCPToolScopes(t *testing.T) {
-	cs, a, _ := mcpSession(t, "calendar:write calendar:rsvp contacts:read")
+	cs, a, st := mcpSession(t, "calendar:write calendar:rsvp contacts:read")
+	davtest.Calendar(t, st.DB, calendar.LocalID)
 	names := toolNames(t, cs)
 	for _, allowed := range []string{"create_calendar_event", "respond_to_calendar_event", "search_people", "search_contacts", "get_person", "get_contact"} {
 		if !names[allowed] {

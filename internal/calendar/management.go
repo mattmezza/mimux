@@ -54,19 +54,14 @@ func (s *Service) CreateCalendar(ctx context.Context, accountCalendar int64, nam
 	s.mutations.Lock()
 	defer s.mutations.Unlock()
 	if accountCalendar == 0 {
-		path := "/local/" + key + "/"
-		existing, err := s.calendarByCollection(ctx, source{Calendar: Calendar{Kind: "local"}}, path)
-		if !errors.Is(err, ErrNotFound) {
-			return existing.Calendar, err
-		}
-		src, err := scanSource(s.store.DB.QueryRowContext(ctx, `INSERT INTO calendar_sources (name,kind,collection,writable,palette_color)
-			VALUES(?,'local',?,1,?) RETURNING `+sourceColumns, name, path, color))
-		return src.Calendar, err
+		return Calendar{}, ErrNoWritableCalendar
 	}
-
 	src, err := s.source(ctx, accountCalendar)
 	if err != nil {
 		return Calendar{}, err
+	}
+	if src.Kind != "caldav" {
+		return Calendar{}, ErrNoWritableCalendar
 	}
 	if src.GoogleCalendar {
 		return Calendar{}, ErrUnsupported
