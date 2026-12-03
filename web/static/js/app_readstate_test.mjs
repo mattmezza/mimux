@@ -79,3 +79,45 @@ test("a whole-thread change updates loaded children and collapses the thread", (
   assert.equal(h.parent.hasAttribute("data-unread"), false);
   assert.equal(h.box.classList.contains("hidden"), true);
 });
+
+test("unread counts update all badges and ignore an older response", async () => {
+  const total = { textContent: 1, hidden: false };
+  const inbox = { dataset: { unreadFolder: "10" }, textContent: 1, hidden: false };
+  const archive = { dataset: { unreadFolder: "20" }, textContent: 0, hidden: true };
+  const requests = [];
+  const context = {
+    document: {
+      title: "(1) All inboxes — mimux",
+      querySelector: (selector) => selector === "[data-unread-inbox]" ? total : null,
+      querySelectorAll: () => [inbox, archive],
+    },
+    fetch: () => new Promise((resolve) => requests.push(resolve)),
+    setFavicon: () => {},
+    setAppBadgeCount: () => {},
+  };
+  const refresh = app.slice(app.indexOf("let unreadRequest"), app.indexOf('document.addEventListener("DOMContentLoaded", () => { updateViewTitle()'));
+  vm.runInNewContext(refresh, context);
+  const respond = (index, counts) => requests[index]({ ok: true, json: async () => counts });
+
+  const older = context.refreshUnreadCounts();
+  const newer = context.refreshUnreadCounts();
+  respond(1, { inbox: 0, folders: { 10: 0, 20: 1 } });
+  await newer;
+  respond(0, { inbox: 1, folders: { 10: 1, 20: 0 } });
+  await older;
+
+  assert.equal(total.hidden, true);
+  assert.equal(inbox.hidden, true);
+  assert.equal(archive.hidden, false);
+  assert.equal(archive.textContent, 1);
+  assert.equal(context.document.title, "All inboxes — mimux");
+
+  const restored = context.refreshUnreadCounts();
+  respond(2, { inbox: 1, folders: { 10: 1, 20: 1 } });
+  await restored;
+  assert.equal(total.hidden, false);
+  assert.equal(total.textContent, 1);
+  assert.equal(total.title, "1 unread across all accounts");
+  assert.equal(inbox.hidden, false);
+  assert.equal(context.document.title, "(1) All inboxes — mimux");
+});

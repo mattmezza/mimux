@@ -668,7 +668,7 @@ document.body.addEventListener("htmx:afterSwap", (e) => {
     es.addEventListener("open", () => {
       if (opened) {
         document.body.dispatchEvent(new Event("mimux:refresh"));
-        refreshUnreadTitle();
+        refreshUnreadCounts();
       }
       opened = true;
     });
@@ -683,11 +683,11 @@ document.body.addEventListener("htmx:afterSwap", (e) => {
         // enter this list for the first time. Only that case needs a fetch.
         if (!state.read && !found) document.body.dispatchEvent(new Event("mimux:refresh"));
       }
-      refreshUnreadTitle();
+      refreshUnreadCounts();
     });
-    es.addEventListener("new-mail", () => { document.body.dispatchEvent(new Event("mimux:refresh")); refreshUnreadTitle(); });
+    es.addEventListener("new-mail", () => { document.body.dispatchEvent(new Event("mimux:refresh")); refreshUnreadCounts(); });
     // data is "1"/"0": is ANY account syncing, computed server-side (handleEvents).
-    es.addEventListener("sync-status", (e) => { setSyncing(e.data === "1"); document.body.dispatchEvent(new Event("mimux:sync")); refreshUnreadTitle(); });
+    es.addEventListener("sync-status", (e) => { setSyncing(e.data === "1"); document.body.dispatchEvent(new Event("mimux:sync")); refreshUnreadCounts(); });
     es.addEventListener("toast", (e) => toast(e.data));
     es.addEventListener("search-started", (e) => searchAcctState(JSON.parse(e.data).account, "start"));
     es.addEventListener("search-results", (e) => appendServerResults(JSON.parse(e.data)));
@@ -711,7 +711,7 @@ document.body.addEventListener("htmx:afterSwap", (e) => {
     // socket died in a way it noticed). It will never retry on its own.
     if (!es || es.readyState === 2) connect();
     document.body.dispatchEvent(new Event("mimux:refresh"));
-    refreshUnreadTitle();
+    refreshUnreadCounts();
   });
 })();
 
@@ -734,7 +734,7 @@ function updateViewTitle() {
   }
   const list = document.getElementById("list-title");
   // List view: carry over any "(N) " unread badge already in the title —
-  // this fires on every list swap, refreshUnreadTitle doesn't, and a bare
+  // this fires on every list swap, refreshUnreadCounts doesn't, and a bare
   // overwrite here would drop the badge until the next unread fetch.
   const badge = (document.title.match(/^\(\d+\)\s+/) || [""])[0];
   document.title = badge + (list ? `${list.textContent.trim()} — mimux` : pageTitle);
@@ -747,7 +747,7 @@ document.addEventListener("htmx:afterSettle", (e) => {
 // #compose-root with plain innerHTML, not a swap. Same function, both paths.
 window.updateViewTitle = updateViewTitle;
 
-// --- unread count: tab title, favicon dot, OS app badge ---
+// --- unread counts: sidebar, tab title, favicon dot, OS app badge ---
 // Plain href, captured once before anything swaps it — the dot href travels
 // with the element itself via data-dot-href (base.html), surviving the clone
 // below, but there's nowhere left to read the plain one back from once it's
@@ -775,9 +775,30 @@ function setAppBadgeCount(n) {
   } catch (e) { /* ignore */ }
 }
 
-async function refreshUnreadTitle() {
-  let n = 0;
-  try { n = parseInt(await (await fetch("/unread")).text(), 10) || 0; } catch (e) { return; }
+let unreadRequest = 0;
+async function refreshUnreadCounts() {
+  const request = ++unreadRequest;
+  let counts;
+  try {
+    const response = await fetch("/unread", { headers: { Accept: "application/json" } });
+    if (!response.ok) return;
+    counts = await response.json();
+  } catch (e) { return; }
+  // A response from before a newer read change must not overwrite its counts.
+  if (request !== unreadRequest) return;
+
+  const n = counts.inbox;
+  const total = document.querySelector("[data-unread-inbox]");
+  if (total) {
+    total.textContent = n;
+    total.title = `${n} unread across all accounts`;
+    total.hidden = n === 0;
+  }
+  for (const badge of document.querySelectorAll("[data-unread-folder]")) {
+    const count = counts.folders[badge.dataset.unreadFolder] ?? 0;
+    badge.textContent = count;
+    badge.hidden = count === 0;
+  }
   // Favicon dot and OS badge track unread mail regardless of what's on
   // screen — mail read is still unread while you're looking at something
   // else, unlike the tab title below.
@@ -790,7 +811,9 @@ async function refreshUnreadTitle() {
   const base = document.title.replace(/^\(\d+\)\s+/, "");
   document.title = n > 0 ? `(${n}) ${base}` : base;
 }
-document.addEventListener("DOMContentLoaded", () => { updateViewTitle(); refreshUnreadTitle(); });
+document.addEventListener("DOMContentLoaded", () => { updateViewTitle(); refreshUnreadCounts(); });
+document.addEventListener("mimux:unread", refreshUnreadCounts);
+document.addEventListener("htmx:historyRestore", refreshUnreadCounts);
 
 // --- search: scope pill, folder tracking, suggestions, server results ---
 const SCOPES = ["folder", "account", "all"];
@@ -1133,9 +1156,9 @@ function closeReadingPane() {
   const placeholder = document.getElementById("reading-empty-template");
   if (rp && placeholder) rp.replaceChildren(placeholder.content.cloneNode(true));
   // No HTMX swap, so htmx:afterSettle never fires. Restore the
-  // title ourselves, then the unread badge it doesn't carry (see refreshUnreadTitle).
+  // title ourselves, then the unread badge it doesn't carry (see refreshUnreadCounts).
   updateViewTitle();
-  refreshUnreadTitle();
+  refreshUnreadCounts();
   // Opening a thread pushes ?t=<id>&src=<src> (bookmarkable); drop it now so a
   // refresh on the list reloads the list, not the closed message.
   const p = new URLSearchParams(location.search);
@@ -2673,7 +2696,7 @@ function markRead(id, read, thread, offerUndo = false) {
   const result = request.then(() => {
     changes.forEach(({ change }) => { change.pending = false; });
     readRevision++;
-    refreshUnreadTitle();
+    refreshUnreadCounts();
     // An unread action can restore a message omitted by a previous server list.
     if (!read && !rowsFor(id, false).length) document.body.dispatchEvent(new Event("mimux:refresh"));
   }, () => {

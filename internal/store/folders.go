@@ -193,6 +193,30 @@ func (s *Store) TotalInboxUnread() (int, error) {
 	return n, err
 }
 
+// UnreadCounts reads the inbox total and per-folder unread counts from one snapshot.
+func (s *Store) UnreadCounts() (int, map[int64]int, error) {
+	rows, err := s.DB.Query(`SELECT id, special_use, unread_count FROM folders`)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	total := 0
+	folders := make(map[int64]int)
+	for rows.Next() {
+		var id int64
+		var use string
+		var count int
+		if err := rows.Scan(&id, &use, &count); err != nil {
+			return 0, nil, err
+		}
+		folders[id] = count
+		if use == "inbox" {
+			total += count
+		}
+	}
+	return total, folders, rows.Err()
+}
+
 // ClearFolderMessages drops all messages in a folder (UIDVALIDITY change reset).
 func (s *Store) ClearFolderMessages(id int64) error {
 	_, err := s.DB.Exec(`DELETE FROM messages WHERE folder_id = ?`, id)

@@ -30,7 +30,7 @@ function harness(thread = false) {
       const done = deferred(); calls.push({ id, read, wholeThread, ...done }); return done.promise;
     },
     toast: (message, opts) => toasts.push({ message, opts }),
-    refreshUnreadTitle() {}, mimuxSyncing: false, smAwaitList: false,
+    refreshUnreadCounts() {}, mimuxSyncing: false, smAwaitList: false,
   };
   const sandbox = { ...context, record: (id, read) => updates.push([id, read]) };
   vm.runInNewContext(source + `

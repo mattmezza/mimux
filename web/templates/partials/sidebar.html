@@ -47,7 +47,7 @@
            class="group flex items-center gap-2 px-2 py-1.5 rounded-md text-zinc-200 hover:bg-zinc-800 hover:text-zinc-100 transition-colors duration-150 font-medium">
           {{template "folder_icon" "inbox"}}
           <span class="truncate flex-1">All inboxes</span>
-          {{if .TotalUnread}}<span class="shrink-0 text-[11px] rounded-full bg-indigo-500/20 text-indigo-300 px-1.5 font-semibold" title="{{.TotalUnread}} unread across all accounts">{{.TotalUnread}}</span>{{end}}
+          <span data-unread-inbox {{if not .TotalUnread}}hidden{{end}} class="shrink-0 text-[11px] rounded-full bg-indigo-500/20 text-indigo-300 px-1.5 font-semibold" title="{{.TotalUnread}} unread across all accounts">{{.TotalUnread}}</span>
         </a>
       </li>
     </ul>
@@ -88,7 +88,7 @@
              class="group flex items-center gap-2 px-2 py-1.5 rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 transition-colors duration-150">
             {{template "folder_icon" .SpecialUse}}
             <span class="truncate flex-1">{{folderLabel .}}</span>
-            {{if gt .UnreadCount 0}}<span class="shrink-0 text-[11px] rounded-full bg-zinc-800 group-hover:bg-zinc-700 px-1.5 text-zinc-300">{{.UnreadCount}}</span>{{end}}
+            <span data-unread-folder="{{.ID}}" {{if not .UnreadCount}}hidden{{end}} class="shrink-0 text-[11px] rounded-full bg-zinc-800 group-hover:bg-zinc-700 px-1.5 text-zinc-300">{{.UnreadCount}}</span>
           </a>
           {{end}}
         </li>

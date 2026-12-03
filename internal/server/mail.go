@@ -451,6 +451,7 @@ func (s *Server) handleThread(w http.ResponseWriter, r *http.Request) {
 	if wasUnread && prefs.MarkReadDelay == 0 {
 		_ = s.store.SetRead(latest.ID, true)
 		_ = s.store.RecountUnread(latest.FolderID)
+		w.Header().Set("HX-Trigger", "mimux:unread")
 		msgCopy := latest
 		s.background(func(ctx context.Context) error { return s.mail.SetRead(ctx, &msgCopy, true) })
 	}
@@ -594,6 +595,7 @@ func (s *Server) handleMessage(w http.ResponseWriter, r *http.Request) {
 	if wasUnread && prefs.MarkReadDelay == 0 {
 		_ = s.store.SetRead(msg.ID, true)
 		_ = s.store.RecountUnread(msg.FolderID)
+		w.Header().Set("HX-Trigger", "mimux:unread")
 		msg.IsRead = true
 		s.background(func(ctx context.Context) error { return s.mail.SetRead(ctx, msg, true) })
 	}
