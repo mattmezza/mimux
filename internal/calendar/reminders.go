@@ -7,21 +7,31 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/mattmezza/mimux/internal/mail"
 )
 
-const MaxReminderDays = 365
+const (
+	MaxReminderDays   = 365
+	MaxEmailReminders = 20
+)
 
-// EmailReminder is a private preference attached to a saved event. Zero days
-// disables the reminder. A single occurrence can use -1 to inherit its series.
+// EmailReminder is a private preference attached to a saved event.
 type EmailReminder struct {
 	Account   string
 	Recipient string
 	Days      int
 	TimeZone  string
+}
+
+// EmailReminderUpdate replaces the reminders at one scope. An empty list
+// suppresses reminders for that occurrence. Inherit restores the series rules.
+type EmailReminderUpdate struct {
+	Reminders []EmailReminder
+	Inherit   bool
 }
 
 type emailReminderKey struct {
@@ -50,22 +60,38 @@ func scanEmailReminder(row scanner) (emailReminderRule, error) {
 
 const emailReminderColumns = `event_id, occurrence, account, recipient, days, time_zone, enabled_at`
 
-func (s *Service) emailReminderRule(ctx context.Context, key emailReminderKey) (emailReminderRule, error) {
-	rule, err := scanEmailReminder(s.store.DB.QueryRowContext(ctx, `SELECT `+emailReminderColumns+`
-		FROM calendar_email_reminders WHERE event_id=? AND occurrence IN (?, '')
-		ORDER BY occurrence DESC LIMIT 1`, key.eventID, key.occurrence))
-	if errors.Is(err, sql.ErrNoRows) {
-		return emailReminderRule{}, nil
+func (s *Service) eventEmailReminderRules(ctx context.Context, key emailReminderKey) ([]emailReminderRule, error) {
+	rows, err := s.store.DB.QueryContext(ctx, `SELECT `+emailReminderColumns+`
+		FROM calendar_email_reminders WHERE event_id=? AND occurrence=COALESCE(
+			(SELECT occurrence FROM calendar_email_reminders WHERE event_id=? AND occurrence=? LIMIT 1), '')
+		ORDER BY days DESC, account`, key.eventID, key.eventID, key.occurrence)
+	if err != nil {
+		return nil, err
 	}
-	return rule, err
+	defer func() { _ = rows.Close() }()
+	var rules []emailReminderRule
+	for rows.Next() {
+		rule, err := scanEmailReminder(rows)
+		if err != nil {
+			return nil, err
+		}
+		rules = append(rules, rule)
+	}
+	return rules, rows.Err()
 }
 
-// EventEmailReminder returns the effective preference and whether the current
-// occurrence inherits it from the series. A missing preference also inherits.
-func (s *Service) EventEmailReminder(ctx context.Context, event Event) (pref EmailReminder, inherited bool, err error) {
+// EventEmailReminders returns the effective reminders and whether the current
+// occurrence inherits its series rules, including an empty series.
+func (s *Service) EventEmailReminders(ctx context.Context, event Event) (prefs []EmailReminder, inherited bool, err error) {
 	key := reminderKey(event)
-	rule, err := s.emailReminderRule(ctx, key)
-	return rule.EmailReminder, key.occurrence != "" && rule.occurrence == "", err
+	rules, err := s.eventEmailReminderRules(ctx, key)
+	inherited = key.occurrence != "" && (len(rules) == 0 || rules[0].occurrence == "")
+	for _, rule := range rules {
+		if rule.Days > 0 {
+			prefs = append(prefs, rule.EmailReminder)
+		}
+	}
+	return prefs, inherited, err
 }
 
 // EventEmailReminderDelivery reports the last attempt for a standalone event
@@ -77,55 +103,102 @@ func (s *Service) EventEmailReminderDelivery(ctx context.Context, event Event, p
 	}
 	var state string
 	err := s.store.DB.QueryRowContext(ctx, `SELECT state FROM calendar_email_reminder_deliveries
-		WHERE event_id=? AND occurrence=?`, key.eventID, key.occurrence).Scan(&state)
+		WHERE event_id=? AND occurrence=? AND days=? AND account=? AND recipient=?`,
+		key.eventID, key.occurrence, pref.Days, pref.Account, pref.Recipient).Scan(&state)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
-	starts, _ := reminderTimes(event, pref)
+	starts, _ := s.reminderClock().times(event, pref)
 	if state == "retry" && !time.Now().Before(starts) {
 		state = "failed"
 	}
 	return state, err
 }
 
-func (s *Service) validateEmailReminder(reminder *EmailReminder) error {
-	if reminder.Days < 1 || reminder.Days > MaxReminderDays {
-		return fmt.Errorf("%w: enter between 1 and %d days for the email reminder", ErrInvalid, MaxReminderDays)
+func (s *Service) validateEmailReminders(update *EmailReminderUpdate) error {
+	if len(update.Reminders) > MaxEmailReminders {
+		return fmt.Errorf("%w: choose up to %d email reminders", ErrInvalid, MaxEmailReminders)
 	}
-	account, err := s.account(reminder.Account)
-	if err != nil {
-		return err
+	if update.Inherit && len(update.Reminders) > 0 {
+		return fmt.Errorf("%w: choose either series or custom reminders", ErrInvalid)
 	}
-	reminder.Recipient = mailbox(account.Email)
-	if reminder.Recipient == "" {
-		return fmt.Errorf("%w: choose a mailbox for the email reminder", ErrInvalid)
+	type identity struct {
+		account string
+		days    int
 	}
-	if _, err := time.LoadLocation(reminder.TimeZone); err != nil {
-		return fmt.Errorf("%w: choose a valid time zone for the email reminder", ErrInvalid)
+	seen := make(map[identity]bool)
+	for i := range update.Reminders {
+		reminder := &update.Reminders[i]
+		if reminder.Days < 1 || reminder.Days > MaxReminderDays {
+			return fmt.Errorf("%w: enter between 1 and %d days for an email reminder", ErrInvalid, MaxReminderDays)
+		}
+		key := identity{reminder.Account, reminder.Days}
+		if seen[key] {
+			return fmt.Errorf("%w: choose a different day or mailbox for each email reminder", ErrInvalid)
+		}
+		seen[key] = true
+		account, err := s.account(reminder.Account)
+		if err != nil {
+			return err
+		}
+		reminder.Recipient = mailbox(account.Email)
+		if reminder.Recipient == "" {
+			return fmt.Errorf("%w: choose a mailbox for the email reminder", ErrInvalid)
+		}
+		if _, err := time.LoadLocation(reminder.TimeZone); err != nil {
+			return fmt.Errorf("%w: choose a valid time zone for the email reminder", ErrInvalid)
+		}
 	}
 	return nil
 }
 
-type emailReminderWriter interface {
-	ExecContext(context.Context, string, ...any) (sql.Result, error)
-}
-
-func writeEmailReminder(ctx context.Context, db emailReminderWriter, key emailReminderKey, pref EmailReminder, now time.Time) error {
-	if pref.Days == -1 || (pref.Days == 0 && key.occurrence == "") {
-		_, err := db.ExecContext(ctx, `DELETE FROM calendar_email_reminders WHERE event_id=? AND occurrence=?`,
-			key.eventID, key.occurrence)
+func writeEmailReminders(ctx context.Context, tx *sql.Tx, key emailReminderKey, update EmailReminderUpdate, now time.Time) error {
+	rows, err := tx.QueryContext(ctx, `SELECT `+emailReminderColumns+`
+		FROM calendar_email_reminders WHERE event_id=? AND occurrence=?`, key.eventID, key.occurrence)
+	if err != nil {
 		return err
 	}
-	_, err := db.ExecContext(ctx, `INSERT INTO calendar_email_reminders (`+emailReminderColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(event_id, occurrence) DO UPDATE SET account=excluded.account, recipient=excluded.recipient,
-			days=excluded.days, time_zone=excluded.time_zone, enabled_at=excluded.enabled_at
-		WHERE days<>excluded.days OR account<>excluded.account OR recipient<>excluded.recipient OR time_zone<>excluded.time_zone`,
-		key.eventID, key.occurrence, pref.Account, pref.Recipient, pref.Days, pref.TimeZone, now.Unix())
-	return err
+	type ruleIdentity struct {
+		days               int
+		account, recipient string
+	}
+	existing := make(map[ruleIdentity]emailReminderRule)
+	for rows.Next() {
+		rule, err := scanEmailReminder(rows)
+		if err != nil {
+			_ = rows.Close()
+			return err
+		}
+		existing[ruleIdentity{rule.Days, rule.Account, rule.Recipient}] = rule
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM calendar_email_reminders WHERE event_id=? AND occurrence=?`, key.eventID, key.occurrence); err != nil {
+		return err
+	}
+	prefs := update.Reminders
+	if key.occurrence != "" && len(prefs) == 0 && !update.Inherit {
+		prefs = []EmailReminder{{}}
+	}
+	for _, pref := range prefs {
+		at := now.Unix()
+		if prior, ok := existing[ruleIdentity{pref.Days, pref.Account, pref.Recipient}]; ok {
+			at, pref.TimeZone = prior.enabledAt, prior.TimeZone
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO calendar_email_reminders (`+emailReminderColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			key.eventID, key.occurrence, pref.Account, pref.Recipient, pref.Days, pref.TimeZone, at); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-// SetEventEmailReminder is independent of provider write access and scheduling.
-func (s *Service) SetEventEmailReminder(ctx context.Context, id int64, occurrence string, revision int64, pref EmailReminder) error {
+// SetEventEmailReminders is independent of provider write access and scheduling.
+func (s *Service) SetEventEmailReminders(ctx context.Context, id int64, occurrence string, revision int64, update EmailReminderUpdate) error {
 	s.mutations.Lock()
 	defer s.mutations.Unlock()
 	event, err := s.EventOccurrence(ctx, id, occurrence)
@@ -136,18 +209,24 @@ func (s *Service) SetEventEmailReminder(ctx context.Context, id int64, occurrenc
 		return ErrConflict
 	}
 	key := reminderKey(event)
-	switch {
-	case pref.Days == 0 || (pref.Days == -1 && key.occurrence != ""):
-		pref.Account, pref.Recipient, pref.TimeZone = "", "", ""
-	default:
-		if event.Cancelled || event.Response == "declined" {
-			return fmt.Errorf("%w: this event won’t receive reminders", ErrInvalid)
-		}
-		if err := s.validateEmailReminder(&pref); err != nil {
-			return err
-		}
+	if update.Inherit && key.occurrence == "" {
+		return fmt.Errorf("%w: this event has no series reminders to inherit", ErrInvalid)
 	}
-	if err := writeEmailReminder(ctx, s.store.DB, key, pref, time.Now()); err != nil {
+	if len(update.Reminders) > 0 && (event.Cancelled || event.Response == "declined") {
+		return fmt.Errorf("%w: this event won’t receive reminders", ErrInvalid)
+	}
+	if err := s.validateEmailReminders(&update); err != nil {
+		return err
+	}
+	tx, err := s.store.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := writeEmailReminders(ctx, tx, key, update, time.Now()); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
 		return err
 	}
 	s.wakeEmailReminders()
@@ -181,20 +260,20 @@ type dueReminder struct {
 	rule  emailReminderRule
 }
 
-func (s *Service) reminderRules(ctx context.Context) (map[emailReminderKey]emailReminderRule, int, error) {
+func (s *Service) reminderRules(ctx context.Context) (map[emailReminderKey][]emailReminderRule, int, error) {
 	rows, err := s.store.DB.QueryContext(ctx, `SELECT `+emailReminderColumns+` FROM calendar_email_reminders`)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer func() { _ = rows.Close() }()
-	rules := make(map[emailReminderKey]emailReminderRule)
+	rules := make(map[emailReminderKey][]emailReminderRule)
 	maxDays := 0
 	for rows.Next() {
 		rule, err := scanEmailReminder(rows)
 		if err != nil {
 			return nil, 0, err
 		}
-		rules[rule.emailReminderKey] = rule
+		rules[rule.emailReminderKey] = append(rules[rule.emailReminderKey], rule)
 		maxDays = max(maxDays, rule.Days)
 	}
 	return rules, maxDays, rows.Err()
@@ -217,25 +296,27 @@ func (s *Service) dueEmailReminders(ctx context.Context, now time.Time) ([]dueRe
 		return nil, err
 	}
 	var due []dueReminder
+	clock := s.reminderClock()
 	for _, event := range schedule.Events {
 		key := reminderKey(event)
-		rule, ok := rules[key]
+		applicable, ok := rules[key]
 		if !ok && key.occurrence != "" {
-			rule = rules[emailReminderKey{eventID: key.eventID}]
+			applicable = rules[emailReminderKey{eventID: key.eventID}]
 		}
-		if rule.Days == 0 {
-			continue
+		for _, rule := range applicable {
+			if rule.Days == 0 {
+				continue
+			}
+			starts, reminderAt := clock.times(event, rule.EmailReminder)
+			if !now.Before(starts) || now.Before(reminderAt) {
+				continue
+			}
+			// Avoid sending past reminders in bulk when setting up a series.
+			if key.occurrence != "" && rule.occurrence == "" && reminderAt.Unix() < rule.enabledAt {
+				continue
+			}
+			due = append(due, dueReminder{event, key, rule})
 		}
-		starts, reminderAt := reminderTimes(event, rule.EmailReminder)
-		if !now.Before(starts) || now.Before(reminderAt) {
-			continue
-		}
-		// Adding a reminder late still works for a specific event. For a
-		// series avoid sending a batch of old reminders at setup time.
-		if key.occurrence != "" && rule.occurrence == "" && reminderAt.Unix() < rule.enabledAt {
-			continue
-		}
-		due = append(due, dueReminder{event, key, rule})
 	}
 	return due, nil
 }
@@ -257,6 +338,10 @@ func (s *Service) startEmailReminders(ctx context.Context) {
 			SET state='uncertain' WHERE state='sending'`); err != nil && ctx.Err() == nil {
 			slog.Warn("calendar email reminder recovery", "err", err)
 		}
+		if _, err := s.store.DB.ExecContext(ctx, `UPDATE calendar_agenda_deliveries
+			SET state='uncertain' WHERE state='sending'`); err != nil && ctx.Err() == nil {
+			slog.Warn("daily calendar agenda recovery", "err", err)
+		}
 		ticker := time.NewTicker(time.Minute)
 		defer ticker.Stop()
 		s.wakeEmailReminders()
@@ -269,6 +354,9 @@ func (s *Service) startEmailReminders(ctx context.Context) {
 			}
 			if err := s.dispatchEmailReminders(ctx, time.Now()); err != nil && ctx.Err() == nil {
 				slog.Warn("calendar email reminders", "err", err)
+			}
+			if err := s.dispatchDailyAgenda(ctx, time.Now()); err != nil && ctx.Err() == nil {
+				slog.Warn("daily calendar agenda", "err", err)
 			}
 		}
 	}()
@@ -287,18 +375,23 @@ func (s *Service) claimEmailReminder(ctx context.Context, item dueReminder, now 
 	if err != nil {
 		return false, err
 	}
-	rule, err := s.emailReminderRule(ctx, item.key)
-	if err != nil || rule != item.rule {
+	rules, err := s.eventEmailReminderRules(ctx, item.key)
+	if err != nil {
 		return false, err
 	}
-	starts, _ := reminderTimes(item.event, rule.EmailReminder)
-	if !now.Before(starts) {
+	if !slices.Contains(rules, item.rule) {
+		return false, nil
+	}
+	starts, due := s.reminderClock().times(item.event, item.rule.EmailReminder)
+	if !now.Before(starts) || now.Before(due) ||
+		(item.key.occurrence != "" && item.rule.occurrence == "" && due.Unix() < item.rule.enabledAt) {
 		return false, nil
 	}
 	tx, err := s.store.DB.ExecContext(ctx, `INSERT INTO calendar_email_reminder_deliveries
-		(event_id, occurrence, state) VALUES (?, ?, 'sending')
-		ON CONFLICT(event_id, occurrence) DO UPDATE SET state='sending'
-		WHERE state='retry' AND next_attempt<=?`, item.key.eventID, item.key.occurrence, now.Unix())
+		(event_id, occurrence, days, account, recipient, state) VALUES (?, ?, ?, ?, ?, 'sending')
+		ON CONFLICT(event_id, occurrence, days, account, recipient) DO UPDATE SET state='sending'
+		WHERE state='retry' AND next_attempt<=?`, item.key.eventID, item.key.occurrence,
+		item.rule.Days, item.rule.Account, item.rule.Recipient, now.Unix())
 	if err != nil {
 		return false, err
 	}
@@ -335,7 +428,8 @@ func (s *Service) dispatchEmailReminders(ctx context.Context, now time.Time) err
 		}
 		finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		_, err = s.store.DB.ExecContext(finishCtx, `UPDATE calendar_email_reminder_deliveries SET state=?, next_attempt=?
-			WHERE event_id=? AND occurrence=? AND state='sending'`, state, nextAttempt, item.key.eventID, item.key.occurrence)
+			WHERE event_id=? AND occurrence=? AND days=? AND account=? AND recipient=? AND state='sending'`,
+			state, nextAttempt, item.key.eventID, item.key.occurrence, item.rule.Days, item.rule.Account, item.rule.Recipient)
 		cancel()
 		if err != nil {
 			return err

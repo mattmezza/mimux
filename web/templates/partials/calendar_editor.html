@@ -36,21 +36,9 @@
       <label class="calendar-field"><span class="sr-only">Location or link</span><input class="workspace-field" name="location" value="{{$e.Location}}" placeholder="Add a place or meeting link"></label>
     </details>
     {{with $e.Reminder}}
-    {{if .ManageURL}}
-    <a class="calendar-text-action inline-flex min-h-11 items-center" href="{{.ManageURL}}" hx-get="{{.ManageURL}}" data-calendar-open>Email reminder</a>
-    {{else if or .Mailboxes .Choice}}
-    <details class="calendar-editor-option" {{if or .Account (and $p.Error .Choice)}}open{{end}} data-calendar-email-reminder>
-      <summary><span class="calendar-text-action">Email reminder</span>
-        {{if eq .Choice "inherit"}}<span class="text-xs text-zinc-400">Series preference</span>{{end}}
-        {{if eq .Choice "keep"}}<span class="text-xs text-zinc-400">Saved mailbox unavailable</span>{{end}}
-        {{if and .Choice (ne .Choice "inherit") (ne .Choice "keep")}}<span class="text-xs text-zinc-400">{{.Days}} {{if eq .Days "1"}}day{{else}}days{{end}} before</span>{{end}}
-      </summary>
-      {{if $e.Editing}}
-        {{template "calendar_editor_reminder_fields" .}}
-      {{else}}
-        {{template "calendar_reminder_fields" (dict "Reminder" . "Optional" true)}}
-      {{end}}
-    </details>
+    {{if and .Available (or .Mailboxes .Rows)}}
+    {{if not .FormID}}<input type="hidden" name="reminder_original" value="{{.Original}}">{{end}}
+    {{template "calendar_editor_reminder_section" (dict "Reminder" . "Open" (or .Rows $p.Error .Notice))}}
     {{end}}
     {{end}}
     <div class="calendar-field">
@@ -84,6 +72,17 @@
     </div>
   </footer>
 </form>
+{{with $e.Reminder}}
+{{if and .FormID .Available}}
+<form id="{{.FormID}}" method="post" action="{{.Action}}" hx-post="{{.Action}}" hx-target="#calendar-editor-reminder"
+      hx-swap="outerHTML show:none" hx-push-url="false" data-calendar-mutation="Saving email reminders" novalidate>
+  <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+  <input type="hidden" name="revision" value="{{$e.Revision}}">
+  <input type="hidden" name="reminder_action" value="save">
+  <input type="hidden" name="reminder_editor" value="1">
+</form>
+{{end}}
+{{end}}
 {{else}}
 <div class="calendar-dialog-content space-y-3">
   <p>Connect a writable calendar to add events.</p>

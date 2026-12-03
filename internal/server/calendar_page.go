@@ -663,11 +663,12 @@ func calendarEditorFor(q calendarQuery, ev calendar.Event) calendarEditor {
 		end = end.AddDate(0, 0, -1)
 	}
 	action, cancel := q.path("/calendar/events"), q.path("/calendar")
-	detailURL, removeURL := "", ""
+	detailURL, removeURL, reminderURL := "", "", ""
 	var scope calendarEventScope
 	if ev.ID != 0 {
 		action = q.eventURL(ev.ID, "", q.Occurrence)
 		detailURL = action
+		reminderURL = q.eventURL(ev.ID, "/reminder", q.Occurrence)
 		cancel = detailURL
 		if ev.CanDelete {
 			removeURL = q.eventURL(ev.ID, "/remove", q.Occurrence)
@@ -686,8 +687,9 @@ func calendarEditorFor(q calendarQuery, ev calendar.Event) calendarEditor {
 		HasExistingGuests: len(ev.Attendees) > 0, ProviderSchedules: ev.ProviderSchedules, IdentityLocked: ev.Organizer != "",
 		Repeat: calendarRepeatFor(ev, zone), Scope: scope,
 		Reminder: calendarEditorReminderView{
-			calendarReminderView: calendarReminderView{Days: "1"},
-			CanInherit:           ev.SeriesID != 0 && ev.Occurrence != "",
+			calendarReminderView: calendarReminderView{CanInherit: ev.SeriesID != 0 && ev.Occurrence != ""},
+			Original:             "[]",
+			Action:               reminderURL,
 		},
 	}
 }
@@ -860,7 +862,7 @@ func (s *Server) handleCalendarSave(w http.ResponseWriter, r *http.Request) {
 		s.renderCalendarPage(w, r, q, nil, &editor, false, http.StatusUnprocessableEntity, "Choose a sending address for your invitations.")
 		return
 	}
-	reminder, err := calendarEditorReminder(editor, q.displayLocation().String())
+	reminder, err := calendarEditorReminder(r, editor, q.displayLocation().String())
 	if err != nil {
 		status, problem := calendarError(err, "Couldn’t save this email reminder.")
 		s.renderCalendarPage(w, r, q, nil, &editor, false, status, problem)
@@ -868,7 +870,7 @@ func (s *Server) handleCalendarSave(w http.ResponseWriter, r *http.Request) {
 	}
 	var saved calendar.Event
 	if reminder != nil {
-		saved, err = s.calendar.SaveEventWithReminder(r.Context(), ev, notify, *reminder)
+		saved, err = s.calendar.SaveEventWithReminders(r.Context(), ev, notify, *reminder)
 	} else {
 		saved, err = s.calendar.SaveEvent(r.Context(), ev, notify)
 	}

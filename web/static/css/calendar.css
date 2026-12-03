@@ -772,6 +772,29 @@
 .calendar-repeat-days .calendar-check { min-height: 2.75rem; flex-direction: column; justify-content: center; gap: .125rem; font-size: .6875rem; }
 .calendar-text-action { color: var(--color-indigo-300); font-weight: 500; }
 .calendar-editor-option summary:hover .calendar-text-action { text-decoration: underline; }
+
+.calendar-reminder-heading { display: inline-flex; align-items: center; gap: .5rem; }
+.calendar-reminder-list, .calendar-reminder-custom, .calendar-reminder-rows { display: grid; gap: .375rem; min-width: 0; }
+.calendar-reminder-rows:empty { display: none; }
+.calendar-reminder-list:has([name="reminder_inherit"]:checked) .calendar-reminder-custom,
+.calendar-reminder-list:not(:has([name="reminder_inherit"]:checked)) .calendar-reminder-inherited { display: none; }
+.calendar-reminder-inherit { min-height: 2rem; font-size: .875rem; }
+.calendar-reminder-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: .375rem;
+  align-items: center;
+}
+.calendar-reminder-lead { display: flex; align-items: center; gap: .375rem; white-space: nowrap; font-size: .8125rem; }
+.calendar-reminder-row .workspace-field { min-height: 2.75rem; font-size: .875rem; }
+.calendar-reminder-lead input { width: 3.25rem; }
+.calendar-reminder-row select { width: 100%; }
+.calendar-reminder-remove.calendar-control { width: 2.75rem; min-height: 2.75rem; padding: 0; justify-content: center; }
+.calendar-reminder-remove.calendar-control:not(.workspace-field):hover { color: var(--color-red-400); }
+.calendar-reminder-add { display: flex; width: fit-content; min-height: 2.75rem; align-items: center; gap: .375rem; }
+.calendar-reminder-add:disabled { opacity: .45; }
+.calendar-reminders > [role="status"] { margin-block-end: .5rem; }
+
 .calendar-form[data-calendar-can-invite] [data-calendar-save-event],
 .calendar-shell[data-calendar-enhanced] .calendar-form[data-calendar-no-invitees] [data-calendar-when-inviting],
 .calendar-shell[data-calendar-enhanced] .calendar-form[data-calendar-no-invitees]:not([data-calendar-existing-invitees]) :is([data-calendar-notify], [data-calendar-save-draft]) { display: none; }

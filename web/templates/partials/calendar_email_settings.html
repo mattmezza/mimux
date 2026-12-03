@@ -1,0 +1,80 @@
+{{define "calendar_email_settings"}}
+{{$v := .View.Email}}
+<section class="space-y-4 border-t border-zinc-800 pt-4" aria-labelledby="calendar-email-heading">
+  <h3 id="calendar-email-heading" class="text-sm font-semibold text-zinc-100">Scheduled emails</h3>
+  <datalist id="calendar-email-timezones">
+    <option value="Local">Server time</option>
+    {{range $v.Zones}}<option value="{{.}}"></option>{{end}}
+  </datalist>
+  <form action="/settings/calendar/reminder-clock" method="post" class="settings-workspace-panel space-y-3">
+    {{template "workspace_settings_csrf" .CSRF}}
+    <h4 class="text-sm font-semibold text-zinc-100">Event reminders</h4>
+    <div class="grid gap-3 sm:grid-cols-2">
+      <label class="grid min-w-0 gap-1 text-sm text-zinc-200">
+        <span>Send time</span>
+        <input type="time" name="time" value="{{$v.Reminder.Time}}" class="workspace-field block min-h-11 w-full text-base">
+      </label>
+      {{template "calendar_email_timezone" (dict "Value" $v.Reminder.TimeZone "Default" $v.DefaultZone)}}
+    </div>
+    <p class="text-xs text-zinc-400">With no send time set, timed reminders follow the event time and all-day reminders arrive at 09:00.</p>
+    {{template "workspace_settings_submit" (dict "Label" "Save reminder schedule" "Primary" true)}}
+  </form>
+
+  <form action="/settings/calendar/daily-agenda" method="post" class="settings-workspace-panel space-y-3">
+    {{template "workspace_settings_csrf" .CSRF}}
+    <h4 class="text-sm font-semibold text-zinc-100">Daily agenda</h4>
+    <label class="flex min-h-11 items-center gap-2 text-sm text-zinc-200">
+      <input type="checkbox" name="enabled" value="1" class="size-4 shrink-0 accent-indigo-500" {{if $v.Agenda.Enabled}}checked{{end}}>
+      Email me a summary of each day’s events
+    </label>
+    <div class="grid gap-3 sm:grid-cols-2">
+      <label class="grid min-w-0 gap-1 text-sm text-zinc-200">
+        <span>Send time</span>
+        <input type="time" name="time" value="{{$v.Agenda.Time}}" class="workspace-field block min-h-11 w-full text-base">
+      </label>
+      {{template "calendar_email_timezone" (dict "Value" $v.Agenda.TimeZone "Default" $v.DefaultZone)}}
+      <label class="grid min-w-0 gap-1 text-sm text-zinc-200">
+        <span>From</span>
+        <select name="sender" class="workspace-field block min-h-11 w-full text-base">
+          <option value="">Main email{{with $v.MainAddress}} · {{.}}{{end}}</option>
+          {{range .View.Identities}}
+          <option value="{{.Address}}" {{if eq .Address $v.Agenda.Sender}}selected{{end}}>{{.Address}}{{if .Label}} · {{.Label}}{{end}}</option>
+          {{end}}
+        </select>
+      </label>
+      <label class="grid min-w-0 gap-1 text-sm text-zinc-200">
+        <span>To</span>
+        <input type="email" name="recipient" value="{{$v.Agenda.Recipient}}" placeholder="{{or $v.MainAddress "Main email"}}" maxlength="320" class="workspace-field block min-h-11 w-full text-base">
+      </label>
+    </div>
+    <fieldset class="group space-y-1">
+      <legend class="text-sm text-zinc-200">Calendars</legend>
+      <label class="inline-flex min-h-11 items-center gap-2 pe-3 text-sm text-zinc-200">
+        <input type="radio" name="scope" value="all" {{if not $v.Agenda.Selected}}checked{{end}} class="size-4 accent-indigo-500"> All calendars
+      </label>
+      <label class="inline-flex min-h-11 items-center gap-2 text-sm text-zinc-200">
+        <input type="radio" name="scope" value="selected" {{if $v.Agenda.Selected}}checked{{end}} class="size-4 accent-indigo-500"> Selected calendars
+      </label>
+      <div class="hidden max-h-48 divide-y divide-zinc-800 overflow-y-auto group-has-[input[value=selected]:checked]:block">
+        {{range $v.Calendars}}
+        <label class="flex min-h-11 items-center gap-2 text-sm text-zinc-200">
+          <input type="checkbox" name="calendar" value="{{.ID}}" {{if .Selected}}checked{{end}} class="size-4 shrink-0 accent-indigo-500">
+          <span class="min-w-0 break-words">{{.Name}}</span>
+        </label>
+        {{else}}
+        <p class="text-sm text-zinc-400">Connect a calendar to select it.</p>
+        {{end}}
+      </div>
+    </fieldset>
+    {{template "workspace_settings_submit" (dict "Label" "Save daily agenda" "Primary" true)}}
+  </form>
+</section>
+{{end}}
+
+{{define "calendar_email_timezone"}}
+<label class="grid min-w-0 gap-1 text-sm text-zinc-200">
+  <span>Time zone</span>
+  <input name="timezone" value="{{.Value}}" placeholder="Default · {{.Default}}" list="calendar-email-timezones"
+         maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" class="workspace-field block min-h-11 w-full text-base">
+</label>
+{{end}}

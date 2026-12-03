@@ -70,6 +70,8 @@ type calendarDestExport struct {
 const (
 	CalendarEventDefaultsSetting  = "calendar_event_defaults"
 	CalendarDisplaySetting        = "calendar_display"
+	CalendarReminderClockSetting  = "calendar_reminder_clock"
+	CalendarAgendaSetting         = "calendar_daily_agenda"
 	CalendarLayoutSetting         = "calendar_preferred_layout"
 	CalendarZoneVisibilitySetting = "calendar_secondary_timezones_pinned"
 	ContactsNameFormatSetting     = "contacts_name_format"
@@ -77,6 +79,7 @@ const (
 
 var workspacePreferenceKeys = [...]string{
 	CalendarDisplaySetting, CalendarLayoutSetting, CalendarZoneVisibilitySetting,
+	CalendarReminderClockSetting, CalendarAgendaSetting,
 	ContactsNameFormatSetting, workspaceSyncSetting,
 }
 
