@@ -55,12 +55,26 @@ func normalizeEvent(event *Event) error {
 }
 
 func (s *Service) SaveEvent(ctx context.Context, event Event, notify bool) (Event, error) {
+	return s.saveEvent(ctx, event, notify, nil)
+}
+
+// SaveEventWithReminder saves event changes and the personal reminder together.
+func (s *Service) SaveEventWithReminder(ctx context.Context, event Event, notify bool, reminder EmailReminder) (Event, error) {
+	return s.saveEvent(ctx, event, notify, &reminder)
+}
+
+func (s *Service) saveEvent(ctx context.Context, event Event, notify bool, reminder *EmailReminder) (Event, error) {
 	if err := normalizeEvent(&event); err != nil {
 		return Event{}, err
 	}
 	s.mutations.Lock()
 	defer s.mutations.Unlock()
 
+	if reminder != nil && reminder.Days != 0 && reminder.Days != -1 {
+		if err := s.validateEmailReminder(reminder); err != nil {
+			return Event{}, err
+		}
+	}
 	var previous Event
 	var old entry
 	var cal *ical.Calendar
@@ -108,8 +122,11 @@ func (s *Service) SaveEvent(ctx context.Context, event Event, notify bool) (Even
 		}
 		event.Recurring = previous.Recurring
 	}
+	master := eventComponent(cal, event.UID, "")
+	if reminder != nil && reminder.Days == -1 && (event.RecurrenceID == "" || master == nil) {
+		return Event{}, fmt.Errorf("%w: this event has no series reminder to inherit", ErrInvalid)
+	}
 	if event.RecurrenceID != "" {
-		master := eventComponent(cal, event.UID, "")
 		if event.ClearRecurrence || event.RecurrenceRule != "" &&
 			(master == nil || event.RecurrenceRule != propValue(master.Props, ical.PropRecurrenceRule)) {
 			return Event{}, fmt.Errorf("%w: edit the whole series to change its recurrence", ErrInvalid)
@@ -207,6 +224,17 @@ func (s *Service) SaveEvent(ctx context.Context, event Event, notify bool) (Even
 		return Event{}, err
 	}
 	id := ids[key]
+	if reminder != nil {
+		reminderKey := emailReminderKey{eventID: id}
+		if event.RecurrenceID != "" {
+			if series := ids[entryKey{uid: event.UID}]; series != 0 {
+				reminderKey = emailReminderKey{series, event.RecurrenceID}
+			}
+		}
+		if err := writeEmailReminder(ctx, tx, reminderKey, *reminder, now); err != nil {
+			return Event{}, err
+		}
+	}
 	if notify && native && (len(event.Attendees) > 0 || len(previous.Attendees) > 0) {
 		method := "REQUEST"
 		if len(event.Attendees) == 0 {
@@ -225,6 +253,7 @@ func (s *Service) SaveEvent(ctx context.Context, event Event, notify bool) (Even
 		return Event{}, err
 	}
 	s.wakeScheduler()
+	s.wakeEmailReminders()
 	return s.Event(ctx, id)
 }
 

@@ -220,6 +220,46 @@
   notifications sent for a change.
 </p>
 
+<h3 id="email-reminders">Email reminders</h3>
+
+<p>
+  Open <strong>Email reminder</strong> when creating or editing an event, or
+  in its details. For a meeting that the provider updates for guests, the
+  editor links to the reminder in event details so you can save it on its own.
+  Choose one of your Mail accounts and enter how many days in advance to
+  send the reminder. The selected mailbox sends the
+  email to its own address. It includes the event’s title, date and time,
+  location, and description. Reminders are private and work with invitations
+  you’ve saved, connected calendars, and read-only subscriptions.
+</p>
+
+<p>
+  For a repeating event, set a reminder for the entire series or choose
+  <strong>This occurrence</strong> to set a different reminder for that date.
+  <strong>Remove reminder</strong> on one occurrence suppresses its email.
+  <strong>Use series reminder</strong> restores the series setting for it.
+</p>
+
+<p>
+  Choose a lead time of 1 to 365 days. A timed event’s reminder keeps the
+  event’s local start time that many calendar days earlier. When the event
+  has no time zone, mimux uses the Calendar display time zone in effect
+  when you save the reminder. All-day reminders go out at 09:00 in that
+  display time zone. If you set a reminder for a specific event or occurrence
+  after the scheduled send time, mimux sends it as soon as possible before
+  the event starts. A new series reminder applies to send times from setup
+  onward.
+</p>
+
+<p>
+  The mimux server sends reminders in the background and catches up after a
+  restart while the event is still upcoming. It retries failed deliveries
+  while there’s still time before the event. If the mail server may have
+  accepted a message, mimux records the uncertain delivery to avoid a
+  duplicate. The database stores reminder settings and delivery history.
+  The portable Backup &amp; restore export excludes them.
+</p>
+
 <h2 id="invitations">Send and respond to invitations</h2>
 
 <p>

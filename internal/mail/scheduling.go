@@ -64,9 +64,30 @@ func (m *Manager) SendCalendarScheduling(ctx context.Context, accountName, sende
 	if err != nil {
 		return err
 	}
+	return m.submitCalendarMail(ctx, a, sender, recipients, raw)
+}
+
+// SendCalendarReminder sends an ordinary email to the selected mailbox. Check
+// the saved recipient so reusing an account name cannot redirect old reminders.
+func (m *Manager) SendCalendarReminder(ctx context.Context, accountName, recipient, subject, body string) error {
+	a := m.account(accountName)
+	if a == nil || !strings.EqualFold(a.cfg.Email, recipient) {
+		return errors.New("the reminder mailbox is no longer available")
+	}
+	raw, _, err := BuildMessage(a.cfg, ComposeInput{
+		To: []string{a.cfg.Email}, Subject: subject, Body: body, Mode: "plain",
+	}, time.Now())
+	if err != nil {
+		return err
+	}
+	return m.submitCalendarMail(ctx, a, a.cfg.Email, []string{a.cfg.Email}, raw)
+}
+
+func (m *Manager) submitCalendarMail(ctx context.Context, a *account, sender string, recipients []string, raw []byte) error {
 	var token string
 	if a.cfg.Auth == "oauth2" {
-		token, err = m.accessToken(ctx, accountName)
+		var err error
+		token, err = m.accessToken(ctx, a.cfg.Name)
 		if err != nil {
 			return err
 		}

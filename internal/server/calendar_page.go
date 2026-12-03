@@ -40,6 +40,7 @@ func (s *Server) mountCalendarRoutes(r chi.Router) {
 	r.Get("/calendar/events/{id}/reply-delivery", s.handleCalendarReplyDelivery)
 	r.Get("/calendar/events/{id}/email-invitees", s.handleCalendarEmailInvitees)
 	r.Post("/calendar/events/{id}/notify", s.handleCalendarNotify)
+	r.Post("/calendar/events/{id}/reminder", s.handleCalendarEmailReminder)
 	r.Post("/calendar/invitations/{id}/respond", s.handleCalendarPendingResponse)
 	r.Get("/messages/{id}/invite", s.handleInvite)
 	r.Get("/messages/{id}/invite/activity", s.handleInviteActivity)
@@ -136,6 +137,7 @@ type calendarEditor struct {
 	IdentityLocked                                    bool
 	HasExistingGuests                                 bool
 	ProviderSchedules                                 bool
+	Reminder                                          calendarEditorReminderView
 	Repeat                                            calendarRepeatForm
 	Scope                                             calendarEventScope
 }
@@ -152,6 +154,7 @@ type calendarDetail struct {
 	Color                                  int
 	ResponseNote                           string
 	ReplyDelivery                          calendarReplyDelivery
+	Reminder                               *calendarEventReminderView
 	ConfirmRemove                          bool
 	Actions                                bool
 	ReadOnly                               bool
@@ -400,6 +403,7 @@ func (s *Server) renderCalendarWorkspace(w http.ResponseWriter, r *http.Request,
 	}
 	if editor != nil {
 		view.Identities = s.calendarIdentities()
+		s.prepareCalendarEditorReminder(r, editor, ev)
 		if r.Method == http.MethodGet {
 			defaults := s.calendarEventDefaults(cals, view.Identities)
 			if !editor.Editing {
@@ -431,6 +435,9 @@ func (s *Server) renderCalendarWorkspace(w http.ResponseWriter, r *http.Request,
 			DetailURL:     q.eventURL(ev.ID, "", q.Occurrence), EditURL: q.eventURL(ev.ID, "/edit", q.Occurrence),
 			RemoveURL: q.eventURL(ev.ID, "/remove", q.Occurrence), RespondURL: q.eventURL(ev.ID, "/respond", q.Occurrence),
 			NotifyURL: q.eventURL(ev.ID, "/notify", q.Occurrence), Scope: q.eventScope(detail, action), Actions: q.EventActions,
+		}
+		if editor == nil && !confirmRemove && !q.EventActions {
+			view.Event.Reminder = s.calendarEventReminder(r, q, detail)
 		}
 		retry := problem != "" && r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/respond")
 		if retry {
@@ -644,6 +651,10 @@ func calendarEditorFor(q calendarQuery, ev calendar.Event) calendarEditor {
 		Action: action, CancelURL: cancel, DetailURL: detailURL, RemoveURL: removeURL,
 		HasExistingGuests: len(ev.Attendees) > 0, ProviderSchedules: ev.ProviderSchedules, IdentityLocked: ev.Organizer != "",
 		Repeat: calendarRepeatFor(ev, zone), Scope: scope,
+		Reminder: calendarEditorReminderView{
+			calendarReminderView: calendarReminderView{Days: "1"},
+			CanInherit:           ev.SeriesID != 0 && ev.Occurrence != "",
+		},
 	}
 }
 
@@ -660,6 +671,7 @@ func readCalendarEditor(r *http.Request, editor calendarEditor) calendarEditor {
 	editor.EndTime = r.PostFormValue("end_time")
 	editor.AllDay = r.PostFormValue("all_day") == "1"
 	editor.Repeat = readCalendarRepeat(r, editor.Repeat)
+	readCalendarEditorReminder(r, &editor.Reminder)
 	if !editor.Editing {
 		editor.CalendarID, _ = strconv.ParseInt(r.PostFormValue("calendar"), 10, 64)
 	} else {
@@ -808,7 +820,18 @@ func (s *Server) handleCalendarSave(w http.ResponseWriter, r *http.Request) {
 		s.renderCalendarPage(w, r, q, nil, &editor, false, http.StatusUnprocessableEntity, "Choose a sending address for your invitations.")
 		return
 	}
-	saved, err := s.calendar.SaveEvent(r.Context(), ev, notify)
+	reminder, err := calendarEditorReminder(editor, q.displayLocation().String())
+	if err != nil {
+		status, problem := calendarError(err, "Couldn’t save this email reminder.")
+		s.renderCalendarPage(w, r, q, nil, &editor, false, status, problem)
+		return
+	}
+	var saved calendar.Event
+	if reminder != nil {
+		saved, err = s.calendar.SaveEventWithReminder(r.Context(), ev, notify, *reminder)
+	} else {
+		saved, err = s.calendar.SaveEvent(r.Context(), ev, notify)
+	}
 	switch {
 	case err != nil && saved.ID != 0 && notify && (saved.ScheduleStatus == "failed" || saved.ScheduleStatus == "pending"):
 		s.redirectCalendarEvent(w, r, q, saved, "schedule-failed")
