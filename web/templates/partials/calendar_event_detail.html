@@ -122,23 +122,6 @@
 {{end}}
 {{end}}
 
-{{define "calendar_rsvp_options"}}
-{{$prefix := .Prefix}}
-{{with .Options}}
-{{if or .Calendars .Senders}}
-<div class="mb-3 grid gap-2">
-  {{if .Calendars}}
-  {{template "calendar_select" (dict "Prefix" (printf "%s-calendar" $prefix) "Label" "Calendar for Accept or Maybe" "Name" "reply_calendar" "Sources" .Calendars "Selected" .CalendarID)}}
-  {{end}}
-  {{if .Senders}}
-  {{template "calendar_select" (dict "Prefix" (printf "%s-from" $prefix) "Label" "Reply from" "Name" "reply_from" "Senders" .Senders "Selected" .From)}}
-  {{end}}
-  {{if gt (len .Senders) 1}}<p class="text-xs text-zinc-400">Some organizers only track replies from the invited address.</p>{{end}}
-</div>
-{{end}}
-{{end}}
-{{end}}
-
 {{define "calendar_event_scope"}}
 {{if and .OccurrenceURL .SeriesURL}}
 {{template "calendar_scope_selector" (dict "OccurrenceURL" .OccurrenceURL "SeriesURL" .SeriesURL "Single" .Single)}}
@@ -147,14 +130,14 @@
 
 {{define "calendar_scope_selector"}}
 <nav class="calendar-event-scope" aria-label="Recurring event scope">
-  {{template "calendar_scope_choice" (dict "URL" .OccurrenceURL "Current" .Single "Label" (or .OccurrenceLabel "This occurrence") "MailDialog" .MailDialog)}}
-  {{template "calendar_scope_choice" (dict "URL" .SeriesURL "Current" (not .Single) "Label" "Entire series" "MailDialog" .MailDialog)}}
+  {{template "calendar_scope_choice" (dict "URL" .OccurrenceURL "Current" .Single "Label" "This occurrence")}}
+  {{template "calendar_scope_choice" (dict "URL" .SeriesURL "Current" (not .Single) "Label" "Entire series")}}
 </nav>
 {{end}}
 
 {{define "calendar_scope_choice"}}
 {{if .URL}}
-<a class="calendar-scope-choice" href="{{.URL}}" {{if .MailDialog}}hx-boost="false" data-mail-invite-latest{{else}}hx-get="{{.URL}}" data-calendar-open{{end}}{{if .Current}} aria-current="page"{{end}}>
+<a class="calendar-scope-choice" href="{{.URL}}" hx-get="{{.URL}}" data-calendar-open{{if .Current}} aria-current="page"{{end}}>
 {{else}}
 <span class="calendar-scope-choice" aria-current="page">
 {{end}}

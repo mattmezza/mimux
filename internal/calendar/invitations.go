@@ -29,6 +29,13 @@ type invitation struct {
 	generated bool
 }
 
+func (inv invitation) version() store.CalendarInvitationVersion {
+	return store.CalendarInvitationVersion{
+		Account: inv.account, UID: inv.key.uid, RecurrenceID: inv.key.recurrence, Organizer: inviter(inv.component),
+		Attendee: inv.attendee, Sequence: sequence(inv.component), Stamp: invitationStamp(inv.component),
+	}
+}
+
 func (s *Service) readInvitation(ctx context.Context, msg *store.Message) (invitation, error) {
 	if msg == nil || s.mail == nil {
 		return invitation{}, ErrNotFound
@@ -501,7 +508,36 @@ func (s *Service) InvitationOccurrence(ctx context.Context, msg *store.Message, 
 	item := eventView(inv.component)
 	item.CanRespond, item.Occurrence = inv.canReply(), inv.key.recurrence
 	item.MessageID, item.MailAccount, item.InvitationAttendee = inv.messageID, inv.account, inv.attendee
+	item.invitationSequence, item.invitationStamp = sequence(inv.component), invitationStamp(inv.component)
+	if item.CustomRecurrence && item.RecurrenceRule == "" {
+		dates, _ := recurrenceSet(inv.component, item)
+		item.RecurrenceDateCount = len(dates.All())
+	}
 	return item, nil
+}
+
+func (s *Service) FirstInvitationOccurrence(ctx context.Context, msg *store.Message) string {
+	inv, err := s.readInvitation(ctx, msg)
+	if err != nil || inv.key.recurrence != "" {
+		return ""
+	}
+	event := eventView(inv.component)
+	if !event.Recurring || event.Start.IsZero() {
+		return ""
+	}
+	dates, _ := recurrenceSet(inv.component, event)
+	next := dates.Iterator()
+	for range 10000 {
+		start, ok := next()
+		if !ok {
+			break
+		}
+		key := occurrenceKey(start, event.AllDay)
+		if override := eventComponent(inv.cal, inv.key.uid, key); override == nil || !eventView(override).Cancelled {
+			return key
+		}
+	}
+	return ""
 }
 
 func (s *Service) InvitationOccurrenceData(ctx context.Context, msg *store.Message, key string) ([]byte, error) {

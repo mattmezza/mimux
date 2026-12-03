@@ -81,11 +81,13 @@
 
 {{define "calendar_event_reminder"}}
 {{$reminder := .Reminder}}
+{{$id := or .ID "calendar-event-reminder"}}
 <form id="{{$reminder.FormID}}" method="post" action="{{$reminder.Action}}" hx-post="{{$reminder.Action}}"
-      hx-target="#calendar-event-reminder" hx-swap="outerHTML show:none" hx-push-url="false" data-reminder-autosave data-calendar-mutation="Saving email reminders" hidden>
+      hx-target="#{{$id}}" hx-swap="outerHTML show:none" hx-push-url="false" data-reminder-autosave data-calendar-mutation="Saving email reminders"
+      {{if .ID}}hx-sync="closest [data-mail-invite-content]:drop"{{end}} hidden>
   <input type="hidden" name="csrf_token" value="{{.CSRF}}">
   <input type="hidden" name="revision" value="{{.Revision}}">
   {{if $reminder.Available}}<input type="hidden" name="reminder_action" value="save">{{end}}
 </form>
-{{template "calendar_reminder_section" (dict "Reminder" $reminder "ID" "calendar-event-reminder" "Open" $reminder.Open "Error" .Error)}}
+{{template "calendar_reminder_section" (dict "Reminder" $reminder "ID" $id "Open" $reminder.Open "Error" .Error)}}
 {{end}}

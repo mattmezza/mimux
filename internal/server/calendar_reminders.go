@@ -18,6 +18,8 @@ const (
 	calendarDetailReminderForm  = "calendar-detail-reminders"
 	calendarEditorReminderID    = "calendar-editor-reminder"
 	calendarDetailReminderID    = "calendar-event-reminder"
+	calendarMailReminderForm    = "calendar-mail-reminders"
+	calendarMailReminderID      = "calendar-mail-reminder"
 )
 
 type calendarReminderMailbox struct {
@@ -172,8 +174,11 @@ func (s *Server) renderCalendarReminderSection(w http.ResponseWriter, view *cale
 		view = &calendarEventReminderView{}
 	}
 	view.FormID = calendarDetailReminderForm
-	if sectionID == calendarEditorReminderID {
+	switch sectionID {
+	case calendarEditorReminderID:
 		view.FormID = calendarPrivateReminderForm
+	case calendarMailReminderID:
+		view.FormID = calendarMailReminderForm
 	}
 	w.Header().Add("Vary", "HX-Request, HX-Target")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -193,6 +198,8 @@ func (s *Server) handleCalendarEmailReminder(w http.ResponseWriter, r *http.Requ
 	sectionID := calendarDetailReminderID
 	if private {
 		sectionID = calendarEditorReminderID
+	} else if r.Header.Get("HX-Target") == calendarMailReminderID {
+		sectionID = calendarMailReminderID
 	}
 	fragment := r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Target") == sectionID
 	event, err := s.calendarEventFor(r)

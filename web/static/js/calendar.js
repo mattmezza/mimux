@@ -461,19 +461,7 @@
       }
       return;
     }
-    if (isReminderTarget(target)) {
-      const section = document.getElementById(target.id);
-      const error = section?.querySelector("[role=alert]");
-      const days = trigger?.dataset.reminderFocus;
-      if (error) error.focus({ preventScroll: true });
-      else if (days === "add") section?.querySelector("[data-reminder-add]")?.focus({ preventScroll: true });
-      else if (days) {
-        const input = [...(section?.querySelectorAll("[name=reminder_days]") ?? [])].find(field => field.value === days);
-        input?.focus({ preventScroll: true });
-        input?.select();
-      }
-      return;
-    }
+    if (isReminderTarget(target)) return;
     if (!requestConfig?.elt?.matches("[data-calendar-source-form]")) setSidebarAfterNavigation();
     // An unsuccessful edit returns a new form with the user's input. Keep
     // comparing against the original values until a save succeeds.
@@ -558,47 +546,7 @@
     else root.querySelector("[data-calendar-invitations-title], .calendar-toolbar a[aria-label]")?.focus({ preventScroll: true });
   }
 
-  function saveReminderSection(section, focus = "") {
-    const form = document.getElementById(section.dataset.reminderForm);
-    if (!form || mutationInProgress()) return;
-    form.dataset.reminderFocus = focus;
-    form.requestSubmit();
-  }
-
-  function reminderControls(event) {
-    const button = event.target.closest("[data-reminder-add], [data-reminder-remove]");
-    if (!button) return false;
-    const list = button.closest("[data-reminder-list]");
-    const rows = list.querySelector("[data-reminder-rows]");
-    const add = list.querySelector("[data-reminder-add]");
-    const max = Number(list.dataset.maxRows);
-    const section = list.closest("[data-calendar-email-reminder]");
-    if (section.dataset.reminderForm && mutationInProgress()) return true;
-    let focus = "add";
-    if (button === add && rows.children.length < max) {
-      rows.append(list.querySelector("[data-reminder-template]").content.cloneNode(true));
-      const input = rows.lastElementChild.querySelector("input");
-      const used = new Set([...rows.querySelectorAll("input")].filter((field) => field !== input).map((field) => field.value));
-      while (used.has(input.value) && Number(input.value) < Number(input.max)) input.value = String(Number(input.value) + 1);
-      input.focus();
-      input.select();
-      focus = input.value;
-    } else if (button.hasAttribute("data-reminder-remove")) {
-      const row = button.closest("[data-reminder-row]");
-      const adjacent = row.nextElementSibling ?? row.previousElementSibling;
-      row.remove();
-      if (add) add.disabled = false;
-      (adjacent?.querySelector("[data-reminder-remove]") ?? add ?? list.querySelector("[name=reminder_inherit]"))?.focus();
-    }
-    if (add) add.disabled = rows.children.length >= max;
-    if (section.dataset.reminderForm) saveReminderSection(section, focus);
-    else section.querySelector("[data-reminder-count]").textContent = rows.children.length + " set";
-    syncPageLeaveGuard();
-    return true;
-  }
-
   root.addEventListener("click", (event) => {
-    if (reminderControls(event)) return;
     const dismissRemoval = event.target.closest("[data-calendar-dismiss-removal]");
     if (dismissRemoval) {
       if (!mutationInProgress()) dismissRemoval.closest("dialog").close();
@@ -662,18 +610,6 @@
 
   root.addEventListener("change", (event) => {
     const form = event.target.closest("form");
-    const reminder = event.target.closest("[data-reminder-form]");
-    if (reminder) saveReminderSection(reminder);
-    if (event.target.name === "reply_from") {
-      const identity = form?.querySelector("[data-calendar-reply-identity]");
-      if (identity) {
-        identity.textContent = event.target.value;
-        identity.title = event.target.value;
-        const picker = identity.closest("details");
-        picker.open = false;
-        picker.querySelector("summary").focus();
-      }
-    }
     if (event.target.name === "all_day" && form?.matches("[data-calendar-editor]")) setTimedFields(form);
     if (editor?.form === form) {
       if (event.target.closest("[data-calendar-repeat]")) setRepeatFields(form);
@@ -813,6 +749,7 @@
   });
 
   document.addEventListener("keydown", (event) => {
+    if (event.target.closest?.("[data-mail-invite-content]")) return;
     if (event.target.closest?.("#calendar-removal dialog[open]")) {
       // Let the native dialog handle Escape before the underlying menus.
       event.stopPropagation();

@@ -49,6 +49,7 @@ func (s *Server) mountCalendarRoutes(r chi.Router) {
 	r.Get("/messages/{id}/invite/email-invitees", s.handleMailEmailInvitees)
 	r.Post("/messages/{id}/invite/forward", s.handleInviteForward)
 	r.Post("/messages/{id}/rsvp", s.handleRSVP)
+	r.Post("/messages/{id}/invite/ignore", s.handleMailInvitationIgnore)
 	r.Post("/messages/{id}/calendar-copy", s.handleCalendarCopy)
 }
 

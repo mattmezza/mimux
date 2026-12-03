@@ -16,6 +16,22 @@ func (e Event) InvitationVersion() store.CalendarInvitationVersion {
 	}
 }
 
+func (s *Service) SetMessageInvitationIgnored(ctx context.Context, msg *store.Message, ignored bool) error {
+	inv, err := s.readInvitation(ctx, msg)
+	if err != nil {
+		return err
+	}
+	if !inv.canReply() {
+		return ErrConflict
+	}
+	s.mutations.Lock()
+	defer s.mutations.Unlock()
+	if err := s.ensureCurrentInvitation(ctx, inv); err != nil {
+		return err
+	}
+	return s.store.SetCalendarInvitationIgnored(ctx, inv.version(), ignored)
+}
+
 func (s *Service) SetMailInvitationIgnored(ctx context.Context, id int64, ignored bool) error {
 	s.mutations.Lock()
 	defer s.mutations.Unlock()

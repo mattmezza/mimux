@@ -140,7 +140,8 @@
       // The Mail reading pane owns its own shortcut set, including Escape.
       // Native dialog cancellation still runs unless a control consumes it.
       event.stopPropagation();
-      const summary = !sheet && event.key === "Escape" && dialog.querySelector("[data-mail-invite-more][open] > summary");
+      const summary = !sheet && event.key === "Escape" && dialog.querySelector(
+        "[data-calendar-menu][open] > summary, [data-mail-invite-more][open] > summary");
       if (summary) {
         event.preventDefault();
         summary.parentElement.open = false;
@@ -170,7 +171,7 @@
       backdropPressed = false;
     });
     dialog.showModal();
-    backLink?.focus({ preventScroll: true });
+    (desktop.matches ? dialog.querySelector("[data-mail-invite-title]") : backLink)?.focus({ preventScroll: true });
     const content = dialog.querySelector("[data-mail-invite-content]");
     if (history.state?.mimuxInviteSheet) restoreSheet(content);
     else showSheet(content?.querySelector("[data-mail-invite-sheet-reopen]"));
@@ -206,6 +207,10 @@
   document.addEventListener("click", (event) => {
     const content = event.target.closest("[data-mail-invite-content]");
     if (!content) return;
+    const path = event.composedPath();
+    for (const menu of content.querySelectorAll("[data-calendar-menu][open], [data-mail-invite-more][open]")) {
+      if (!path.includes(menu)) menu.open = false;
+    }
     const opener = event.target.closest("[data-mail-invite-sheet-open]");
     const close = event.target.closest("[data-mail-invite-sheet-close]");
     const overlap = event.target.closest("[data-mail-invite-overlap]");
@@ -251,6 +256,9 @@
       clearError(elt.closest("[data-mail-invite-content]"));
     } else if (elt.matches?.("[data-mail-invite-forward]")) {
       clearError(elt);
+    } else if (target?.id === "calendar-mail-reminder") {
+      const fields = target.querySelector("[data-reminder-list]");
+      if (fields) fields.inert = true;
     } else if (target?.matches?.("[data-mail-invite-content]")) {
       clearError(target);
       clearError(elt.closest("[data-mail-invite-sheet]"));
@@ -297,6 +305,11 @@
         observer.observe(target, { childList: true });
       }
     } else if (target?.matches?.("[data-mail-invite-content]")) {
+      const next = xhr.getResponseHeader("X-Invite-Activity");
+      if (next && next !== pageURL()) {
+        if (active) active.href = next;
+        history.replaceState(active ? { ...history.state, mimuxInvite: next } : history.state, "", next);
+      }
       const retry = target.querySelector("[data-mail-invite-sheet-reopen]");
       if (sheet?.kind === "save-copy" && retry) {
         restoreSheet(target);
@@ -309,7 +322,7 @@
       if (sheet && !sheet.dialog.open) closeSheet(false);
       if (retry) showError(target, retry.querySelector("[role=alert]").textContent);
       const feedback = target.querySelector(".mail-invite-feedback:not([hidden])");
-      feedback?.focus();
+      (feedback ?? target.querySelector("[data-mail-invite-title]"))?.focus({ preventScroll: !feedback });
     }
   });
 
@@ -317,6 +330,10 @@
     const { elt, target, xhr } = event.detail;
     elt?.closest?.(activityLinks)?.removeAttribute("aria-busy");
     if (target?.matches?.("[data-mail-invite-content]")) target.removeAttribute("aria-busy");
+    if (target?.id === "calendar-mail-reminder") {
+      const fields = target.querySelector("[data-reminder-list]");
+      if (fields) fields.inert = false;
+    }
     if (active && xhr.getResponseHeader("X-Invite-Updated") === "true") active.changed = true;
     if (emailingOrganizer === xhr) emailingOrganizer = undefined;
     if (!elt?.matches?.("[data-mail-invite-forward]")) return;
@@ -339,7 +356,7 @@
   });
 
   function requestFailed(event) {
-    const { elt, xhr } = event.detail;
+    const { elt, target, xhr } = event.detail;
     if (xhr === opening?.xhr) {
       const request = opening;
       opening = undefined;
@@ -357,6 +374,10 @@
     const content = elt?.closest?.("[data-mail-invite-content]");
     const dialog = elt?.closest?.("[data-mail-invite-sheet][open]");
     showError(dialog ?? content, "Couldn’t complete the action. Check your connection and try again.");
+    if (target?.id === "calendar-mail-reminder") {
+      const fields = target.querySelector("[data-reminder-list]");
+      if (fields) fields.inert = false;
+    }
   }
 
   for (const name of ["htmx:sendError", "htmx:responseError", "htmx:timeout"]) {
