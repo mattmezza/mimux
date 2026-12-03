@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -102,9 +101,13 @@ func calendarQueryFor(r *http.Request, display calendarDisplayPreferences) calen
 	q.Occurrence = calendarOccurrence(r)
 	q.OccurrenceFrom = values.Get("occurrence_from")
 	q.EventActions = strings.HasSuffix(r.URL.Path, "/actions")
-	for _, raw := range values["source"] {
-		if id, err := strconv.ParseInt(raw, 10, 64); err == nil && id > 0 && !slices.Contains(q.Sources, id) {
-			q.Sources = append(q.Sources, id)
+	seenSources := make(map[int64]bool)
+	for _, sources := range values["source"] {
+		for _, raw := range strings.Split(sources, ",") {
+			if id, err := strconv.ParseInt(raw, 10, 64); err == nil && id > 0 && !seenSources[id] {
+				q.Sources = append(q.Sources, id)
+				seenSources[id] = true
+			}
 		}
 	}
 	return q
@@ -164,8 +167,8 @@ func (q calendarQuery) path(path string, extra ...string) string {
 	}
 	if q.Filtered {
 		values.Set("filter", "1")
-		for _, id := range q.Sources {
-			values.Add("source", strconv.FormatInt(id, 10))
+		if len(q.Sources) > 0 {
+			values.Set("source", q.SourceParam())
 		}
 	}
 	for i := 0; i+1 < len(extra); i += 2 {
@@ -174,6 +177,14 @@ func (q calendarQuery) path(path string, extra ...string) string {
 		}
 	}
 	return path + "?" + values.Encode()
+}
+
+func (q calendarQuery) SourceParam() string {
+	ids := make([]string, len(q.Sources))
+	for i, id := range q.Sources {
+		ids[i] = strconv.FormatInt(id, 10)
+	}
+	return strings.Join(ids, ",")
 }
 
 func (q calendarQuery) forDate(date time.Time) calendarQuery {

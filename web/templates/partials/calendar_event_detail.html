@@ -5,15 +5,17 @@
 <p class="text-lg font-semibold text-zinc-100 [overflow-wrap:anywhere]">{{$e.Title}}</p>
 <p class="text-sm text-zinc-500">{{$e.Time}}</p>
 {{template "calendar_event_scope" $e.Scope}}
-{{if $e.Scope.Single}}<p class="mt-2 text-sm text-zinc-400">Remove just this occurrence.</p>
+{{if $e.CanNotifyCancellation}}
+<p class="mt-2 text-sm text-zinc-400">{{if $e.Scope.Single}}Invitees will be notified that this occurrence is cancelled.{{else if $e.Recurring}}Invitees will be notified that the entire series is cancelled.{{else}}Invitees will be notified that this event is cancelled.{{end}}</p>
+{{else if $e.Scope.Single}}<p class="mt-2 text-sm text-zinc-400">Remove just this occurrence.</p>
 {{else if $e.Recurring}}<p class="mt-2 text-sm text-zinc-400">Remove all occurrences in the series.</p>{{end}}
 <form method="post" action="{{$e.RemoveURL}}" hx-post="{{$e.RemoveURL}}" class="calendar-actions mt-4" data-calendar-mutation="Removing event">
   <input type="hidden" name="csrf_token" value="{{.CSRF}}">
   <input type="hidden" name="revision" value="{{$e.Revision}}">
-  {{if not (and $e.ProviderSchedules $e.Attendees)}}
-  <button type="submit" name="notify" value="0" class="calendar-action-button calendar-danger workspace-field">{{if and $e.CanEdit $e.MailAccount $e.Attendees}}Remove without notifying{{else}}Remove{{end}}</button>
+  {{if not (and $e.ProviderSchedules $e.CanNotifyCancellation)}}
+  <button type="submit" name="notify" value="0" class="calendar-event-command calendar-event-command-danger">{{template "ui_icon" (dict "Name" "trash" "Class" "size-4 shrink-0")}} {{if $e.CanNotifyCancellation}}Remove without notifying{{else}}Remove{{end}}</button>
   {{end}}
-  {{if and $e.CanEdit $e.MailAccount $e.Attendees}}<button type="submit" name="notify" value="1" class="calendar-action-button calendar-danger workspace-field">Remove and send cancellation</button>{{end}}
+  {{if $e.CanNotifyCancellation}}<button type="submit" name="notify" value="1" class="calendar-event-command calendar-event-command-danger">{{template "ui_icon" (dict "Name" "envelope" "Class" "size-4 shrink-0")}} Cancel and notify invitees</button>{{end}}
 </form>
 {{else}}
 <article class="calendar-event-detail" data-invite-reply-scope>
@@ -40,7 +42,7 @@
   <div class="calendar-detail-invitees">
     <details>
       <summary class="font-medium text-zinc-200">Invitees{{if $e.Attendees}} · {{len $e.Attendees}}{{end}} {{template "calendar_chevron_icon" .}}</summary>
-      {{if $e.Organizer}}<p class="break-words text-xs text-zinc-400">Organized by {{$e.Organizer}}</p>{{end}}
+      {{if $e.Organizer}}<p class="break-words text-xs text-zinc-400">Organized by {{$e.OrganizerLabel}}</p>{{end}}
       {{if $e.Guests}}
       <ul class="divide-y divide-zinc-800 text-sm text-zinc-300">
         {{range $e.Guests}}
@@ -68,7 +70,7 @@
   {{end}}
   {{if $e.ReplyDelivery.State}}<div class="calendar-reply-live" role="status">{{template "calendar_invite_reply_state" $e.ReplyDelivery}}</div>{{end}}
 
-  {{$canNotify := and $e.CanEdit $e.MailAccount $e.Attendees (not $e.Cancelled) (ne $e.ScheduleStatus "pending") (ne $e.ScheduleStatus "uncertain")}}
+  {{$canNotify := and $e.CanEdit (or $e.MailAccount $e.ProviderSchedules) $e.Attendees (not $e.Cancelled) (ne $e.ScheduleStatus "pending") (ne $e.ScheduleStatus "uncertain")}}
   {{if or $e.Actions $e.CanDelete $canNotify $e.MailURL}}<footer class="calendar-detail-actions">
     {{if $e.Actions}}
     <a class="calendar-event-command" href="{{$e.DetailURL}}" hx-get="{{$e.DetailURL}}" data-calendar-open>
@@ -96,7 +98,7 @@
     {{end}}
     {{if $e.CanDelete}}
     <a class="calendar-event-command calendar-event-command-danger" href="{{$e.RemoveURL}}" hx-get="{{$e.RemoveURL}}" data-calendar-open>
-      {{template "ui_icon" (dict "Name" "trash" "Class" "size-4 shrink-0")}}<span>{{if $e.Scope.Single}}Remove occurrence{{else if $e.Recurring}}Remove series{{else}}Remove{{end}}</span>
+      {{template "ui_icon" (dict "Name" "trash" "Class" "size-4 shrink-0")}}<span>{{template "calendar_removal_label" $e}}</span>
     </a>
     {{end}}
   </footer>{{end}}
@@ -181,3 +183,5 @@
   <button type="submit" name="response" value="declined" data-rsvp-response="declined" class="calendar-action-button workspace-field" aria-pressed="{{eq .Response "declined"}}">{{template "ui_icon" (dict "Name" "x-mark" "Class" "size-4 shrink-0")}} Decline</button>
 </div>
 {{end}}
+
+{{define "calendar_removal_label"}}{{if .CanNotifyCancellation}}Cancel{{else}}Remove{{end}} {{if .Scope.Single}}occurrence{{else if .Recurring}}series{{else}}event{{end}}{{end}}

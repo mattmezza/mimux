@@ -1,6 +1,6 @@
 {{define "calendar_picker"}}
 {{$id := .Editor.CalendarID}}
-{{if .Editor.Editing}}
+{{if and .Editor.Editing (not .Editor.CanMove)}}
   {{range .Sources}}{{if eq .ID $id}}
   <div class="calendar-edit-source">
     <span>Calendar</span>
@@ -11,7 +11,7 @@
   </div>
   {{end}}{{end}}
 {{else}}
-  {{template "calendar_select" (dict "Prefix" "calendar-picker" "Label" "Calendar" "Name" "calendar" "Sources" .Sources "Selected" $id "Required" true)}}
+  {{template "calendar_select" (dict "Prefix" "calendar-picker" "Label" "Calendar" "Name" "calendar" "Sources" .Sources "Selected" $id "CurrentSource" .Editor.OriginalCalendarID "Required" true)}}
 {{end}}
 {{end}}
 
@@ -20,7 +20,7 @@
   <div class="calendar-field calendar-picker" data-calendar-picker>
     <label for="{{$prefix}}-select" id="{{$prefix}}-label">{{.Label}}</label>
     <select class="workspace-field" id="{{$prefix}}-select" name="{{.Name}}" {{if .Required}}required{{end}}>
-      {{range .Sources}}{{if .CanAddEvents}}<option value="{{.ID}}" data-calendar-color="{{.Color}}"{{if eq .ID $id}} selected{{end}}>{{.Name}}</option>{{end}}{{end}}
+      {{range .Sources}}{{if or .CanAddEvents (and $.CurrentSource (eq .ID $.CurrentSource))}}<option value="{{.ID}}" data-calendar-color="{{.Color}}"{{if eq .ID $id}} selected{{end}}>{{.Name}}</option>{{end}}{{end}}
       {{range .Senders}}<option value="{{.Address}}" data-account-color="{{.Color}}"{{if eq .Address $id}} selected{{end}}>{{.Address}}</option>{{end}}
     </select>
     <button class="workspace-field calendar-picker-toggle" id="{{$prefix}}-toggle" type="button" role="combobox"

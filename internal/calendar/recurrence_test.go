@@ -258,3 +258,45 @@ func TestRecurringInvitationOccurrenceRSVPAndSeriesDefault(t *testing.T) {
 		t.Fatalf("scoped reply missed the original start or comment: %s", m.sent[0].data)
 	}
 }
+
+func TestCancelSeriesNotifiesOccurrenceOnlyGuests(t *testing.T) {
+	ctx := t.Context()
+	m := &calendarTestMail{}
+	s := newCalendarTest(t, m)
+	davtest.Calendar(t, s.store.DB, LocalID)
+	start := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	series, err := s.SaveEvent(ctx, Event{
+		Title: "Lunch", MailAccount: "work", Start: start, End: start.Add(time.Hour), RecurrenceRule: "FREQ=WEEKLY;COUNT=2",
+	}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	once, err := s.EventOccurrence(ctx, series.ID, "20261211T120000Z")
+	if err != nil {
+		t.Fatal(err)
+	}
+	once.Attendees = []string{"guest@example.net"}
+	if _, err := s.SaveEvent(ctx, once, true); err != nil {
+		t.Fatal(err)
+	}
+	series, err = s.Event(ctx, series.ID)
+	if err != nil || !series.CanNotifyCancellation || len(series.Attendees) != 0 {
+		t.Fatalf("series invitation actions = %+v, %v", series, err)
+	}
+	if err := s.DeleteEventRevision(ctx, series.ID, series.Revision, true); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if work, err := s.dispatch(ctx); err != nil || !work {
+			t.Fatalf("dispatch = %t, %v", work, err)
+		}
+	}
+	cancel := m.sent[1]
+	if cancel.method != "CANCEL" || len(cancel.to) != 1 || cancel.to[0] != once.Attendees[0] ||
+		strings.Contains(cancel.data, "RECURRENCE-ID") {
+		t.Fatalf("series cancellation = %+v", cancel)
+	}
+	if _, err := s.Event(ctx, series.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("cancelled series still exists: %v", err)
+	}
+}

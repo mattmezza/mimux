@@ -95,9 +95,6 @@ func (s *Service) saveEvent(ctx context.Context, event Event, notify bool, remin
 		if err != nil {
 			return Event{}, err
 		}
-		if event.CalendarID != 0 && event.CalendarID != old.calendarID {
-			return Event{}, fmt.Errorf("%w: select the current calendar when editing", ErrInvalid)
-		}
 		old, cal, component, generated, err = s.occurrenceData(ctx, old, event.Occurrence)
 		if err != nil {
 			return Event{}, err
@@ -116,11 +113,31 @@ func (s *Service) saveEvent(ctx context.Context, event Event, notify bool, remin
 		if previous.Cancelled {
 			return Event{}, ErrReadOnly
 		}
-		event.CalendarID, event.UID, event.RecurrenceID = old.calendarID, old.uid, previous.RecurrenceID
+		if event.CalendarID == 0 {
+			event.CalendarID = old.calendarID
+		}
+		event.UID, event.RecurrenceID = old.uid, previous.RecurrenceID
 		if previous.Organizer != "" {
 			event.Organizer, event.MailAccount = previous.Organizer, previous.MailAccount
 		}
 		event.Recurring = previous.Recurring
+	}
+	moving := old.id != 0 && event.CalendarID != old.calendarID
+	if moving {
+		if previous.RecurrenceID != "" {
+			return Event{}, fmt.Errorf("%w: open Entire series to change calendars", ErrInvalid)
+		}
+		if !previous.canChangeCalendar(cancellationRecipients(cal, previous)) {
+			return Event{}, fmt.Errorf("%w: the calendar provider manages this meeting’s invitations", ErrInvalid)
+		}
+		for _, c := range cal.Children {
+			if c.Name == ical.CompEvent && field(c.Props, ical.PropUID) != previous.UID {
+				return Event{}, fmt.Errorf("%w: this calendar resource contains more than one event", ErrInvalid)
+			}
+		}
+	}
+	if moving && previous.SharedOrganizer {
+		event.Organizer, event.MailAccount = "", ""
 	}
 	master := eventComponent(cal, event.UID, "")
 	if reminder != nil && reminder.Days == -1 && (event.RecurrenceID == "" || master == nil) {
@@ -149,7 +166,7 @@ func (s *Service) saveEvent(ctx context.Context, event Event, notify bool, remin
 	}
 	var src source
 	var err error
-	if event.ID == 0 {
+	if event.ID == 0 || moving {
 		src, err = s.eventDestination(ctx, event.CalendarID, "")
 	} else {
 		src, err = s.source(ctx, event.CalendarID)
@@ -162,6 +179,7 @@ func (s *Service) saveEvent(ctx context.Context, event Event, notify bool, remin
 		return Event{}, ErrReadOnly
 	}
 
+	native := !moving && src.Kind == "caldav" && src.managesScheduling(component, event.Organizer)
 	if event.MailAccount != "" {
 		account, err := s.account(event.MailAccount)
 		if err != nil {
@@ -171,10 +189,13 @@ func (s *Service) saveEvent(ctx context.Context, event Event, notify bool, remin
 		if event.Organizer == "" {
 			return Event{}, fmt.Errorf("%w: the organizer must be an address on the selected account", ErrInvalid)
 		}
-	} else if event.Organizer != "" || notify && (len(event.Attendees) > 0 || len(previous.Attendees) > 0) {
+	} else if !native && ((!previous.SharedOrganizer && event.Organizer != "") ||
+		notify && (len(event.Attendees) > 0 || len(previous.Attendees) > 0)) {
 		return Event{}, fmt.Errorf("%w: choose a sender for the invitation", ErrInvalid)
 	}
 
+	datesChanged := previous.Recurring && event.RecurrenceID == "" && !event.ClearRecurrence &&
+		updateRecurrenceDates(component, previous, event)
 	if err := updateContent(component, event); err != nil {
 		return Event{}, err
 	}
@@ -183,7 +204,7 @@ func (s *Service) saveEvent(ctx context.Context, event Event, notify bool, remin
 	}
 	setSequence(component, nextMeetingSequence(cal, component))
 	if previous.Recurring && event.RecurrenceID == "" {
-		removeObsoleteInstances(cal, component, previous, false)
+		removeObsoleteInstances(cal, component, previous, datesChanged)
 		updateSeriesAttendees(cal, previous, event, component)
 	}
 	ensureRecurrenceTimezone(cal, component)
@@ -194,20 +215,39 @@ func (s *Service) saveEvent(ctx context.Context, event Event, notify bool, remin
 	if href == "" {
 		href = event.UID + ".ics"
 	}
-	native := src.Kind == "caldav" &&
-		(entry{autoSchedule: src.autoSchedule, writable: true, schedulingAddresses: src.schedulingAddresses}).providerManaged(component, event.Organizer)
+	native = !moving && src.Kind == "caldav" && src.managesScheduling(component, event.Organizer)
 	if native && !notify && (len(event.Attendees) > 0 || len(previous.Attendees) > 0) {
 		return Event{}, fmt.Errorf("%w: this provider sends updates for meetings with guests", ErrInvalid)
 	}
 	if src.Kind == "caldav" && !native {
 		disableProviderScheduling(component)
+		if moving {
+			for _, c := range cal.Children {
+				if c.Name == ical.CompEvent {
+					disableProviderScheduling(c)
+				}
+			}
+		}
 	}
 	raw, err := encodeCalendar(cal)
 	if err != nil {
 		return Event{}, err
 	}
-	if src.Kind != "local" {
-		href, old.etag, err = putRemote(ctx, src, href, old.etag, raw, event.ID == 0)
+	etag := old.etag
+	var move completedCalendarMove
+	if moving {
+		original, err := s.source(ctx, old.calendarID)
+		if err != nil {
+			return Event{}, err
+		}
+		move, err = s.moveRemoteEvent(ctx, original, src, old, raw)
+		if err != nil {
+			return Event{}, err
+		}
+		href, etag = move.href, move.etag
+		defer move.restoreUnlessCommitted(ctx)
+	} else if src.Kind != "local" {
+		href, etag, err = putRemote(ctx, src, href, etag, raw, event.ID == 0)
 		if err != nil {
 			return Event{}, err
 		}
@@ -217,8 +257,13 @@ func (s *Service) saveEvent(ctx context.Context, event Event, notify bool, remin
 		return Event{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if moving {
+		if err := move.relocate(ctx, tx); err != nil {
+			return Event{}, err
+		}
+	}
 	key := entryKey{event.UID, event.RecurrenceID}
-	ids, err := persistObject(ctx, tx, src, href, old.etag, raw, cal,
+	ids, err := persistObject(ctx, tx, src, href, etag, raw, cal,
 		map[entryKey]entryLink{key: {account: event.MailAccount}}, true, "mimux")
 	if err != nil {
 		return Event{}, err
@@ -252,6 +297,7 @@ func (s *Service) saveEvent(ctx context.Context, event Event, notify bool, remin
 	if err := tx.Commit(); err != nil {
 		return Event{}, err
 	}
+	move.committed = true
 	s.wakeScheduler()
 	s.wakeEmailReminders()
 	return s.Event(ctx, id)
@@ -314,6 +360,9 @@ func (s *Service) DeleteEventOccurrence(ctx context.Context, id, revision int64,
 	}
 	var raw string
 	if !removeWhole {
+		if src.Kind == "caldav" && !native {
+			disableProviderScheduling(cancel)
+		}
 		// Retain a cancelled override so the master doesn't re-create it.
 		cal.Children = replaceComponent(cal.Children, component, cancel)
 		raw, err = encodeCalendar(cal)
@@ -367,6 +416,7 @@ func (s *Service) DeleteEventOccurrence(ctx context.Context, id, revision int64,
 		return err
 	}
 	s.wakeScheduler()
+	s.wakeEmailReminders()
 	return nil
 }
 
@@ -387,7 +437,8 @@ func cancellationRecipients(cal *ical.Calendar, event Event) []string {
 	seen := make(map[string]bool)
 	var recipients []string
 	for _, c := range cal.Children {
-		if c.Name != ical.CompEvent || field(c.Props, ical.PropUID) != event.UID {
+		if c.Name != ical.CompEvent || field(c.Props, ical.PropUID) != event.UID ||
+			strings.EqualFold(propValue(c.Props, ical.PropStatus), "CANCELLED") {
 			continue
 		}
 		for _, p := range c.Props.Values(ical.PropAttendee) {

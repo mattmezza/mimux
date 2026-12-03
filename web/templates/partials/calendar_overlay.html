@@ -8,7 +8,7 @@
         {{if $p.Editor}}
           <h2 id="calendar-pane-title">{{if $p.Editor.Scope.Single}}Edit occurrence{{else if $p.Editor.Recurring}}Edit series{{else if $p.Editor.Editing}}Edit event{{else}}New event{{end}}</h2>
         {{else if $p.Event}}
-          <h2 id="calendar-pane-title">{{if $p.Event.ConfirmRemove}}{{if $p.Event.Scope.Single}}Remove occurrence{{else if $p.Event.Recurring}}Remove series{{else}}Remove event{{end}}{{else if $p.Event.Actions}}Event actions{{else}}Event details{{end}}</h2>
+          <h2 id="calendar-pane-title">{{if $p.Event.ConfirmRemove}}{{template "calendar_removal_label" $p.Event}}{{else if $p.Event.Actions}}Event actions{{else}}Event details{{end}}</h2>
         {{else}}
           <h2 id="calendar-pane-title">Calendar unavailable</h2>
         {{end}}
@@ -41,7 +41,7 @@
             {{end}}
             {{if .RemoveURL}}
             <a class="calendar-event-command calendar-event-command-danger" href="{{.RemoveURL}}" hx-get="{{.RemoveURL}}" data-calendar-open>
-              {{template "ui_icon" (dict "Name" "trash" "Class" "size-4 shrink-0")}}<span>{{if .Scope.Single}}Remove occurrence{{else if .Recurring}}Remove series{{else}}Remove event{{end}}</span>
+              {{template "ui_icon" (dict "Name" "trash" "Class" "size-4 shrink-0")}}<span>{{template "calendar_removal_label" .}}</span>
             </a>
             {{end}}
           </div>

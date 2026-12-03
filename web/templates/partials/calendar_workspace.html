@@ -113,7 +113,7 @@
 <input type="hidden" name="view" value="{{$q.Layout}}">
 {{if and (ne .Skip "source") $q.Filtered}}
 <input type="hidden" name="filter" value="1">
-{{range $q.Sources}}<input type="hidden" name="source" value="{{.}}">{{end}}
+{{with $q.SourceParam}}<input type="hidden" name="source" value="{{.}}">{{end}}
 {{end}}
 {{if $q.DisplayOverride}}
 <input type="hidden" name="timezone" value="{{$q.TimeZone}}">

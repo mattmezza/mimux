@@ -159,6 +159,73 @@ func recurrenceDatesChanged(previous, current *ical.Component) bool {
 	return false
 }
 
+// Explicit dates belong to the schedule they were created with. Keep them
+// relative to the start when rescheduling a custom series, and remove them
+// when the user replaces that pattern with a different repeat rule.
+func updateRecurrenceDates(master *ical.Component, previous, event Event) bool {
+	if previous.RecurrenceRule != event.RecurrenceRule {
+		changed := master.Props.Get(ical.PropRecurrenceDates) != nil
+		master.Props.Del(ical.PropRecurrenceDates)
+		return changed
+	}
+	if previous.Start.Equal(event.Start) && previous.AllDay == event.AllDay && previous.TimeZone == event.TimeZone {
+		return false
+	}
+	start := event.Start.UTC()
+	if !event.AllDay && event.TimeZone != "" {
+		loc, _ := time.LoadLocation(event.TimeZone) // validated by normalizeEvent
+		start = event.Start.In(loc)
+	}
+	look := func(t time.Time) time.Time {
+		return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), 0, time.UTC)
+	}
+	civilDelta := look(start).Unix() - look(previous.Start).Unix()
+	shift := func(at time.Time) string {
+		wall := time.Unix(look(at.In(previous.Start.Location())).Unix()+civilDelta, 0).UTC()
+		if event.AllDay {
+			return wall.Format(recurrenceDate)
+		}
+		local := time.Date(wall.Year(), wall.Month(), wall.Day(), wall.Hour(), wall.Minute(), wall.Second(), 0, start.Location())
+		return local.UTC().Format(recurrenceUTC)
+	}
+
+	changed := false
+	for _, name := range []string{ical.PropRecurrenceDates, ical.PropExceptionDates} {
+		props := master.Props.Values(name)
+		master.Props.Del(name)
+		for _, original := range props {
+			changed = true
+			for _, value := range strings.Split(original.Value, ",") {
+				prop := original
+				var end string
+				prop.Value, end, _ = strings.Cut(value, "/")
+				if original.ValueType() == ical.ValuePeriod {
+					prop.Params = ical.Params{}
+					if zone := original.Params.Get(ical.ParamTimezoneID); zone != "" {
+						prop.Params.Set(ical.ParamTimezoneID, zone)
+					}
+				}
+				at, err := parseTime(&prop, previous.Start.Location())
+				if err != nil {
+					continue
+				}
+				updated := ical.NewProp(name)
+				updated.Value = shift(at)
+				if event.AllDay {
+					updated.SetValueType(ical.ValueDate)
+				} else if end != "" {
+					if until := periodEnd(end, prop, at); until.After(at) {
+						updated.SetValueType(ical.ValuePeriod)
+						updated.Value += "/" + shift(until)
+					}
+				}
+				master.Props.Add(updated)
+			}
+		}
+	}
+	return changed
+}
+
 func removeObsoleteInstances(cal *ical.Calendar, master *ical.Component, previous Event, datesChanged bool) {
 	series := eventView(master)
 	if !datesChanged && series.Recurring && series.AllDay == previous.AllDay && series.RecurrenceRule == previous.RecurrenceRule &&
