@@ -259,11 +259,11 @@ func (m *calendarTestMail) SendCalendarScheduling(_ context.Context, account, fr
 	return m.sendError
 }
 
-func (m *calendarTestMail) SendCalendarReminder(_ context.Context, _, _, _, _ string) error {
+func (m *calendarTestMail) SendCalendarReminder(_ context.Context, _, _ string, _ mail.CalendarEmail) error {
 	return nil
 }
 
-func (m *calendarTestMail) SendCalendarAgenda(_ context.Context, _, _, _, _, _ string) error {
+func (m *calendarTestMail) SendCalendarAgenda(_ context.Context, _, _, _ string, _ mail.CalendarEmail) error {
 	return nil
 }
 

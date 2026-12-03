@@ -333,6 +333,11 @@ func parseAddrs(raw []string) []*emmail.Address {
 // brackets). A plain-text single part when there are no attachments, otherwise
 // a multipart/mixed with the text body plus one base64 attachment per file.
 func BuildMessage(cfg config.Account, in ComposeInput, now time.Time) (raw []byte, messageID string, err error) {
+	plain, htmlBody := in.bodyParts()
+	return buildMessage(cfg, in, now, plain, htmlBody)
+}
+
+func buildMessage(cfg config.Account, in ComposeInput, now time.Time, plain, htmlBody string) (raw []byte, messageID string, err error) {
 	fromAddr := cfg.Email
 	if in.From != "" {
 		fromAddr = bareAddr(in.From)
@@ -368,8 +373,6 @@ func BuildMessage(cfg config.Account, in ComposeInput, now time.Time) (raw []byt
 	if in.References != "" {
 		h.Set("References", in.References)
 	}
-
-	plain, htmlBody := in.bodyParts()
 
 	var buf bytes.Buffer
 	switch {

@@ -60,7 +60,7 @@ func TestCalendarFragments(t *testing.T) {
 	overlay := request(http.MethodGet, "/calendar/events/new"+query+"&start_time=13%3A15&end_time=14%3A45", "calendar-overlay", false, nil, http.StatusOK,
 		`id="calendar-overlay"`, `name="start_date" value="2026-11-27"`, `name="start_time" value="13:15"`, `name="end_time" value="14:45"`,
 		`data-calendar-no-invitees`, `data-calendar-save-event>Save event`,
-		`data-calendar-notify>Save and send invitations`, `value="organizer@example.com" selected`)
+		`data-calendar-notify`, `heroicons.svg#paper-airplane`, `<span>Save and send invitations</span>`, `value="organizer@example.com" selected`)
 	if strings.Contains(overlay.Body.String(), `id="calendar-body"`) {
 		t.Error("the editor returned the calendar range instead of the overlay alone")
 	}

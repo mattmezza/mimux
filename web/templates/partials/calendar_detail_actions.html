@@ -1,0 +1,73 @@
+{{define "calendar_detail_command"}}
+{{$iconClass := "size-4 shrink-0"}}
+{{if .Danger}}{{$iconClass = "size-4 shrink-0 text-red-400"}}{{end}}
+{{if and .Occurrence .Series}}
+<details class="calendar-popover calendar-detail-menu" data-calendar-menu>
+  <summary class="workspace-field calendar-action-button">
+    {{template "ui_icon" (dict "Name" .Icon "Class" $iconClass)}} {{.Label}}{{template "calendar_chevron_icon" .}}
+  </summary>
+  <div class="calendar-popover-menu">
+    <a class="calendar-event-command" href="{{.Occurrence}}" hx-get="{{.Occurrence}}" {{if .Danger}}{{template "calendar_removal_target"}}{{else}}data-calendar-open{{end}}>{{.Label}} this occurrence</a>
+    <a class="calendar-event-command" href="{{.Series}}" hx-get="{{.Series}}" {{if .Danger}}{{template "calendar_removal_target"}}{{else}}data-calendar-open{{end}}>{{.Label}} entire series</a>
+  </div>
+</details>
+{{else if or .Occurrence .Series .URL}}
+{{$url := or .Occurrence .Series .URL}}
+<a class="workspace-field calendar-action-button" href="{{$url}}" hx-get="{{$url}}" {{if .Danger}}{{template "calendar_removal_target"}}{{else}}data-calendar-open{{end}}>
+  {{template "ui_icon" (dict "Name" .Icon "Class" $iconClass)}} {{.Label}}
+</a>
+{{end}}
+{{end}}
+
+{{define "calendar_detail_rsvp"}}
+{{$options := .ReplyOptions}}
+{{if .ScopeOccurrence.ReplyRevision}}<input type="hidden" name="occurrence_revision" value="{{.ScopeOccurrence.ReplyRevision}}">{{end}}
+{{if .ScopeSeries.ReplyRevision}}<input type="hidden" name="series_revision" value="{{.ScopeSeries.ReplyRevision}}">{{end}}
+<input type="hidden" name="note_toggle" value="1">
+<div class="calendar-rsvp-controls">
+  {{if $options.Senders}}
+  <details class="calendar-reply-from calendar-popover" data-calendar-menu>
+    <summary><span>Reply from</span> <span data-calendar-reply-identity title="{{$options.DisplayFrom}}">{{or $options.DisplayFrom "choose address"}}</span>{{template "calendar_chevron_icon" .}}</summary>
+    <div class="calendar-popover-menu">
+      {{template "calendar_select" (dict "Prefix" "calendar-event-rsvp-from" "Label" "Reply from" "Name" "reply_from" "Senders" $options.Senders "Selected" $options.From)}}
+    </div>
+  </details>
+  {{end}}
+  <label class="calendar-check calendar-rsvp-message"><input type="checkbox" name="note_enabled" value="1" {{if .ResponseNoteEnabled}}checked{{end}}> Add message</label>
+</div>
+<label class="calendar-field" data-calendar-response-note>
+  <span class="sr-only">Message to the organizer (optional)</span>
+  <textarea class="workspace-field" name="note" rows="2" maxlength="2000" placeholder="Message to the organizer (optional)" data-autogrow>{{.ResponseNote}}</textarea>
+</label>
+<div class="calendar-rsvp-buttons calendar-detail-rsvp-buttons{{if .IgnoreURL}} calendar-detail-rsvp-ignore{{end}}">
+  {{template "calendar_detail_rsvp_action" (dict "Event" . "Label" "Accept" "Icon" "check" "Value" "accepted")}}
+  {{template "calendar_detail_rsvp_action" (dict "Event" . "Label" "Maybe" "Icon" "question-mark-circle" "Value" "tentative")}}
+  {{template "calendar_detail_rsvp_action" (dict "Event" . "Label" "Decline" "Icon" "x-mark" "Value" "declined")}}
+  {{if .IgnoreURL}}
+  <button type="submit" form="calendar-event-ignore" class="workspace-field calendar-action-button calendar-detail-ignore" title="Ignore invitation" aria-label="Ignore invitation">
+    {{template "ui_icon" (dict "Name" "eye-slash" "Class" "size-4 shrink-0")}}
+  </button>
+  {{end}}
+</div>
+{{end}}
+
+{{define "calendar_detail_rsvp_action"}}
+{{$occurrence := .Event.ScopeOccurrence.ReplyRevision}}
+{{$series := .Event.ScopeSeries.ReplyRevision}}
+{{if and $occurrence $series}}
+<details class="calendar-popover calendar-detail-menu" data-calendar-menu>
+  <summary data-rsvp-response="{{.Value}}" class="calendar-action-button workspace-field">
+    {{template "ui_icon" (dict "Name" .Icon "Class" "calendar-rsvp-icon size-4 shrink-0")}} {{.Label}}{{template "calendar_chevron_icon" .}}
+  </summary>
+  <div class="calendar-popover-menu">
+    <button type="submit" name="response" value="{{.Value}}:occurrence" class="calendar-event-command">This occurrence</button>
+    <button type="submit" name="response" value="{{.Value}}:series" class="calendar-event-command">Entire series</button>
+  </div>
+</details>
+{{else}}
+<button type="submit" name="response" value="{{.Value}}{{if $occurrence}}:occurrence{{else if $series}}:series{{end}}" data-rsvp-response="{{.Value}}" class="calendar-action-button workspace-field"
+        aria-pressed="{{eq .Event.Response .Value}}">
+  {{template "ui_icon" (dict "Name" .Icon "Class" "calendar-rsvp-icon size-4 shrink-0")}} {{.Label}}
+</button>
+{{end}}
+{{end}}

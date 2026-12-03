@@ -327,8 +327,8 @@ func normalizeResponse(response string) (string, error) {
 // ResponseOptions controls placement of a new invitation and the mail identity
 // used to deliver the reply. From does not replace the invited attendee.
 type ResponseOptions struct {
-	CalendarID int64
-	From, Note string
+	CalendarID, ExpectedRevision int64
+	From, Note                   string
 }
 
 func (s *Service) RespondToMessage(ctx context.Context, msg *store.Message, response string) (Event, error) {
@@ -429,6 +429,9 @@ func (s *Service) RespondWithOptions(ctx context.Context, id int64, occurrence, 
 	r, cal, c, generated, err := s.occurrenceData(ctx, r, occurrence)
 	if err != nil {
 		return Event{}, err
+	}
+	if options.ExpectedRevision > 0 && r.revision != options.ExpectedRevision {
+		return Event{}, ErrConflict
 	}
 	accounts, err := s.store.ListAccounts()
 	if err != nil {

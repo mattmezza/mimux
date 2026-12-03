@@ -9,6 +9,7 @@ import (
 const (
 	calendarBodyTemplate    = "calendar_body"
 	calendarOverlayTemplate = "calendar_overlay"
+	calendarRemovalTemplate = "calendar_removal"
 )
 
 func calendarFragment(r *http.Request) string {
@@ -20,6 +21,8 @@ func calendarFragment(r *http.Request) string {
 		return calendarBodyTemplate
 	case "calendar-overlay":
 		return calendarOverlayTemplate
+	case "calendar-removal":
+		return calendarRemovalTemplate
 	default:
 		return ""
 	}
@@ -38,7 +41,7 @@ func (s *Server) renderCalendarResponse(w http.ResponseWriter, r *http.Request, 
 		w.WriteHeader(status)
 	}
 	payload := map[string]any{"CSRF": csrf, "Workspace": "calendar", "Calendar": view}
-	if fragment != calendarOverlayTemplate {
+	if fragment == "" || fragment == calendarBodyTemplate {
 		payload["WorkspaceSync"] = s.workspaceSyncStatus(r.Context(), "calendar")
 	}
 	if fragment == "" {

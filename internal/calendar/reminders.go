@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/mattmezza/mimux/internal/mail"
@@ -405,6 +404,14 @@ func (s *Service) dispatchEmailReminders(ctx context.Context, now time.Time) err
 	if err != nil {
 		return err
 	}
+	names := make(map[int64]string)
+	if len(due) > 0 {
+		if calendars, err := s.Calendars(ctx); err == nil {
+			for _, source := range calendars {
+				names[source.ID] = source.Name
+			}
+		}
+	}
 	for _, item := range due {
 		attemptTime := now.Add(time.Since(scanStarted))
 		claimed, err := s.claimEmailReminder(ctx, item, attemptTime)
@@ -414,8 +421,8 @@ func (s *Service) dispatchEmailReminders(ctx context.Context, now time.Time) err
 		if !claimed {
 			continue
 		}
-		subject, body := reminderContent(item.event, item.rule.EmailReminder)
-		mailErr := s.mail.SendCalendarReminder(ctx, item.rule.Account, item.rule.Recipient, subject, body)
+		message := reminderContent(item.event, item.rule.EmailReminder, names[item.event.CalendarID])
+		mailErr := s.mail.SendCalendarReminder(ctx, item.rule.Account, item.rule.Recipient, message)
 		state, nextAttempt := "sent", int64(0)
 		switch {
 		case errors.Is(mailErr, mail.ErrCalendarDeliveryUncertain):
@@ -438,36 +445,36 @@ func (s *Service) dispatchEmailReminders(ctx context.Context, now time.Time) err
 	return nil
 }
 
-func reminderContent(event Event, pref EmailReminder) (string, string) {
-	title := strings.Join(strings.Fields(event.Title), " ")
-	if title == "" {
-		title = "Untitled event"
-	}
-	var body strings.Builder
-	fmt.Fprintln(&body, title)
+func reminderContent(event Event, pref EmailReminder, calendarName string) mail.CalendarEmail {
+	title := calendarEmailTitle(event.Title)
+	var when string
 	if event.AllDay {
 		const date = "Mon, 2 Jan 2006"
-		last := event.End.AddDate(0, 0, -1)
-		if last.After(event.Start) {
-			fmt.Fprintf(&body, "When: %s to %s (all day)\n", event.Start.Format(date), last.Format(date))
-		} else {
-			fmt.Fprintf(&body, "When: %s (all day)\n", event.Start.Format(date))
+		when = event.Start.Format(date)
+		if last := event.End.AddDate(0, 0, -1); last.After(event.Start) {
+			when += " to " + last.Format(date)
 		}
+		when += " · All day"
 	} else {
 		const timestamp = "Mon, 2 Jan 2006 at 15:04 MST"
 		start, _ := reminderTimes(event, pref)
 		end := event.End.In(start.Location())
-		when := start.Format(timestamp)
+		when = start.Format(timestamp)
 		if end.After(start) {
-			when += " to " + end.Format(timestamp)
+			if end.Year() == start.Year() && end.YearDay() == start.YearDay() && end.Format("MST") == start.Format("MST") {
+				when = start.Format("Mon, 2 Jan 2006 at 15:04") + "–" + end.Format("15:04 MST")
+			} else {
+				when += " to " + end.Format(timestamp)
+			}
 		}
-		fmt.Fprintf(&body, "When: %s\n", when)
 	}
-	if event.Location != "" {
-		fmt.Fprintf(&body, "Where: %s\n", event.Location)
+	lead := fmt.Sprintf("%d days before", pref.Days)
+	if pref.Days == 1 {
+		lead = "1 day before"
 	}
-	if event.Description != "" {
-		fmt.Fprintf(&body, "\n%s\n", event.Description)
+	content := calendarEmailContent{
+		Kind: "Event reminder", Heading: title, Subtitle: lead,
+		Events: []calendarEmailEvent{{Title: title, When: when, Calendar: calendarName, Location: event.Location, Description: event.Description}},
 	}
-	return "Reminder: " + title, body.String()
+	return content.message("Reminder: " + title)
 }

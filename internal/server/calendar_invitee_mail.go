@@ -4,6 +4,7 @@ package server
 import (
 	"net/http"
 	stdmail "net/mail"
+	"net/url"
 	"strings"
 
 	"github.com/mattmezza/mimux/internal/auth"
@@ -13,8 +14,9 @@ import (
 )
 
 type calendarInviteeActions struct {
-	InviteeEmails   string
-	InviteeReplyURL string
+	InviteeEmails     string
+	InviteeReplyURL   string
+	OrganizerReplyURL string
 }
 
 func uniqueCalendarEmails(addresses []string, seen map[string]bool) []string {
@@ -46,6 +48,15 @@ func (s *Server) inviteeActions(organizer string, invitees []string, path string
 	senders := s.calendarIdentities()
 	if len(senders) > 0 && len(invitees) > 0 && len(inviteeReplyRecipients(senders, organizer, invitees)) > 0 {
 		actions.InviteeReplyURL = path
+	}
+	if len(senders) > 0 && len(inviteeReplyRecipients(senders, organizer, nil)) > 0 {
+		target, err := url.Parse(path)
+		if err == nil {
+			query := target.Query()
+			query.Set("recipient", "organizer")
+			target.RawQuery = query.Encode()
+			actions.OrganizerReplyURL = target.String()
+		}
 	}
 	return actions
 }
@@ -81,15 +92,21 @@ func (s *Server) handleMailEmailInvitees(w http.ResponseWriter, r *http.Request)
 func (s *Server) composeInviteeReply(w http.ResponseWriter, r *http.Request, event calendar.Event, original *store.Message) {
 	senders := s.calendarIdentities()
 	to := inviteeReplyRecipients(senders, event.Organizer, event.Attendees)
-	if len(senders) == 0 || len(event.Attendees) == 0 || len(to) == 0 {
+	mode, kind := "all", "reply_all"
+	organizerOnly := r.URL.Query().Get("recipient") == "organizer"
+	if organizerOnly {
+		to = inviteeReplyRecipients(senders, event.Organizer, nil)
+		mode, kind = "reply", "reply"
+	}
+	if len(senders) == 0 || (!organizerOnly && len(event.Attendees) == 0) || len(to) == 0 {
 		http.NotFound(w, r)
 		return
 	}
 	prefs := s.store.GetPrefs()
 	view := composeView{
-		CSRF: auth.EnsureCSRF(w, r, s.secure), Accounts: s.cfg.Accounts, Kind: "reply_all",
+		CSRF: auth.EnsureCSRF(w, r, s.secure), Accounts: s.cfg.Accounts, Kind: kind,
 		Mode: prefs.ComposeMode, UndoSendDelay: prefs.UndoSendDelay, Autosave: prefs.ComposeAutosave,
-		Layout: layoutForKind(prefs, "reply_all"), AutoSignature: true,
+		Layout: layoutForKind(prefs, kind), AutoSignature: true,
 	}
 	title := strings.TrimSpace(event.Title)
 	if title == "" {
@@ -103,7 +120,7 @@ func (s *Server) composeInviteeReply(w http.ResponseWriter, r *http.Request, eve
 		context += "\n\n" + event.Description
 	}
 	if original != nil {
-		s.prefillReply(r.Context(), &view, original, "all", prefs, context)
+		s.prefillReply(r.Context(), &view, original, mode, prefs, context)
 	} else if account, ok := s.accountForAddress(event.Organizer); ok {
 		view.Account, view.From = account.Name, event.Organizer
 	}

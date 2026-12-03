@@ -12,7 +12,7 @@ import (
 	"github.com/mattmezza/mimux/internal/mail"
 )
 
-type reminderTestMessage struct{ account, recipient, subject, body string }
+type reminderTestMessage struct{ account, recipient, subject, body, html string }
 
 type reminderTestMail struct {
 	calendarTestMail
@@ -20,8 +20,8 @@ type reminderTestMail struct {
 	sendErr  error
 }
 
-func (m *reminderTestMail) SendCalendarReminder(_ context.Context, account, recipient, subject, body string) error {
-	m.messages = append(m.messages, reminderTestMessage{account, recipient, subject, body})
+func (m *reminderTestMail) SendCalendarReminder(_ context.Context, account, recipient string, message mail.CalendarEmail) error {
+	m.messages = append(m.messages, reminderTestMessage{account, recipient, message.Subject, message.Text, message.HTML})
 	return m.sendErr
 }
 
@@ -58,8 +58,9 @@ func TestEmailReminderFollowsEventChangesAndSurvivesRestart(t *testing.T) {
 	}
 	got := m.messages[0]
 	if got.account != "work" || got.recipient != "me@example.com" || got.subject != "Reminder: Release planning" ||
-		!strings.Contains(got.body, event.Start.Format("Mon, 2 Jan 2006 at 15:04 MST")) ||
-		!strings.Contains(got.body, "Room 7") || !strings.Contains(got.body, "Bring the agenda.") {
+		!strings.Contains(got.body, event.Start.Format("Mon, 2 Jan 2006 at 15:04")+"–"+event.End.Format("15:04 MST")) ||
+		!strings.Contains(got.body, "Room 7") || !strings.Contains(got.body, "Bring the agenda.") ||
+		!strings.Contains(got.html, "2 days before") || !strings.Contains(got.html, "Room 7") {
 		t.Fatalf("reminder contents = %+v", got)
 	}
 	restarted := New(s.store, m)

@@ -20,6 +20,18 @@ type calendarReplyOptions struct {
 	CalendarID int64
 }
 
+func (options calendarReplyOptions) DisplayFrom() string {
+	for _, sender := range options.Senders {
+		if sender.Address == options.From {
+			return sender.Address
+		}
+	}
+	if len(options.Senders) != 0 {
+		return options.Senders[0].Address
+	}
+	return ""
+}
+
 func (s *Server) calendarReplyFrom(msg *store.Message, attendee string) string {
 	if msg == nil {
 		return attendee
@@ -85,6 +97,9 @@ func (s *Server) calendarReplyOptions(r *http.Request, msg *store.Message, atten
 
 func calendarResponseOptions(r *http.Request) (calendar.ResponseOptions, error) {
 	options := calendar.ResponseOptions{From: r.PostFormValue("reply_from"), Note: r.PostFormValue("note")}
+	if r.PostFormValue("note_toggle") == "1" && r.PostFormValue("note_enabled") != "1" {
+		options.Note = ""
+	}
 	if raw := r.PostFormValue("reply_calendar"); raw != "" {
 		id, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || id <= 0 {

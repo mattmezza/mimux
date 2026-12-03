@@ -58,47 +58,34 @@
 </div>
 {{end}}
 
-{{define "calendar_reminder_heading"}}
-<span class="calendar-reminder-heading calendar-text-action">
-  {{template "ui_icon" (dict "Name" "envelope" "Class" "size-4")}} Email reminders
-</span>
-{{end}}
-
-{{define "calendar_editor_reminder_section"}}
+{{define "calendar_reminder_section"}}
 {{$reminder := .Reminder}}
-<details {{if $reminder.FormID}}id="calendar-editor-reminder"{{end}} class="calendar-editor-option calendar-reminders" {{if .Open}}open{{end}} data-calendar-email-reminder>
+<details {{if .ID}}id="{{.ID}}"{{end}} class="calendar-editor-option calendar-reminders" {{if .Open}}open{{end}}
+         {{if $reminder.FormID}}data-reminder-form="{{$reminder.FormID}}"{{end}} data-calendar-email-reminder>
   <summary>
-    {{template "calendar_reminder_heading" .}}
-    {{if $reminder.Rows}}<span class="text-xs text-zinc-400">{{len $reminder.Rows}} set{{if $reminder.Inherited}} for the series{{end}}</span>{{end}}
+    <span class="calendar-reminder-heading calendar-text-action">
+      {{template "ui_icon" (dict "Name" "envelope" "Class" "size-4 shrink-0")}} Email reminders
+    </span>
+    <span class="calendar-reminder-count" data-reminder-count>{{if $reminder.FormID}}{{$reminder.SavedCount}}{{else}}{{len $reminder.Rows}}{{end}} set</span>
+    {{template "calendar_chevron_icon" .}}
   </summary>
   {{if .Error}}<p class="text-sm text-red-400 mb-2" role="alert" tabindex="-1">{{.Error}}</p>{{end}}
-  {{if $reminder.Notice}}<p class="text-sm text-zinc-300" role="status" tabindex="-1">{{$reminder.Notice}}</p>{{end}}
-  {{if $reminder.Available}}{{template "calendar_reminder_fields" $reminder}}{{end}}
-  {{if and $reminder.FormID $reminder.Available}}
-  <button type="submit" form="{{$reminder.FormID}}" class="calendar-control workspace-field mt-1">Save reminders</button>
+  {{if $reminder.Notice}}<p class="sr-only" role="status">{{$reminder.Notice}}</p>{{end}}
+  {{if $reminder.Available}}
+  {{template "calendar_reminder_fields" $reminder}}
+  {{else if and $reminder.Rows $reminder.FormID}}
+  <button type="submit" form="{{$reminder.FormID}}" name="reminder_action" value="remove" class="calendar-control workspace-field">Remove reminders</button>
   {{end}}
 </details>
 {{end}}
 
 {{define "calendar_event_reminder"}}
 {{$reminder := .Reminder}}
-<details class="calendar-editor-option calendar-reminders" {{if $reminder.Open}}open{{end}} data-calendar-email-reminder>
-  <summary>
-    {{template "calendar_reminder_heading" .}}
-    {{if $reminder.Rows}}<span class="text-xs text-zinc-400">{{len $reminder.Rows}} set{{if $reminder.Inherited}} for the series{{end}}</span>{{end}}
-  </summary>
-  {{if $reminder.Notice}}<p class="text-sm text-zinc-300" role="status">{{$reminder.Notice}}</p>{{end}}
-  <form method="post" action="{{$reminder.Action}}" hx-post="{{$reminder.Action}}" class="space-y-2" data-calendar-mutation="Saving email reminders">
-    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-    <input type="hidden" name="revision" value="{{.Revision}}">
-    {{if $reminder.Available}}{{template "calendar_reminder_fields" $reminder}}{{end}}
-    <div class="calendar-actions">
-      {{if $reminder.Available}}
-      <button type="submit" name="reminder_action" value="save" class="calendar-control calendar-action-accent workspace-field">Save reminders</button>
-      {{else if $reminder.Rows}}
-      <button type="submit" name="reminder_action" value="remove" class="calendar-control workspace-field">Remove reminders</button>
-      {{end}}
-    </div>
-  </form>
-</details>
+<form id="{{$reminder.FormID}}" method="post" action="{{$reminder.Action}}" hx-post="{{$reminder.Action}}"
+      hx-target="#calendar-event-reminder" hx-swap="outerHTML show:none" hx-push-url="false" data-reminder-autosave data-calendar-mutation="Saving email reminders" hidden>
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+  <input type="hidden" name="revision" value="{{.Revision}}">
+  {{if $reminder.Available}}<input type="hidden" name="reminder_action" value="save">{{end}}
+</form>
+{{template "calendar_reminder_section" (dict "Reminder" $reminder "ID" "calendar-event-reminder" "Open" $reminder.Open "Error" .Error)}}
 {{end}}

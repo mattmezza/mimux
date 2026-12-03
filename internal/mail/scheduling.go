@@ -24,6 +24,10 @@ type CalendarSchedulingMessage struct {
 	Data                                               []byte
 }
 
+type CalendarEmail struct {
+	Subject, Text, HTML string
+}
+
 // SendCalendarScheduling delivers a calendar operation through the selected
 // mailbox. The calendar service determines the method, identity and recipients.
 func (m *Manager) SendCalendarScheduling(ctx context.Context, accountName, sender string, recipients []string, message CalendarSchedulingMessage) error {
@@ -69,14 +73,14 @@ func (m *Manager) SendCalendarScheduling(ctx context.Context, accountName, sende
 
 // SendCalendarReminder sends an ordinary email to the selected mailbox. Check
 // the saved recipient so reusing an account name cannot redirect old reminders.
-func (m *Manager) SendCalendarReminder(ctx context.Context, accountName, recipient, subject, body string) error {
+func (m *Manager) SendCalendarReminder(ctx context.Context, accountName, recipient string, message CalendarEmail) error {
 	a := m.account(accountName)
 	if a == nil || !strings.EqualFold(a.cfg.Email, recipient) {
 		return errors.New("the reminder mailbox is no longer available")
 	}
-	raw, _, err := BuildMessage(a.cfg, ComposeInput{
-		To: []string{a.cfg.Email}, Subject: subject, Body: body, Mode: "plain",
-	}, time.Now())
+	raw, _, err := buildMessage(a.cfg, ComposeInput{
+		To: []string{a.cfg.Email}, Subject: message.Subject,
+	}, time.Now(), message.Text, message.HTML)
 	if err != nil {
 		return err
 	}
@@ -84,7 +88,7 @@ func (m *Manager) SendCalendarReminder(ctx context.Context, accountName, recipie
 }
 
 // SendCalendarAgenda uses a configured sending identity and a single recipient.
-func (m *Manager) SendCalendarAgenda(ctx context.Context, accountName, sender, recipient, subject, body string) error {
+func (m *Manager) SendCalendarAgenda(ctx context.Context, accountName, sender, recipient string, message CalendarEmail) error {
 	a := m.account(accountName)
 	if a == nil || sender == "" || recipient == "" {
 		return errors.New("the daily agenda sender or recipient is unavailable")
@@ -96,9 +100,9 @@ func (m *Manager) SendCalendarAgenda(ctx context.Context, accountName, sender, r
 	if !identity {
 		return errors.New("the daily agenda sender is unavailable")
 	}
-	raw, _, err := BuildMessage(a.cfg, ComposeInput{
-		From: sender, To: []string{recipient}, Subject: subject, Body: body, Mode: "plain",
-	}, time.Now())
+	raw, _, err := buildMessage(a.cfg, ComposeInput{
+		From: sender, To: []string{recipient}, Subject: message.Subject,
+	}, time.Now(), message.Text, message.HTML)
 	if err != nil {
 		return err
 	}

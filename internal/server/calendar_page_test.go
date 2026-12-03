@@ -53,7 +53,7 @@ func TestCalendarWebCreateEditRemove(t *testing.T) {
 	}
 	created := request(http.MethodPost, "/calendar/events"+query, form, http.StatusSeeOther)
 	detail := created.Header().Get("Location")
-	request(http.MethodGet, detail, nil, http.StatusOK, "Release planning", "Event saved.")
+	request(http.MethodGet, detail, nil, http.StatusOK, "Release planning", "Event saved.", "calendar-detail-manage")
 	request(http.MethodGet, "/calendar"+query, nil, http.StatusOK, `class="calendar-agenda-event"`, "Release planning")
 	request(http.MethodGet, "/calendar?date="+date, nil, http.StatusOK, `class="calendar-time-event"`, "--event-top:", "Release planning")
 	detailURL, err := url.Parse(detail)
@@ -69,7 +69,10 @@ func TestCalendarWebCreateEditRemove(t *testing.T) {
 		t.Fatal(err)
 	}
 	form.Set("revision", strconv.FormatInt(event.Revision, 10))
-	request(http.MethodGet, detailURL.Path+"/edit"+query, nil, http.StatusOK, `name="title" value="Release planning"`)
+	editor := request(http.MethodGet, detailURL.Path+"/edit"+query, nil, http.StatusOK, `name="title" value="Release planning"`)
+	if strings.Contains(editor.Body.String(), "calendar-detail-manage") {
+		t.Error("the event editor included the detail actions")
+	}
 	form.Set("title", "Updated release planning")
 	updated := request(http.MethodPost, detailURL.Path+query, form, http.StatusSeeOther)
 	request(http.MethodGet, updated.Header().Get("Location"), nil, http.StatusOK, "Updated release planning")

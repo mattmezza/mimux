@@ -1,31 +1,14 @@
 {{define "calendar_event_detail"}}
 {{$p := .Page}}
 {{$e := $p.Event}}
-{{if $e.ConfirmRemove}}
-<p class="text-lg font-semibold text-zinc-100 [overflow-wrap:anywhere]">{{$e.Title}}</p>
-<p class="text-sm text-zinc-500">{{$e.Time}}</p>
-{{template "calendar_event_scope" $e.Scope}}
-{{if $e.CanNotifyCancellation}}
-<p class="mt-2 text-sm text-zinc-400">{{if $e.Scope.Single}}Invitees will be notified that this occurrence is cancelled.{{else if $e.Recurring}}Invitees will be notified that the entire series is cancelled.{{else}}Invitees will be notified that this event is cancelled.{{end}}</p>
-{{else if $e.Scope.Single}}<p class="mt-2 text-sm text-zinc-400">Remove just this occurrence.</p>
-{{else if $e.Recurring}}<p class="mt-2 text-sm text-zinc-400">Remove all occurrences in the series.</p>{{end}}
-<form method="post" action="{{$e.RemoveURL}}" hx-post="{{$e.RemoveURL}}" class="calendar-actions mt-4" data-calendar-mutation="Removing event">
-  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-  <input type="hidden" name="revision" value="{{$e.Revision}}">
-  {{if not (and $e.ProviderSchedules $e.CanNotifyCancellation)}}
-  <button type="submit" name="notify" value="0" class="calendar-event-command calendar-event-command-danger">{{template "ui_icon" (dict "Name" "trash" "Class" "size-4 shrink-0")}} {{if $e.CanNotifyCancellation}}Remove without notifying{{else}}Remove{{end}}</button>
-  {{end}}
-  {{if $e.CanNotifyCancellation}}<button type="submit" name="notify" value="1" class="calendar-event-command calendar-event-command-danger">{{template "ui_icon" (dict "Name" "envelope" "Class" "size-4 shrink-0")}} Cancel and notify invitees</button>{{end}}
-</form>
-{{else}}
 <article class="calendar-event-detail" data-invite-reply-scope>
   <header class="calendar-detail-heading" data-calendar-color="{{$e.Color}}">
-    <div class="calendar-detail-source flex-wrap text-xs text-zinc-400">{{template "workspace_origin_badge" $e.Origin}}<span class="inline-flex min-w-0 items-center gap-1.5"><span class="calendar-source-dot" aria-hidden="true"></span><span class="[overflow-wrap:anywhere]">{{$e.CalendarName}}{{if $e.ReadOnly}} · Read-only{{end}}{{if $e.Recurring}} · Recurring{{end}}</span></span></div>
-    <h3 class="text-xl font-semibold text-zinc-100 [overflow-wrap:anywhere]">{{$e.Title}}</h3>
-    <p class="text-sm text-zinc-300">{{$e.Time}}</p>
+    <h3 class="calendar-detail-title" {{if not $e.Actions}}tabindex="-1" autofocus{{end}}>{{$e.Title}}</h3>
+    <p class="calendar-detail-time">{{template "ui_icon" (dict "Name" "clock" "Class" "size-4 shrink-0")}}<span>{{$e.Time}}</span></p>
+    <div class="calendar-detail-source flex-wrap text-xs text-zinc-400">{{template "workspace_origin_badge" $e.Origin}}<span class="inline-flex min-w-0 items-center gap-1.5"><span class="calendar-source-dot" aria-hidden="true"></span><span class="[overflow-wrap:anywhere]">{{$e.CalendarName}}{{if $e.ReadOnly}} · Read-only{{end}}{{with $e.RecurrenceSummary}} · {{.}}{{end}}</span></span></div>
   </header>
-  {{template "calendar_event_scope" $e.Scope}}
-  {{if and $e.Status (not $e.ReplyDelivery.State)}}<p class="calendar-status-pill" data-calendar-rsvp="{{$e.StatusKey}}">{{template "calendar_status_icon" $e.StatusKey}} {{$e.Status}}</p>{{end}}
+  {{if $e.Actions}}{{template "calendar_event_scope" $e.Scope}}{{end}}
+  {{if and $e.Status (or $e.Actions (ne $e.StatusKey "needs-action")) (not $e.ReplyDelivery.State)}}<p class="calendar-status-pill" data-calendar-rsvp="{{$e.StatusKey}}">{{template "calendar_status_icon" $e.StatusKey}} {{$e.Status}}</p>{{end}}
   {{if not $e.ReplyDelivery.State}}
     {{if eq $e.ScheduleStatus "pending"}}<p class="text-xs text-zinc-400">Invitation delivery pending.</p>{{end}}
     {{if eq $e.ScheduleStatus "failed"}}<p class="text-xs text-amber-300">Invitation delivery incomplete.</p>{{end}}
@@ -33,21 +16,21 @@
   {{end}}
 
   {{if and (not $e.Actions) (or $e.Location $e.Description)}}
-  <div class="calendar-detail-notes">
-    {{if $e.Location}}<p class="[overflow-wrap:anywhere]"><span class="text-xs text-zinc-400">Location</span><br>{{template "calendar_location" $e.Location}}</p>{{end}}
-    {{if $e.Description}}<p class="whitespace-pre-wrap [overflow-wrap:anywhere]">{{$e.Description}}</p>{{end}}
-  </div>
+  <dl class="calendar-detail-notes">
+    {{if $e.Location}}<div><dt>Location</dt><dd>{{template "calendar_location" $e.Location}}</dd></div>{{end}}
+    {{if $e.Description}}<div><dt>Description</dt><dd class="whitespace-pre-wrap">{{$e.Description}}</dd></div>{{end}}
+  </dl>
   {{end}}
   {{if and (not $e.Actions) (or $e.Organizer $e.Attendees)}}
   <div class="calendar-detail-invitees">
     <details>
       <summary class="font-medium text-zinc-200">Invitees{{if $e.Attendees}} · {{len $e.Attendees}}{{end}} {{template "calendar_chevron_icon" .}}</summary>
-      {{if $e.Organizer}}<p class="break-words text-xs text-zinc-400">Organized by {{$e.OrganizerLabel}}</p>{{end}}
+      {{if $e.Organizer}}<p class="break-words text-xs text-zinc-400">Organized by {{$e.OrganizerLabel}}{{if and (not $e.SharedOrganizer) (ne $e.OrganizerLabel $e.Organizer)}} &lt;{{$e.Organizer}}&gt;{{end}}</p>{{end}}
       {{if $e.Guests}}
       <ul class="divide-y divide-zinc-800 text-sm text-zinc-300">
         {{range $e.Guests}}
         <li class="flex items-center justify-between gap-3 py-2">
-          <span class="min-w-0 break-words">{{if .Name}}{{.Name}} <span class="text-zinc-400">{{.Email}}</span>{{else}}{{.Email}}{{end}}</span>
+          <span class="min-w-0 break-words">{{if and .Name (ne .Name .Email)}}{{.Name}} <span class="text-zinc-400">{{.Email}}</span>{{else}}{{.Email}}{{end}}</span>
           {{template "calendar_invitee_status" .}}
         </li>
         {{end}}
@@ -58,20 +41,19 @@
   </div>
   {{end}}
 
-  {{if $e.Reminder}}{{template "calendar_event_reminder" (dict "Reminder" $e.Reminder "Revision" $e.Revision "CSRF" .CSRF)}}{{end}}
+  {{if $e.Reminder}}{{template "calendar_event_reminder" (dict "Reminder" $e.Reminder "Revision" $e.Revision "CSRF" .CSRF "Error" $p.Error)}}{{end}}
 
   {{if and $e.CanRespond (not $e.Cancelled)}}
   <form method="post" action="{{$e.RespondURL}}" hx-post="{{$e.RespondURL}}" class="calendar-rsvp" hx-sync="closest [data-invite-reply-scope]:drop" data-calendar-mutation="{{if $e.ProviderSchedules}}Submitting response{{else}}Sending response{{end}}" aria-label="Respond to invitation">
     <input type="hidden" name="csrf_token" value="{{.CSRF}}">
     <input type="hidden" name="revision" value="{{$e.Revision}}">
-    {{template "calendar_rsvp_options" (dict "Prefix" "calendar-event-rsvp" "Options" $e.ReplyOptions)}}
-    {{template "calendar_rsvp_actions" (dict "Response" $e.Response "ProviderSchedules" $e.ProviderSchedules "Note" $e.ResponseNote)}}
+    {{template "calendar_detail_rsvp" $e}}
   </form>
   {{end}}
   {{if $e.ReplyDelivery.State}}<div class="calendar-reply-live" role="status">{{template "calendar_invite_reply_state" $e.ReplyDelivery}}</div>{{end}}
 
   {{$canNotify := and $e.CanEdit (or $e.MailAccount $e.ProviderSchedules) $e.Attendees (not $e.Cancelled) (ne $e.ScheduleStatus "pending") (ne $e.ScheduleStatus "uncertain")}}
-  {{if or $e.Actions $e.CanDelete $canNotify $e.MailURL}}<footer class="calendar-detail-actions">
+  {{if $e.Actions}}<footer class="calendar-detail-actions">
     {{if $e.Actions}}
     <a class="calendar-event-command" href="{{$e.DetailURL}}" hx-get="{{$e.DetailURL}}" data-calendar-open>
       {{template "ui_icon" (dict "Name" "document-text" "Class" "size-4 shrink-0")}}<span>Event details</span>
@@ -96,18 +78,21 @@
       {{template "ui_icon" (dict "Name" "envelope" "Class" "size-4 shrink-0")}}<span>View invitation email</span>
     </a>
     {{end}}
-    {{if $e.CanDelete}}
-    <a class="calendar-event-command calendar-event-command-danger" href="{{$e.RemoveURL}}" hx-get="{{$e.RemoveURL}}" data-calendar-open>
-      {{template "ui_icon" (dict "Name" "trash" "Class" "size-4 shrink-0")}}<span>{{template "calendar_removal_label" $e}}</span>
-    </a>
+    {{if and $e.Actions $e.CanDelete}}
+    {{template "calendar_remove_action" $e}}
     {{end}}
-  </footer>{{end}}
+  </footer>
+  {{else if or $e.CanEdit $e.ScopeOccurrence.EditURL $e.ScopeSeries.EditURL}}
+  <footer class="calendar-detail-actions calendar-detail-manage">
+    {{template "calendar_detail_command" (dict "Label" "Edit" "Icon" "pencil-square" "Occurrence" $e.ScopeOccurrence.EditURL "Series" $e.ScopeSeries.EditURL "URL" (and $e.CanEdit $e.EditURL))}}
+    {{template "calendar_detail_command" (dict "Label" "Cancel" "Icon" "x-circle" "Danger" true "Occurrence" $e.ScopeOccurrence.RemoveURL "Series" $e.ScopeSeries.RemoveURL "URL" (and $e.CanEdit $e.CanDelete $e.RemoveURL))}}
+  </footer>
+  {{end}}
 </article>
-{{end}}
 {{end}}
 
 {{define "calendar_invitee_actions"}}
-{{if or .Event.InviteeEmails .Event.InviteeReplyURL}}
+{{if or .Event.InviteeEmails .Event.InviteeReplyURL .Event.OrganizerReplyURL}}
 <div class="calendar-invitee-actions">
   {{with .Event.InviteeEmails}}
   <button type="button" class="workspace-field" title="Copy invitee emails" aria-label="Copy invitee emails"
@@ -116,7 +101,12 @@
   {{with .Event.InviteeReplyURL}}
   <button type="button" class="workspace-field" title="Reply all by email" aria-label="Reply all by email"
           {{if $.MailDialog}}data-mail-invite-compose{{else}}data-calendar-compose{{end}}
-          hx-get="{{.}}" hx-target="#compose-root" hx-swap="innerHTML" hx-disabled-elt="this">{{template "ui_icon" (dict "Name" "envelope" "Class" "size-4")}}</button>
+          hx-get="{{.}}" hx-target="#compose-root" hx-swap="innerHTML" hx-disabled-elt="this">{{template "ui_icon" (dict "Name" "reply-all" "Class" "size-4")}}</button>
+  {{end}}
+  {{with .Event.OrganizerReplyURL}}
+  <button type="button" class="workspace-field" title="Reply to organizer by email" aria-label="Reply to organizer by email"
+          {{if $.MailDialog}}data-mail-invite-compose{{else}}data-calendar-compose{{end}}
+          hx-get="{{.}}" hx-target="#compose-root" hx-swap="innerHTML" hx-disabled-elt="this">{{template "ui_icon" (dict "Name" "arrow-uturn-left" "Class" "size-4")}}</button>
   {{end}}
 </div>
 {{end}}
@@ -157,8 +147,8 @@
 
 {{define "calendar_scope_selector"}}
 <nav class="calendar-event-scope" aria-label="Recurring event scope">
-  {{template "calendar_scope_choice" (dict "URL" .OccurrenceURL "Current" .Single "Icon" "calendar-days" "Label" (or .OccurrenceLabel "This occurrence") "MailDialog" .MailDialog)}}
-  {{template "calendar_scope_choice" (dict "URL" .SeriesURL "Current" (not .Single) "Icon" "arrow-path" "Label" "Entire series" "MailDialog" .MailDialog)}}
+  {{template "calendar_scope_choice" (dict "URL" .OccurrenceURL "Current" .Single "Label" (or .OccurrenceLabel "This occurrence") "MailDialog" .MailDialog)}}
+  {{template "calendar_scope_choice" (dict "URL" .SeriesURL "Current" (not .Single) "Label" "Entire series" "MailDialog" .MailDialog)}}
 </nav>
 {{end}}
 
@@ -168,7 +158,7 @@
 {{else}}
 <span class="calendar-scope-choice" aria-current="page">
 {{end}}
-  {{template "ui_icon" (dict "Name" .Icon "Class" "size-4 shrink-0")}}<span>{{.Label}}</span>
+  {{.Label}}
 {{if .URL}}</a>{{else}}</span>{{end}}
 {{end}}
 
@@ -184,4 +174,8 @@
 </div>
 {{end}}
 
-{{define "calendar_removal_label"}}{{if .CanNotifyCancellation}}Cancel{{else}}Remove{{end}} {{if .Scope.Single}}occurrence{{else if .Recurring}}series{{else}}event{{end}}{{end}}
+{{define "calendar_remove_action"}}
+<a class="calendar-event-command calendar-event-command-danger" href="{{.RemoveURL}}" hx-get="{{.RemoveURL}}" {{template "calendar_removal_target"}}>
+  {{template "ui_icon" (dict "Name" "trash" "Class" "size-4 shrink-0")}}<span>{{template "calendar_removal_label" .}}</span>
+</a>
+{{end}}

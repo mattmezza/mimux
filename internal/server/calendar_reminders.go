@@ -13,7 +13,12 @@ import (
 	"github.com/mattmezza/mimux/internal/calendar"
 )
 
-const calendarPrivateReminderForm = "calendar-private-reminders"
+const (
+	calendarPrivateReminderForm = "calendar-private-reminders"
+	calendarDetailReminderForm  = "calendar-detail-reminders"
+	calendarEditorReminderID    = "calendar-editor-reminder"
+	calendarDetailReminderID    = "calendar-event-reminder"
+)
 
 type calendarReminderMailbox struct {
 	Account, Address, Label string
@@ -29,6 +34,7 @@ type calendarReminderRow struct {
 type calendarReminderView struct {
 	FormID      string
 	Rows        []calendarReminderRow
+	SavedCount  int
 	Mailboxes   []calendarReminderMailbox
 	MaxDays     int
 	MaxRows     int
@@ -124,11 +130,13 @@ func (s *Server) calendarEventReminder(r *http.Request, q calendarQuery, event c
 		calendarReminderView: s.reminderFields(&event),
 		Action:               q.eventURL(event.ID, "/reminder", q.Occurrence),
 	}
+	view.FormID = calendarDetailReminderForm
 	if !view.Available && len(prefs) == 0 {
 		return nil
 	}
 	view.Inherited = inherited
 	view.Rows = calendarReminderRows(prefs, view.Mailboxes)
+	view.SavedCount = len(prefs)
 	reminderPost := r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/reminder")
 	view.Notice = calendarReminderNotice(r.URL.Query().Get("notice"))
 	if reminderPost && view.Notice == "" && r.PostForm.Get("reminder_action") == "save" {
@@ -142,7 +150,7 @@ func (s *Server) calendarEventReminder(r *http.Request, q calendarQuery, event c
 			}
 		}
 	}
-	view.Open = r.URL.Query().Get("email_reminder") == "1" || view.Notice != "" || len(view.Rows) > 0 || reminderPost
+	view.Open = r.URL.Query().Get("email_reminder") == "1" || view.Notice != "" || reminderPost
 	return view
 }
 
@@ -159,11 +167,14 @@ func calendarReminderNotice(notice string) string {
 	}
 }
 
-func (s *Server) renderPrivateEditorReminders(w http.ResponseWriter, r *http.Request, view *calendarEventReminderView, status int, problem string) {
+func (s *Server) renderCalendarReminderSection(w http.ResponseWriter, view *calendarEventReminderView, sectionID string, status int, problem string) {
 	if view == nil {
 		view = &calendarEventReminderView{}
 	}
-	view.FormID = calendarPrivateReminderForm
+	view.FormID = calendarDetailReminderForm
+	if sectionID == calendarEditorReminderID {
+		view.FormID = calendarPrivateReminderForm
+	}
 	w.Header().Add("Vary", "HX-Request, HX-Target")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("HX-Push-Url", "false")
@@ -171,20 +182,24 @@ func (s *Server) renderPrivateEditorReminders(w http.ResponseWriter, r *http.Req
 		w.Header().Set("X-Workspace-Swap", "true")
 		w.WriteHeader(status)
 	}
-	s.renderPartial(w, "calendar_editor_reminder_section", map[string]any{
-		"Reminder": view, "Open": true, "Error": problem,
+	s.renderPartial(w, "calendar_reminder_section", map[string]any{
+		"Reminder": view, "ID": sectionID, "Open": true, "Error": problem,
 	})
 }
 
 func (s *Server) handleCalendarEmailReminder(w http.ResponseWriter, r *http.Request) {
 	q := s.calendarQueryFor(r)
 	private := r.PostFormValue("reminder_editor") == "1"
-	privateFragment := private && r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Target") == "calendar-editor-reminder"
+	sectionID := calendarDetailReminderID
+	if private {
+		sectionID = calendarEditorReminderID
+	}
+	fragment := r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Target") == sectionID
 	event, err := s.calendarEventFor(r)
 	if err != nil {
 		status, problem := calendarError(err, "Couldn’t load this event.")
-		if privateFragment {
-			s.renderPrivateEditorReminders(w, r, nil, status, problem)
+		if fragment {
+			s.renderCalendarReminderSection(w, nil, sectionID, status, problem)
 			return
 		}
 		s.renderCalendarPage(w, r, q, nil, nil, false, status, problem)
@@ -204,8 +219,8 @@ func (s *Server) handleCalendarEmailReminder(w http.ResponseWriter, r *http.Requ
 	}
 	if err != nil {
 		status, problem := calendarError(err, "Couldn’t update these email reminders.")
-		if privateFragment {
-			s.renderPrivateEditorReminders(w, r, s.calendarEventReminder(r, q, event), status, problem)
+		if fragment {
+			s.renderCalendarReminderSection(w, s.calendarEventReminder(r, q, event), sectionID, status, problem)
 			return
 		}
 		s.renderCalendarPage(w, r, q, &event, nil, false, status, problem)
@@ -228,8 +243,8 @@ func (s *Server) handleCalendarEmailReminder(w http.ResponseWriter, r *http.Requ
 	location.RawQuery = query.Encode()
 	renderRequest := r.Clone(r.Context())
 	renderRequest.URL.RawQuery = location.RawQuery
-	if privateFragment {
-		s.renderPrivateEditorReminders(w, renderRequest, s.calendarEventReminder(renderRequest, q, event), http.StatusOK, "")
+	if fragment {
+		s.renderCalendarReminderSection(w, s.calendarEventReminder(renderRequest, q, event), sectionID, http.StatusOK, "")
 		return
 	}
 	if calendarFragment(r) != calendarOverlayTemplate {
@@ -261,7 +276,7 @@ func (s *Server) prepareCalendarEditorReminder(r *http.Request, editor *calendar
 	view := &editor.Reminder
 	fields := s.reminderFields(event)
 	view.Mailboxes, view.MaxDays, view.MaxRows, view.Available = fields.Mailboxes, fields.MaxDays, fields.MaxRows, fields.Available
-	if editor.Editing && editor.ProviderSchedules && editor.HasExistingGuests {
+	if editor.Editing {
 		view.FormID = calendarPrivateReminderForm
 		view.Notice = calendarReminderNotice(r.URL.Query().Get("notice"))
 		// The private form's controls are absent from an event save. Reload
@@ -281,6 +296,7 @@ func (s *Server) prepareCalendarEditorReminder(r *http.Request, editor *calendar
 		return
 	}
 	view.Rows = calendarReminderRows(prefs, view.Mailboxes)
+	view.SavedCount = len(prefs)
 	view.Inherited = inherited
 	view.Original = calendarReminderSignature(inherited, view.Rows)
 }

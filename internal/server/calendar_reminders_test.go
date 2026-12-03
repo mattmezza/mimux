@@ -183,11 +183,14 @@ func TestCalendarEditorSavesProviderMeetingRemindersPrivately(t *testing.T) {
 	get := httptest.NewRecorder()
 	router.ServeHTTP(get, httptest.NewRequest(http.MethodGet, path+"/edit", nil))
 	for _, snippet := range []string{
-		`form="calendar-private-reminders"`, `hx-target="#calendar-editor-reminder"`, "Save reminders", "Save and notify invitees",
+		`form="calendar-private-reminders"`, `hx-target="#calendar-editor-reminder"`, "1 set", "Save and notify invitees",
 	} {
 		if get.Code != http.StatusOK || !strings.Contains(get.Body.String(), snippet) {
 			t.Fatalf("editor status = %d, missing %q", get.Code, snippet)
 		}
+	}
+	if strings.Contains(get.Body.String(), "Save reminders") {
+		t.Error("the autosaving editor included a separate reminder save button")
 	}
 	form := url.Values{
 		"revision": {strconv.FormatInt(event.Revision, 10)}, "reminder_editor": {"1"}, "reminder_action": {"save"},

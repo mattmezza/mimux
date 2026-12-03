@@ -4,9 +4,9 @@ package calendar
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -81,8 +81,8 @@ func (s *Service) dispatchDailyAgenda(ctx context.Context, now time.Time) error 
 	if err != nil || !claimed {
 		return err
 	}
-	subject, body := agendaContent(midnight, end, events, names)
-	mailErr := s.mail.SendCalendarAgenda(ctx, account, sender, recipient, subject, body)
+	message := agendaContent(midnight, end, events, names)
+	mailErr := s.mail.SendCalendarAgenda(ctx, account, sender, recipient, message)
 	state, nextAttempt := "sent", int64(0)
 	switch {
 	case errors.Is(mailErr, mail.ErrCalendarDeliveryUncertain):
@@ -100,12 +100,14 @@ func (s *Service) dispatchDailyAgenda(ctx context.Context, now time.Time) error 
 	return err
 }
 
-func agendaContent(day, next time.Time, events []Event, names map[int64]string) (string, string) {
+func agendaContent(day, next time.Time, events []Event, names map[int64]string) mail.CalendarEmail {
 	date := day.Format("Monday, 2 January 2006")
-	var body strings.Builder
-	fmt.Fprintf(&body, "%s · %s\n\n", date, day.Location())
-	if len(events) == 0 {
-		body.WriteString("No events scheduled.\n")
+	count := strconv.Itoa(len(events)) + " events"
+	if len(events) == 1 {
+		count = "1 event"
+	}
+	content := calendarEmailContent{
+		Kind: "Daily agenda", Heading: date, Subtitle: count + " · " + day.Location().String(), Agenda: true,
 	}
 	for _, event := range events {
 		when := "All day"
@@ -123,16 +125,12 @@ func agendaContent(day, next time.Time, events []Event, names map[int64]string) 
 				}
 			}
 		}
-		title := agendaLine(event.Title)
-		if title == "" {
-			title = "Untitled event"
-		}
-		fmt.Fprintf(&body, "%s  %s\n", when, title)
-		if details := strings.Trim(strings.Join([]string{agendaLine(names[event.CalendarID]), agendaLine(event.Location)}, " · "), " ·"); details != "" {
-			fmt.Fprintf(&body, "  %s\n", details)
-		}
+		content.Events = append(content.Events, calendarEmailEvent{
+			Title: calendarEmailTitle(event.Title), When: when, Calendar: agendaLine(names[event.CalendarID]),
+			Location: agendaLine(event.Location), Description: agendaDescription(event.Description),
+		})
 	}
-	return "Calendar agenda for " + date, body.String()
+	return content.message("Calendar agenda for " + date)
 }
 
 func agendaLine(value string) string { return strings.Join(strings.Fields(value), " ") }

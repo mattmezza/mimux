@@ -7,7 +7,6 @@
   <input type="hidden" name="csrf_token" value="{{.CSRF}}">
   {{if $e.Editing}}<input type="hidden" name="revision" value="{{$e.Revision}}">{{end}}
   <div class="calendar-dialog-content calendar-editor-fields">
-    {{template "calendar_event_scope" $e.Scope}}
     <label class="calendar-field">Title<input class="workspace-field" required name="title" value="{{$e.Title}}" placeholder="e.g. Team check-in" maxlength="512" data-calendar-autofocus></label>
     <div class="calendar-editor-meta">
       {{template "calendar_picker" $p}}
@@ -38,7 +37,7 @@
     {{with $e.Reminder}}
     {{if and .Available (or .Mailboxes .Rows)}}
     {{if not .FormID}}<input type="hidden" name="reminder_original" value="{{.Original}}">{{end}}
-    {{template "calendar_editor_reminder_section" (dict "Reminder" . "Open" (or .Rows $p.Error .Notice))}}
+    {{template "calendar_reminder_section" (dict "Reminder" . "ID" (and .FormID "calendar-editor-reminder") "Open" (or $p.Error .Notice))}}
     {{end}}
     {{end}}
     <div class="calendar-field">
@@ -66,16 +65,32 @@
     {{end}}
   </div>
   <footer class="calendar-dialog-footer calendar-editor-footer">
+    {{if $e.RemoveURL}}
+    <a class="calendar-control calendar-danger" href="{{$e.RemoveURL}}" hx-get="{{$e.RemoveURL}}" {{template "calendar_removal_target"}}>
+      {{template "calendar_removal_icon" $e}}
+      <span>{{template "calendar_removal_label" $e}}</span>
+    </a>
+    {{end}}
     <div class="calendar-actions calendar-save-actions">
-      {{if not (and $e.ProviderSchedules $e.HasExistingGuests)}}<button type="submit" name="notify" value="0" class="calendar-control calendar-save-quiet"><span data-calendar-save-event>Save event</span>{{if $p.Identities}}<span data-calendar-save-draft>Save draft</span>{{end}}</button>{{end}}
-      {{if or $p.Identities $e.ProviderSchedules}}<button type="submit" name="notify" value="1" class="calendar-control calendar-primary" data-calendar-notify>{{if $e.HasExistingGuests}}Save and notify invitees{{else}}Save and send invitations{{end}}</button>{{end}}
+      {{if not (and $e.ProviderSchedules $e.HasExistingGuests)}}
+      <button type="submit" name="notify" value="0" class="calendar-control calendar-save-quiet">
+        {{template "ui_icon" (dict "Name" "check" "Class" "size-4 shrink-0")}}
+        <span><span data-calendar-save-event>Save event</span>{{if $p.Identities}}<span data-calendar-save-draft>Save draft</span>{{end}}</span>
+      </button>
+      {{end}}
+      {{if or $p.Identities $e.ProviderSchedules}}
+      <button type="submit" name="notify" value="1" class="calendar-control calendar-primary" data-calendar-notify>
+        {{template "ui_icon" (dict "Name" "paper-airplane" "Class" "size-4 shrink-0")}}
+        <span>{{if $e.HasExistingGuests}}Save and notify invitees{{else}}Save and send invitations{{end}}</span>
+      </button>
+      {{end}}
     </div>
   </footer>
 </form>
 {{with $e.Reminder}}
 {{if and .FormID .Available}}
 <form id="{{.FormID}}" method="post" action="{{.Action}}" hx-post="{{.Action}}" hx-target="#calendar-editor-reminder"
-      hx-swap="outerHTML show:none" hx-push-url="false" data-calendar-mutation="Saving email reminders" novalidate>
+      hx-swap="outerHTML show:none" hx-push-url="false" data-reminder-autosave data-calendar-mutation="Saving email reminders" hidden>
   <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
   <input type="hidden" name="revision" value="{{$e.Revision}}">
   <input type="hidden" name="reminder_action" value="save">

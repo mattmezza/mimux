@@ -16,13 +16,14 @@ import (
 
 type agendaTestMail struct {
 	calendarTestMail
-	account, sender, recipient, subject, body string
-	attempts                                  int
-	err                                       error
+	account, sender, recipient, subject, body, html string
+	attempts                                        int
+	err                                             error
 }
 
-func (m *agendaTestMail) SendCalendarAgenda(_ context.Context, account, sender, recipient, subject, body string) error {
-	m.account, m.sender, m.recipient, m.subject, m.body = account, sender, recipient, subject, body
+func (m *agendaTestMail) SendCalendarAgenda(_ context.Context, account, sender, recipient string, message mail.CalendarEmail) error {
+	m.account, m.sender, m.recipient, m.subject, m.body = account, sender, recipient, message.Subject, message.Text
+	m.html = message.HTML
 	m.attempts++
 	return m.err
 }
@@ -47,7 +48,7 @@ func TestDailyAgendaScheduleSelectionAndRestore(t *testing.T) {
 	}
 	zone := s.emailLocation(pref.TimeZone)
 	day := time.Date(2026, 3, 29, 0, 0, 0, 0, zone) // daylight saving begins
-	work := Event{CalendarID: 2, Title: "Planning", Location: "Room 7", Start: day.Add(9 * time.Hour), End: day.Add(10 * time.Hour)}
+	work := Event{CalendarID: 2, Title: "Planning", Location: "Room 7", Description: "Bring <notes>", Start: day.Add(9 * time.Hour), End: day.Add(10 * time.Hour)}
 	allDay := Event{CalendarID: 2, Title: "All-day conference", Start: day, End: day.AddDate(0, 0, 1), AllDay: true,
 		RecurrenceRule: "FREQ=DAILY;COUNT=2"}
 	other := Event{CalendarID: 3, Title: "Other calendar", Start: day.Add(12 * time.Hour), End: day.Add(13 * time.Hour)}
@@ -74,7 +75,8 @@ func TestDailyAgendaScheduleSelectionAndRestore(t *testing.T) {
 	if m.sender != "me@example.com" || m.recipient != m.sender || m.account != "work" ||
 		!strings.Contains(m.subject, "Sunday, 29 March") || !strings.Contains(m.body, "10:00–11:00  Planning") ||
 		!strings.Contains(m.body, "Room 7") || !strings.Contains(m.body, "All day  All-day conference") ||
-		strings.Contains(m.body, "Other calendar") || strings.Contains(m.body, "Tomorrow") {
+		strings.Contains(m.body, "Other calendar") || strings.Contains(m.body, "Tomorrow") ||
+		!strings.Contains(m.html, "Bring &lt;notes&gt;") || !strings.Contains(m.html, "10:00–11:00") || strings.Contains(m.html, "Other calendar") {
 		t.Fatalf("agenda = %+v", m)
 	}
 	restarted := New(s.store, m)

@@ -1,39 +1,58 @@
 {{define "calendar_repeat_fields"}}
 {{$r := .Repeat}}
-<details class="calendar-editor-option calendar-repeat" data-calendar-repeat {{if or .Error (ne $r.Frequency "none")}}open{{end}}>
+<details class="calendar-editor-option calendar-repeat" data-calendar-repeat {{if .Error}}open{{end}}>
   <summary>
     <span class="calendar-text-action" data-calendar-repeat-label>Repeat{{if eq $r.Frequency "daily"}} · Daily{{else if eq $r.Frequency "weekly"}} · Weekly{{else if eq $r.Frequency "monthly"}} · Monthly{{else if eq $r.Frequency "yearly"}} · Yearly{{else if eq $r.Frequency "custom"}} · Custom{{end}}</span>
     {{template "calendar_chevron_icon" .}}
   </summary>
-  <label class="calendar-field">Repeat frequency
-    <select name="repeat_frequency" class="workspace-field">
-      <option value="none" {{if eq $r.Frequency "none"}}selected{{end}}>Does not repeat</option>
-      <option value="daily" {{if eq $r.Frequency "daily"}}selected{{end}}>Daily</option>
-      <option value="weekly" {{if eq $r.Frequency "weekly"}}selected{{end}}>Weekly</option>
-      <option value="monthly" {{if eq $r.Frequency "monthly"}}selected{{end}}>Monthly</option>
-      <option value="yearly" {{if eq $r.Frequency "yearly"}}selected{{end}}>Yearly</option>
-      {{if $r.CustomAvailable}}<option value="custom" {{if eq $r.Frequency "custom"}}selected{{end}}>Custom schedule</option>{{end}}
-    </select>
-  </label>
-  {{if $r.CustomAvailable}}<p class="calendar-repeat-hint" data-repeat-show="custom">The event keeps its imported repeat schedule.</p>{{end}}
-  <div class="calendar-repeat-options" data-repeat-show="daily weekly monthly yearly">
-    <label class="calendar-field">Repeat every
-      <span class="calendar-repeat-interval">
-        <input type="number" min="1" max="999" name="repeat_interval" class="workspace-field" value="{{$r.Interval}}">
-        <span data-repeat-show="daily">day(s)</span><span data-repeat-show="weekly">week(s)</span>
-        <span data-repeat-show="monthly">month(s)</span><span data-repeat-show="yearly">year(s)</span>
-      </span>
-    </label>
+  <div class="calendar-repeat-panel">
+    <div class="calendar-repeat-controls">
+      <label class="calendar-field">Frequency
+        <select name="repeat_frequency" class="workspace-field">
+          <option value="none" {{if eq $r.Frequency "none"}}selected{{end}}>Does not repeat</option>
+          <option value="daily" {{if eq $r.Frequency "daily"}}selected{{end}}>Daily</option>
+          <option value="weekly" {{if eq $r.Frequency "weekly"}}selected{{end}}>Weekly</option>
+          <option value="monthly" {{if eq $r.Frequency "monthly"}}selected{{end}}>Monthly</option>
+          <option value="yearly" {{if eq $r.Frequency "yearly"}}selected{{end}}>Yearly</option>
+          {{if $r.CustomAvailable}}<option value="custom" {{if eq $r.Frequency "custom"}}selected{{end}}>Custom schedule</option>{{end}}
+        </select>
+      </label>
+      <label class="calendar-field" data-repeat-show="daily weekly monthly yearly">Every
+        <span class="calendar-repeat-interval">
+          <input type="number" min="1" max="999" name="repeat_interval" class="workspace-field" value="{{$r.Interval}}">
+          <span data-repeat-show="daily" data-repeat-unit="day">day{{if ne $r.Interval "1"}}s{{end}}</span>
+          <span data-repeat-show="weekly" data-repeat-unit="week">week{{if ne $r.Interval "1"}}s{{end}}</span>
+          <span data-repeat-show="monthly" data-repeat-unit="month">month{{if ne $r.Interval "1"}}s{{end}}</span>
+          <span data-repeat-show="yearly" data-repeat-unit="year">year{{if ne $r.Interval "1"}}s{{end}}</span>
+        </span>
+      </label>
+      <div class="calendar-repeat-ending" data-repeat-show="daily weekly monthly yearly">
+        <label class="calendar-field">Ends
+          <select class="workspace-field" name="repeat_end">
+            <option value="never" {{if eq $r.EndMode "never"}}selected{{end}}>Never</option>
+            <option value="date" {{if eq $r.EndMode "date"}}selected{{end}}>On a date</option>
+            <option value="count" {{if eq $r.EndMode "count"}}selected{{end}}>After a number</option>
+          </select>
+        </label>
+        <label class="calendar-field" data-repeat-end="date">Last date
+          <input type="date" name="repeat_until" value="{{$r.Until}}" class="workspace-field">
+        </label>
+        <label class="calendar-field" data-repeat-end="count">Events
+          <input type="number" min="1" max="10000" name="repeat_count" value="{{$r.Count}}" class="workspace-field">
+        </label>
+      </div>
+    </div>
+    {{if $r.CustomAvailable}}<p class="calendar-repeat-hint" data-repeat-show="custom">The event keeps its imported repeat schedule.</p>{{end}}
     <fieldset class="calendar-repeat-weekdays" data-repeat-show="weekly">
       <legend>Repeat on</legend>
       <div class="calendar-repeat-days">
         {{range $r.WeekdayChoices}}
-        <label class="calendar-check"><input type="checkbox" name="repeat_weekday" value="{{.ID}}" aria-label="{{.Label}}" {{if $r.IncludesWeekday .ID}}checked{{end}}><span aria-hidden="true">{{.Short}}</span></label>
+        <label class="calendar-repeat-day"><input type="checkbox" name="repeat_weekday" value="{{.ID}}" aria-label="{{.Label}}" {{if $r.IncludesWeekday .ID}}checked{{end}}><span aria-hidden="true">{{.Short}}</span></label>
         {{end}}
       </div>
       <p class="calendar-repeat-hint">Leave blank to use the event’s start weekday.</p>
     </fieldset>
-    <fieldset class="calendar-repeat-options" data-repeat-show="monthly">
+    <fieldset class="calendar-repeat-month" data-repeat-show="monthly">
       <legend>Repeat on</legend>
       <label class="calendar-field"><span class="sr-only">Monthly repeat pattern</span>
         <select class="workspace-field" name="repeat_month_mode">
@@ -59,21 +78,6 @@
         </label>
       </div>
     </fieldset>
-    <div class="calendar-repeat-row">
-      <label class="calendar-field">Ends
-        <select class="workspace-field" name="repeat_end">
-          <option value="never" {{if eq $r.EndMode "never"}}selected{{end}}>Never</option>
-          <option value="date" {{if eq $r.EndMode "date"}}selected{{end}}>On a date</option>
-          <option value="count" {{if eq $r.EndMode "count"}}selected{{end}}>After a number of events</option>
-        </select>
-      </label>
-      <label class="calendar-field" data-repeat-end="date">Last date
-        <input type="date" name="repeat_until" value="{{$r.Until}}" class="workspace-field">
-      </label>
-      <label class="calendar-field" data-repeat-end="count">Number of events
-        <input type="number" min="1" max="10000" name="repeat_count" value="{{$r.Count}}" class="workspace-field">
-      </label>
-    </div>
   </div>
 </details>
 {{end}}

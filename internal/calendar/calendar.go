@@ -84,6 +84,7 @@ type Event struct {
 	SharedOrganizer       bool   `json:"-"`
 	CanMove               bool   `json:"-"`
 	CanNotifyCancellation bool   `json:"-"`
+	RecurrenceDateCount   int    `json:"-"`
 	invitationSequence    int
 	invitationStamp       int64
 	ClearRecurrence       bool      `json:"-"`
@@ -101,8 +102,8 @@ type mailer interface {
 	CalendarData(context.Context, *store.Message) ([]byte, error)
 	CachedCalendarData(int64) []byte
 	SendCalendarScheduling(context.Context, string, string, []string, mimuxmail.CalendarSchedulingMessage) error
-	SendCalendarReminder(context.Context, string, string, string, string) error
-	SendCalendarAgenda(context.Context, string, string, string, string, string) error
+	SendCalendarReminder(context.Context, string, string, mimuxmail.CalendarEmail) error
+	SendCalendarAgenda(context.Context, string, string, string, mimuxmail.CalendarEmail) error
 }
 
 type Service struct {

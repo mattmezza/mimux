@@ -102,20 +102,31 @@ func TestCalendarRecurringEditorAndActions(t *testing.T) {
 	if strings.Contains(grid.Body.String(), `data-calendar-event draggable="false" href="`+path.Path+"/edit?") {
 		t.Error("a calendar card opened straight into the editor")
 	}
-	request(http.MethodGet, path.Path+selection, nil, true, http.StatusOK,
-		"Event details", `class="calendar-event-command calendar-event-command-primary calendar-event-header-edit"`, `aria-label="Edit occurrence"`)
+	detail := request(http.MethodGet, path.Path+selection, nil, true, http.StatusOK,
+		"Event details", "Weekly · 4 events", "Edit this occurrence", "Edit entire series", "Cancel this occurrence", "Cancel entire series")
+	if strings.Contains(detail.Body.String(), `aria-label="Recurring event scope"`) {
+		t.Error("the event details showed a scope selector outside the actions")
+	}
 	actions := request(http.MethodGet, path.Path+"/actions"+selection, nil, true, http.StatusOK,
 		"Event actions", "Event details", "Edit occurrence", "Remove occurrence", "This occurrence", "Entire series",
 		`aria-label="Recurring event scope"`, `heroicons.svg#pencil-square`, `heroicons.svg#trash`)
 	if actions.Header().Get("HX-Push-Url") != "false" {
 		t.Error("opening the context menu pushed a new browser history entry")
 	}
-	request(http.MethodGet, path.Path+"/edit?date="+date+"&occurrence_from="+occurrence, nil, true, http.StatusOK,
-		"Edit series", "Entire series", `name="repeat_frequency"`)
-	opened := request(http.MethodGet, path.Path+"/edit"+selection, nil, true, http.StatusOK, "Edit occurrence",
-		`name="start_date" value="2026-12-03"`, "Entire series")
+	seriesEditor := request(http.MethodGet, path.Path+"/edit?date="+date+"&occurrence_from="+occurrence, nil, true, http.StatusOK,
+		"Edit entire series", `name="repeat_frequency"`, "Remove entire series", `hx-target="#calendar-removal"`)
+	if strings.Contains(seriesEditor.Body.String(), `aria-label="Recurring event scope"`) {
+		t.Error("the series editor showed a scope switcher")
+	}
+	opened := request(http.MethodGet, path.Path+"/edit"+selection, nil, true, http.StatusOK, "Edit this occurrence",
+		`name="start_date" value="2026-12-03"`, "Remove occurrence", `hx-target="#calendar-removal"`)
 	if strings.Contains(opened.Body.String(), `name="repeat_frequency"`) {
 		t.Error("the occurrence editor included series recurrence controls")
+	}
+	for _, editor := range []*httptest.ResponseRecorder{seriesEditor, opened} {
+		if strings.Contains(editor.Body.String(), `aria-label="Event actions"`) || strings.Contains(editor.Body.String(), ">Event details<") {
+			t.Error("the editor included the old header menu")
+		}
 	}
 	event, err := s.calendar.EventOccurrence(t.Context(), id, occurrence)
 	if err != nil {
@@ -129,7 +140,17 @@ func TestCalendarRecurringEditorAndActions(t *testing.T) {
 	request(http.MethodPost, path.Path+selection, form, false, http.StatusSeeOther)
 	request(http.MethodGet, path.Path+selection, nil, true, http.StatusOK, "Extended Thursday review", "10:30")
 	request(http.MethodGet, path.Path+"?date="+date, nil, true, http.StatusOK, "Weekly project review")
-	request(http.MethodGet, path.Path+"/remove"+selection, nil, true, http.StatusOK, "Remove just this occurrence")
+	confirm := httptest.NewRequest(http.MethodGet, path.Path+"/remove"+selection, nil)
+	confirm.Header.Set("HX-Request", "true")
+	confirm.Header.Set("HX-Target", "calendar-removal")
+	dialog := httptest.NewRecorder()
+	router.ServeHTTP(dialog, confirm)
+	body := dialog.Body.String()
+	if dialog.Code != http.StatusOK || !strings.Contains(body, "Remove just this occurrence") ||
+		!strings.Contains(body, "Keep event") || strings.Contains(body, `aria-label="Recurring event scope"`) ||
+		strings.Contains(body, `id="calendar-overlay"`) {
+		t.Fatalf("unexpected removal confirmation: status %d, body %s", dialog.Code, body)
+	}
 	event, err = s.calendar.EventOccurrence(t.Context(), id, occurrence)
 	if err != nil {
 		t.Fatal(err)

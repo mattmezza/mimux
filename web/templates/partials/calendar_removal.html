@@ -1,0 +1,80 @@
+{{define "calendar_removal"}}
+{{template "calendar_removal_dialog" (dict "Page" .Calendar "CSRF" .CSRF "Nested" true)}}
+{{end}}
+
+{{define "calendar_removal_dialog"}}
+{{$p := .Page}}
+{{$e := $p.Event}}
+{{$confirm := and $e $e.ConfirmRemove}}
+<dialog class="calendar-dialog calendar-removal-dialog" aria-labelledby="calendar-removal-title"
+        {{if $confirm}}aria-describedby="calendar-removal-consequence"{{end}}
+        {{if not .Nested}}open data-calendar-dialog{{end}}>
+  <div class="calendar-dialog-frame">
+    <header class="calendar-dialog-header">
+      <h2 id="calendar-removal-title">{{if $confirm}}{{template "calendar_removal_label" $e}}{{else}}Cancellation unavailable{{end}}</h2>
+      {{if .Nested}}
+      <button class="calendar-dialog-back" type="button" aria-label="Close" data-calendar-dismiss-removal>{{template "calendar_close_icon" .}}</button>
+      {{else}}
+      <a class="calendar-dialog-back" href="{{$p.BackURL}}" hx-get="{{$p.BackURL}}" hx-target="#calendar-body" aria-label="Close" data-calendar-back>{{template "calendar_close_icon" .}}</a>
+      {{end}}
+    </header>
+    {{if $p.Error}}<p role="alert" class="calendar-feedback calendar-error" tabindex="-1">{{$p.Error}}</p>{{end}}
+    <div class="calendar-dialog-activity" data-calendar-modal-network hidden role="status" aria-live="polite">
+      <span class="calendar-spinner" aria-hidden="true"></span><span data-calendar-network-message></span>
+    </div>
+    {{if $confirm}}
+    <div class="calendar-dialog-content calendar-removal-summary">
+      <h3>{{$e.Title}}</h3>
+      {{if not (and $e.Recurring (not $e.Scope.Single))}}<p class="calendar-detail-time">{{template "ui_icon" (dict "Name" "clock" "Class" "size-4 shrink-0")}}<span>{{$e.Time}}</span></p>{{end}}
+      <p id="calendar-removal-consequence">
+        {{if $e.CanNotifyCancellation}}
+          Cancellation emails will be sent to invitees for {{if $e.Scope.Single}}this occurrence{{else if $e.Recurring}}the entire series{{else}}this event{{end}}.
+        {{else if $e.Scope.Single}}Remove just this occurrence.
+        {{else if $e.Recurring}}Remove all occurrences in the series.
+        {{else}}Remove this event from the calendar.
+        {{end}}
+      </p>
+    </div>
+    {{end}}
+    <footer class="calendar-dialog-footer">
+      {{if .Nested}}
+      <button class="calendar-control" type="button" data-calendar-dismiss-removal autofocus>
+        {{template "ui_icon" (dict "Name" "arrow-uturn-left" "Class" "size-4 shrink-0")}} {{if $confirm}}Keep event{{else}}Go back{{end}}
+      </button>
+      {{else if $confirm}}
+      <a class="calendar-control" href="{{$e.DetailURL}}" hx-get="{{$e.DetailURL}}" data-calendar-open autofocus>
+        {{template "ui_icon" (dict "Name" "arrow-uturn-left" "Class" "size-4 shrink-0")}} Keep event
+      </a>
+      {{end}}
+      {{if $confirm}}
+      <form method="post" action="{{$e.RemoveURL}}" hx-post="{{$e.RemoveURL}}" class="calendar-actions calendar-removal-submit"
+            data-calendar-mutation="{{if $e.CanNotifyCancellation}}Cancelling event{{else}}Removing event{{end}}"
+            {{if .Nested}}{{template "calendar_removal_target"}}{{end}}>
+        <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+        <input type="hidden" name="revision" value="{{$e.Revision}}">
+        {{if not (and $e.ProviderSchedules $e.CanNotifyCancellation)}}
+        <button type="submit" name="notify" value="0" class="calendar-control {{if $e.CanNotifyCancellation}}calendar-danger{{else}}calendar-danger-primary{{end}}">
+          {{template "ui_icon" (dict "Name" "trash" "Class" "size-4 shrink-0")}} {{if $e.CanNotifyCancellation}}Remove without emailing{{else}}{{template "calendar_removal_label" $e}}{{end}}
+        </button>
+        {{end}}
+        {{if $e.CanNotifyCancellation}}
+        <button type="submit" name="notify" value="1" class="calendar-control calendar-danger-primary">
+          {{template "ui_icon" (dict "Name" "envelope" "Class" "size-4 shrink-0")}} Cancel and email invitees
+        </button>
+        {{end}}
+      </form>
+      {{end}}
+    </footer>
+  </div>
+</dialog>
+{{end}}
+
+{{define "calendar_removal_target"}}hx-target="#calendar-removal" hx-swap="innerHTML" hx-push-url="false"{{end}}
+
+{{define "calendar_removal_label"}}{{if .CanNotifyCancellation}}Cancel{{else}}Remove{{end}} {{if .Scope.Single}}occurrence{{else if .Recurring}}entire series{{else}}event{{end}}{{end}}
+
+{{define "calendar_removal_icon"}}
+{{$icon := "trash"}}
+{{if .CanNotifyCancellation}}{{$icon = "x-circle"}}{{end}}
+{{template "ui_icon" (dict "Name" $icon "Class" "size-4 shrink-0")}}
+{{end}}

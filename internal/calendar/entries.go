@@ -228,6 +228,10 @@ func (s *Service) EventOccurrence(ctx context.Context, id int64, occurrence stri
 		return Event{}, err
 	}
 	item := r.view(component, accounts)
+	if item.CustomRecurrence && item.RecurrenceRule == "" && item.RecurrenceID == "" {
+		dates, _ := recurrenceSet(component, item)
+		item.RecurrenceDateCount = len(dates.All())
+	}
 	if master := eventComponent(cal, r.uid, ""); master != nil {
 		if r.recurrence == "" {
 			if item.Recurring || generated {

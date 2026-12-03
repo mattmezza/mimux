@@ -39,6 +39,13 @@ func (s *Store) SetCalendarInvitationIgnored(ctx context.Context, v CalendarInvi
 	return err
 }
 
+func (s *Store) CalendarInvitationIgnored(ctx context.Context, v CalendarInvitationVersion) (bool, error) {
+	var ignored bool
+	err := s.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM calendar_ignored_invitations
+		WHERE (account,uid,recurrence_id,organizer,attendee,sequence,stamp)=(?,?,?,?,?,?,?))`, v.args()...).Scan(&ignored)
+	return ignored, err
+}
+
 func (s *Store) IgnoredCalendarInvitations(ctx context.Context) (map[CalendarInvitationVersion]bool, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+calendarInvitationColumns+` FROM calendar_ignored_invitations`)
 	if err != nil {

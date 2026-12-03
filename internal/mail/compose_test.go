@@ -402,6 +402,20 @@ func partsOf(t *testing.T, raw []byte) (plain, htmlBody string, cts []string) {
 	return plain, htmlBody, cts
 }
 
+func TestBuildCalendarEmailAlternatives(t *testing.T) {
+	account := config.Account{Email: "me@example.com"}
+	text, rendered := "When: 09:00", `<p style="font-weight:700">09:00</p>`
+	raw, _, err := buildMessage(account, ComposeInput{To: []string{account.Email}, Subject: "Daily agenda"}, time.Now(), text, rendered)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotText, gotHTML, parts := partsOf(t, raw)
+	if len(parts) != 2 || parts[0] != "text/plain" || parts[1] != "text/html" ||
+		strings.TrimSpace(gotText) != text || strings.TrimSpace(gotHTML) != rendered {
+		t.Fatalf("calendar message alternatives = %v, %q, %q", parts, gotText, gotHTML)
+	}
+}
+
 // TestBuildMessageMarkdown asserts a markdown compose becomes multipart/
 // alternative carrying the markdown source as text/plain and rendered HTML as
 // text/html.
