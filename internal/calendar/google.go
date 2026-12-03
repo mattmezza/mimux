@@ -4,9 +4,7 @@ package calendar
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
-	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -33,15 +31,6 @@ func GoogleOAuthConfig(clientID, clientSecret, redirectURL string) *oauth2.Confi
 	}
 }
 
-func googleHTTPClient() *http.Client {
-	return &http.Client{
-		Timeout: 15 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
-}
-
 func storedGoogleToken(token *oauth2.Token) store.StoredToken {
 	return store.StoredToken{Access: token.AccessToken, Refresh: token.RefreshToken, Expiry: token.Expiry.Truncate(time.Second)}
 }
@@ -49,31 +38,9 @@ func storedGoogleToken(token *oauth2.Token) store.StoredToken {
 // AuthorizeGoogle builds a setup from the verified Google identity. Credentials
 // are retained only in the setup ticket until the user connects a calendar.
 func (s *Service) AuthorizeGoogle(ctx context.Context, cfg *oauth2.Config, code, verifier, expectedSubject string) (Setup, error) {
-	client := googleHTTPClient()
-	ctx = context.WithValue(ctx, oauth2.HTTPClient, client)
-	token, err := cfg.Exchange(ctx, code, oauth2.VerifierOption(verifier))
-	if err != nil || token.AccessToken == "" || token.Expiry.IsZero() {
-		return Setup{}, errors.New("could not exchange the Google authorization code")
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://openidconnect.googleapis.com/v1/userinfo", nil)
+	profile, token, err := auth.ExchangeGoogleIdentity(ctx, cfg, code, verifier)
 	if err != nil {
 		return Setup{}, err
-	}
-	token.SetAuthHeader(req)
-	resp, err := client.Do(req)
-	if err != nil {
-		return Setup{}, errors.New("could not verify the Google Account")
-	}
-	defer func() { _ = resp.Body.Close() }()
-	var profile struct {
-		Subject  string `json:"sub"`
-		Email    string `json:"email"`
-		Verified bool   `json:"email_verified"`
-	}
-	const maxProfileSize = 16 << 10
-	if resp.StatusCode != http.StatusOK || json.NewDecoder(http.MaxBytesReader(nil, resp.Body, maxProfileSize)).Decode(&profile) != nil ||
-		profile.Subject == "" || len(profile.Subject) > 255 || !profile.Verified {
-		return Setup{}, errors.New("could not verify the Google Account")
 	}
 	if expectedSubject != "" && profile.Subject != expectedSubject {
 		return Setup{}, ErrGoogleAccount
@@ -173,7 +140,7 @@ func (s *Service) googleAccessToken(ctx context.Context, subject string) (string
 	}
 	cfg := GoogleOAuthConfig(account.ClientID, account.ClientSecret, "")
 	current := &oauth2.Token{AccessToken: account.Token.Access, RefreshToken: account.Token.Refresh, Expiry: account.Token.Expiry}
-	ctx = context.WithValue(ctx, oauth2.HTTPClient, googleHTTPClient())
+	ctx = context.WithValue(ctx, oauth2.HTTPClient, auth.GoogleOAuthClient())
 	fresh, err := oauth2.ReuseTokenSourceWithExpiry(current, cfg.TokenSource(ctx, &oauth2.Token{RefreshToken: current.RefreshToken}), time.Minute).Token()
 	if err != nil {
 		var provider *oauth2.RetrieveError

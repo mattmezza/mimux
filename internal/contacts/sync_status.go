@@ -9,7 +9,7 @@ import (
 )
 
 func (s *Service) SyncAccounts(ctx context.Context) ([]dav.SyncAccount, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,name,connection_account,url,username FROM contact_connections ORDER BY name COLLATE NOCASE,id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id,name,connection_account,url,username,google_account<>'' FROM contact_connections ORDER BY name COLLATE NOCASE,id`)
 	if err != nil {
 		return nil, err
 	}
@@ -19,7 +19,7 @@ func (s *Service) SyncAccounts(ctx context.Context) ([]dav.SyncAccount, error) {
 	for rows.Next() {
 		var account dav.SyncAccount
 		var rawURL string
-		if err := rows.Scan(&account.ID, &account.Name, &account.MailAccount, &rawURL, &account.Login); err != nil {
+		if err := rows.Scan(&account.ID, &account.Name, &account.MailAccount, &rawURL, &account.Login, &account.Google); err != nil {
 			return nil, err
 		}
 		if endpoint, err := url.Parse(rawURL); err == nil {

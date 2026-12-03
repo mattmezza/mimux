@@ -39,6 +39,9 @@ func (s *Service) SetupFromMailAccount(name string) (ConnectionConfig, error) {
 }
 
 func (s *Service) remoteConnection(cfg ConnectionConfig) (remoteBookClient, error) {
+	if cfg.googleAccount != "" {
+		return s.googleRemote(cfg)
+	}
 	if cfg.mailAccount != "" {
 		account, err := s.store.GetAccount(cfg.mailAccount)
 		if err != nil {
@@ -83,8 +86,8 @@ func (s *Service) Preview(ctx context.Context, cfg ConnectionConfig) ([]Discover
 }
 
 func (s *Service) ConnectSelected(ctx context.Context, cfg ConnectionConfig, selected []string) (Connection, error) {
-	if cfg.mailAccount == "" || len(selected) == 0 {
-		return Connection{}, fmt.Errorf("%w: choose a Mail account and at least one address book", ErrInvalid)
+	if (cfg.mailAccount == "" && cfg.google == nil) || len(selected) == 0 {
+		return Connection{}, fmt.Errorf("%w: choose at least one address book", ErrInvalid)
 	}
 	return s.connect(ctx, cfg, selected)
 }

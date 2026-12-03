@@ -109,6 +109,7 @@ type cardDAVLinkExport struct {
 	Name              string                  `json:"name"`
 	ReadOnly          bool                    `json:"read_only"`
 	ConnectionAccount string                  `json:"connection_account,omitempty"`
+	GoogleAccount     string                  `json:"google_account,omitempty"`
 	Books             []cardDAVBookLinkExport `json:"books,omitempty"`
 }
 
@@ -222,10 +223,10 @@ func (s *Store) exportWorkspace() (*WorkspaceExport, error) {
 	if err != nil {
 		return nil, err
 	}
-	out.AddressBooks, err = portableRows(tx, `SELECT url,username,CASE WHEN connection_account='' THEN password ELSE '' END,name,read_only,connection_account
-		FROM contact_connections ORDER BY url,username`,
+	out.AddressBooks, err = portableRows(tx, `SELECT url,username,CASE WHEN connection_account='' AND google_account='' THEN password ELSE '' END,
+		name,read_only,connection_account,google_account FROM contact_connections ORDER BY url,username`,
 		func(rows *sql.Rows, c *cardDAVLinkExport) error {
-			return rows.Scan(&c.URL, &c.Username, &c.Password, &c.Name, &c.ReadOnly, &c.ConnectionAccount)
+			return rows.Scan(&c.URL, &c.Username, &c.Password, &c.Name, &c.ReadOnly, &c.ConnectionAccount, &c.GoogleAccount)
 		})
 	if err != nil {
 		return nil, err
@@ -505,6 +506,10 @@ func importCalendarObject(tx *sql.Tx, o calendarItemExport) error {
 }
 
 func importCardDAVLink(tx *sql.Tx, c cardDAVLinkExport) error {
+	if c.GoogleAccount != "" && (c.URL != GoogleCardDAVEndpoint || c.Username == "" || c.ConnectionAccount != "" ||
+		c.Password != "" || len(c.GoogleAccount) > 255) {
+		return errors.New("import: invalid Google Contacts connection")
+	}
 	if c.ConnectionAccount != "" {
 		c.Password = ""
 	}
@@ -516,17 +521,18 @@ func importCardDAVLink(tx *sql.Tx, c cardDAVLinkExport) error {
 	}
 	// A changed login or read-only setting must be checked against the
 	// provider again before existing address books can be used for writes.
-	if _, err := tx.Exec(`UPDATE contact_books SET writable=0 WHERE connection_id IN (
+	if _, err := tx.Exec(`UPDATE contact_books SET writable=0,sync_token='' WHERE connection_id IN (
 		SELECT id FROM contact_connections WHERE url=? AND username=?
-		AND (password<>? OR connection_account<>? OR read_only<>? OR read_only=1))`,
-		c.URL, c.Username, c.Password, c.ConnectionAccount, c.ReadOnly); err != nil {
+		AND (password<>? OR connection_account<>? OR google_account<>? OR read_only<>? OR read_only=1))`,
+		c.URL, c.Username, c.Password, c.ConnectionAccount, c.GoogleAccount, c.ReadOnly); err != nil {
 		return err
 	}
 	var id int64
-	if err := tx.QueryRow(`INSERT INTO contact_connections (url,username,password,name,read_only,connection_account)
-		VALUES(?,?,?,?,?,?) ON CONFLICT(url,username) DO UPDATE SET password=excluded.password,name=excluded.name,
-			read_only=excluded.read_only,connection_account=excluded.connection_account RETURNING id`,
-		c.URL, c.Username, c.Password, c.Name, c.ReadOnly, c.ConnectionAccount).Scan(&id); err != nil {
+	if err := tx.QueryRow(`INSERT INTO contact_connections (url,username,password,name,read_only,connection_account,google_account)
+		VALUES(?,?,?,?,?,?,?) ON CONFLICT(url,username) DO UPDATE SET password=excluded.password,name=excluded.name,
+			read_only=excluded.read_only,connection_account=excluded.connection_account,google_account=excluded.google_account
+		WHERE contact_connections.google_account='' OR contact_connections.google_account=excluded.google_account RETURNING id`,
+		c.URL, c.Username, c.Password, c.Name, c.ReadOnly, c.ConnectionAccount, c.GoogleAccount).Scan(&id); err != nil {
 		return err
 	}
 	for _, b := range c.Books {
