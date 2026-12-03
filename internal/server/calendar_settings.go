@@ -54,6 +54,7 @@ type calendarSettingsView struct {
 	Candidates            []calendar.DiscoveredCalendar
 	Ticket, Error, Notice string
 	Management            calendarManagementView
+	Email                 calendarEmailSettingsView
 }
 
 type calendarEventDefaults = store.CalendarEventDefaults
@@ -93,6 +94,8 @@ func (s *Server) calendarEventDefaults(cals []calendar.Calendar, senders []calen
 
 func (s *Server) mountCalendarSettings(r chi.Router) {
 	s.mountCalendarManagement(r)
+	r.Post(calendarSettingsPath+"/reminder-clock", s.handleCalendarReminderClock)
+	r.Post(calendarSettingsPath+"/daily-agenda", s.handleCalendarAgendaSettings)
 	r.Post(calendarSettingsPath+"/google/start", s.handleGoogleCalendarStart)
 	r.Get(googleCalendarOAuthCallback, s.handleGoogleCalendarCallback)
 	r.Post(calendarSettingsPath+"/discover", s.handleCalendarDiscover)
@@ -148,6 +151,7 @@ func (s *Server) calendarSettings(r *http.Request) calendarSettingsView {
 		v.Defaults = append(v.Defaults, calendarMailboxDefault{account.Name, account.Email, cal.ID})
 	}
 	v.Management = s.calendarManagement(r, v.Calendars, labels)
+	v.Email = s.calendarEmailSettings(r, v.Calendars)
 	v.setResult(query.Get("result"))
 	if ticket := query.Get("setup"); ticket != "" {
 		if setup, ok := s.calendarSetup(r, ticket, false); ok {
@@ -168,6 +172,8 @@ func (v *calendarSettingsView) setResult(result string) {
 		v.Notice = "Calendar disconnected."
 	case "saved":
 		v.Notice = "Calendar settings saved."
+	case "email-invalid":
+		v.Error = "Check the time, time zone, email addresses and calendar selection."
 	case "expired":
 		v.Error = "The setup expired. Find your calendars again."
 	case "busy":

@@ -522,7 +522,34 @@
     else root.querySelector("[data-calendar-invitations-title], .calendar-toolbar a[aria-label]")?.focus({ preventScroll: true });
   }
 
+  function reminderControls(event) {
+    const button = event.target.closest("[data-reminder-add], [data-reminder-remove]");
+    if (!button) return false;
+    const list = button.closest("[data-reminder-list]");
+    const rows = list.querySelector("[data-reminder-rows]");
+    const add = list.querySelector("[data-reminder-add]");
+    const max = Number(list.dataset.maxRows);
+    if (button === add && rows.children.length < max) {
+      rows.append(list.querySelector("[data-reminder-template]").content.cloneNode(true));
+      const input = rows.lastElementChild.querySelector("input");
+      const used = new Set([...rows.querySelectorAll("input")].filter((field) => field !== input).map((field) => field.value));
+      while (used.has(input.value) && Number(input.value) < Number(input.max)) input.value = String(Number(input.value) + 1);
+      input.focus();
+      input.select();
+    } else if (button.hasAttribute("data-reminder-remove")) {
+      const row = button.closest("[data-reminder-row]");
+      const adjacent = row.nextElementSibling ?? row.previousElementSibling;
+      row.remove();
+      if (add) add.disabled = false;
+      (adjacent?.querySelector("[data-reminder-remove]") ?? add ?? list.querySelector("[name=reminder_inherit]"))?.focus();
+    }
+    if (add) add.disabled = rows.children.length >= max;
+    syncPageLeaveGuard();
+    return true;
+  }
+
   root.addEventListener("click", (event) => {
+    if (reminderControls(event)) return;
     const command = event.target.closest("[data-calendar-command] > summary")?.parentElement;
     if (command) {
       event.preventDefault();

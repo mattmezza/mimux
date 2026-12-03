@@ -33,13 +33,13 @@ func TestEmailReminderFollowsEventChangesAndSurvivesRestart(t *testing.T) {
 	s.mail = m
 	start := time.Now().UTC().Truncate(time.Second).AddDate(0, 0, 10)
 	pref := EmailReminder{Days: 2, Account: "work", TimeZone: "UTC"}
-	event, err := s.SaveEventWithReminder(ctx, Event{
+	event, err := s.SaveEventWithReminders(ctx, Event{
 		Title: "Planning", Start: start, End: start.Add(time.Hour), Attendees: []string{"guest@example.net"},
-	}, false, pref)
+	}, false, EmailReminderUpdate{Reminders: []EmailReminder{pref}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, inherited, err := s.EventEmailReminder(ctx, event); err != nil || inherited || got.Recipient != "me@example.com" || got.Days != 2 {
+	if got, inherited, err := s.EventEmailReminders(ctx, event); err != nil || inherited || len(got) != 1 || got[0].Recipient != "me@example.com" || got[0].Days != 2 {
 		t.Fatalf("saved preference = %+v (inherited %t), %v", got, inherited, err)
 	}
 	event.Title, event.Location, event.Description = "Release planning", "Room 7", "Bring the agenda."
@@ -75,9 +75,9 @@ func TestEmailReminderSeriesAndOccurrenceOverrides(t *testing.T) {
 	davtest.Calendar(t, s.store.DB, LocalID+1)
 	s.mail = m
 	start := time.Now().UTC().Truncate(time.Second).AddDate(0, 0, 15)
-	series, err := s.SaveEventWithReminder(ctx, Event{
+	series, err := s.SaveEventWithReminders(ctx, Event{
 		Title: "Weekly planning", Start: start, End: start.Add(time.Hour), RecurrenceRule: "FREQ=WEEKLY;COUNT=3",
-	}, false, EmailReminder{Days: 1, Account: "work", TimeZone: "UTC"})
+	}, false, EmailReminderUpdate{Reminders: []EmailReminder{{Days: 1, Account: "work", TimeZone: "UTC"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,13 +86,13 @@ func TestEmailReminderSeriesAndOccurrenceOverrides(t *testing.T) {
 		t.Fatalf("projected events = %+v, %v", items, err)
 	}
 	first, second, third := items[0], items[1], items[2]
-	if pref, inherited, err := s.EventEmailReminder(ctx, first); err != nil || !inherited || pref.Days != 1 {
+	if pref, inherited, err := s.EventEmailReminders(ctx, first); err != nil || !inherited || len(pref) != 1 || pref[0].Days != 1 {
 		t.Fatalf("series preference = %+v (inherited %t), %v", pref, inherited, err)
 	}
-	if err := s.SetEventEmailReminder(ctx, series.ID, first.Occurrence, first.Revision, EmailReminder{}); err != nil {
+	if err := s.SetEventEmailReminders(ctx, series.ID, first.Occurrence, first.Revision, EmailReminderUpdate{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetEventEmailReminder(ctx, series.ID, second.Occurrence, second.Revision, EmailReminder{Days: 2, Account: "work", TimeZone: "UTC"}); err != nil {
+	if err := s.SetEventEmailReminders(ctx, series.ID, second.Occurrence, second.Revision, EmailReminderUpdate{Reminders: []EmailReminder{{Days: 2, Account: "work", TimeZone: "UTC"}}}); err != nil {
 		t.Fatal(err)
 	}
 	second.Title = "Moved planning"
@@ -118,10 +118,10 @@ func TestEmailReminderSeriesAndOccurrenceOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetEventEmailReminder(ctx, series.ID, first.Occurrence, current.Revision, EmailReminder{Days: -1}); err != nil {
+	if err := s.SetEventEmailReminders(ctx, series.ID, first.Occurrence, current.Revision, EmailReminderUpdate{Inherit: true}); err != nil {
 		t.Fatal(err)
 	}
-	if pref, inherited, err := s.EventEmailReminder(ctx, current); err != nil || !inherited || pref.Days != 1 {
+	if pref, inherited, err := s.EventEmailReminders(ctx, current); err != nil || !inherited || len(pref) != 1 || pref[0].Days != 1 {
 		t.Fatalf("restored series preference = %+v (inherited %t), %v", pref, inherited, err)
 	}
 }
@@ -133,9 +133,9 @@ func TestEmailReminderDeliveryRetriesCertainFailures(t *testing.T) {
 	davtest.Calendar(t, s.store.DB, LocalID+1)
 	s.mail = m
 	start := time.Now().UTC().Truncate(time.Second).Add(12 * time.Hour)
-	event, err := s.SaveEventWithReminder(ctx, Event{
+	event, err := s.SaveEventWithReminders(ctx, Event{
 		Title: "Deadline", Start: start, End: start.Add(time.Hour),
-	}, false, EmailReminder{Days: 1, Account: "work", TimeZone: "UTC"})
+	}, false, EmailReminderUpdate{Reminders: []EmailReminder{{Days: 1, Account: "work", TimeZone: "UTC"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,11 +146,11 @@ func TestEmailReminderDeliveryRetriesCertainFailures(t *testing.T) {
 		if err := s.dispatchEmailReminders(ctx, at); err != nil || len(m.messages) != attempts {
 			t.Fatalf("attempts at %s = %d, %v, want %d", at, len(m.messages), err, attempts)
 		}
-		pref, _, err := s.EventEmailReminder(ctx, event)
-		if err != nil {
-			t.Fatal(err)
+		pref, _, err := s.EventEmailReminders(ctx, event)
+		if err != nil || len(pref) != 1 {
+			t.Fatalf("expected one preference, got %+v, %v", pref, err)
 		}
-		got, err := s.EventEmailReminderDelivery(ctx, event, pref)
+		got, err := s.EventEmailReminderDelivery(ctx, event, pref[0])
 		if err != nil || got != state {
 			t.Fatalf("delivery state = %q, %v, want %q", got, err, state)
 		}
@@ -182,4 +182,63 @@ func TestEmailReminderTimesAcrossDaylightSaving(t *testing.T) {
 	if !fallback.Equal(due) {
 		t.Fatalf("timed event without a zone is due at %s, want %s", fallback, due)
 	}
+}
+
+func TestMultipleEmailRemindersWithConfiguredClock(t *testing.T) {
+	ctx := t.Context()
+	m := &reminderTestMail{}
+	s := newCalendarTest(t, &m.calendarTestMail)
+	davtest.Calendar(t, s.store.DB, LocalID+1)
+	s.mail = m
+	zone, err := time.LoadLocation("Europe/Zurich")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetReminderEmailClock(EmailClock{Time: "06:30", TimeZone: zone.String()}); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now().In(zone).AddDate(0, 0, 30).Truncate(time.Second)
+	prefs := EmailReminderUpdate{Reminders: []EmailReminder{
+		{Days: 7, Account: "work", TimeZone: "UTC"},
+		{Days: 2, Account: "work", TimeZone: "UTC"},
+	}}
+	series, err := s.SaveEventWithReminders(ctx, Event{
+		Title: "Weekly planning", Start: start, End: start.Add(time.Hour), RecurrenceRule: "FREQ=WEEKLY;COUNT=3",
+	}, false, prefs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := s.Events(ctx, start, start.AddDate(0, 0, 16))
+	if err != nil || len(items) != 3 {
+		t.Fatalf("occurrences = %+v, %v", items, err)
+	}
+	first, second := items[0], items[1]
+	if err := s.SetEventEmailReminders(ctx, series.ID, second.Occurrence, second.Revision, EmailReminderUpdate{}); err != nil {
+		t.Fatal(err)
+	}
+	dispatch := func(at time.Time, want int) {
+		t.Helper()
+		if err := s.dispatchEmailReminders(ctx, at); err != nil || len(m.messages) != want {
+			t.Fatalf("dispatch at %s = %d, %v; want %d", at, len(m.messages), err, want)
+		}
+	}
+	firstDue := scheduledCalendarTime(first.Start.In(zone).AddDate(0, 0, -7), "06:30")
+	secondDue := scheduledCalendarTime(first.Start.In(zone).AddDate(0, 0, -2), "06:30")
+	dispatch(firstDue.Add(-time.Minute), 0)
+	dispatch(firstDue, 1)
+	dispatch(firstDue.Add(time.Minute), 1)
+	dispatch(secondDue, 2)
+	got, inherited, err := s.EventEmailReminders(ctx, first)
+	if err != nil || !inherited || len(got) != 2 {
+		t.Fatalf("inherited rules = %+v, %v, %v", got, inherited, err)
+	}
+	for _, pref := range got {
+		if state, err := s.EventEmailReminderDelivery(ctx, first, pref); err != nil || state != "sent" {
+			t.Fatalf("delivery for %d days = %q, %v", pref.Days, state, err)
+		}
+	}
+	if got, inherited, err := s.EventEmailReminders(ctx, second); err != nil || inherited || len(got) != 0 {
+		t.Fatalf("explicitly disabled rules = %+v, %v, %v", got, inherited, err)
+	}
+	dispatch(scheduledCalendarTime(second.Start.In(zone).AddDate(0, 0, -2), "06:30"), 2)
 }

@@ -83,6 +83,28 @@ func (m *Manager) SendCalendarReminder(ctx context.Context, accountName, recipie
 	return m.submitCalendarMail(ctx, a, a.cfg.Email, []string{a.cfg.Email}, raw)
 }
 
+// SendCalendarAgenda uses a configured sending identity and a single recipient.
+func (m *Manager) SendCalendarAgenda(ctx context.Context, accountName, sender, recipient, subject, body string) error {
+	a := m.account(accountName)
+	if a == nil || sender == "" || recipient == "" {
+		return errors.New("the daily agenda sender or recipient is unavailable")
+	}
+	identity := strings.EqualFold(sender, a.cfg.Email)
+	for _, alias := range a.cfg.Aliases {
+		identity = identity || strings.EqualFold(sender, alias.Email)
+	}
+	if !identity {
+		return errors.New("the daily agenda sender is unavailable")
+	}
+	raw, _, err := BuildMessage(a.cfg, ComposeInput{
+		From: sender, To: []string{recipient}, Subject: subject, Body: body, Mode: "plain",
+	}, time.Now())
+	if err != nil {
+		return err
+	}
+	return m.submitCalendarMail(ctx, a, sender, []string{recipient}, raw)
+}
+
 func (m *Manager) submitCalendarMail(ctx context.Context, a *account, sender string, recipients []string, raw []byte) error {
 	var token string
 	if a.cfg.Auth == "oauth2" {

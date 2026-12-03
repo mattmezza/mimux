@@ -37,19 +37,17 @@
     </details>
     {{with $e.Reminder}}
     {{if .ManageURL}}
-    <a class="calendar-text-action inline-flex min-h-11 items-center" href="{{.ManageURL}}" hx-get="{{.ManageURL}}" data-calendar-open>Email reminder</a>
-    {{else if or .Mailboxes .Choice}}
-    <details class="calendar-editor-option" {{if or .Account (and $p.Error .Choice)}}open{{end}} data-calendar-email-reminder>
-      <summary><span class="calendar-text-action">Email reminder</span>
-        {{if eq .Choice "inherit"}}<span class="text-xs text-zinc-400">Series preference</span>{{end}}
-        {{if eq .Choice "keep"}}<span class="text-xs text-zinc-400">Saved mailbox unavailable</span>{{end}}
-        {{if and .Choice (ne .Choice "inherit") (ne .Choice "keep")}}<span class="text-xs text-zinc-400">{{.Days}} {{if eq .Days "1"}}day{{else}}days{{end}} before</span>{{end}}
+    <a class="calendar-reminder-heading calendar-text-action min-h-11" href="{{.ManageURL}}" hx-get="{{.ManageURL}}" data-calendar-open>
+      {{template "calendar_reminder_heading" .}}{{if .Rows}}<span class="text-xs text-zinc-400">{{len .Rows}} set</span>{{end}}
+    </a>
+    {{else if and .Available (or .Mailboxes .Rows)}}
+    <input type="hidden" name="reminder_original" value="{{.Original}}">
+    <details class="calendar-editor-option calendar-reminders" {{if or .Rows $p.Error}}open{{end}} data-calendar-email-reminder>
+      <summary>
+        {{template "calendar_reminder_heading" .}}
+        {{if .Rows}}<span class="text-xs text-zinc-400">{{len .Rows}} set{{if .Inherited}} for the series{{end}}</span>{{end}}
       </summary>
-      {{if $e.Editing}}
-        {{template "calendar_editor_reminder_fields" .}}
-      {{else}}
-        {{template "calendar_reminder_fields" (dict "Reminder" . "Optional" true)}}
-      {{end}}
+      {{template "calendar_reminder_fields" .}}
     </details>
     {{end}}
     {{end}}

@@ -98,6 +98,7 @@ type mailer interface {
 	CachedCalendarData(int64) []byte
 	SendCalendarScheduling(context.Context, string, string, []string, mimuxmail.CalendarSchedulingMessage) error
 	SendCalendarReminder(context.Context, string, string, string, string) error
+	SendCalendarAgenda(context.Context, string, string, string, string, string) error
 }
 
 type Service struct {

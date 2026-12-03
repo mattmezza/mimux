@@ -74,12 +74,12 @@ func TestCalendarEmailReminderOnReadOnlyEvent(t *testing.T) {
 		}
 	}
 	submit("save", "0", http.StatusUnprocessableEntity, "enter between 1 and 365 days")
-	submit("save", "3", http.StatusOK, "Email reminder saved.")
-	if pref, _, err := s.calendar.EventEmailReminder(ctx, event); err != nil || pref.Days != 3 || pref.Recipient != "me@example.com" {
+	submit("save", "3", http.StatusOK, "Email reminders saved.")
+	if pref, _, err := s.calendar.EventEmailReminders(ctx, event); err != nil || len(pref) != 1 || pref[0].Days != 3 || pref[0].Recipient != "me@example.com" {
 		t.Fatalf("saved preference = %+v, %v", pref, err)
 	}
-	submit("remove", "", http.StatusOK, "Email reminder removed.")
-	if pref, _, err := s.calendar.EventEmailReminder(ctx, event); err != nil || pref.Days != 0 {
+	submit("remove", "", http.StatusOK, "Email reminders removed.")
+	if pref, _, err := s.calendar.EventEmailReminders(ctx, event); err != nil || len(pref) != 0 {
 		t.Fatalf("reminder not removed = %+v, %v", pref, err)
 	}
 }
@@ -102,23 +102,22 @@ func TestCalendarEditorSavesEmailReminderWithEvent(t *testing.T) {
 	path := calendarEventPath(event.ID)
 	resp := httptest.NewRecorder()
 	router.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, path+"/edit", nil))
-	if resp.Code != http.StatusOK || !strings.Contains(resp.Body.String(), `name="reminder_choice"`) ||
-		!strings.Contains(resp.Body.String(), `value="account:work"`) {
+	if resp.Code != http.StatusOK || !strings.Contains(resp.Body.String(), `name="reminder_account"`) ||
+		!strings.Contains(resp.Body.String(), `value="work"`) {
 		t.Fatalf("editor reminder not shown, status %d", resp.Code)
 	}
 
 	form := url.Values{
-		"title":                    {"Updated planning"},
-		"timezone":                 {"UTC"},
-		"start_date":               {start.Format(calendarDateLayout)},
-		"end_date":                 {start.Format(calendarDateLayout)},
-		"start_time":               {"09:00"},
-		"end_time":                 {"10:00"},
-		"revision":                 {strconv.FormatInt(event.Revision, 10)},
-		"reminder_choice":          {"account:work"},
-		"reminder_days":            {"0"},
-		"reminder_original_choice": {""},
-		"reminder_original_days":   {"1"},
+		"title":             {"Updated planning"},
+		"timezone":          {"UTC"},
+		"start_date":        {start.Format(calendarDateLayout)},
+		"end_date":          {start.Format(calendarDateLayout)},
+		"start_time":        {"09:00"},
+		"end_time":          {"10:00"},
+		"revision":          {strconv.FormatInt(event.Revision, 10)},
+		"reminder_account":  {"work"},
+		"reminder_days":     {"0"},
+		"reminder_original": {"[]"},
 	}
 	submit := func(want int) {
 		t.Helper()
@@ -141,21 +140,20 @@ func TestCalendarEditorSavesEmailReminderWithEvent(t *testing.T) {
 	if err != nil || updated.Title != "Updated planning" {
 		t.Fatalf("updated event = %+v, %v", updated, err)
 	}
-	if pref, _, err := s.calendar.EventEmailReminder(ctx, updated); err != nil || pref.Days != 3 {
+	if pref, _, err := s.calendar.EventEmailReminders(ctx, updated); err != nil || len(pref) != 1 || pref[0].Days != 3 {
 		t.Fatalf("updated preference = %+v, %v", pref, err)
 	}
 
 	// A reminder-only save from another tab does not bump the event
 	// revision. An untouched reminder field should preserve that change.
-	if err := s.calendar.SetEventEmailReminder(ctx, event.ID, "", updated.Revision, calendar.EmailReminder{Account: "work", Days: 4, TimeZone: "UTC"}); err != nil {
+	if err := s.calendar.SetEventEmailReminders(ctx, event.ID, "", updated.Revision, calendar.EmailReminderUpdate{Reminders: []calendar.EmailReminder{{Account: "work", Days: 4, TimeZone: "UTC"}}}); err != nil {
 		t.Fatal(err)
 	}
 	form.Set("revision", strconv.FormatInt(updated.Revision, 10))
 	form.Set("title", "Updated again")
-	form.Set("reminder_original_choice", "account:work")
-	form.Set("reminder_original_days", "3")
+	form.Set("reminder_original", `[["work","3"]]`)
 	submit(http.StatusSeeOther)
-	if pref, _, err := s.calendar.EventEmailReminder(ctx, updated); err != nil || pref.Days != 4 {
+	if pref, _, err := s.calendar.EventEmailReminders(ctx, updated); err != nil || len(pref) != 1 || pref[0].Days != 4 {
 		t.Fatalf("edit overwrote separate reminder change = %+v, %v", pref, err)
 	}
 }
