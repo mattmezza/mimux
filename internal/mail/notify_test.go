@@ -109,6 +109,32 @@ func TestNotifyPushKeepsSubscriptionOnServerError(t *testing.T) {
 	}
 }
 
+func TestCalendarPushUsesRegisteredDevicesWithMailNotificationsOff(t *testing.T) {
+	m := testManager(t)
+	headers := make(chan http.Header, 3)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		headers <- r.Header.Clone()
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer srv.Close()
+	m.VAPIDPublicKey()
+	if err := m.st.SavePushSub(fakeSubscription(t, srv.URL)); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"reminder/1//1", "reminder/1//1", "agenda/2026-12-04"} {
+		if err := m.SendCalendarPush(t.Context(), CalendarPush{
+			Title: "Calendar", Body: "Planning", Path: "/calendar", Key: key, TTL: 90 * time.Second,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, retry, agenda := <-headers, <-headers, <-headers
+	if first.Get("Topic") == "" || first.Get("Topic") != retry.Get("Topic") || first.Get("Topic") == agenda.Get("Topic") ||
+		first.Get("TTL") != "90" || first.Get("Authorization") == "" {
+		t.Fatal("calendar pushes did not send distinct topics, the configured TTL, and VAPID authorization")
+	}
+}
+
 // TestNotifyNtfy is the whole ntfy transport end to end: a local listener
 // standing in for the ntfy server, asserting the title and body actually
 // arrive.

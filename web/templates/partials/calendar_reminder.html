@@ -3,27 +3,44 @@
   <div class="calendar-reminder-row">
     <label class="calendar-reminder-lead">
       <span class="sr-only">Days before event</span>
-      <input class="workspace-field" type="number" name="reminder_days" {{with .FormID}}form="{{.}}"{{end}} inputmode="numeric" min="1" max="{{.MaxDays}}" value="{{or .Row.Days "1"}}">
-      <span>days before</span>
+      <input class="workspace-field" type="number" name="reminder_days" {{with .FormID}}form="{{.}}"{{end}} inputmode="numeric" min="1" max="{{.MaxDays}}" value="{{or .Row.Days "1"}}" required>
+      <span data-reminder-unit>{{if eq (or .Row.Days "1") "1"}}day before{{else}}days before{{end}}</span>
     </label>
-    <label class="min-w-0">
-      <span class="sr-only">Reminder mailbox</span>
+    <fieldset class="calendar-delivery-options">
+      <legend class="sr-only">Reminder delivery</legend>
+      <label title="{{if not .Mailboxes}}Add a mail account to send by email{{end}}">
+        <input type="checkbox" data-delivery-email {{if .Row.Email}}checked{{else if not .Mailboxes}}disabled{{end}}> Email
+      </label>
+      <label>
+        <input type="checkbox" data-delivery-push {{with .FormID}}form="{{.}}"{{end}} {{if .Row.Push}}checked{{end}}> Push
+      </label>
+    </fieldset>
+    <input type="hidden" name="reminder_channels" {{with .FormID}}form="{{.}}"{{end}} value="{{.Row.Channels}}">
+    <label class="calendar-reminder-address">
+      <span class="sr-only">Send reminder to</span>
       <select class="workspace-field" name="reminder_account" {{with .FormID}}form="{{.}}"{{end}}>
-        {{if .Row.Unavailable}}<option value="" selected>{{.Row.Address}} (unavailable)</option>{{end}}
+        {{if .Row.Unavailable}}<option value="" selected>{{.Row.Address}} (unavailable)</option>
+        {{else}}<option value="" {{if not .Row.Account}}selected{{end}}>Choose an address</option>{{end}}
         {{range .Mailboxes}}
         <option value="{{.Account}}" {{if eq .Account $.Row.Account}}selected{{end}}>{{.Address}}</option>
-        {{else}}<option value="">No mailboxes available</option>{{end}}
+        {{end}}
       </select>
     </label>
     <button type="button" class="calendar-reminder-remove calendar-control" data-reminder-remove title="Remove reminder" aria-label="Remove reminder">
       {{template "ui_icon" (dict "Name" "x-mark" "Class" "size-4")}}
     </button>
   </div>
-  {{if eq .Row.Delivery "sent"}}<p class="text-xs text-zinc-400">Sent</p>{{end}}
-  {{if eq .Row.Delivery "retry"}}<p class="text-xs text-amber-300">Delivery failed. Mimux will try again before the event.</p>{{end}}
-  {{if eq .Row.Delivery "failed"}}<p class="text-xs text-amber-300">The reminder couldn’t be delivered before the event.</p>{{end}}
-  {{if eq .Row.Delivery "uncertain"}}<p class="text-xs text-amber-300">The mail server may have accepted the reminder.</p>{{end}}
+  <p class="calendar-reminder-channel-error text-xs text-zinc-400" role="status">Choose Email, Push, or both.</p>
+  {{template "calendar_reminder_delivery" (dict "Channel" "Email" "State" .Row.EmailDelivery)}}
+  {{template "calendar_reminder_delivery" (dict "Channel" "Push" "State" .Row.PushDelivery)}}
 </div>
+{{end}}
+
+{{define "calendar_reminder_delivery"}}
+{{if eq .State "sent"}}<p class="text-xs text-zinc-400">{{.Channel}} sent</p>{{end}}
+{{if eq .State "retry"}}<p class="text-xs text-amber-300">{{.Channel}} delivery failed. Mimux will try again before the event.</p>{{end}}
+{{if eq .State "failed"}}<p class="text-xs text-amber-300">{{.Channel}} delivery failed before the event.</p>{{end}}
+{{if eq .State "uncertain"}}<p class="text-xs text-amber-300">{{.Channel}} delivery could not be confirmed.</p>{{end}}
 {{end}}
 
 {{define "calendar_reminder_fields"}}
@@ -33,9 +50,11 @@
     <input type="checkbox" name="reminder_inherit" {{with .FormID}}form="{{.}}"{{end}} value="1" {{if .Inherited}}checked{{end}}> Use series reminders
   </label>
   {{if .Inherited}}
-  <p class="calendar-reminder-inherited text-xs text-zinc-400">
-    {{range $i, $row := .Rows}}{{if $i}} · {{end}}{{$row.Days}}d before → {{$row.Address}}{{else}}No reminders set for this series.{{end}}
-  </p>
+  <ul class="calendar-reminder-inherited space-y-1 text-xs text-zinc-400">
+    {{range .Rows}}
+    <li class="wrap-anywhere"><span class="text-zinc-200">{{.Days}}d before</span> · {{if .Push}}Push{{end}}{{if and .Email .Push}} + {{end}}{{if .Email}}{{.Address}}{{if .Unavailable}} (unavailable){{end}}{{end}}</li>
+    {{else}}<li>No reminders set for this series.</li>{{end}}
+  </ul>
   {{end}}
   {{end}}
   <div class="calendar-reminder-custom">
@@ -44,27 +63,28 @@
       {{template "calendar_reminder_row" (dict "Row" . "Mailboxes" $.Mailboxes "MaxDays" $.MaxDays "FormID" $.FormID)}}
       {{end}}
     </div>
-    {{if .Mailboxes}}
     <button type="button" class="calendar-reminder-add calendar-text-action" data-reminder-add {{if ge (len .Rows) .MaxRows}}disabled{{end}}>
       {{template "ui_icon" (dict "Name" "plus" "Class" "size-4")}} Add reminder
     </button>
     <template data-reminder-template>
-      {{template "calendar_reminder_row" (dict "Row" (dict "Account" "" "Days" "" "Unavailable" false "Delivery" "") "Mailboxes" .Mailboxes "MaxDays" .MaxDays "FormID" .FormID)}}
+      {{template "calendar_reminder_row" (dict "Row" (dict "Account" "" "Days" "" "Unavailable" false "Email" false "Push" false "Channels" "" "EmailDelivery" "" "PushDelivery" "") "Mailboxes" .Mailboxes "MaxDays" .MaxDays "FormID" .FormID)}}
     </template>
-    {{else}}
-    <p class="text-xs text-zinc-400">Add a mail account in Settings to receive email reminders.</p>
-    {{end}}
   </div>
+  {{if not .PushReady}}
+  <p class="calendar-push-setup text-xs text-zinc-400">
+    Enable Web Push on a device in <a class="calendar-text-action underline" href="/settings/notifications">Notification settings</a>.
+  </p>
+  {{end}}
 </div>
 {{end}}
 
 {{define "calendar_reminder_section"}}
 {{$reminder := .Reminder}}
 <details {{if .ID}}id="{{.ID}}"{{end}} class="calendar-editor-option calendar-reminders" {{if .Open}}open{{end}}
-         {{if $reminder.FormID}}data-reminder-form="{{$reminder.FormID}}"{{end}} data-calendar-email-reminder>
+         {{if $reminder.FormID}}data-reminder-form="{{$reminder.FormID}}"{{end}} data-calendar-reminder>
   <summary>
     <span class="calendar-reminder-heading calendar-text-action">
-      {{template "ui_icon" (dict "Name" "envelope" "Class" "size-4 shrink-0")}} Email reminders
+      {{template "ui_icon" (dict "Name" "bell" "Class" "size-4 shrink-0")}} Reminders
     </span>
     <span class="calendar-reminder-count" data-reminder-count>{{if $reminder.FormID}}{{$reminder.SavedCount}}{{else}}{{len $reminder.Rows}}{{end}} set</span>
     {{template "calendar_chevron_icon" .}}
@@ -83,7 +103,7 @@
 {{$reminder := .Reminder}}
 {{$id := or .ID "calendar-event-reminder"}}
 <form id="{{$reminder.FormID}}" method="post" action="{{$reminder.Action}}" hx-post="{{$reminder.Action}}"
-      hx-target="#{{$id}}" hx-swap="outerHTML show:none" hx-push-url="false" data-reminder-autosave data-calendar-mutation="Saving email reminders"
+      hx-target="#{{$id}}" hx-swap="outerHTML show:none" hx-push-url="false" data-reminder-autosave data-calendar-mutation="Saving reminders"
       {{if .ID}}hx-sync="closest [data-mail-invite-content]:drop"{{end}} hidden>
   <input type="hidden" name="csrf_token" value="{{.CSRF}}">
   <input type="hidden" name="revision" value="{{.Revision}}">

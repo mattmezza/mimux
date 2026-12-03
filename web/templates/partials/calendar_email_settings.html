@@ -1,7 +1,7 @@
 {{define "calendar_email_settings"}}
 {{$v := .View.Email}}
 <section class="space-y-4 border-t border-zinc-800 pt-4" aria-labelledby="calendar-email-heading">
-  <h3 id="calendar-email-heading" class="text-sm font-semibold text-zinc-100">Scheduled emails</h3>
+  <h3 id="calendar-email-heading" class="text-sm font-semibold text-zinc-100">Scheduled notifications</h3>
   <datalist id="calendar-email-timezones">
     <option value="Local">Server time</option>
     {{range $v.Zones}}<option value="{{.}}"></option>{{end}}
@@ -16,24 +16,42 @@
       </label>
       {{template "calendar_email_timezone" (dict "Value" $v.Reminder.TimeZone "Default" $v.DefaultZone)}}
     </div>
-    <p class="text-xs text-zinc-400">With no send time set, timed reminders follow the event time and all-day reminders arrive at 09:00.</p>
+    <p class="text-xs text-zinc-400">With no send time set, timed reminders follow the event time and all-day reminders arrive at 09:00. If you add a reminder for a single upcoming event after its send time, it’s sent as soon as you save it.</p>
     {{template "workspace_settings_submit" (dict "Label" "Save reminder schedule" "Primary" true)}}
   </form>
 
-  <form action="/settings/calendar/daily-agenda" method="post" class="settings-workspace-panel space-y-3">
+  <form action="/settings/calendar/daily-agenda" method="post" class="settings-workspace-panel calendar-agenda-settings space-y-3">
     {{template "workspace_settings_csrf" .CSRF}}
+    <input type="hidden" name="delivery_channels" value="1">
     <h4 class="text-sm font-semibold text-zinc-100">Daily agenda</h4>
     <label class="flex min-h-11 items-center gap-2 text-sm text-zinc-200">
       <input type="checkbox" name="enabled" value="1" class="size-4 shrink-0 accent-indigo-500" {{if $v.Agenda.Enabled}}checked{{end}}>
-      Email me a summary of each day’s events
+      Send me a summary of each day’s events
     </label>
+    <fieldset class="calendar-agenda-delivery">
+      <legend class="text-sm text-zinc-200">Delivery</legend>
+      <div class="calendar-delivery-options">
+        <label>
+          <input type="checkbox" name="email" value="1" data-delivery-email {{if $v.Agenda.SendsEmail}}checked{{end}}> Email
+        </label>
+        <label>
+          <input type="checkbox" name="push" value="1" data-delivery-push {{if $v.Agenda.Push}}checked{{end}}> Push
+        </label>
+      </div>
+      <p class="calendar-agenda-channel-error text-sm text-amber-300" role="status">Choose Email, Push, or both.</p>
+      {{if not $v.PushReady}}
+      <p class="calendar-push-setup text-xs text-zinc-400">
+        Enable Web Push on a device in <a class="calendar-text-action underline" href="/settings/notifications">Notification settings</a>.
+      </p>
+      {{end}}
+    </fieldset>
     <div class="grid gap-3 sm:grid-cols-2">
       <label class="grid min-w-0 gap-1 text-sm text-zinc-200">
         <span>Send time</span>
         <input type="time" name="time" value="{{$v.Agenda.Time}}" class="workspace-field block min-h-11 w-full text-base">
       </label>
       {{template "calendar_email_timezone" (dict "Value" $v.Agenda.TimeZone "Default" $v.DefaultZone)}}
-      <label class="grid min-w-0 gap-1 text-sm text-zinc-200">
+      <label data-agenda-address class="grid min-w-0 gap-1 text-sm text-zinc-200">
         <span>From</span>
         <select name="sender" class="workspace-field block min-h-11 w-full text-base">
           <option value="">Main email{{with $v.MainAddress}} · {{.}}{{end}}</option>
@@ -42,9 +60,9 @@
           {{end}}
         </select>
       </label>
-      <label class="grid min-w-0 gap-1 text-sm text-zinc-200">
+      <label data-agenda-address class="grid min-w-0 gap-1 text-sm text-zinc-200">
         <span>To</span>
-        <input type="email" name="recipient" value="{{$v.Agenda.Recipient}}" placeholder="{{or $v.MainAddress "Main email"}}" maxlength="320" class="workspace-field block min-h-11 w-full text-base">
+        <input type="text" inputmode="email" autocomplete="email" name="recipient" value="{{$v.Agenda.Recipient}}" placeholder="{{or $v.MainAddress "Main email"}}" maxlength="320" class="workspace-field block min-h-11 w-full text-base">
       </label>
     </div>
     <fieldset class="group space-y-1">

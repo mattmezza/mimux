@@ -3,6 +3,7 @@ package calendar
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -81,6 +82,26 @@ func TestDailyAgendaScheduleSelectionAndRestore(t *testing.T) {
 	}
 	restarted := New(s.store, m)
 	assertAttempts(restarted, due.Add(time.Hour), 1)
+	pref.Push = true
+	if err := s.SetDailyAgendaSettings(ctx, pref, []int64{2}); err != nil {
+		t.Fatal(err)
+	}
+	m.pushError = errors.New("push temporarily unavailable")
+	assertAttempts(s, due.Add(time.Hour), 1)
+	assertAttempts(s, due.Add(time.Hour+time.Minute), 1)
+	if len(m.pushes) != 1 {
+		t.Fatalf("agenda pushes after first failure = %d", len(m.pushes))
+	}
+	m.pushError = nil
+	assertAttempts(restarted, due.Add(time.Hour+11*time.Minute), 1)
+	if len(m.pushes) != 2 {
+		t.Fatalf("agenda pushes after retry = %d", len(m.pushes))
+	}
+	push := m.pushes[1]
+	if !strings.Contains(push.Body, "2 events") || !strings.Contains(push.Body, "All-day conference") ||
+		strings.Contains(push.Body, "Other calendar") || !strings.HasPrefix(push.Path, "/calendar?date=2026-03-29&filter=1&source=2") {
+		t.Fatalf("daily push = %+v", push)
+	}
 	pref.Sender, pref.Recipient = "agenda@example.com", "recipient@example.net"
 	if err := s.SetDailyAgendaSettings(ctx, pref, []int64{2}); err != nil {
 		t.Fatal(err)
@@ -92,7 +113,7 @@ func TestDailyAgendaScheduleSelectionAndRestore(t *testing.T) {
 		t.Fatalf("next day's agenda = %+v", m)
 	}
 
-	if err := s.SetReminderEmailClock(EmailClock{Time: "08:30", TimeZone: "Europe/Zurich"}); err != nil {
+	if err := s.SetReminderClock(EmailClock{Time: "08:30", TimeZone: "Europe/Zurich"}); err != nil {
 		t.Fatal(err)
 	}
 	export, err := s.store.Export()
@@ -111,14 +132,36 @@ func TestDailyAgendaScheduleSelectionAndRestore(t *testing.T) {
 	restored := New(dst, m)
 	got, restoredIDs, err := restored.DailyAgendaSettings(ctx)
 	if err != nil || len(restoredIDs) != 1 || restoredIDs[0] == 2 || got.Sender != pref.Sender ||
-		got.Recipient != pref.Recipient || got.EmailClock != pref.EmailClock || !got.Selected || !got.Enabled {
+		got.Recipient != pref.Recipient || got.EmailClock != pref.EmailClock || !got.Selected || !got.Enabled || !got.Push {
 		t.Fatalf("restored agenda = %+v, %v, %v", got, restoredIDs, err)
 	}
-	if got := restored.ReminderEmailClock(); got.Time != "08:30" || got.TimeZone != "Europe/Zurich" {
+	if got := restored.ReminderClock(); got.Time != "08:30" || got.TimeZone != "Europe/Zurich" {
 		t.Fatalf("restored reminder schedule = %+v", got)
 	}
 	var count int
 	if err := dst.DB.QueryRow("SELECT count(*) FROM calendar_agenda_deliveries").Scan(&count); err != nil || count != 0 {
 		t.Fatalf("restored transient delivery rows = %d, %v", count, err)
+	}
+}
+
+func TestDailyAgendaPushWithoutMailAccount(t *testing.T) {
+	ctx := t.Context()
+	m := &agendaTestMail{}
+	s := newCalendarTest(t, &m.calendarTestMail)
+	s.mail = m
+	if err := s.store.DeleteAccount("work"); err != nil {
+		t.Fatal(err)
+	}
+	pref := AgendaSettings{Enabled: true, NoEmail: true}
+	if err := s.SetDailyAgendaSettings(ctx, pref, nil); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("agenda without a channel returned %v", err)
+	}
+	pref.Push = true
+	if err := s.SetDailyAgendaSettings(ctx, pref, nil); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 4, 8, 0, 0, 0, s.emailLocation(""))
+	if err := s.dispatchDailyAgenda(ctx, now); err != nil || m.attempts != 0 || len(m.pushes) != 1 || m.pushes[0].Body != "0 events" {
+		t.Fatalf("push-only agenda = %+v, %v", m, err)
 	}
 }

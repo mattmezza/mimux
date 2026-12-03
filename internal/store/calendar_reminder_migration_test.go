@@ -20,10 +20,16 @@ func TestMigrateCalendarEmailReminderDeliveries(t *testing.T) {
 	}
 	// Restore the exact original reminder schema in a new database before
 	// reopening it with the new migrator.
-	exec(`DROP TABLE calendar_email_reminder_deliveries;
-		DROP TABLE calendar_email_reminders;
-		DELETE FROM schema_migrations WHERE name='0297_calendar_multiple_email_reminders.sql';`)
+	exec(`DROP TABLE calendar_reminder_deliveries;
+		DROP TABLE calendar_reminders;
+		DROP TABLE calendar_agenda_deliveries;
+		DELETE FROM schema_migrations WHERE name IN ('0297_calendar_multiple_email_reminders.sql', '0299_calendar_push_notifications.sql');`)
 	migration, err := migrationsFS.ReadFile("migrations/0291_calendar_email_reminders.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(string(migration))
+	migration, err = migrationsFS.ReadFile("migrations/0298_daily_calendar_agenda.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +42,8 @@ func TestMigrateCalendarEmailReminderDeliveries(t *testing.T) {
 			(10,'20261212T050000Z','','',0,'',3);
 		INSERT INTO calendar_email_reminder_deliveries VALUES
 			(10,'20261128T050000Z','sent',0),
-			(10,'20261205T050000Z','retry',101);`)
+			(10,'20261205T050000Z','retry',101);
+		INSERT INTO calendar_agenda_deliveries VALUES ('2026-12-03','sent',0);`)
 	if err := original.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +54,7 @@ func TestMigrateCalendarEmailReminderDeliveries(t *testing.T) {
 	}
 	defer func() { _ = upgraded.Close() }()
 	rows, err := upgraded.DB.Query(`SELECT days,account,recipient,state,next_attempt
-		FROM calendar_email_reminder_deliveries ORDER BY occurrence`)
+		FROM calendar_reminder_deliveries ORDER BY occurrence`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,10 +78,14 @@ func TestMigrateCalendarEmailReminderDeliveries(t *testing.T) {
 	if rows.Next() || rows.Err() != nil {
 		t.Fatalf("unexpected migrated delivery: %v", rows.Err())
 	}
-	var rules, disabled, broken int
-	err = upgraded.DB.QueryRow(`SELECT count(*), sum(days=0), (SELECT count(*) FROM pragma_foreign_key_check)
-		FROM calendar_email_reminders`).Scan(&rules, &disabled, &broken)
-	if err != nil || rules != 3 || disabled != 1 || broken != 0 {
-		t.Fatalf("migrated rules = %d, disabled = %d, broken references = %d, err = %v", rules, disabled, broken, err)
+	var rules, disabled, pushes, broken int
+	err = upgraded.DB.QueryRow(`SELECT count(*), sum(days=0), sum(push), (SELECT count(*) FROM pragma_foreign_key_check)
+		FROM calendar_reminders`).Scan(&rules, &disabled, &pushes, &broken)
+	if err != nil || rules != 3 || disabled != 1 || pushes != 0 || broken != 0 {
+		t.Fatalf("migrated rules = %d, disabled = %d, push = %d, broken references = %d, err = %v", rules, disabled, pushes, broken, err)
+	}
+	var channel, state string
+	if err := upgraded.DB.QueryRow("SELECT channel,state FROM calendar_agenda_deliveries WHERE day='2026-12-03'").Scan(&channel, &state); err != nil || channel != "email" || state != "sent" {
+		t.Fatalf("migrated agenda delivery = %q %q, %v", channel, state, err)
 	}
 }

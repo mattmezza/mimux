@@ -2,6 +2,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -27,23 +28,23 @@ type calendarReminderMailbox struct {
 }
 
 type calendarReminderRow struct {
-	Account, Days string
-	Address       string
-	Delivery      string
-	Unavailable   bool
+	Account, Days               string
+	Address, Channels           string
+	EmailDelivery, PushDelivery string
+	Email, Push, Unavailable    bool
 }
 
 type calendarReminderView struct {
-	FormID      string
-	Rows        []calendarReminderRow
-	SavedCount  int
-	Mailboxes   []calendarReminderMailbox
-	MaxDays     int
-	MaxRows     int
-	Inherited   bool
-	CanInherit  bool
-	Unavailable bool
-	Available   bool
+	FormID     string
+	Rows       []calendarReminderRow
+	SavedCount int
+	Mailboxes  []calendarReminderMailbox
+	MaxDays    int
+	MaxRows    int
+	Inherited  bool
+	CanInherit bool
+	PushReady  bool
+	Available  bool
 }
 
 type calendarEventReminderView struct {
@@ -62,10 +63,11 @@ func (s *Server) calendarReminderMailboxes() []calendarReminderMailbox {
 	return list
 }
 
-func (s *Server) reminderFields(event *calendar.Event) calendarReminderView {
+func (s *Server) reminderFields(ctx context.Context, event *calendar.Event) calendarReminderView {
 	view := calendarReminderView{
-		Mailboxes: s.calendarReminderMailboxes(), MaxDays: calendar.MaxReminderDays, MaxRows: calendar.MaxEmailReminders,
+		Mailboxes: s.calendarReminderMailboxes(), MaxDays: calendar.MaxReminderDays, MaxRows: calendar.MaxReminders,
 		Available: event == nil || (!event.Cancelled && event.Response != "declined"),
+		PushReady: s.store.HasPushSubs(ctx),
 	}
 	if event != nil {
 		view.CanInherit = event.SeriesID != 0 && event.Occurrence != ""
@@ -73,10 +75,21 @@ func (s *Server) reminderFields(event *calendar.Event) calendarReminderView {
 	return view
 }
 
-func calendarReminderRows(prefs []calendar.EmailReminder, mailboxes []calendarReminderMailbox) []calendarReminderRow {
+func calendarReminderRows(prefs []calendar.Reminder, mailboxes []calendarReminderMailbox) []calendarReminderRow {
 	var rows []calendarReminderRow
 	for _, pref := range prefs {
-		row := calendarReminderRow{Account: pref.Account, Days: strconv.Itoa(pref.Days), Address: pref.Recipient, Unavailable: true}
+		row := calendarReminderRow{
+			Account: pref.Account, Days: strconv.Itoa(pref.Days), Address: pref.Recipient,
+			Email: pref.SendsEmail(), Push: pref.Push, Unavailable: pref.SendsEmail(),
+		}
+		switch {
+		case row.Email && row.Push:
+			row.Channels = "both"
+		case row.Email:
+			row.Channels = "email"
+		default:
+			row.Channels = "push"
+		}
 		for _, mailbox := range mailboxes {
 			if mailbox.Account == pref.Account && strings.EqualFold(mailbox.Address, pref.Recipient) {
 				row.Unavailable = false
@@ -92,44 +105,58 @@ func calendarReminderRows(prefs []calendar.EmailReminder, mailboxes []calendarRe
 }
 
 func readCalendarReminderRows(form url.Values) []calendarReminderRow {
-	accounts, days := form["reminder_account"], form["reminder_days"]
-	rows := make([]calendarReminderRow, min(len(accounts), len(days), calendar.MaxEmailReminders))
+	accounts, days, channels := form["reminder_account"], form["reminder_days"], form["reminder_channels"]
+	rows := make([]calendarReminderRow, min(len(accounts), len(days), calendar.MaxReminders))
 	for i := range rows {
-		rows[i] = calendarReminderRow{Account: accounts[i], Days: days[i]}
+		channel := "email"
+		if i < len(channels) {
+			channel = channels[i]
+		}
+		row := calendarReminderRow{
+			Days: days[i], Channels: channel, Email: channel == "email" || channel == "both",
+			Push: channel == "push" || channel == "both",
+		}
+		if row.Email {
+			row.Account = accounts[i]
+		}
+		rows[i] = row
 	}
 	return rows
 }
 
-func calendarReminderUpdate(form url.Values, timeZone string) (calendar.EmailReminderUpdate, error) {
+func calendarReminderUpdate(form url.Values, timeZone string) (calendar.ReminderUpdate, error) {
 	if form.Get("reminder_inherit") == "1" {
-		return calendar.EmailReminderUpdate{Inherit: true}, nil
+		return calendar.ReminderUpdate{Inherit: true}, nil
 	}
-	accounts, days := form["reminder_account"], form["reminder_days"]
-	if len(accounts) != len(days) || len(accounts) > calendar.MaxEmailReminders {
-		return calendar.EmailReminderUpdate{}, fmt.Errorf("%w: choose up to %d email reminders", calendar.ErrInvalid, calendar.MaxEmailReminders)
+	accounts, days, channels := form["reminder_account"], form["reminder_days"], form["reminder_channels"]
+	if len(accounts) != len(days) || len(accounts) > calendar.MaxReminders || (len(channels) != 0 && len(channels) != len(days)) {
+		return calendar.ReminderUpdate{}, fmt.Errorf("%w: choose up to %d reminders", calendar.ErrInvalid, calendar.MaxReminders)
 	}
-	update := calendar.EmailReminderUpdate{Reminders: make([]calendar.EmailReminder, len(accounts))}
-	for i, account := range accounts {
-		before, err := strconv.Atoi(strings.TrimSpace(days[i]))
+	var update calendar.ReminderUpdate
+	for _, row := range readCalendarReminderRows(form) {
+		before, err := strconv.Atoi(strings.TrimSpace(row.Days))
 		if err != nil || before < 1 || before > calendar.MaxReminderDays {
-			return calendar.EmailReminderUpdate{}, fmt.Errorf("%w: enter between 1 and %d days for an email reminder", calendar.ErrInvalid, calendar.MaxReminderDays)
+			return calendar.ReminderUpdate{}, fmt.Errorf("%w: enter between 1 and %d days for a reminder", calendar.ErrInvalid, calendar.MaxReminderDays)
 		}
-		if account == "" {
-			return calendar.EmailReminderUpdate{}, fmt.Errorf("%w: choose a mailbox for each email reminder", calendar.ErrInvalid)
+		if !row.Email && !row.Push {
+			return calendar.ReminderUpdate{}, fmt.Errorf("%w: choose Email or Push for each reminder", calendar.ErrInvalid)
 		}
-		update.Reminders[i] = calendar.EmailReminder{Account: account, Days: before, TimeZone: timeZone}
+		if row.Email && row.Account == "" {
+			return calendar.ReminderUpdate{}, fmt.Errorf("%w: choose a mailbox for each email reminder", calendar.ErrInvalid)
+		}
+		update.Reminders = append(update.Reminders, calendar.Reminder{Account: row.Account, Days: before, TimeZone: timeZone, Push: row.Push})
 	}
 	return update, nil
 }
 
 func (s *Server) calendarEventReminder(r *http.Request, q calendarQuery, event calendar.Event) *calendarEventReminderView {
-	prefs, inherited, err := s.calendar.EventEmailReminders(r.Context(), event)
+	prefs, inherited, err := s.calendar.EventReminders(r.Context(), event)
 	if err != nil {
-		slog.Warn("load calendar email reminders", "event", event.ID, "err", err)
+		slog.Warn("load calendar reminders", "event", event.ID, "err", err)
 		return nil
 	}
 	view := &calendarEventReminderView{
-		calendarReminderView: s.reminderFields(&event),
+		calendarReminderView: s.reminderFields(r.Context(), &event),
 		Action:               q.eventURL(event.ID, "/reminder", q.Occurrence),
 	}
 	view.FormID = calendarDetailReminderForm
@@ -146,9 +173,17 @@ func (s *Server) calendarEventReminder(r *http.Request, q calendarQuery, event c
 		view.Inherited = r.PostForm.Get("reminder_inherit") == "1"
 	} else {
 		for i, pref := range prefs {
-			view.Rows[i].Delivery, err = s.calendar.EventEmailReminderDelivery(r.Context(), event, pref)
-			if err != nil {
-				slog.Warn("load calendar email reminder delivery", "event", event.ID, "err", err)
+			if pref.SendsEmail() {
+				view.Rows[i].EmailDelivery, err = s.calendar.EventReminderDelivery(r.Context(), event, pref, false)
+				if err != nil {
+					slog.Warn("load calendar email reminder delivery", "event", event.ID, "err", err)
+				}
+			}
+			if pref.Push {
+				view.Rows[i].PushDelivery, err = s.calendar.EventReminderDelivery(r.Context(), event, pref, true)
+				if err != nil {
+					slog.Warn("load calendar push reminder delivery", "event", event.ID, "err", err)
+				}
 			}
 		}
 	}
@@ -159,9 +194,9 @@ func (s *Server) calendarEventReminder(r *http.Request, q calendarQuery, event c
 func calendarReminderNotice(notice string) string {
 	switch notice {
 	case "reminder-saved":
-		return "Email reminders saved."
+		return "Reminders saved."
 	case "reminder-removed":
-		return "Email reminders removed."
+		return "Reminders removed."
 	case "reminder-inherited":
 		return "Using the series reminders."
 	default:
@@ -192,7 +227,7 @@ func (s *Server) renderCalendarReminderSection(w http.ResponseWriter, view *cale
 	})
 }
 
-func (s *Server) handleCalendarEmailReminder(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleCalendarReminder(w http.ResponseWriter, r *http.Request) {
 	q := s.calendarQueryFor(r)
 	private := r.PostFormValue("reminder_editor") == "1"
 	sectionID := calendarDetailReminderID
@@ -212,7 +247,7 @@ func (s *Server) handleCalendarEmailReminder(w http.ResponseWriter, r *http.Requ
 		s.renderCalendarPage(w, r, q, nil, nil, false, status, problem)
 		return
 	}
-	var update calendar.EmailReminderUpdate
+	var update calendar.ReminderUpdate
 	switch r.PostFormValue("reminder_action") {
 	case "save":
 		update, err = calendarReminderUpdate(r.PostForm, q.displayLocation().String())
@@ -222,10 +257,10 @@ func (s *Server) handleCalendarEmailReminder(w http.ResponseWriter, r *http.Requ
 	}
 	if err == nil {
 		revision, _ := strconv.ParseInt(r.PostFormValue("revision"), 10, 64)
-		err = s.calendar.SetEventEmailReminders(r.Context(), event.ID, q.Occurrence, revision, update)
+		err = s.calendar.SetEventReminders(r.Context(), event.ID, q.Occurrence, revision, update)
 	}
 	if err != nil {
-		status, problem := calendarError(err, "Couldn’t update these email reminders.")
+		status, problem := calendarError(err, "Couldn’t update these reminders.")
 		if fragment {
 			s.renderCalendarReminderSection(w, s.calendarEventReminder(r, q, event), sectionID, status, problem)
 			return
@@ -271,9 +306,13 @@ func calendarReminderSignature(inherited bool, rows []calendarReminderRow) strin
 	if inherited {
 		return "inherit"
 	}
-	values := make([][2]string, 0, len(rows))
+	values := make([][]string, 0, len(rows))
 	for _, row := range rows {
-		values = append(values, [2]string{row.Account, row.Days})
+		value := []string{row.Account, row.Days}
+		if row.Channels != "email" {
+			value = append(value, row.Channels)
+		}
+		values = append(values, value)
 	}
 	data, _ := json.Marshal(values)
 	return string(data)
@@ -281,8 +320,9 @@ func calendarReminderSignature(inherited bool, rows []calendarReminderRow) strin
 
 func (s *Server) prepareCalendarEditorReminder(r *http.Request, editor *calendarEditor, event *calendar.Event) {
 	view := &editor.Reminder
-	fields := s.reminderFields(event)
+	fields := s.reminderFields(r.Context(), event)
 	view.Mailboxes, view.MaxDays, view.MaxRows, view.Available = fields.Mailboxes, fields.MaxDays, fields.MaxRows, fields.Available
+	view.PushReady = fields.PushReady
 	if editor.Editing {
 		view.FormID = calendarPrivateReminderForm
 		view.Notice = calendarReminderNotice(r.URL.Query().Get("notice"))
@@ -297,9 +337,9 @@ func (s *Server) prepareCalendarEditorReminder(r *http.Request, editor *calendar
 	if event == nil || (r.Method != http.MethodGet && view.FormID == "") {
 		return
 	}
-	prefs, inherited, err := s.calendar.EventEmailReminders(r.Context(), *event)
+	prefs, inherited, err := s.calendar.EventReminders(r.Context(), *event)
 	if err != nil {
-		slog.Warn("load calendar editor email reminders", "event", event.ID, "err", err)
+		slog.Warn("load calendar editor reminders", "event", event.ID, "err", err)
 		return
 	}
 	view.Rows = calendarReminderRows(prefs, view.Mailboxes)
@@ -314,7 +354,7 @@ func readCalendarEditorReminder(r *http.Request, view *calendarEditorReminderVie
 	view.Original = r.PostForm.Get("reminder_original")
 }
 
-func calendarEditorReminder(r *http.Request, editor calendarEditor, timeZone string) (*calendar.EmailReminderUpdate, error) {
+func calendarEditorReminder(r *http.Request, editor calendarEditor, timeZone string) (*calendar.ReminderUpdate, error) {
 	original, included := r.PostForm["reminder_original"]
 	if !included {
 		return nil, nil

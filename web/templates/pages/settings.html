@@ -553,12 +553,12 @@
           <section class="space-y-5" x-data="pushUI('{{.VAPIDKey}}')" x-init="refresh()">
             <h2 class="text-sm font-semibold text-zinc-100">Notifications</h2>
             <p class="text-xs text-zinc-500">
-              Off until you turn them on. mimux only ever notifies about new mail arriving in an inbox —
-              never your own sent mail, and never the backlog it downloads on a first sync.
+              Mail notifications cover new inbox messages. Calendar reminders and daily agendas use
+              the devices enabled here and the delivery options you select in Calendar.
             </p>
 
             <label class="block space-y-1">
-              <span class="text-sm text-zinc-200">When should mimux notify me?</span>
+              <span class="text-sm text-zinc-200">When should mimux notify me about new mail?</span>
               <select name="notify_scope"
                 class="block rounded-md bg-zinc-800 border border-zinc-700 focus:border-indigo-500 px-2 py-1.5 text-sm text-zinc-100 focus:outline-none transition-colors duration-150">
                 {{range .NotifyScopes}}<option value="{{.ID}}" {{if eq $.Prefs.NotifyScope .ID}}selected{{end}}>{{.Label}}</option>{{end}}

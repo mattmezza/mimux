@@ -19,6 +19,7 @@ type calendarEmailSettingsView struct {
 	DefaultZone string
 	Zones       []string
 	Calendars   []calendarAgendaChoice
+	PushReady   bool
 }
 
 type calendarAgendaChoice struct {
@@ -29,7 +30,8 @@ type calendarAgendaChoice struct {
 
 func (s *Server) calendarEmailSettings(r *http.Request, sources []calendar.Calendar) calendarEmailSettingsView {
 	view := calendarEmailSettingsView{
-		Reminder: s.calendar.ReminderEmailClock(), Zones: calendarZones, DefaultZone: calendarZoneLabel("Local"),
+		Reminder: s.calendar.ReminderClock(), Zones: calendarZones, DefaultZone: calendarZoneLabel("Local"),
+		PushReady: s.store.HasPushSubs(r.Context()),
 	}
 	if loc, ok := calendarLocation(s.calendarDisplayPreferences().TimeZone); ok {
 		view.DefaultZone = calendarZoneLabel(loc.String())
@@ -80,7 +82,7 @@ func (s *Server) handleCalendarReminderClock(w http.ResponseWriter, r *http.Requ
 		s.finishCalendarEmailSettings(w, r, calendar.ErrInvalid)
 		return
 	}
-	s.finishCalendarEmailSettings(w, r, s.calendar.SetReminderEmailClock(clock))
+	s.finishCalendarEmailSettings(w, r, s.calendar.SetReminderClock(clock))
 }
 
 func (s *Server) handleCalendarAgendaSettings(w http.ResponseWriter, r *http.Request) {
@@ -92,6 +94,8 @@ func (s *Server) handleCalendarAgendaSettings(w http.ResponseWriter, r *http.Req
 	pref := calendar.AgendaSettings{
 		EmailClock: clock, Enabled: r.PostFormValue("enabled") == "1", Selected: r.PostFormValue("scope") == "selected",
 		Sender: strings.TrimSpace(r.PostFormValue("sender")), Recipient: strings.TrimSpace(r.PostFormValue("recipient")),
+		NoEmail: r.PostFormValue("delivery_channels") == "1" && r.PostFormValue("email") != "1",
+		Push:    r.PostFormValue("push") == "1",
 	}
 	var ids []int64
 	if pref.Selected {

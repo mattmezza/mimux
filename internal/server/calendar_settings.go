@@ -173,7 +173,7 @@ func (v *calendarSettingsView) setResult(result string) {
 	case "saved":
 		v.Notice = "Calendar settings saved."
 	case "email-invalid":
-		v.Error = "Check the time, time zone, email addresses and calendar selection."
+		v.Error = "Check the send time, delivery options, and calendar selection."
 	case "expired":
 		v.Error = "The setup expired. Find your calendars again."
 	case "busy":

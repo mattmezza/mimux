@@ -21,7 +21,7 @@ func TestMoveAndRescheduleSeriesKeepsEventIDAndReminder(t *testing.T) {
 	series, err := s.SaveEventWithReminder(ctx, Event{
 		CalendarID: LocalID, Title: "Lunch", Start: start, End: start.Add(time.Hour),
 		RecurrenceRule: "FREQ=WEEKLY;BYDAY=FR;COUNT=3",
-	}, false, EmailReminder{Days: 1, Account: "work", Recipient: "me@example.com", TimeZone: "UTC"})
+	}, false, Reminder{Days: 1, Account: "work", Recipient: "me@example.com", TimeZone: "UTC"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestMoveAndRescheduleSeriesKeepsEventIDAndReminder(t *testing.T) {
 		t.Fatalf("old event still exists on provider: %v", err)
 	}
 	var reminders int
-	if err := s.store.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM calendar_email_reminders WHERE event_id=?", moved.ID).
+	if err := s.store.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM calendar_reminders WHERE event_id=?", moved.ID).
 		Scan(&reminders); err != nil || reminders != 1 {
 		t.Fatalf("reminders = %d, %v", reminders, err)
 	}

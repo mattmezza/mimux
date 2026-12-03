@@ -476,25 +476,61 @@ dialog.mail-invite-dialog::backdrop { background: #09090b99; backdrop-filter: bl
 }
 .calendar-reminders[open] > summary > svg { transform: rotate(180deg); }
 .calendar-reminder-list, .calendar-reminder-custom, .calendar-reminder-rows { display: grid; gap: .375rem; min-width: 0; }
+.calendar-reminder-list { container-type: inline-size; }
 .calendar-reminder-rows:empty { display: none; }
 .calendar-reminder-list:has([name="reminder_inherit"]:checked) .calendar-reminder-custom,
 .calendar-reminder-list:not(:has([name="reminder_inherit"]:checked)) .calendar-reminder-inherited { display: none; }
 .calendar-reminder-inherit { min-height: 2rem; font-size: .875rem; }
+.calendar-reminder-item {
+  border: 1px solid var(--color-zinc-800);
+  border-radius: .5rem;
+  padding: .375rem .5rem;
+}
 .calendar-reminder-row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: .375rem;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "lead remove" "delivery delivery" "address address";
+  column-gap: .625rem;
   align-items: center;
 }
-.calendar-reminder-lead { display: flex; align-items: center; gap: .375rem; white-space: nowrap; font-size: .8125rem; }
-.calendar-reminder-row .workspace-field { min-height: 2.75rem; font-size: .875rem; }
-.calendar-reminder-lead input { width: 3.25rem; }
-.calendar-reminder-row select { width: 100%; }
-.calendar-reminder-remove.calendar-control { width: 2.75rem; min-height: 2.75rem; padding: 0; justify-content: center; }
+.calendar-reminder-lead { grid-area: lead; display: flex; align-items: center; gap: .375rem; white-space: nowrap; font-size: .875rem; }
+.calendar-reminder-lead input { width: 3.75rem; }
+.calendar-reminder-row .workspace-field { min-height: 2.75rem; font-size: 1rem; }
+.calendar-reminder-address { grid-area: address; min-width: 0; padding-block-end: .25rem; }
+.calendar-reminder-address select { width: 100%; }
+.calendar-reminder-row .calendar-delivery-options { grid-area: delivery; }
+.calendar-reminder-remove.calendar-control { grid-area: remove; width: 2.75rem; min-height: 2.75rem; padding: 0; justify-content: center; }
 .calendar-reminder-remove.calendar-control:not(.workspace-field):hover { color: var(--color-red-400); }
+.calendar-delivery-options { display: flex; align-items: center; flex-wrap: wrap; gap: 0 .875rem; min-width: 0; }
+.calendar-delivery-options label { display: inline-flex; align-items: center; gap: .375rem; min-height: 2.75rem; font-size: .875rem; }
+.calendar-delivery-options label:has(:disabled) { color: var(--color-zinc-500); }
+.calendar-delivery-options input { width: 1rem; height: 1rem; flex: none; accent-color: var(--color-indigo-500); }
+.calendar-reminder-row:not(:has([data-delivery-email]:checked)) .calendar-reminder-address,
+.calendar-reminder-item:has(.calendar-delivery-options input:checked) .calendar-reminder-channel-error,
+.calendar-agenda-settings:not(:has([data-delivery-email]:checked)) [data-agenda-address],
+.calendar-agenda-settings:not(:has([name="enabled"]:checked)) .calendar-agenda-channel-error,
+.calendar-agenda-delivery:has(.calendar-delivery-options input:checked) .calendar-agenda-channel-error,
+:is(.calendar-reminder-list, .calendar-agenda-delivery):not(:has([data-delivery-push]:checked)) .calendar-push-setup { display: none; }
+.calendar-reminder-item > p { margin-block-start: .25rem; }
 .calendar-reminder-add { display: flex; width: fit-content; min-height: 2.75rem; align-items: center; gap: .375rem; }
 .calendar-reminder-add:disabled { opacity: .45; }
 .calendar-reminders > [role="status"] { margin-block-end: .5rem; }
+@container (min-width: 27rem) {
+  .calendar-reminder-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "lead delivery remove" "address address address";
+  }
+  .calendar-reminder-row .calendar-delivery-options { justify-self: end; }
+}
+@container (min-width: 35rem) {
+  .calendar-reminder-row {
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    grid-template-areas: "lead delivery address remove";
+    column-gap: .875rem;
+  }
+  .calendar-reminder-address { padding-block-end: 0; }
+  .calendar-reminder-row .workspace-field { font-size: .875rem; }
+}
 
 .calendar-detail-heading { display: grid; gap: .375rem; }
 .calendar-detail-title { color: var(--color-zinc-100); font-size: 1.5rem; font-weight: 650; line-height: 1.2; overflow-wrap: anywhere; }

@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package store
 
-import "database/sql"
+import (
+	"context"
+	"database/sql"
+)
 
 // PushSub is one browser-per-device Web Push subscription (see migration 0160).
 // Label is a human hint for the Settings device list, taken from the User-Agent
@@ -42,6 +45,11 @@ func (s *Store) ListPushSubs() ([]PushSub, error) {
 		out = append(out, p)
 	}
 	return out, rows.Err()
+}
+
+func (s *Store) HasPushSubs(ctx context.Context) bool {
+	var exists bool
+	return s.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM push_subs)").Scan(&exists) == nil && exists
 }
 
 // DeletePushSub forgets a device: the user removed it in Settings, signed out

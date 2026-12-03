@@ -104,6 +104,7 @@ type mailer interface {
 	SendCalendarScheduling(context.Context, string, string, []string, mimuxmail.CalendarSchedulingMessage) error
 	SendCalendarReminder(context.Context, string, string, mimuxmail.CalendarEmail) error
 	SendCalendarAgenda(context.Context, string, string, string, mimuxmail.CalendarEmail) error
+	SendCalendarPush(context.Context, mimuxmail.CalendarPush) error
 }
 
 type Service struct {
@@ -128,7 +129,7 @@ func New(st *store.Store, mail mailer) *Service {
 
 func (s *Service) Start(ctx context.Context) {
 	s.startScheduler(ctx)
-	s.startEmailReminders(ctx)
+	s.startReminders(ctx)
 	s.startSync(ctx)
 	s.startCalendarMail(ctx)
 }

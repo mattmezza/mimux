@@ -244,6 +244,8 @@ type calendarTestMail struct {
 	cached    map[int64]string
 	sent      []capturedMeetingMail
 	sendError error
+	pushes    []mail.CalendarPush
+	pushError error
 }
 
 func (m *calendarTestMail) CalendarData(_ context.Context, msg *store.Message) ([]byte, error) {
@@ -265,6 +267,11 @@ func (m *calendarTestMail) SendCalendarReminder(_ context.Context, _, _ string, 
 
 func (m *calendarTestMail) SendCalendarAgenda(_ context.Context, _, _, _ string, _ mail.CalendarEmail) error {
 	return nil
+}
+
+func (m *calendarTestMail) SendCalendarPush(_ context.Context, message mail.CalendarPush) error {
+	m.pushes = append(m.pushes, message)
+	return m.pushError
 }
 
 func newCalendarTest(t *testing.T, m *calendarTestMail) *Service {

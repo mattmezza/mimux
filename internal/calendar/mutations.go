@@ -59,20 +59,20 @@ func (s *Service) SaveEvent(ctx context.Context, event Event, notify bool) (Even
 }
 
 // SaveEventWithReminder saves event changes and one personal reminder.
-func (s *Service) SaveEventWithReminder(ctx context.Context, event Event, notify bool, reminder EmailReminder) (Event, error) {
-	update := EmailReminderUpdate{Inherit: reminder.Days == -1}
+func (s *Service) SaveEventWithReminder(ctx context.Context, event Event, notify bool, reminder Reminder) (Event, error) {
+	update := ReminderUpdate{Inherit: reminder.Days == -1}
 	if reminder.Days != 0 && reminder.Days != -1 {
-		update.Reminders = []EmailReminder{reminder}
+		update.Reminders = []Reminder{reminder}
 	}
 	return s.SaveEventWithReminders(ctx, event, notify, update)
 }
 
 // SaveEventWithReminders saves event changes and personal reminders together.
-func (s *Service) SaveEventWithReminders(ctx context.Context, event Event, notify bool, reminder EmailReminderUpdate) (Event, error) {
+func (s *Service) SaveEventWithReminders(ctx context.Context, event Event, notify bool, reminder ReminderUpdate) (Event, error) {
 	return s.saveEvent(ctx, event, notify, &reminder)
 }
 
-func (s *Service) saveEvent(ctx context.Context, event Event, notify bool, reminder *EmailReminderUpdate) (Event, error) {
+func (s *Service) saveEvent(ctx context.Context, event Event, notify bool, reminder *ReminderUpdate) (Event, error) {
 	if err := normalizeEvent(&event); err != nil {
 		return Event{}, err
 	}
@@ -80,7 +80,7 @@ func (s *Service) saveEvent(ctx context.Context, event Event, notify bool, remin
 	defer s.mutations.Unlock()
 
 	if reminder != nil {
-		if err := s.validateEmailReminders(reminder); err != nil {
+		if err := s.validateReminders(reminder); err != nil {
 			return Event{}, err
 		}
 	}
@@ -299,13 +299,13 @@ func (s *Service) saveEvent(ctx context.Context, event Event, notify bool, remin
 	}
 	id := ids[key]
 	if reminder != nil {
-		reminderKey := emailReminderKey{eventID: id}
+		reminderKey := reminderScope{eventID: id}
 		if event.RecurrenceID != "" {
 			if series := ids[entryKey{uid: event.UID}]; series != 0 {
-				reminderKey = emailReminderKey{series, event.RecurrenceID}
+				reminderKey = reminderScope{series, event.RecurrenceID}
 			}
 		}
-		if err := writeEmailReminders(ctx, tx, reminderKey, *reminder, now); err != nil {
+		if err := writeReminders(ctx, tx, reminderKey, *reminder, now); err != nil {
 			return Event{}, err
 		}
 	}
@@ -328,7 +328,7 @@ func (s *Service) saveEvent(ctx context.Context, event Event, notify bool, remin
 	}
 	move.committed = true
 	s.wakeScheduler()
-	s.wakeEmailReminders()
+	s.wakeReminders()
 	return s.Event(ctx, id)
 }
 
@@ -445,7 +445,7 @@ func (s *Service) DeleteEventOccurrence(ctx context.Context, id, revision int64,
 		return err
 	}
 	s.wakeScheduler()
-	s.wakeEmailReminders()
+	s.wakeReminders()
 	return nil
 }
 

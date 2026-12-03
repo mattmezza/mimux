@@ -42,7 +42,7 @@ func (s *Server) mountCalendarRoutes(r chi.Router) {
 	r.Get("/calendar/events/{id}/reply-delivery", s.handleCalendarReplyDelivery)
 	r.Get("/calendar/events/{id}/email-invitees", s.handleCalendarEmailInvitees)
 	r.Post("/calendar/events/{id}/notify", s.handleCalendarNotify)
-	r.Post("/calendar/events/{id}/reminder", s.handleCalendarEmailReminder)
+	r.Post("/calendar/events/{id}/reminder", s.handleCalendarReminder)
 	r.Post("/calendar/invitations/{id}/respond", s.handleCalendarPendingResponse)
 	r.Get("/messages/{id}/invite", s.handleInvite)
 	r.Get("/messages/{id}/invite/activity", s.handleInviteActivity)

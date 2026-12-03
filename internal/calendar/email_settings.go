@@ -33,10 +33,22 @@ func (src source) agendaKey() agendaCalendarKey {
 type AgendaSettings struct {
 	EmailClock
 	Enabled   bool                `json:"enabled"`
+	NoEmail   bool                `json:"no_email,omitempty"`
+	Push      bool                `json:"push,omitempty"`
 	Sender    string              `json:"sender,omitempty"`
 	Recipient string              `json:"recipient,omitempty"`
 	Selected  bool                `json:"selected_only,omitempty"`
 	Calendars []agendaCalendarKey `json:"calendars,omitempty"`
+}
+
+// Email is enabled by default for settings saved before push support.
+func (p AgendaSettings) SendsEmail() bool { return !p.NoEmail }
+
+func (p AgendaSettings) validateDelivery() error {
+	if p.Enabled && p.NoEmail && !p.Push {
+		return fmt.Errorf("%w: choose Email or Push for the daily agenda", ErrInvalid)
+	}
+	return p.validate()
 }
 
 func loadEmailSettings[T any](st *store.Store, key string) (T, error) {
@@ -59,7 +71,7 @@ func (s *Service) saveEmailSettings(key string, value any) error {
 	if err := s.store.SetSetting(key, string(data)); err != nil {
 		return err
 	}
-	s.wakeEmailReminders()
+	s.wakeReminders()
 	return nil
 }
 
@@ -99,12 +111,12 @@ func (s *Service) emailLocation(configured string) *time.Location {
 	return s.defaultEmailLocation()
 }
 
-func (s *Service) ReminderEmailClock() EmailClock {
+func (s *Service) ReminderClock() EmailClock {
 	clock, _ := loadEmailSettings[EmailClock](s.store, store.CalendarReminderClockSetting)
 	return clock
 }
 
-func (s *Service) SetReminderEmailClock(clock EmailClock) error {
+func (s *Service) SetReminderClock(clock EmailClock) error {
 	if err := clock.validate(); err != nil {
 		return err
 	}
@@ -117,14 +129,14 @@ type reminderSchedule struct {
 }
 
 func (s *Service) reminderClock() reminderSchedule {
-	clock := s.ReminderEmailClock()
+	clock := s.ReminderClock()
 	if clock.Time == "" && clock.TimeZone == "" {
 		return reminderSchedule{}
 	}
 	return reminderSchedule{timeOfDay: clock.Time, zone: s.emailLocation(clock.TimeZone)}
 }
 
-func (clock reminderSchedule) times(event Event, pref EmailReminder) (starts, due time.Time) {
+func (clock reminderSchedule) times(event Event, pref Reminder) (starts, due time.Time) {
 	if clock.zone == nil {
 		return reminderTimes(event, pref)
 	}
@@ -191,15 +203,15 @@ func (s *Service) SetDailyAgendaSettings(ctx context.Context, pref AgendaSetting
 	if pref.Time == "" {
 		pref.Time = DefaultAgendaTime
 	}
-	if err := pref.validate(); err != nil {
+	if err := pref.validateDelivery(); err != nil {
 		return err
 	}
 	if pref.Recipient != "" {
-		if pref.Recipient = mailbox(pref.Recipient); pref.Recipient == "" {
+		if pref.Recipient = mailbox(pref.Recipient); pref.Recipient == "" && pref.SendsEmail() {
 			return fmt.Errorf("%w: enter a valid agenda recipient", ErrInvalid)
 		}
 	}
-	if pref.Enabled || pref.Sender != "" {
+	if pref.SendsEmail() && (pref.Enabled || pref.Sender != "") {
 		accounts, err := s.store.ListAccounts()
 		if err != nil {
 			return err

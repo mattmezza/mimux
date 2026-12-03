@@ -3,7 +3,10 @@ package mail
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -24,8 +27,8 @@ import (
 //     notification. Needs none of the above, so it is the fallback for a device
 //     that can't or won't do Web Push.
 //
-// Both are fed by notify() and gated by the same Prefs.NotifyScope master
-// switch, which is "off" until the user says otherwise. Nothing here ever
+// Incoming mail uses notify() and Prefs.NotifyScope. Calendar uses the same
+// Web Push devices according to each scheduled notification. Nothing here
 // blocks a sync: every call site launches notify() in its own goroutine and the
 // HTTP clients carry their own timeouts.
 
@@ -98,36 +101,69 @@ func (m *Manager) notifyNtfy(url, title, body, link string) {
 // documented signal that a subscription is dead: without acting on it the table
 // fills with endpoints that are POSTed to forever.
 func (m *Manager) notifyPush(account, title, body, link string) {
+	// Collapse queued mail notifications per account.
+	_ = m.sendPush(context.Background(), pushPayload{Title: title, Body: body, Account: account, URL: link}, pushTopic(account), notifyTTL)
+}
+
+type pushPayload struct {
+	Title   string `json:"title"`
+	Body    string `json:"body"`
+	Account string `json:"account,omitempty"`
+	URL     string `json:"url"`
+	Tag     string `json:"tag,omitempty"`
+}
+
+type CalendarPush struct {
+	Title, Body, Path, Key string
+	TTL                    time.Duration
+}
+
+// SendCalendarPush uses registered devices independently of the new-mail scope.
+func (m *Manager) SendCalendarPush(ctx context.Context, message CalendarPush) error {
+	digest := sha256.Sum256([]byte(message.Key))
+	topic := base64.RawURLEncoding.EncodeToString(digest[:18])
+	return m.sendPush(ctx, pushPayload{
+		Title: truncateRunes(message.Title, 100), Body: truncateRunes(message.Body, 250),
+		URL: message.Path, Tag: "calendar-" + topic,
+	}, "cal-"+topic, max(0, min(message.TTL, notifyTTL)))
+}
+
+func (m *Manager) sendPush(ctx context.Context, message pushPayload, topic string, ttl time.Duration) error {
 	subs, err := m.st.ListPushSubs()
-	if err != nil || len(subs) == 0 {
-		return
+	if err != nil {
+		return err
+	}
+	if len(subs) == 0 {
+		return errors.New("no devices registered for Web Push")
 	}
 	pub, priv := m.st.VAPIDKeys()
 	if pub == "" || priv == "" {
-		return // nothing has ever subscribed, so no keys were generated
+		return errors.New("missing Web Push keys")
 	}
 	// The payload is encrypted to each device's own key — the push service
 	// relays ciphertext it cannot read. It still sees that this endpoint got a
 	// message, when, and roughly how big: metadata, not content.
-	payload, err := json.Marshal(map[string]string{"title": title, "body": body, "account": account, "url": link})
+	payload, err := json.Marshal(message)
 	if err != nil {
-		return
+		return err
 	}
+	accepted := false
 	for _, s := range subs {
+		if err := ctx.Err(); err != nil {
+			break
+		}
 		sub := &webpush.Subscription{
 			Endpoint: s.Endpoint,
 			Keys:     webpush.Keys{P256dh: s.P256dh, Auth: s.Auth},
 		}
-		resp, err := webpush.SendNotification(payload, sub, &webpush.Options{
+		resp, err := webpush.SendNotificationWithContext(ctx, payload, sub, &webpush.Options{
 			HTTPClient:      notifyClient,
 			Subscriber:      m.vapidSubscriber(),
 			VAPIDPublicKey:  pub,
 			VAPIDPrivateKey: priv,
-			TTL:             int(notifyTTL / time.Second),
+			TTL:             int(ttl / time.Second),
 			Urgency:         webpush.UrgencyNormal,
-			// Collapse queued notifications per account: a phone that was off
-			// for an hour should light up once, not forty times.
-			Topic: pushTopic(account),
+			Topic:           topic,
 		})
 		if err != nil {
 			slog.Warn("notify: push send", "err", err)
@@ -144,8 +180,15 @@ func (m *Manager) notifyPush(account, title, body, link string) {
 			}
 		case status >= 300:
 			slog.Warn("notify: push rejected", "status", status, "device", s.Label)
+		case status >= 200:
+			accepted = true
 		}
 	}
+	// Avoid repeating a push on devices that already accepted it.
+	if accepted {
+		return nil
+	}
+	return errors.New("no Web Push service accepted the notification")
 }
 
 // pushTopic is the Topic header used to collapse pending notifications. It must

@@ -33,7 +33,7 @@ self.addEventListener("activate", (e) => {
 
 // --- Push notifications ---------------------------------------------------
 // The payload arrives encrypted (only this install can decrypt it) and carries
-// the sender, the subject, the account and the URL that opens this very message.
+// text and the URL that opens the corresponding message or calendar.
 // See internal/mail/notify.go.
 self.addEventListener("push", (e) => {
   let d = {};
@@ -43,9 +43,7 @@ self.addEventListener("push", (e) => {
     d = {};
   }
   const title = d.title || "New mail";
-  // The server sends an absolute URL (ntfy needs one); re-base it onto this
-  // origin so a BaseURL that doesn't match where the app is actually open still
-  // navigates in place rather than opening a second, foreign window.
+  // Re-base absolute Mail links and relative Calendar links onto this origin.
   let url = "/";
   try {
     const u = new URL(d.url || "/", location.origin); // "" or missing => the app root
@@ -56,18 +54,16 @@ self.addEventListener("push", (e) => {
       // Never swallow a push. Chrome requires a visible notification for every
       // one (that is what userVisibleOnly buys) and shows its own "site updated
       // in the background" notice otherwise; Safari can revoke a subscription
-      // that repeatedly displays nothing. So when the app is already on screen
-      // — where the SSE stream has updated the list anyway — the notification
-      // is shown silently and collapsed onto the previous one instead of being
-      // skipped.
+      // that repeatedly displays nothing. Mail is silent when the inbox is
+      // already visible. Scheduled Calendar notifications still alert.
       const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      const visible = wins.some((c) => c.visibilityState === "visible");
+      const silent = !d.tag && wins.some((c) => c.visibilityState === "visible");
       await self.registration.showNotification(title, {
         body: d.body || "",
-        tag: "mimux-" + (d.account || ""),
+        tag: "mimux-" + (d.tag || d.account || ""),
         data: { url },
-        renotify: !visible,
-        silent: visible,
+        renotify: !silent,
+        silent,
         icon: "/static/icons/icon-192.png",
         // NOT the icon: Android renders the badge as a silhouette of the alpha
         // channel, and the app icon is an opaque plate — its silhouette is a

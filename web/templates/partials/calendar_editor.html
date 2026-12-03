@@ -35,7 +35,7 @@
       <label class="calendar-field"><span class="sr-only">Location or link</span><input class="workspace-field" name="location" value="{{$e.Location}}" placeholder="Add a place or meeting link"></label>
     </details>
     {{with $e.Reminder}}
-    {{if and .Available (or .Mailboxes .Rows)}}
+    {{if .Available}}
     {{if not .FormID}}<input type="hidden" name="reminder_original" value="{{.Original}}">{{end}}
     {{template "calendar_reminder_section" (dict "Reminder" . "ID" (and .FormID "calendar-editor-reminder") "Open" (or $p.Error .Notice))}}
     {{end}}
@@ -90,7 +90,7 @@
 {{with $e.Reminder}}
 {{if and .FormID .Available}}
 <form id="{{.FormID}}" method="post" action="{{.Action}}" hx-post="{{.Action}}" hx-target="#calendar-editor-reminder"
-      hx-swap="outerHTML show:none" hx-push-url="false" data-reminder-autosave data-calendar-mutation="Saving email reminders" hidden>
+      hx-swap="outerHTML show:none" hx-push-url="false" data-reminder-autosave data-calendar-mutation="Saving reminders" hidden>
   <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
   <input type="hidden" name="revision" value="{{$e.Revision}}">
   <input type="hidden" name="reminder_action" value="save">

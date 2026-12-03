@@ -56,7 +56,7 @@ func TestCalendarEmailReminderOnReadOnlyEvent(t *testing.T) {
 	query := "?view=day&date=" + start.Format(calendarDateLayout)
 	get := httptest.NewRecorder()
 	router.ServeHTTP(get, httptest.NewRequest(http.MethodGet, path+query, nil))
-	if get.Code != http.StatusOK || !strings.Contains(get.Body.String(), "Email reminder") || !strings.Contains(get.Body.String(), "me@example.com") {
+	if get.Code != http.StatusOK || !strings.Contains(get.Body.String(), "Reminders") || !strings.Contains(get.Body.String(), "me@example.com") {
 		t.Fatalf("read-only event reminder not shown, status %d", get.Code)
 	}
 
@@ -74,12 +74,12 @@ func TestCalendarEmailReminderOnReadOnlyEvent(t *testing.T) {
 		}
 	}
 	submit("save", "0", http.StatusUnprocessableEntity, "enter between 1 and 365 days")
-	submit("save", "3", http.StatusOK, "Email reminders saved.")
-	if pref, _, err := s.calendar.EventEmailReminders(ctx, event); err != nil || len(pref) != 1 || pref[0].Days != 3 || pref[0].Recipient != "me@example.com" {
+	submit("save", "3", http.StatusOK, "Reminders saved.")
+	if pref, _, err := s.calendar.EventReminders(ctx, event); err != nil || len(pref) != 1 || pref[0].Days != 3 || pref[0].Recipient != "me@example.com" {
 		t.Fatalf("saved preference = %+v, %v", pref, err)
 	}
-	submit("remove", "", http.StatusOK, "Email reminders removed.")
-	if pref, _, err := s.calendar.EventEmailReminders(ctx, event); err != nil || len(pref) != 0 {
+	submit("remove", "", http.StatusOK, "Reminders removed.")
+	if pref, _, err := s.calendar.EventReminders(ctx, event); err != nil || len(pref) != 0 {
 		t.Fatalf("reminder not removed = %+v, %v", pref, err)
 	}
 }
@@ -140,20 +140,20 @@ func TestCalendarEditorSavesEmailReminderWithEvent(t *testing.T) {
 	if err != nil || updated.Title != "Updated planning" {
 		t.Fatalf("updated event = %+v, %v", updated, err)
 	}
-	if pref, _, err := s.calendar.EventEmailReminders(ctx, updated); err != nil || len(pref) != 1 || pref[0].Days != 3 {
+	if pref, _, err := s.calendar.EventReminders(ctx, updated); err != nil || len(pref) != 1 || pref[0].Days != 3 {
 		t.Fatalf("updated preference = %+v, %v", pref, err)
 	}
 
 	// A reminder-only save from another tab does not bump the event
 	// revision. An untouched reminder field should preserve that change.
-	if err := s.calendar.SetEventEmailReminders(ctx, event.ID, "", updated.Revision, calendar.EmailReminderUpdate{Reminders: []calendar.EmailReminder{{Account: "work", Days: 4, TimeZone: "UTC"}}}); err != nil {
+	if err := s.calendar.SetEventReminders(ctx, event.ID, "", updated.Revision, calendar.ReminderUpdate{Reminders: []calendar.Reminder{{Account: "work", Days: 4, TimeZone: "UTC"}}}); err != nil {
 		t.Fatal(err)
 	}
 	form.Set("revision", strconv.FormatInt(updated.Revision, 10))
 	form.Set("title", "Updated again")
 	form.Set("reminder_original", `[["work","3"]]`)
 	submit(http.StatusSeeOther)
-	if pref, _, err := s.calendar.EventEmailReminders(ctx, updated); err != nil || len(pref) != 1 || pref[0].Days != 4 {
+	if pref, _, err := s.calendar.EventReminders(ctx, updated); err != nil || len(pref) != 1 || pref[0].Days != 4 {
 		t.Fatalf("edit overwrote separate reminder change = %+v, %v", pref, err)
 	}
 }
@@ -175,7 +175,7 @@ func TestCalendarEditorSavesProviderMeetingRemindersPrivately(t *testing.T) {
 	event, err := s.calendar.SaveEventWithReminders(ctx, calendar.Event{
 		CalendarID: 2, Title: "Release planning", Start: start, End: start.Add(time.Hour),
 		MailAccount: "work", Organizer: "me@example.com", Attendees: []string{"guest@example.net"},
-	}, true, calendar.EmailReminderUpdate{Reminders: []calendar.EmailReminder{{Days: 2, Account: "work", TimeZone: "UTC"}}})
+	}, true, calendar.ReminderUpdate{Reminders: []calendar.Reminder{{Days: 2, Account: "work", TimeZone: "UTC"}}})
 	if err != nil || !event.ProviderSchedules {
 		t.Fatalf("provider meeting = %+v, %v", event, err)
 	}
@@ -202,7 +202,7 @@ func TestCalendarEditorSavesProviderMeetingRemindersPrivately(t *testing.T) {
 	req.Header.Set("HX-Target", "calendar-editor-reminder")
 	res := httptest.NewRecorder()
 	router.ServeHTTP(res, req)
-	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "Email reminders saved.") ||
+	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "Reminders saved.") ||
 		strings.Contains(res.Body.String(), "Save and notify invitees") {
 		t.Fatalf("private reminder response = %d %s", res.Code, res.Body.String())
 	}
@@ -210,7 +210,7 @@ func TestCalendarEditorSavesProviderMeetingRemindersPrivately(t *testing.T) {
 	if err != nil || got.Revision != event.Revision || got.Title != event.Title {
 		t.Fatalf("private reminder save changed meeting = %+v, %v", got, err)
 	}
-	prefs, _, err := s.calendar.EventEmailReminders(ctx, got)
+	prefs, _, err := s.calendar.EventReminders(ctx, got)
 	if err != nil || len(prefs) != 2 || prefs[0].Days != 7 || prefs[1].Days != 3 {
 		t.Fatalf("private reminders = %+v, %v", prefs, err)
 	}
