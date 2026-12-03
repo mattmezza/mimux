@@ -36,19 +36,9 @@
       <label class="calendar-field"><span class="sr-only">Location or link</span><input class="workspace-field" name="location" value="{{$e.Location}}" placeholder="Add a place or meeting link"></label>
     </details>
     {{with $e.Reminder}}
-    {{if .ManageURL}}
-    <a class="calendar-reminder-heading calendar-text-action min-h-11" href="{{.ManageURL}}" hx-get="{{.ManageURL}}" data-calendar-open>
-      {{template "calendar_reminder_heading" .}}{{if .Rows}}<span class="text-xs text-zinc-400">{{len .Rows}} set</span>{{end}}
-    </a>
-    {{else if and .Available (or .Mailboxes .Rows)}}
-    <input type="hidden" name="reminder_original" value="{{.Original}}">
-    <details class="calendar-editor-option calendar-reminders" {{if or .Rows $p.Error}}open{{end}} data-calendar-email-reminder>
-      <summary>
-        {{template "calendar_reminder_heading" .}}
-        {{if .Rows}}<span class="text-xs text-zinc-400">{{len .Rows}} set{{if .Inherited}} for the series{{end}}</span>{{end}}
-      </summary>
-      {{template "calendar_reminder_fields" .}}
-    </details>
+    {{if and .Available (or .Mailboxes .Rows)}}
+    {{if not .FormID}}<input type="hidden" name="reminder_original" value="{{.Original}}">{{end}}
+    {{template "calendar_editor_reminder_section" (dict "Reminder" . "Open" (or .Rows $p.Error .Notice))}}
     {{end}}
     {{end}}
     <div class="calendar-field">
@@ -82,6 +72,17 @@
     </div>
   </footer>
 </form>
+{{with $e.Reminder}}
+{{if and .FormID .Available}}
+<form id="{{.FormID}}" method="post" action="{{.Action}}" hx-post="{{.Action}}" hx-target="#calendar-editor-reminder"
+      hx-swap="outerHTML show:none" hx-push-url="false" data-calendar-mutation="Saving email reminders" novalidate>
+  <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+  <input type="hidden" name="revision" value="{{$e.Revision}}">
+  <input type="hidden" name="reminder_action" value="save">
+  <input type="hidden" name="reminder_editor" value="1">
+</form>
+{{end}}
+{{end}}
 {{else}}
 <div class="calendar-dialog-content space-y-3">
   <p>Connect a writable calendar to add events.</p>

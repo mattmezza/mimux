@@ -16,7 +16,7 @@
   let interruptedHistoryPosition;
 
   const getBody = () => root.querySelector("#calendar-body");
-  const isWorkspaceTarget = (target) => target?.id === "calendar-body" || target?.id === "calendar-overlay";
+  const isWorkspaceTarget = (target) => target?.id === "calendar-body" || target?.id === "calendar-overlay" || target?.id === "calendar-editor-reminder";
   const setSidebar = (open) => {
     if (desktop.matches) {
       root.dataset.calendarSidebar = open ? "open" : "closed";
@@ -366,7 +366,9 @@
     const inline = invitationPage ? root.querySelector("[data-calendar-invitations-network]") : null;
     const indicator = inline || dialog?.querySelector("[data-calendar-modal-network]") || root.querySelector("[data-calendar-network]");
     const busy = form || (inline && root.querySelector(".calendar-invitations-scroll")) || info.target;
-    const buttons = form ? [...form.querySelectorAll("button[type=submit]:enabled")] : [];
+    const buttons = form?.elements
+      ? [...form.elements].filter((control) => control.matches("button[type=submit]:enabled"))
+      : [...(form?.querySelectorAll("button[type=submit]:enabled") ?? [])];
     const pin = form?.matches("[data-calendar-zone-pin]") ? form : null;
     const editorFields = form?.querySelector(".calendar-editor-fields");
     const navigation = {
@@ -438,6 +440,10 @@
       return;
     }
     if (!isWorkspaceTarget(target)) return;
+    if (target.id === "calendar-editor-reminder") {
+      root.querySelector("#calendar-editor-reminder :is([role=alert], [role=status])")?.focus({ preventScroll: true });
+      return;
+    }
     if (!requestConfig?.elt?.matches("[data-calendar-source-form]")) setSidebarAfterNavigation();
     // An unsuccessful edit returns a new form with the user's input. Keep
     // comparing against the original values until a save succeeds.

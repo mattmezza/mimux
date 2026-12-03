@@ -631,11 +631,12 @@ func calendarEditorFor(q calendarQuery, ev calendar.Event) calendarEditor {
 		end = end.AddDate(0, 0, -1)
 	}
 	action, cancel := q.path("/calendar/events"), q.path("/calendar")
-	detailURL, removeURL := "", ""
+	detailURL, removeURL, reminderURL := "", "", ""
 	var scope calendarEventScope
 	if ev.ID != 0 {
 		action = q.eventURL(ev.ID, "", q.Occurrence)
 		detailURL = action
+		reminderURL = q.eventURL(ev.ID, "/reminder", q.Occurrence)
 		cancel = detailURL
 		if ev.CanDelete {
 			removeURL = q.eventURL(ev.ID, "/remove", q.Occurrence)
@@ -654,6 +655,7 @@ func calendarEditorFor(q calendarQuery, ev calendar.Event) calendarEditor {
 		Reminder: calendarEditorReminderView{
 			calendarReminderView: calendarReminderView{CanInherit: ev.SeriesID != 0 && ev.Occurrence != ""},
 			Original:             "[]",
+			Action:               reminderURL,
 		},
 	}
 }

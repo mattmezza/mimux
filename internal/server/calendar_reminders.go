@@ -13,6 +13,8 @@ import (
 	"github.com/mattmezza/mimux/internal/calendar"
 )
 
+const calendarPrivateReminderForm = "calendar-private-reminders"
+
 type calendarReminderMailbox struct {
 	Account, Address, Label string
 }
@@ -25,6 +27,7 @@ type calendarReminderRow struct {
 }
 
 type calendarReminderView struct {
+	FormID      string
 	Rows        []calendarReminderRow
 	Mailboxes   []calendarReminderMailbox
 	MaxDays     int
@@ -127,14 +130,7 @@ func (s *Server) calendarEventReminder(r *http.Request, q calendarQuery, event c
 	view.Inherited = inherited
 	view.Rows = calendarReminderRows(prefs, view.Mailboxes)
 	reminderPost := r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/reminder")
-	switch r.URL.Query().Get("notice") {
-	case "reminder-saved":
-		view.Notice = "Email reminders saved."
-	case "reminder-removed":
-		view.Notice = "Email reminders removed."
-	case "reminder-inherited":
-		view.Notice = "Using the series reminders."
-	}
+	view.Notice = calendarReminderNotice(r.URL.Query().Get("notice"))
 	if reminderPost && view.Notice == "" && r.PostForm.Get("reminder_action") == "save" {
 		view.Rows = readCalendarReminderRows(r.PostForm)
 		view.Inherited = r.PostForm.Get("reminder_inherit") == "1"
@@ -150,11 +146,47 @@ func (s *Server) calendarEventReminder(r *http.Request, q calendarQuery, event c
 	return view
 }
 
+func calendarReminderNotice(notice string) string {
+	switch notice {
+	case "reminder-saved":
+		return "Email reminders saved."
+	case "reminder-removed":
+		return "Email reminders removed."
+	case "reminder-inherited":
+		return "Using the series reminders."
+	default:
+		return ""
+	}
+}
+
+func (s *Server) renderPrivateEditorReminders(w http.ResponseWriter, r *http.Request, view *calendarEventReminderView, status int, problem string) {
+	if view == nil {
+		view = &calendarEventReminderView{}
+	}
+	view.FormID = calendarPrivateReminderForm
+	w.Header().Add("Vary", "HX-Request, HX-Target")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("HX-Push-Url", "false")
+	if status != http.StatusOK {
+		w.Header().Set("X-Workspace-Swap", "true")
+		w.WriteHeader(status)
+	}
+	s.renderPartial(w, "calendar_editor_reminder_section", map[string]any{
+		"Reminder": view, "Open": true, "Error": problem,
+	})
+}
+
 func (s *Server) handleCalendarEmailReminder(w http.ResponseWriter, r *http.Request) {
 	q := s.calendarQueryFor(r)
+	private := r.PostFormValue("reminder_editor") == "1"
+	privateFragment := private && r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Target") == "calendar-editor-reminder"
 	event, err := s.calendarEventFor(r)
 	if err != nil {
 		status, problem := calendarError(err, "Couldn’t load this event.")
+		if privateFragment {
+			s.renderPrivateEditorReminders(w, r, nil, status, problem)
+			return
+		}
 		s.renderCalendarPage(w, r, q, nil, nil, false, status, problem)
 		return
 	}
@@ -172,6 +204,10 @@ func (s *Server) handleCalendarEmailReminder(w http.ResponseWriter, r *http.Requ
 	}
 	if err != nil {
 		status, problem := calendarError(err, "Couldn’t update these email reminders.")
+		if privateFragment {
+			s.renderPrivateEditorReminders(w, r, s.calendarEventReminder(r, q, event), status, problem)
+			return
+		}
 		s.renderCalendarPage(w, r, q, &event, nil, false, status, problem)
 		return
 	}
@@ -182,24 +218,31 @@ func (s *Server) handleCalendarEmailReminder(w http.ResponseWriter, r *http.Requ
 	} else if len(update.Reminders) == 0 {
 		notice = "reminder-removed"
 	}
-	location, _ := url.Parse(q.eventURL(event.ID, "", q.Occurrence))
+	suffix := ""
+	if private {
+		suffix = "/edit"
+	}
+	location, _ := url.Parse(q.eventURL(event.ID, suffix, q.Occurrence))
 	query := location.Query()
 	query.Set("notice", notice)
 	location.RawQuery = query.Encode()
+	renderRequest := r.Clone(r.Context())
+	renderRequest.URL.RawQuery = location.RawQuery
+	if privateFragment {
+		s.renderPrivateEditorReminders(w, renderRequest, s.calendarEventReminder(renderRequest, q, event), http.StatusOK, "")
+		return
+	}
 	if calendarFragment(r) != calendarOverlayTemplate {
 		http.Redirect(w, r, location.String(), http.StatusSeeOther) //nolint:gosec
 		return
 	}
 	w.Header().Set("HX-Push-Url", "false")
-	renderRequest := r.Clone(r.Context())
-	renderRequest.URL.RawQuery = location.RawQuery
 	s.renderCalendarPage(w, renderRequest, q, &event, nil, false, http.StatusOK, "")
 }
 
 type calendarEditorReminderView struct {
 	calendarReminderView
-	Original  string
-	ManageURL string
+	Original, Action, Notice string
 }
 
 func calendarReminderSignature(inherited bool, rows []calendarReminderRow) string {
@@ -219,13 +262,17 @@ func (s *Server) prepareCalendarEditorReminder(r *http.Request, editor *calendar
 	fields := s.reminderFields(event)
 	view.Mailboxes, view.MaxDays, view.MaxRows, view.Available = fields.Mailboxes, fields.MaxDays, fields.MaxRows, fields.Available
 	if editor.Editing && editor.ProviderSchedules && editor.HasExistingGuests {
-		location, _ := url.Parse(editor.DetailURL)
-		query := location.Query()
-		query.Set("email_reminder", "1")
-		location.RawQuery = query.Encode()
-		view.ManageURL = location.String()
+		view.FormID = calendarPrivateReminderForm
+		view.Notice = calendarReminderNotice(r.URL.Query().Get("notice"))
+		// The private form's controls are absent from an event save. Reload
+		// them from the event when the editor rerenders a validation error.
+		if event == nil {
+			if saved, err := s.calendarEventFor(r); err == nil {
+				event = &saved
+			}
+		}
 	}
-	if event == nil || r.Method != http.MethodGet {
+	if event == nil || (r.Method != http.MethodGet && view.FormID == "") {
 		return
 	}
 	prefs, inherited, err := s.calendar.EventEmailReminders(r.Context(), *event)

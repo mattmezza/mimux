@@ -3,12 +3,12 @@
   <div class="calendar-reminder-row">
     <label class="calendar-reminder-lead">
       <span class="sr-only">Days before event</span>
-      <input class="workspace-field" type="number" name="reminder_days" inputmode="numeric" min="1" max="{{.MaxDays}}" value="{{or .Row.Days "1"}}">
+      <input class="workspace-field" type="number" name="reminder_days" {{with .FormID}}form="{{.}}"{{end}} inputmode="numeric" min="1" max="{{.MaxDays}}" value="{{or .Row.Days "1"}}">
       <span>days before</span>
     </label>
     <label class="min-w-0">
       <span class="sr-only">Reminder mailbox</span>
-      <select class="workspace-field" name="reminder_account">
+      <select class="workspace-field" name="reminder_account" {{with .FormID}}form="{{.}}"{{end}}>
         {{if .Row.Unavailable}}<option value="" selected>{{.Row.Address}} (unavailable)</option>{{end}}
         {{range .Mailboxes}}
         <option value="{{.Account}}" {{if eq .Account $.Row.Account}}selected{{end}}>{{.Address}}</option>
@@ -30,7 +30,7 @@
 <div class="calendar-reminder-list" data-reminder-list data-max-rows="{{.MaxRows}}">
   {{if .CanInherit}}
   <label class="calendar-check calendar-reminder-inherit">
-    <input type="checkbox" name="reminder_inherit" value="1" {{if .Inherited}}checked{{end}}> Use series reminders
+    <input type="checkbox" name="reminder_inherit" {{with .FormID}}form="{{.}}"{{end}} value="1" {{if .Inherited}}checked{{end}}> Use series reminders
   </label>
   {{if .Inherited}}
   <p class="calendar-reminder-inherited text-xs text-zinc-400">
@@ -41,7 +41,7 @@
   <div class="calendar-reminder-custom">
     <div class="calendar-reminder-rows" data-reminder-rows>
       {{range .Rows}}
-      {{template "calendar_reminder_row" (dict "Row" . "Mailboxes" $.Mailboxes "MaxDays" $.MaxDays)}}
+      {{template "calendar_reminder_row" (dict "Row" . "Mailboxes" $.Mailboxes "MaxDays" $.MaxDays "FormID" $.FormID)}}
       {{end}}
     </div>
     {{if .Mailboxes}}
@@ -49,7 +49,7 @@
       {{template "ui_icon" (dict "Name" "plus" "Class" "size-4")}} Add reminder
     </button>
     <template data-reminder-template>
-      {{template "calendar_reminder_row" (dict "Row" (dict "Account" "" "Days" "" "Unavailable" false "Delivery" "") "Mailboxes" .Mailboxes "MaxDays" .MaxDays)}}
+      {{template "calendar_reminder_row" (dict "Row" (dict "Account" "" "Days" "" "Unavailable" false "Delivery" "") "Mailboxes" .Mailboxes "MaxDays" .MaxDays "FormID" .FormID)}}
     </template>
     {{else}}
     <p class="text-xs text-zinc-400">Add a mail account in Settings to receive email reminders.</p>
@@ -62,6 +62,22 @@
 <span class="calendar-reminder-heading calendar-text-action">
   {{template "ui_icon" (dict "Name" "envelope" "Class" "size-4")}} Email reminders
 </span>
+{{end}}
+
+{{define "calendar_editor_reminder_section"}}
+{{$reminder := .Reminder}}
+<details {{if $reminder.FormID}}id="calendar-editor-reminder"{{end}} class="calendar-editor-option calendar-reminders" {{if .Open}}open{{end}} data-calendar-email-reminder>
+  <summary>
+    {{template "calendar_reminder_heading" .}}
+    {{if $reminder.Rows}}<span class="text-xs text-zinc-400">{{len $reminder.Rows}} set{{if $reminder.Inherited}} for the series{{end}}</span>{{end}}
+  </summary>
+  {{if .Error}}<p class="text-sm text-red-400 mb-2" role="alert" tabindex="-1">{{.Error}}</p>{{end}}
+  {{if $reminder.Notice}}<p class="text-sm text-zinc-300" role="status" tabindex="-1">{{$reminder.Notice}}</p>{{end}}
+  {{if $reminder.Available}}{{template "calendar_reminder_fields" $reminder}}{{end}}
+  {{if and $reminder.FormID $reminder.Available}}
+  <button type="submit" form="{{$reminder.FormID}}" class="calendar-control workspace-field mt-1">Save reminders</button>
+  {{end}}
+</details>
 {{end}}
 
 {{define "calendar_event_reminder"}}
