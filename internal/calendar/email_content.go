@@ -13,7 +13,8 @@ import (
 //go:embed email_content.html
 var calendarEmailHTML string
 
-var calendarEmailTemplate = template.Must(template.New("calendar email").Parse(calendarEmailHTML))
+var calendarEmailTemplate = template.Must(template.New("calendar email").Parse(calendarEmailHTML +
+	`{{define "calendarEmailDarkStyles"}}` + mail.CalendarEmailDarkStyles() + `{{end}}`))
 
 type calendarEmailEvent struct {
 	Title, When, Calendar, Location, Description string

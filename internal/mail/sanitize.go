@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/microcosm-cc/bluemonday"
@@ -41,6 +42,7 @@ var safeStyleProps = []string{
 	"border", "border-top", "border-bottom", "border-left", "border-right",
 	"border-color", "border-width", "border-style", "border-radius", "border-collapse",
 	"width", "height", "max-width", "min-width", "display", "float", "clear",
+	"overflow-wrap", "table-layout",
 }
 
 var emailPolicy = buildEmailPolicy()
@@ -79,9 +81,15 @@ func buildEmailPolicy() *bluemonday.Policy {
 		OnElements("table", "tr", "td", "th", "thead", "tbody", "tfoot", "col", "colgroup", "div", "p", "img")
 	p.AllowAttrs("color", "face", "size").OnElements("font")
 	p.AllowAttrs("dir").Globally()
+	p.AllowAttrs("role").Matching(regexp.MustCompile(`^presentation$`)).OnElements("table")
+	p.AllowAttrs("class").Matching(regexp.MustCompile(`^mimux-calendar-mail-(card|muted|accent|rule)$`)).
+		OnElements("table", "td", "p", "span")
 
 	// Inline styles, restricted to non-URL properties.
 	p.AllowStyles(safeStyleProps...).Globally()
+	// Older Calendar messages use background shorthand for solid table fills.
+	p.AllowStyles("background").Matching(regexp.MustCompile(`^#(?:[0-9a-f]{3}|[0-9a-f]{6})$`)).
+		OnElements("table", "td", "th")
 
 	// Belt and braces: drop the text content of dangerous containers too.
 	p.SkipElementsContent("script", "style", "svg", "object", "embed", "form",
@@ -248,5 +256,5 @@ func renderBodyDocument(fragment string, plain bool) string {
   html.mimux-dark * { scrollbar-color: #3f3f46 transparent; }
   html.mimux-dark ::-webkit-scrollbar-thumb { background: #3f3f46; }
   html.mimux-dark ::-webkit-scrollbar-thumb:hover { background: #52525b; }
-</style></head><body>` + body + `</body></html>`
+` + calendarEmailReaderDarkStyles + `</style></head><body>` + body + `</body></html>`
 }

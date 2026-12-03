@@ -33,6 +33,7 @@ func TestSanitizeStripsScriptAndHandlers(t *testing.T) {
 		{"object embed", `<object data="evil.swf"></object><embed src="evil.swf">`},
 		{"form", `<form action="http://evil.com"><input name="p"></form>`},
 		{"css url exfil", `<div style="background-image:url('http://evil.com/x.png')">hi</div>`},
+		{"css background shorthand", `<table style="background:#fff url(https://evil.com/x.png)"><tr><td>hi</td></tr></table>`},
 		{"css expression", `<div style="width:expression(alert(1))">hi</div>`},
 	}
 	for _, c := range cases {
@@ -126,5 +127,25 @@ func TestSanitizeKeepsSafeStyles(t *testing.T) {
 	out, _ := sanitizeHTML(`<p style="color:#ff0000;font-weight:bold">red</p>`, nil, false)
 	if !strings.Contains(out, "color") {
 		t.Errorf("safe inline styles should be preserved: %s", out)
+	}
+}
+
+func TestSanitizeCalendarEmailStyles(t *testing.T) {
+	raw := `<table class="mimux-calendar-mail-card" role="presentation" style="background:#fff;table-layout:fixed;overflow-wrap:anywhere">
+	<tr><td class="mimux-calendar-mail-accent" bgcolor="#efebfc" style="background-color:#efebfc;color:#49378c">When</td></tr>
+	<tr><td class="unrelated" style="background:#111">Details</td></tr></table>`
+	out, _ := sanitizeHTML(raw, nil, false)
+	for _, want := range []string{
+		`class="mimux-calendar-mail-card"`, `class="mimux-calendar-mail-accent"`, `role="presentation"`,
+		"background: #fff", "table-layout: fixed", "overflow-wrap: anywhere",
+		`bgcolor="#efebfc"`, "background-color: #efebfc", "background: #111",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q from sanitized email:\n%s", want, out)
+		}
+	}
+	mustNotContain(t, out, `class="unrelated"`)
+	if document := renderBodyDocument(out, false); !strings.Contains(document, "html.mimux-dark .mimux-calendar-mail-card") {
+		t.Fatal("the reading pane is missing the calendar dark palette")
 	}
 }
