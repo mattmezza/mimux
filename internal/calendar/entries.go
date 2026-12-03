@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/url"
 	"reflect"
 	"strings"
 	"time"
@@ -31,6 +32,7 @@ type entry struct {
 	id, calendarID, revision         int64
 	href, etag, data, scheduleStatus string
 	kind, schedulingAddresses        string
+	googleAccount, collection        string
 	writable, autoSchedule           bool
 	scheduleSentAt, providerReplyAt  int64
 }
@@ -38,7 +40,7 @@ type entry struct {
 const entrySelectHead = `SELECT e.id, o.calendar_id, e.uid, e.recurrence_id, e.mail_account,
 	e.attendee, e.message_id, e.response, e.revision, o.href, o.etag, `
 const entrySelectTail = `, s.kind, s.writable,
-	s.auto_schedule, s.scheduling_addresses,
+	s.auto_schedule, s.scheduling_addresses, s.google_account, s.collection,
 	COALESCE((SELECT CASE state WHEN 'sending' THEN 'pending' ELSE state END
 		FROM calendar_scheduling j WHERE j.event_id = e.id ORDER BY j.id DESC LIMIT 1), ''),
 	COALESCE((SELECT sent_at FROM calendar_scheduling j WHERE j.event_id = e.id ORDER BY j.id DESC LIMIT 1), 0),
@@ -53,7 +55,7 @@ func scanEntry(row scanner) (entry, error) {
 	var r entry
 	err := row.Scan(&r.id, &r.calendarID, &r.uid, &r.recurrence, &r.account, &r.attendee,
 		&r.messageID, &r.response, &r.revision, &r.href, &r.etag, &r.data, &r.kind, &r.writable,
-		&r.autoSchedule, &r.schedulingAddresses, &r.scheduleStatus, &r.scheduleSentAt, &r.providerReplyAt)
+		&r.autoSchedule, &r.schedulingAddresses, &r.googleAccount, &r.collection, &r.scheduleStatus, &r.scheduleSentAt, &r.providerReplyAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}
@@ -129,6 +131,12 @@ func (r entry) view(c *ical.Component, accounts []config.Account) Event {
 	}
 	item.InvitationAttendee = r.attendee
 	item.CanEdit = r.writable && r.attendee == "" && item.Organizer == ""
+	item.SharedOrganizer = r.googleAccount != "" && googleCalendarOrganizer(r.collection, item.Organizer)
+	if r.googleAccount != "" && r.writable && r.attendee == "" &&
+		(item.SharedOrganizer || r.canSchedule(item.Organizer)) {
+		item.CanEdit = true
+		item.ProviderSchedules = r.providerManaged(c, item.Organizer)
+	}
 	item.CanRespond = r.writable && !item.Cancelled && r.attendee != "" && item.Organizer != ""
 	for _, account := range accounts {
 		if r.account != "" && account.Name != r.account {
@@ -140,7 +148,7 @@ func (r entry) view(c *ical.Component, accounts []config.Account) Event {
 			item.ProviderSchedules = r.providerManaged(c, item.Organizer)
 			break
 		}
-		if r.autoSchedule && r.writable && !item.Cancelled && item.Organizer != "" {
+		if !item.CanEdit && r.autoSchedule && r.writable && !item.Cancelled && item.Organizer != "" {
 			address := matchedAttendee(c, account)
 			if r.canSchedule(address) {
 				item.CanRespond = true
@@ -154,7 +162,8 @@ func (r entry) view(c *ical.Component, accounts []config.Account) Event {
 			}
 		}
 	}
-	item.CanDelete = item.CanEdit || r.kind == "local" && r.attendee != ""
+	item.CanEdit = item.CanEdit && !item.Cancelled
+	item.CanDelete = !item.Cancelled && (item.CanEdit || r.kind == "local" && r.attendee != "")
 	return item
 }
 
@@ -170,9 +179,35 @@ func (r entry) canSchedule(address string) bool {
 	return false
 }
 
+// Google uses the calendar's address as ORGANIZER for events it owns on a
+// shared calendar. Match its collection before treating it as a local organizer.
+func googleCalendarOrganizer(collection, address string) bool {
+	if !strings.HasSuffix(address, "@group.calendar.google.com") {
+		return false
+	}
+	path, err := url.Parse(collection)
+	if err != nil {
+		return false
+	}
+	resource, ok := strings.CutPrefix(path.Path, "/caldav/v2/")
+	calendarID, _, _ := strings.Cut(resource, "/")
+	return ok && strings.EqualFold(calendarID, address)
+}
+
 func (r entry) providerManaged(c *ical.Component, address string) bool {
 	p := c.Props.Get(ical.PropOrganizer)
-	return p != nil && r.canSchedule(address) && !strings.EqualFold(p.Params.Get("SCHEDULE-AGENT"), "CLIENT")
+	return p != nil && (r.canSchedule(address) ||
+		r.autoSchedule && r.writable && r.googleAccount != "" && googleCalendarOrganizer(r.collection, address)) &&
+		!strings.EqualFold(p.Params.Get("SCHEDULE-AGENT"), "CLIENT")
+}
+
+func (src source) managesScheduling(component *ical.Component, organizer string) bool {
+	return (entry{autoSchedule: src.autoSchedule, writable: src.Writable, schedulingAddresses: src.schedulingAddresses,
+		googleAccount: src.googleAccount, collection: src.collection}).providerManaged(component, organizer)
+}
+
+func (e Event) canChangeCalendar(guests []string) bool {
+	return e.CanEdit && e.RecurrenceID == "" && (len(guests) == 0 || !e.ProviderSchedules && !e.SharedOrganizer)
 }
 
 func (s *Service) Event(ctx context.Context, id int64) (Event, error) {
@@ -213,8 +248,14 @@ func (s *Service) EventOccurrence(ctx context.Context, id int64, occurrence stri
 		item.ScheduleStatus, item.ScheduleSentAt, item.ProviderRespondedAt = "", time.Time{}, time.Time{}
 	}
 	if item.Cancelled {
-		item.CanRespond = false
+		item.CanRespond, item.CanEdit, item.CanDelete = false, false, false
 	}
+	guests := item.Attendees
+	if item.SeriesID == item.ID && item.Occurrence == "" {
+		guests = cancellationRecipients(cal, item)
+	}
+	item.CanMove = item.canChangeCalendar(guests)
+	item.CanNotifyCancellation = item.CanEdit && len(guests) > 0 && (item.ProviderSchedules || item.MailAccount != "")
 	return item, nil
 }
 

@@ -155,6 +155,30 @@ func readCalendarRepeat(r *http.Request, form calendarRepeatForm) calendarRepeat
 	return form
 }
 
+// The default weekly or monthly pattern follows the start date when the
+// editor still contains the original start's weekday or day of the month.
+func calendarRepeatAtNewStart(form, original calendarRepeatForm, event calendar.Event, start time.Time, loc *time.Location) calendarRepeatForm {
+	if !event.Recurring || event.Start.IsZero() || form.Frequency != original.Frequency {
+		return form
+	}
+	oldStart := event.Start
+	if !event.AllDay {
+		oldStart = oldStart.In(loc)
+	}
+	switch form.Frequency {
+	case "weekly":
+		if len(form.Weekdays) == 1 && slices.Equal(form.Weekdays, original.Weekdays) &&
+			form.Weekdays[0] == calendarWeekdayCode(oldStart.Weekday()) {
+			form.Weekdays = []string{calendarWeekdayCode(start.Weekday())}
+		}
+	case "monthly":
+		if form.MonthMode == "date" && form.MonthDate == original.MonthDate && form.MonthDate == strconv.Itoa(oldStart.Day()) {
+			form.MonthDate = strconv.Itoa(start.Day())
+		}
+	}
+	return form
+}
+
 func calendarRepeatRule(form, original calendarRepeatForm, raw string, start time.Time, loc *time.Location, allDay bool) (string, error) {
 	if form.Frequency == "" || form.Frequency == "none" {
 		return "", nil

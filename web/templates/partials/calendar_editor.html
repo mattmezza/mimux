@@ -3,7 +3,7 @@
 {{$e := $p.Editor}}
 {{if or $e.Editing $p.CanCreate}}
 <form method="post" action="{{$e.Action}}" hx-post="{{$e.Action}}" class="calendar-form" data-calendar-editor data-calendar-mutation="Saving event"
-  {{if not $e.Attendees}}data-calendar-no-invitees{{end}} {{if $e.HasExistingGuests}}data-calendar-existing-invitees{{end}} {{if $p.Identities}}data-calendar-can-invite{{end}}>
+  {{if not $e.Attendees}}data-calendar-no-invitees{{end}} {{if $e.HasExistingGuests}}data-calendar-existing-invitees{{end}} {{if or $p.Identities $e.ProviderSchedules}}data-calendar-can-invite{{end}}>
   <input type="hidden" name="csrf_token" value="{{.CSRF}}">
   {{if $e.Editing}}<input type="hidden" name="revision" value="{{$e.Revision}}">{{end}}
   <div class="calendar-dialog-content calendar-editor-fields">
@@ -66,7 +66,7 @@
       <span id="calendar-attendees-hint" class="text-xs font-normal text-zinc-500">Separate email addresses with commas.</span>
     </div>
     {{if $e.IdentityLocked}}
-    <p class="text-sm text-zinc-300 [overflow-wrap:anywhere]" data-calendar-when-inviting>Organizer · {{$e.Identity}}</p>
+    <p class="text-sm text-zinc-300 [overflow-wrap:anywhere]" data-calendar-when-inviting>Organizer · {{or $e.OrganizerLabel $e.Identity}}</p>
     <input type="hidden" name="identity" value="{{$e.Identity}}">
     {{else if $p.Identities}}
     <label class="calendar-field" data-calendar-when-inviting>Send invitations as
@@ -80,7 +80,7 @@
   <footer class="calendar-dialog-footer calendar-editor-footer">
     <div class="calendar-actions calendar-save-actions">
       {{if not (and $e.ProviderSchedules $e.HasExistingGuests)}}<button type="submit" name="notify" value="0" class="calendar-control calendar-save-quiet"><span data-calendar-save-event>Save event</span>{{if $p.Identities}}<span data-calendar-save-draft>Save draft</span>{{end}}</button>{{end}}
-      {{if $p.Identities}}<button type="submit" name="notify" value="1" class="calendar-control calendar-primary" data-calendar-notify>{{if $e.HasExistingGuests}}Save and notify invitees{{else}}Save and send invitations{{end}}</button>{{end}}
+      {{if or $p.Identities $e.ProviderSchedules}}<button type="submit" name="notify" value="1" class="calendar-control calendar-primary" data-calendar-notify>{{if $e.HasExistingGuests}}Save and notify invitees{{else}}Save and send invitations{{end}}</button>{{end}}
     </div>
   </footer>
 </form>

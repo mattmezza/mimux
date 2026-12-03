@@ -91,3 +91,31 @@
 .calendar-picker-list [aria-selected="true"] { font-weight: 600; }
 .calendar-picker-list [role="option"]:hover { background: var(--color-zinc-800); }
 .calendar-picker-list [data-active] { background: var(--color-zinc-800); color: var(--color-indigo-300); }
+
+.calendar-event-scope {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .25rem;
+  width: min(100%, 23rem);
+  margin-block: .125rem;
+  padding: .25rem;
+  border: 1px solid var(--color-zinc-800);
+  border-radius: .625rem;
+  background: var(--color-zinc-950);
+}
+.calendar-scope-choice {
+  display: flex; align-items: center; justify-content: center; gap: .375rem;
+  min-height: 2.5rem; padding: .25rem .375rem; border: 1px solid transparent; border-radius: .375rem;
+  color: var(--color-zinc-400); font-size: .8125rem; font-weight: 500; line-height: 1.25; text-align: center;
+}
+a.calendar-scope-choice:hover { background: var(--color-zinc-800); color: var(--color-zinc-100); }
+.calendar-scope-choice[aria-current] {
+  border-color: color-mix(in srgb, var(--color-indigo-500) 55%, var(--color-zinc-800));
+  background: color-mix(in srgb, var(--color-indigo-500) 17%, var(--color-zinc-900));
+  color: var(--color-indigo-300);
+  font-weight: 600;
+}
+a.calendar-scope-choice:focus-visible { outline: 2px solid var(--color-indigo-400); outline-offset: -2px; }
+@media (max-width: 767px) {
+  .calendar-scope-choice { min-height: 2.75rem; }
+}

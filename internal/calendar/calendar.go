@@ -63,6 +63,7 @@ type Event struct {
 	TimeZone          string          `json:"time_zone,omitempty"`
 	MailAccount       string          `json:"mail_account,omitempty"`
 	Organizer         string          `json:"organizer,omitempty"`
+	OrganizerName     string          `json:"organizer_name,omitempty"`
 	Response          string          `json:"response,omitempty"`
 	ScheduleStatus    string          `json:"schedule_status,omitempty"`
 	RecurrenceRule    string          `json:"recurrence_rule,omitempty"`
@@ -79,12 +80,15 @@ type Event struct {
 	Attendees         []string        `json:"attendees,omitempty"`
 	GuestResponses    []GuestResponse `json:"guest_responses,omitempty"`
 
-	InvitationAttendee  string `json:"-"`
-	invitationSequence  int
-	invitationStamp     int64
-	ClearRecurrence     bool      `json:"-"`
-	ScheduleSentAt      time.Time `json:"schedule_sent_at,omitzero"`
-	ProviderRespondedAt time.Time `json:"provider_responded_at,omitzero"`
+	InvitationAttendee    string `json:"-"`
+	SharedOrganizer       bool   `json:"-"`
+	CanMove               bool   `json:"-"`
+	CanNotifyCancellation bool   `json:"-"`
+	invitationSequence    int
+	invitationStamp       int64
+	ClearRecurrence       bool      `json:"-"`
+	ScheduleSentAt        time.Time `json:"schedule_sent_at,omitzero"`
+	ProviderRespondedAt   time.Time `json:"provider_responded_at,omitzero"`
 }
 
 type GuestResponse struct {

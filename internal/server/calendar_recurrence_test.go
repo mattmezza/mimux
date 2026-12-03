@@ -96,8 +96,17 @@ func TestCalendarRecurringEditorAndActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	const selection = "?date=" + date + "&timezone=UTC&occurrence=" + occurrence
+	grid := request(http.MethodGet, "/calendar?date="+date+"&timezone=UTC&view=week", nil, false, http.StatusOK,
+		`class="calendar-card-open" data-calendar-event draggable="false" href="`+path.Path+"?",
+		`data-calendar-grid-edit="`+path.Path+"/time?")
+	if strings.Contains(grid.Body.String(), `data-calendar-event draggable="false" href="`+path.Path+"/edit?") {
+		t.Error("a calendar card opened straight into the editor")
+	}
+	request(http.MethodGet, path.Path+selection, nil, true, http.StatusOK,
+		"Event details", `class="calendar-event-command calendar-event-command-primary calendar-event-header-edit"`, `aria-label="Edit occurrence"`)
 	actions := request(http.MethodGet, path.Path+"/actions"+selection, nil, true, http.StatusOK,
-		"Event actions", "Event details", "Edit occurrence", "Remove occurrence", "This occurrence", "Entire series")
+		"Event actions", "Event details", "Edit occurrence", "Remove occurrence", "This occurrence", "Entire series",
+		`aria-label="Recurring event scope"`, `heroicons.svg#pencil-square`, `heroicons.svg#trash`)
 	if actions.Header().Get("HX-Push-Url") != "false" {
 		t.Error("opening the context menu pushed a new browser history entry")
 	}
@@ -138,5 +147,57 @@ func TestCalendarRecurringEditorAndActions(t *testing.T) {
 	master, err := s.calendar.Event(t.Context(), id)
 	if err != nil || master.Title != "Weekly project review" || !master.Recurring {
 		t.Fatalf("occurrence actions affected the series: %+v, %v", master, err)
+	}
+}
+
+func TestCalendarSeriesEditorMovesAndReschedules(t *testing.T) {
+	s := serverWith(t, nil, nil)
+	davtest.Calendar(t, s.store.DB, 1)
+	davtest.Calendar(t, s.store.DB, 2)
+	ctx := t.Context()
+	start := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	series, err := s.calendar.SaveEvent(ctx, calendar.Event{
+		CalendarID: 1, Title: "Lunch", Start: start, End: start.Add(30 * time.Minute), TimeZone: "UTC",
+		RecurrenceRule: "FREQ=WEEKLY;BYDAY=FR;COUNT=3",
+	}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := chi.NewRouter()
+	s.mountCalendarRoutes(router)
+	path := calendarEventPath(series.ID)
+	query := "?date=2026-12-04&filter=1&source=1"
+	open := httptest.NewRecorder()
+	router.ServeHTTP(open, httptest.NewRequest(http.MethodGet, path+"/edit"+query, nil))
+	if open.Code != http.StatusOK || !strings.Contains(open.Body.String(), `<option value="2"`) {
+		t.Fatalf("destination calendar unavailable (HTTP %d)", open.Code)
+	}
+
+	form := url.Values{
+		"calendar": {"2"}, "revision": {strconv.FormatInt(series.Revision, 10)}, "title": {"Lunch"},
+		"start_date": {"2026-12-07"}, "end_date": {"2026-12-07"}, "start_time": {"13:00"}, "end_time": {"13:30"}, "timezone": {"UTC"},
+		"repeat_frequency": {"weekly"}, "repeat_interval": {"1"}, "repeat_weekday": {"FR"}, "repeat_end": {"count"}, "repeat_count": {"3"},
+	}
+	req := httptest.NewRequest(http.MethodPost, path+query, strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	saved := httptest.NewRecorder()
+	router.ServeHTTP(saved, req)
+	redirect, err := url.Parse(saved.Header().Get("Location"))
+	if err != nil || saved.Code != http.StatusSeeOther || redirect.Path != path ||
+		redirect.Query().Get("source") != "1,2" || redirect.Query().Get("date") != "2026-12-07" {
+		t.Fatalf("move redirect = %d %s (%v)", saved.Code, redirect, err)
+	}
+	event, err := s.calendar.Event(ctx, series.ID)
+	if err != nil || event.CalendarID != 2 || event.RecurrenceRule != "FREQ=WEEKLY;BYDAY=MO;COUNT=3" {
+		t.Fatalf("series after editing = %+v, %v", event, err)
+	}
+	legacy := httptest.NewRequest(http.MethodGet, "/calendar?date=2026-12-07&filter=1&source=1&source=2", nil)
+	legacy.Header.Set("HX-Request", "true")
+	legacy.Header.Set("HX-Target", "calendar-body")
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, legacy)
+	if w.Code != http.StatusOK || w.Header().Get("HX-Replace-Url") != "/calendar?date=2026-12-07&filter=1&source=1%2C2" ||
+		strings.Count(w.Body.String(), "Lunch") == 0 {
+		t.Fatalf("calendar source state = %d %s", w.Code, w.Header().Get("HX-Replace-Url"))
 	}
 }

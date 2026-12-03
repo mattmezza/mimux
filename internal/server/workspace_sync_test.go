@@ -125,7 +125,7 @@ func TestWorkspaceSyncStatusAndManualRefresh(t *testing.T) {
 
 func TestCalendarLocationLinks(t *testing.T) {
 	s := serverWith(t, nil, nil)
-	card := calendarCard{URL: "/calendar/events/1", GridEditURL: "/calendar/events/1/move"}
+	card := calendarCard{DetailURL: "/calendar/events/1", GridEditURL: "/calendar/events/1/move"}
 	card.Title = "Planning session"
 	card.Location = "https://meet.example.test/room"
 	var out strings.Builder

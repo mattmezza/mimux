@@ -111,6 +111,9 @@ func eventView(component *ical.Component) Event {
 		RecurrenceID:   recurrenceKey(props.Get(ical.PropRecurrenceID)),
 		RecurrenceRule: propValue(props, ical.PropRecurrenceRule),
 	}
+	if organizer := props.Get(ical.PropOrganizer); organizer != nil {
+		event.OrganizerName = organizer.Params.Get(ical.ParamCommonName)
+	}
 	event.CustomRecurrence = props.Get(ical.PropRecurrenceDates) != nil
 	event.Recurring = event.RecurrenceRule != "" || event.CustomRecurrence
 	if start := props.Get(ical.PropDateTimeStart); start != nil {

@@ -67,10 +67,10 @@
   {{if $c.GridEditURL}}draggable="false" data-calendar-grid-edit="{{$c.GridEditURL}}" data-calendar-revision="{{$c.Revision}}"
     data-calendar-start="{{$c.GridStart}}" data-calendar-end="{{$c.GridEnd}}" {{if $c.AllDay}}data-calendar-all-day{{end}}
     {{if and $c.ProviderSchedules $c.Attendees}}data-calendar-notifies-guests{{end}}{{end}}>
-  <a class="calendar-card-open" data-calendar-event draggable="false" href="{{$c.URL}}"
-    {{if $c.MailActivity}}hx-boost="false" data-mail-invite-calendar-open{{else}}hx-get="{{$c.URL}}" hx-target="#calendar-overlay" data-calendar-open{{end}}
+  <a class="calendar-card-open" data-calendar-event draggable="false" href="{{$c.DetailURL}}"
+    {{if $c.MailActivity}}hx-boost="false" data-mail-invite-calendar-open{{else}}hx-get="{{$c.DetailURL}}" hx-target="#calendar-overlay" data-calendar-open{{end}}
     {{if $c.Selected}}aria-current="true"{{end}}
-    aria-label="{{if $c.CanEdit}}Edit {{end}}{{$c.Title}}, {{$c.Time}}, {{$c.CalendarName}}{{if $c.Status}}, {{$c.Status}}{{end}}"
+    aria-label="{{$c.Title}}, {{$c.Time}}, {{$c.CalendarName}}{{if $c.Status}}, {{$c.Status}}{{end}}"
     title="{{$c.Title}} · {{$c.Time}} · {{$c.CalendarName}}{{if $c.Status}} · {{$c.Status}}{{end}}">
     <span class="calendar-card-heading">{{if $c.StatusKey}}{{template "calendar_status_icon" $c.StatusKey}}{{end}}<strong>{{$c.Title}}</strong></span>
   </a>
@@ -187,10 +187,11 @@
               </a>
             </div>
           </details>
-          <a class="calendar-agenda-edit" href="{{.URL}}" {{if .MailActivity}}hx-boost="false" data-mail-invite-calendar-open{{else}}hx-get="{{.URL}}" hx-target="#calendar-overlay" data-calendar-open{{end}} data-calendar-event
+          {{$openURL := or .EditURL .DetailURL}}
+          <a class="calendar-agenda-edit" href="{{$openURL}}" {{if .MailActivity}}hx-boost="false" data-mail-invite-calendar-open{{else}}hx-get="{{$openURL}}" hx-target="#calendar-overlay" data-calendar-open{{end}} data-calendar-event
             aria-label="{{if .CanEdit}}Edit{{else}}Open{{end}} {{.Title}}" title="{{if .CanEdit}}Edit event{{else}}Open event{{end}}">
             {{if .CanEdit}}
-            <svg class="size-4" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m15 5 4 4M5 19l4-.5L20 7a2.8 2.8 0 0 0-4-4L5 14z"/></svg>
+            {{template "ui_icon" (dict "Name" "pencil-square" "Class" "size-4")}}
             {{else}}
             <svg class="size-4" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m9 18 6-6-6-6"/></svg>
             {{end}}
