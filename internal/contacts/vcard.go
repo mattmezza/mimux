@@ -192,6 +192,10 @@ func (s *Service) Import(ctx context.Context, bookID int64, data io.Reader) (imp
 	if err != nil {
 		return 0, 0, err
 	}
+	connection, err := s.connection(ctx, book.connectionID)
+	if err != nil {
+		return 0, 0, err
+	}
 	raw, err := io.ReadAll(io.LimitReader(data, MaxVCardImportBytes+1))
 	if err != nil {
 		return 0, 0, err
@@ -213,7 +217,7 @@ func (s *Service) Import(ctx context.Context, bookID int64, data io.Reader) (imp
 			return 0, 0, fmt.Errorf("%w: import up to 5,000 contacts at a time", ErrInvalid)
 		}
 		c := fromCard(card)
-		if card.Value(vcard.FieldVersion) == "" {
+		if card.Value(vcard.FieldVersion) == "" || connection.googleAccount != "" {
 			card.SetValue(vcard.FieldVersion, book.version)
 		}
 		if c.UID == "" {
@@ -240,7 +244,8 @@ func (s *Service) Import(ctx context.Context, bookID int64, data io.Reader) (imp
 
 	for _, r := range records {
 		var exists bool
-		err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM contacts WHERE book_id=? AND uid=?)`, book.ID, r.UID).Scan(&exists)
+		err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM contacts WHERE book_id=? AND (uid=? OR import_uid=?))`,
+			book.ID, r.UID, r.UID).Scan(&exists)
 		if err != nil {
 			return imported, skipped, err
 		}

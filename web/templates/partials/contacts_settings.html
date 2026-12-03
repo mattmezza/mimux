@@ -47,7 +47,7 @@
               {{with .Origin.Color}}{{template "workspace_origin_dot" .}}{{end}}
             </p>
             <p class="text-xs text-zinc-500">
-              CardDAV · {{len .Books}} address {{if eq (len .Books) 1}}book{{else}}books{{end}}{{if eq .State "error"}} · Sync issue{{else if eq .State "waiting"}} · First sync pending{{else if eq .State "syncing"}} · Syncing…{{end}}
+              {{if .Google}}Google Contacts{{else}}CardDAV{{end}} · {{len .Books}} address {{if eq (len .Books) 1}}book{{else}}books{{end}}{{if eq .State "error"}} · Sync issue{{else if eq .State "waiting"}} · First sync pending{{else if eq .State "syncing"}} · Syncing…{{end}}
             </p>
           </div>
           {{if eq .ID $.View.ManageConnection}}
@@ -57,7 +57,7 @@
           {{end}}
         </div>
         {{if eq .ID $.View.ManageConnection}}
-        {{template "contacts_connection_editor" (dict "Connection" . "CSRF" $.CSRF)}}
+        {{template "contacts_connection_editor" (dict "Connection" . "CSRF" $.CSRF "GoogleRedirectURL" $.View.GoogleRedirectURL)}}
         {{end}}
       </li>
       {{end}}
@@ -98,6 +98,7 @@
   <div class="flex flex-wrap items-center justify-between gap-2">
     <div class="min-w-0 text-xs text-zinc-400">
       {{with $connection.Server}}<p class="break-words">{{.}}</p>{{end}}
+      {{if $connection.Google}}<p class="break-words">{{$connection.Login}}</p>{{end}}
       {{if $connection.MailAccount}}<p>Uses Mail credentials · {{$connection.Name}}</p>{{end}}
       {{if not $connection.LastSynced.IsZero}}<p>Synced {{$connection.LastSynced.Local.Format "Jan 2, 15:04"}}</p>{{end}}
     </div>
@@ -106,6 +107,13 @@
       {{template "workspace_settings_submit" (dict "Label" "Sync now" "Pending" "Syncing…")}}
     </form>
   </div>
+  {{if $connection.Google}}
+    {{if $connection.GoogleSetup}}
+      {{template "contacts_google_form" (dict "CSRF" .CSRF "RedirectURL" .GoogleRedirectURL "ConnectionID" $connection.ID "SavedClient" $connection.SavedClient)}}
+    {{else}}
+      <a href="/settings/people?connection={{$connection.ID}}&amp;google=1" class="settings-workspace-button">Reconnect Google Contacts</a>
+    {{end}}
+  {{end}}
   <ul class="divide-y divide-zinc-800 border-y border-zinc-800">
     {{range $connection.Books}}
     <li class="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2">
@@ -174,6 +182,10 @@
     <h3 id="people-connect-heading" class="text-sm font-semibold text-zinc-100">Connect address books</h3>
     {{template "workspace_settings_close" (dict "URL" "/settings/people" "Label" "Close address book setup")}}
   </div>
+  <details {{if .View.GoogleConnect}}open{{end}}>
+    <summary class="settings-workspace-summary">Google Contacts</summary>
+    {{template "contacts_google_form" (dict "CSRF" .CSRF "RedirectURL" .View.GoogleRedirectURL)}}
+  </details>
   {{if .View.MailAccounts}}
   <form action="/settings/people/discover-mail" method="post" class="flex flex-wrap items-end gap-2">
     {{template "workspace_settings_csrf" .CSRF}}
@@ -221,5 +233,26 @@
     Sync as read-only
   </label>
   {{template "workspace_settings_submit" (dict "Label" "Connect" "Pending" "Connecting…" "Primary" true)}}
+</form>
+{{end}}
+
+{{define "contacts_google_form"}}
+<form action="/settings/people/google/start" method="post" hx-boost="false" class="space-y-3">
+  {{template "workspace_settings_csrf" .CSRF}}
+  {{with .ConnectionID}}<input name="connection_id" type="hidden" value="{{.}}">{{end}}
+  <p class="text-xs text-zinc-400">Enable the CardDAV API in your Google Cloud project and add this redirect URI to a Web application OAuth client.</p>
+  <code class="block break-all text-xs text-zinc-300">{{.RedirectURL}}</code>
+  {{if .SavedClient}}<p class="text-xs text-zinc-400">Leave both fields blank to use your saved OAuth client.</p>{{end}}
+  <div class="grid gap-3 sm:grid-cols-2">
+    <label class="grid min-w-0 gap-1 text-sm text-zinc-200">
+      <span>OAuth client ID</span>
+      <input name="client_id" autocomplete="off" autocapitalize="none" maxlength="512" {{if not .SavedClient}}required{{end}} class="workspace-field block min-h-11 w-full text-base">
+    </label>
+    <label class="grid min-w-0 gap-1 text-sm text-zinc-200">
+      <span>OAuth client secret</span>
+      <input name="client_secret" type="password" autocomplete="off" maxlength="1024" {{if not .SavedClient}}required{{end}} class="workspace-field block min-h-11 w-full text-base">
+    </label>
+  </div>
+  {{template "workspace_settings_submit" (dict "Label" "Continue with Google" "Primary" true)}}
 </form>
 {{end}}

@@ -11,6 +11,7 @@ type SyncAccount struct {
 	ID          int64
 	Name        string
 	MailAccount string
+	Google      bool
 	Server      string
 	Login       string
 	Collections []SyncCollection

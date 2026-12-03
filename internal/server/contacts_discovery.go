@@ -62,18 +62,26 @@ func (s *Server) contactSetup(r *http.Request, token string, consume bool) (cont
 }
 
 func (s *Server) handleContactsMailDiscover(w http.ResponseWriter, r *http.Request) {
-	session, err := r.Cookie(auth.SessionCookie)
-	if err != nil {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return
-	}
 	cfg, err := s.contacts.SetupFromMailAccount(r.PostFormValue("mail_account"))
 	if err != nil {
 		s.finishPeopleSettings(w, r, url.Values{"connect": {"1"}}, "mail-discovery-invalid", true)
 		return
 	}
+	s.discoverContactsSettings(w, r, cfg, false)
+}
+
+func (s *Server) discoverContactsSettings(w http.ResponseWriter, r *http.Request, cfg contacts.ConnectionConfig, google bool) {
+	session, err := r.Cookie(auth.SessionCookie)
+	if err != nil {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
 	books, err := s.contacts.Preview(r.Context(), cfg)
 	if err != nil {
+		if google {
+			s.finishGoogleContacts(w, r, 0, "google-connection")
+			return
+		}
 		s.finishPeopleSettings(w, r, url.Values{"connect": {"1"}}, "mail-discovery-failed", true)
 		return
 	}
@@ -87,6 +95,10 @@ func (s *Server) handleContactsMailDiscover(w http.ResponseWriter, r *http.Reque
 	}
 	if len(s.contactSetups) >= 16 {
 		s.contactSetupMu.Unlock()
+		if google {
+			s.finishGoogleContacts(w, r, 0, "mail-setup-busy")
+			return
+		}
 		s.finishPeopleSettings(w, r, url.Values{"connect": {"1"}}, "mail-setup-busy", true)
 		return
 	}

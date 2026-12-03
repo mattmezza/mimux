@@ -34,6 +34,21 @@ description: Connect CardDAV address books from multiple accounts, search contac
   book can be searched and viewed, and you can export its contacts.
 </p>
 
+<h3 id="google-contacts">Google Contacts</h3>
+
+<ol>
+  <li>In your Google Cloud project, enable the <a href="https://console.cloud.google.com/apis/library/carddav.googleapis.com">CardDAV API</a> and configure the OAuth consent screen.</li>
+  <li>Open <strong>Settings → People → Connect address books → Google Contacts</strong> in mimux.</li>
+  <li>In Google Auth Platform, add the redirect URI shown in mimux to a <strong>Web application</strong> OAuth client. The local default is <code>http://localhost:8083/settings/people/google/callback</code>.</li>
+  <li>Enter that client’s ID and secret in mimux, choose <strong>Continue with Google</strong>, and select the address books to connect.</li>
+</ol>
+
+<p>
+  You can reuse your OAuth client from Gmail or Google Calendar after adding the
+  People redirect URI. Google asks for separate contacts permission. You can
+  also connect Google Contacts independently of Mail and Calendar.
+</p>
+
 <h2 id="directory">Search and browse</h2>
 
 <p>
@@ -105,7 +120,11 @@ description: Connect CardDAV address books from multiple accounts, search contac
   the synced address books from mimux and leaves them at the provider.
   <a href="../install/#backup">Backup &amp; restore</a> includes contacts in
   existing local address books, CardDAV connections and selected address
-  books, the name format, and sync preferences. Connected address books are fetched again after restore.
+  books, the name format, and sync preferences. Connected address books are
+  fetched again after restore. A full data-directory backup retains Google
+  authorization. After a portable JSON restore to a fresh instance, open
+  <strong>Manage → Reconnect Google Contacts</strong> and authorize the same
+  Google Account with your OAuth client credentials.
 </p>
 
 <h2 id="automation">Automation</h2>

@@ -58,6 +58,7 @@ type Server struct {
 	googleCalendarOAuth map[string]googleCalendarOAuthAttempt
 	contactSetupMu      sync.Mutex
 	contactSetups       map[string]contactSetupTicket
+	googleContactsOAuth map[string]googleContactsOAuthAttempt
 }
 
 func New(cfg *config.Config, st *store.Store, mgr *mail.Manager, version string) (*Server, error) {
@@ -75,6 +76,7 @@ func New(cfg *config.Config, st *store.Store, mgr *mail.Manager, version string)
 		calendarSetups:      map[string]calendarSetupTicket{},
 		googleCalendarOAuth: map[string]googleCalendarOAuthAttempt{},
 		contactSetups:       map[string]contactSetupTicket{},
+		googleContactsOAuth: map[string]googleContactsOAuthAttempt{},
 	}
 	s.refreshAccounts()
 	if err := s.parseTemplates(); err != nil {

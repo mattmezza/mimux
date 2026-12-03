@@ -83,23 +83,25 @@ type bookRecord struct {
 	connectionID int64
 	remotePath   string
 	version      string
+	syncToken    string
 }
 
 type contactRecord struct {
 	Contact
 	raw, remotePath, etag string
+	importUID             string
 }
 
 type rowScanner interface {
 	Scan(...any) error
 }
 
-const bookColumns = `id, name, kind, writable, automation, last_synced, sync_error, COALESCE(connection_id,0), remote_path, vcard_version`
+const bookColumns = `id, name, kind, writable, automation, last_synced, sync_error, COALESCE(connection_id,0), remote_path, vcard_version, sync_token`
 
 func scanBook(row rowScanner) (bookRecord, error) {
 	var b bookRecord
 	var last string
-	err := row.Scan(&b.ID, &b.Name, &b.Kind, &b.Writable, &b.Automation, &last, &b.SyncError, &b.connectionID, &b.remotePath, &b.version)
+	err := row.Scan(&b.ID, &b.Name, &b.Kind, &b.Writable, &b.Automation, &last, &b.SyncError, &b.connectionID, &b.remotePath, &b.version, &b.syncToken)
 	if errors.Is(err, sql.ErrNoRows) {
 		return b, ErrNotFound
 	}
@@ -320,8 +322,8 @@ func saveRecordTx(ctx context.Context, tx *sql.Tx, r contactRecord, origin strin
 	}
 	if r.ID == 0 {
 		result, err := tx.ExecContext(ctx, `INSERT INTO contacts
-			(book_id,uid,name,search_key,fields,raw,remote_path,etag) VALUES (?,?,?,?,?,?,?,?)`,
-			r.BookID, r.UID, r.Name, search, data, r.raw, r.remotePath, r.etag)
+			(book_id,uid,name,search_key,fields,raw,remote_path,etag,import_uid) VALUES (?,?,?,?,?,?,?,?,?)`,
+			r.BookID, r.UID, r.Name, search, data, r.raw, r.remotePath, r.etag, r.importUID)
 		if err != nil {
 			return Contact{}, err
 		}

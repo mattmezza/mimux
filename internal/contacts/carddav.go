@@ -17,6 +17,7 @@ import (
 	"github.com/emersion/go-webdav/carddav"
 
 	"github.com/mattmezza/mimux/internal/dav"
+	"github.com/mattmezza/mimux/internal/store"
 )
 
 type Connection struct {
@@ -29,7 +30,8 @@ type Connection struct {
 type ConnectionConfig struct {
 	Name, URL, Username, Password string
 	ReadOnly                      bool
-	mailAccount                   string
+	mailAccount, googleAccount    string
+	google                        *store.GoogleContactAccount
 }
 
 type connectionRecord struct {
@@ -56,8 +58,8 @@ func (s *Service) Connections(ctx context.Context) ([]Connection, error) {
 
 func (s *Service) connection(ctx context.Context, id int64) (connectionRecord, error) {
 	v := connectionRecord{id: id}
-	err := s.db.QueryRowContext(ctx, `SELECT name,url,username,password,read_only,connection_account FROM contact_connections WHERE id=?`, id).
-		Scan(&v.Name, &v.URL, &v.Username, &v.Password, &v.ReadOnly, &v.mailAccount)
+	err := s.db.QueryRowContext(ctx, `SELECT name,url,username,password,read_only,connection_account,google_account FROM contact_connections WHERE id=?`, id).
+		Scan(&v.Name, &v.URL, &v.Username, &v.Password, &v.ReadOnly, &v.mailAccount, &v.googleAccount)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}
@@ -67,6 +69,7 @@ func (s *Service) connection(ctx context.Context, id int64) (connectionRecord, e
 type remoteBookClient struct {
 	transport *dav.Client
 	carddav   *carddav.Client
+	google    bool
 }
 
 func newRemoteBook(cfg ConnectionConfig) (remoteBookClient, error) {
@@ -79,6 +82,9 @@ func newRemoteBook(cfg ConnectionConfig) (remoteBookClient, error) {
 }
 
 func (r remoteBookClient) discover(ctx context.Context) ([]carddav.AddressBook, error) {
+	if r.google {
+		return r.discoverGoogle(ctx)
+	}
 	// An explicit collection URL keeps its scope even if the credentials
 	// grant access to other collections through the principal.
 	endpoint, err := url.Parse(r.transport.Endpoint())
@@ -151,7 +157,7 @@ func (s *Service) connect(ctx context.Context, cfg ConnectionConfig, selected []
 	if err != nil {
 		return Connection{}, err
 	}
-	if cfg.mailAccount != "" {
+	if cfg.mailAccount != "" || cfg.googleAccount != "" {
 		if !booksAvailable(books, selected) {
 			return Connection{}, fmt.Errorf("%w: choose available address books", ErrInvalid)
 		}
@@ -164,10 +170,22 @@ func (s *Service) connect(ctx context.Context, cfg ConnectionConfig, selected []
 		return Connection{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if cfg.google != nil {
+		// The verified subject is stable across Google address changes.
+		err := tx.QueryRowContext(ctx, "SELECT username FROM contact_connections WHERE google_account=?", cfg.googleAccount).Scan(&cfg.Username)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return Connection{}, err
+		}
+		if err := store.SaveGoogleContactAccount(ctx, tx, *cfg.google); err != nil {
+			return Connection{}, err
+		}
+	}
 	var id int64
-	err = tx.QueryRowContext(ctx, `INSERT INTO contact_connections (name,url,username,password,read_only,connection_account) VALUES (?,?,?,?,?,?)
-		ON CONFLICT(url,username) DO UPDATE SET name=excluded.name,password=excluded.password,read_only=excluded.read_only,
-		connection_account=excluded.connection_account RETURNING id`, cfg.Name, cfg.URL, cfg.Username, cfg.Password, cfg.ReadOnly, cfg.mailAccount).Scan(&id)
+	err = tx.QueryRowContext(ctx, `INSERT INTO contact_connections (name,url,username,password,read_only,connection_account,google_account)
+		VALUES (?,?,?,?,?,?,?) ON CONFLICT(url,username) DO UPDATE SET name=excluded.name,password=excluded.password,
+		read_only=excluded.read_only,connection_account=excluded.connection_account,google_account=excluded.google_account
+		WHERE contact_connections.google_account='' OR contact_connections.google_account=excluded.google_account RETURNING id`,
+		cfg.Name, cfg.URL, cfg.Username, cfg.Password, cfg.ReadOnly, cfg.mailAccount, cfg.googleAccount).Scan(&id)
 	if err != nil {
 		return Connection{}, err
 	}
@@ -182,7 +200,22 @@ func (s *Service) connect(ctx context.Context, cfg ConnectionConfig, selected []
 }
 
 func registerBooks(ctx context.Context, tx *sql.Tx, connection connectionRecord, books []carddav.AddressBook, selected []string) ([]carddav.AddressBook, error) {
-	if connection.mailAccount != "" {
+	if connection.googleAccount != "" && len(books) == 1 {
+		// Google can change the URL returned by well-known discovery.
+		var movedBookID int64
+		err := tx.QueryRowContext(ctx, `UPDATE contact_books SET remote_path=?,sync_token=''
+			WHERE connection_id=? AND remote_path<>? AND (SELECT COUNT(*) FROM contact_books WHERE connection_id=?)=1 RETURNING id`,
+			books[0].Path, connection.id, books[0].Path, connection.id).Scan(&movedBookID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		if movedBookID != 0 {
+			if _, err := tx.ExecContext(ctx, "UPDATE contacts SET remote_path='',etag='' WHERE book_id=?", movedBookID); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if connection.mailAccount != "" || connection.googleAccount != "" {
 		var err error
 		books, err = linkedBooks(ctx, tx, connection.id, books, selected)
 		if err != nil {
@@ -220,8 +253,25 @@ func registerBooks(ctx context.Context, tx *sql.Tx, connection connectionRecord,
 func (s *Service) Disconnect(ctx context.Context, id int64) error {
 	s.mutations.Lock()
 	defer s.mutations.Unlock()
-	result, err := s.db.ExecContext(ctx, `DELETE FROM contact_connections WHERE id=?`, id)
-	return affected(result, err)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var subject string
+	err = tx.QueryRowContext(ctx, "DELETE FROM contact_connections WHERE id=? RETURNING google_account", id).Scan(&subject)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if subject != "" {
+		if err := store.DeleteUnusedGoogleContactAccount(ctx, tx, subject); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // Start starts the single background address book worker. Connections are
@@ -277,6 +327,9 @@ func (s *Service) Sync(ctx context.Context, id int64) error {
 	defer cancel()
 	books, err := remote.discover(remoteCtx)
 	if err != nil {
+		if googleAuthorizationError(connection.googleAccount, err) {
+			err = ErrGoogleReauthorize
+		}
 		return s.recordConnectionSyncError(ctx, id, err)
 	}
 	books, err = s.updateBooks(ctx, connection, books)
@@ -293,6 +346,9 @@ func (s *Service) Sync(ctx context.Context, id int64) error {
 			err = s.syncBook(remoteCtx, b, remote)
 		}
 		if err != nil {
+			if googleAuthorizationError(connection.googleAccount, err) {
+				return s.recordConnectionSyncError(ctx, id, ErrGoogleReauthorize)
+			}
 			if _, statusErr := s.db.ExecContext(ctx, `UPDATE contact_books SET sync_error=? WHERE connection_id=? AND remote_path=?`,
 				"Couldn't refresh this address book. The last synced contacts are still available.", id, book.Path); statusErr != nil {
 				return statusErr
@@ -308,10 +364,21 @@ func (s *Service) recordConnectionSyncError(ctx context.Context, id int64, err e
 	if errors.Is(err, ErrMailCredentials) {
 		message = MailCredentialsHelp
 	}
+	if errors.Is(err, ErrGoogleReauthorize) {
+		message = GoogleCredentialsHelp
+		if _, statusErr := s.db.ExecContext(ctx, "UPDATE contact_books SET writable=0,sync_error=? WHERE connection_id=?", message, id); statusErr != nil {
+			return statusErr
+		}
+		return err
+	}
 	if _, statusErr := s.db.ExecContext(ctx, `UPDATE contact_books SET sync_error=? WHERE connection_id=?`, message, id); statusErr != nil {
 		return statusErr
 	}
 	return err
+}
+
+func googleAuthorizationError(subject string, err error) bool {
+	return subject != "" && (errors.Is(err, ErrGoogleReauthorize) || errors.Is(err, dav.ErrUnauthorized))
 }
 
 func (s *Service) updateBooks(ctx context.Context, c connectionRecord, books []carddav.AddressBook) ([]carddav.AddressBook, error) {
@@ -349,7 +416,13 @@ func (s *Service) syncBook(ctx context.Context, b bookRecord, remote remoteBookC
 	if err != nil {
 		return err
 	}
-	incoming, err := remote.snapshot(ctx, b, current)
+	var incoming map[string]contactRecord
+	token := ""
+	if remote.google {
+		incoming, token, err = remote.googleBookSnapshot(ctx, b, current)
+	} else {
+		incoming, err = remote.snapshot(ctx, b, current)
+	}
 	if err != nil {
 		return err
 	}
@@ -390,7 +463,7 @@ func (s *Service) syncBook(ctx context.Context, b bookRecord, remote remoteBookC
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE contact_books SET last_synced=?,sync_error='' WHERE id=?`, time.Now().UTC().Format(time.RFC3339Nano), b.ID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE contact_books SET last_synced=?,sync_error='',sync_token=? WHERE id=?`, time.Now().UTC().Format(time.RFC3339Nano), token, b.ID); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -407,7 +480,9 @@ func (r remoteBookClient) snapshot(ctx context.Context, b bookRecord, current []
 	}
 	previous := make(map[string]contactRecord, len(current))
 	for _, item := range current {
-		previous[item.remotePath] = item
+		if item.remotePath != "" {
+			previous[item.remotePath] = item
+		}
 	}
 	out := make(map[string]contactRecord, len(listing))
 	var changed []listedCard
@@ -491,13 +566,13 @@ func (r remoteBookClient) listCards(ctx context.Context, collection string) ([]l
 		}
 		switch {
 		case clean == root:
-			if !isCollection {
+			if !isCollection && !r.google {
 				return nil, false, errCardDAVListing
 			}
-			hasRoot = true
+			hasRoot = isCollection
 		case path.Dir(clean) != root:
 			return nil, false, errors.New("CardDAV returned a contact outside its address book")
-		case !hasType && (!missingType || etag == ""):
+		case !hasType && ((!missingType && !r.google) || etag == ""):
 			return nil, false, errCardDAVListing
 		case !isCollection:
 			files = append(files, listedCard{path: resource, etag: etag})
@@ -511,6 +586,7 @@ func (r remoteBookClient) listCards(ctx context.Context, collection string) ([]l
 
 type cardListingReport struct {
 	XMLName   xml.Name `xml:"DAV: multistatus"`
+	SyncToken string   `xml:"DAV: sync-token"`
 	Responses []struct {
 		Href   string `xml:"DAV: href"`
 		Status string `xml:"DAV: status"`
@@ -563,13 +639,25 @@ func (r remoteBookClient) listedPath(href, status string) (string, error) {
 		return "", err
 	}
 	u, err := url.Parse(resolved)
-	if err != nil || !validAddressBookPath(u.Path) {
+	if err != nil || !validAddressBookPath(u.Path) || (r.google && u.RawQuery != "") {
 		return "", errCardDAVListing
 	}
 	return u.Path, nil
 }
 
 func (r remoteBookClient) confirmAddressBook(ctx context.Context, collection string) bool {
+	if r.google {
+		books, _, err := r.googleProperties(ctx, (&url.URL{Path: collection}).EscapedPath(), "0")
+		if err != nil {
+			return false
+		}
+		for _, book := range r.googleBooks(books) {
+			if path.Clean(book.Path) == path.Clean(collection) {
+				return true
+			}
+		}
+		return false
+	}
 	listing, err := r.readCardListing(ctx, collection, "0")
 	if err != nil || len(listing.Responses) != 1 {
 		return false
@@ -641,7 +729,7 @@ func (r remoteBookClient) request(ctx context.Context, method, href, raw, tag st
 	if err != nil {
 		return nil, errors.New("couldn't build the CardDAV request")
 	}
-	if method == http.MethodPut {
+	if method == http.MethodPut || method == http.MethodPost {
 		req.Header.Set("Content-Type", "text/vcard; charset=utf-8")
 	}
 	if create {
@@ -649,7 +737,11 @@ func (r remoteBookClient) request(ctx context.Context, method, href, raw, tag st
 	} else if tag != "" {
 		req.Header.Set("If-Match", tag)
 	}
-	res, err := r.transport.Do(req)
+	send := r.transport.Do
+	if r.google && method != http.MethodGet {
+		send = r.transport.DoUnredirected
+	}
+	res, err := send(req)
 	if err != nil {
 		return nil, err
 	}
@@ -682,6 +774,16 @@ func (s *Service) saveRemote(ctx context.Context, b bookRecord, r contactRecord)
 	}
 	create := r.ID == 0
 	importing := create && r.remotePath != ""
+	if create && remote.google {
+		created, err := remote.createGoogleContact(ctx, b, r.raw)
+		if err != nil {
+			return Contact{}, err
+		}
+		if importing {
+			created.importUID = r.UID
+		}
+		return s.saveRecord(ctx, created, "mimux")
+	}
 	if create && !importing {
 		r.remotePath = strings.TrimRight(b.remotePath, "/") + "/" + r.UID + ".vcf"
 	} else if !create && !validWriteETag(r.etag) {

@@ -81,6 +81,8 @@ func (s *Server) mountContactRoutes(r chi.Router) {
 	r.Get(peopleSettingsPath+"/books/{bookID}/export", s.handleLocalBookExport)
 	r.Post(peopleSettingsPath+"/display", s.handleContactsDisplay)
 	r.Post(peopleSettingsPath+"/connect", s.handleContactsConnect)
+	r.Post(peopleSettingsPath+"/google/start", s.handleGoogleContactsStart)
+	r.Get(googleContactsOAuthCallback, s.handleGoogleContactsCallback)
 	r.Post(peopleSettingsPath+"/discover-mail", s.handleContactsMailDiscover)
 	r.Post(peopleSettingsPath+"/connect-mail", s.handleContactsMailConnect)
 	r.Post(peopleSettingsPath+"/connections/{connectionID}/sync", s.handleContactsSync)
@@ -88,22 +90,26 @@ func (s *Server) mountContactRoutes(r chi.Router) {
 }
 
 type contactSettingsView struct {
-	Books            []contacts.Book
-	Connections      []contactSettingsConnection
-	ManageConnection int64
-	ManageBook       int64
-	MailAccounts     []contactMailAccount
-	Discovery        *contactDiscoveryView
-	Connect          bool
-	ConnectError     bool
-	Notice           string
-	Error            string
-	NameFormat       contacts.NameFormat
+	Books             []contacts.Book
+	Connections       []contactSettingsConnection
+	ManageConnection  int64
+	ManageBook        int64
+	MailAccounts      []contactMailAccount
+	Discovery         *contactDiscoveryView
+	Connect           bool
+	ConnectError      bool
+	GoogleConnect     bool
+	GoogleRedirectURL string
+	Notice            string
+	Error             string
+	NameFormat        contacts.NameFormat
 }
 
 type contactSettingsConnection struct {
 	workspaceSyncAccount
-	Books []contacts.Book
+	Books       []contacts.Book
+	GoogleSetup bool
+	SavedClient bool
 }
 
 func (s *Server) contactsNameFormat() contacts.NameFormat {
@@ -116,7 +122,8 @@ func (s *Server) contactsNameFormat() contacts.NameFormat {
 
 func (s *Server) contactsSettings(r *http.Request) contactSettingsView {
 	query := r.URL.Query()
-	v := contactSettingsView{NameFormat: s.contactsNameFormat(), Connect: query.Get("connect") == "1"}
+	v := contactSettingsView{NameFormat: s.contactsNameFormat(), Connect: query.Get("connect") == "1",
+		GoogleConnect: query.Get("google") == "1", GoogleRedirectURL: s.googleContactsRedirectURL()}
 	v.ManageConnection, _ = strconv.ParseInt(query.Get("connection"), 10, 64)
 	v.ManageBook, _ = strconv.ParseInt(query.Get("book"), 10, 64)
 	books, err := s.contacts.Books(r.Context())
@@ -138,6 +145,11 @@ func (s *Server) contactsSettings(r *http.Request) contactSettingsView {
 	}
 	for _, account := range status.Accounts {
 		connection := contactSettingsConnection{workspaceSyncAccount: account}
+		if account.Google && account.ID == v.ManageConnection && v.GoogleConnect {
+			connection.GoogleSetup = true
+			saved, _, err := s.contacts.GoogleAuthorization(r.Context(), account.ID)
+			connection.SavedClient = err == nil && saved.ClientID != "" && saved.ClientSecret != ""
+		}
 		for _, item := range account.Collections {
 			if book, ok := byID[item.ID]; ok {
 				connection.Books = append(connection.Books, book)
@@ -196,6 +208,22 @@ func (v *contactSettingsView) setResult(result string) {
 		v.Error = "Select at least one of the address books below."
 	case "mail-connect-failed":
 		v.Error = "Couldn't connect the selected address books. Check the connection and try again."
+	case "google-credentials":
+		v.Error = "Enter the Google OAuth client ID and secret to continue."
+	case "google-denied":
+		v.Error = "Google Contacts access was not granted."
+	case "google-expired":
+		v.Error = "The Google authorization request expired. Try connecting again."
+	case "google-authorization":
+		v.Error = "Couldn't authorize Google Contacts. Check the OAuth client and grant offline contacts access."
+	case "google-connection":
+		v.Error = "Couldn't find Google address books. Check that the CardDAV API is enabled and the app has contacts access."
+	case "google-account":
+		v.Error = "Choose the same Google Account to reconnect these address books."
+	case "google-reconnect":
+		v.Error = contacts.GoogleCredentialsHelp
+	case "google-reconnected":
+		v.Notice = "Google Contacts reconnected. Sync will resume shortly."
 	}
 }
 
@@ -261,6 +289,8 @@ func (s *Server) handleContactsSync(w http.ResponseWriter, r *http.Request) {
 			result = "missing-connection"
 		case errors.Is(err, contacts.ErrMailCredentials):
 			result = "mail-credentials"
+		case errors.Is(err, contacts.ErrGoogleReauthorize):
+			result = "google-reconnect"
 		}
 	}
 	s.finishPeopleSettings(w, r, url.Values{"connection": {strconv.FormatInt(id, 10)}}, result, false)
