@@ -125,7 +125,16 @@ func (a *api) workspaceSaveContact(ctx context.Context, id int64, in workspaceCo
 		}
 	} else {
 		if in.BookID == 0 {
-			in.BookID = contacts.LocalBookID
+			books, err := a.workspaceBooks(ctx)
+			if err != nil {
+				return current, err
+			}
+			for _, b := range books.Data {
+				if b.CanAddContacts() {
+					in.BookID = b.ID
+					break
+				}
+			}
 		}
 		if err := a.workspaceBook(ctx, in.BookID); err != nil {
 			return current, err

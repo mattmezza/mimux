@@ -53,26 +53,28 @@ type Server struct {
 	cliMu      sync.Mutex
 	cliTickets map[string]cliTicket // one-shot CLI login codes; see cliauth.go
 
-	calendarSetupMu sync.Mutex
-	calendarSetups  map[string]calendarSetupTicket
-	contactSetupMu  sync.Mutex
-	contactSetups   map[string]contactSetupTicket
+	calendarSetupMu     sync.Mutex
+	calendarSetups      map[string]calendarSetupTicket
+	googleCalendarOAuth map[string]googleCalendarOAuthAttempt
+	contactSetupMu      sync.Mutex
+	contactSetups       map[string]contactSetupTicket
 }
 
 func New(cfg *config.Config, st *store.Store, mgr *mail.Manager, version string) (*Server, error) {
 	s := &Server{
-		cfg:            cfg,
-		store:          st,
-		mail:           mgr,
-		calendar:       calendar.New(st, mgr),
-		contacts:       contacts.New(st),
-		secure:         strings.HasPrefix(cfg.Server.BaseURL, "https://"),
-		version:        version,
-		pro:            len(ext.All()) > 0,
-		pending:        map[int64]*pendingMove{},
-		cliTickets:     map[string]cliTicket{},
-		calendarSetups: map[string]calendarSetupTicket{},
-		contactSetups:  map[string]contactSetupTicket{},
+		cfg:                 cfg,
+		store:               st,
+		mail:                mgr,
+		calendar:            calendar.New(st, mgr),
+		contacts:            contacts.New(st),
+		secure:              strings.HasPrefix(cfg.Server.BaseURL, "https://"),
+		version:             version,
+		pro:                 len(ext.All()) > 0,
+		pending:             map[int64]*pendingMove{},
+		cliTickets:          map[string]cliTicket{},
+		calendarSetups:      map[string]calendarSetupTicket{},
+		googleCalendarOAuth: map[string]googleCalendarOAuthAttempt{},
+		contactSetups:       map[string]contactSetupTicket{},
 	}
 	s.refreshAccounts()
 	if err := s.parseTemplates(); err != nil {
@@ -254,7 +256,7 @@ func (s *Server) Handler() http.Handler {
 	patterns = append(patterns, cliExchangePath)
 
 	r := chi.NewRouter()
-	r.Use(middleware.Logger, middleware.Recoverer)
+	r.Use(oauthSafeRequestLogger, middleware.Recoverer)
 	r.Use(limitContactImport)
 	r.Use(csrfExcept(patterns))
 
@@ -315,7 +317,7 @@ func (s *Server) Handler() http.Handler {
 		r.Get("/cli/auth", s.handleCLIAuthForm)
 		r.Post("/cli/auth", s.handleCLIAuthApprove)
 		r.Get("/oauth/{name}/start", s.handleOAuthStart)
-		r.Get("/oauth/callback", s.handleOAuthCallback)
+		r.Get(mailOAuthCallback, s.handleOAuthCallback)
 		r.Get("/statusbar", s.handleStatusbar)
 		r.Get("/accounts/info", s.handleAccountsInfo)
 		r.Get("/health", s.handleHealth)
@@ -418,6 +420,14 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 		// Remember where they were going, so signing in lands there instead of
 		// on the inbox. Only for GETs: a form post cannot be replayed by a
 		// redirect anyway, and its body is gone by then.
+		if isOAuthCallback(r.URL.Path) {
+			// A lost session makes the OAuth attempt unusable. Keep code and
+			// state out of the login URL, request logs, and referrer.
+			w.Header().Set("Referrer-Policy", "no-referrer")
+			w.Header().Set("Cache-Control", "no-store")
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
 		if r.Method == http.MethodGet {
 			http.Redirect(w, r, "/login?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
 			return

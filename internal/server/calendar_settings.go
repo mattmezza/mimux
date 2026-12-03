@@ -49,6 +49,8 @@ type calendarSettingsView struct {
 	Connect               bool
 	Create                bool
 	ManualDiscovery       bool
+	GoogleConnect         bool
+	GoogleRedirectURL     string
 	Candidates            []calendar.DiscoveredCalendar
 	Ticket, Error, Notice string
 	Management            calendarManagementView
@@ -74,7 +76,7 @@ func (s *Server) calendarEventDefaults(cals []calendar.Calendar, senders []calen
 		_ = json.Unmarshal([]byte(value), &saved)
 	}
 	for _, source := range cals {
-		if !source.Writable {
+		if !source.CanAddEvents() {
 			continue
 		}
 		if defaults.CalendarID == 0 || source.ID == saved.CalendarID {
@@ -91,6 +93,8 @@ func (s *Server) calendarEventDefaults(cals []calendar.Calendar, senders []calen
 
 func (s *Server) mountCalendarSettings(r chi.Router) {
 	s.mountCalendarManagement(r)
+	r.Post(calendarSettingsPath+"/google/start", s.handleGoogleCalendarStart)
+	r.Get(googleCalendarOAuthCallback, s.handleGoogleCalendarCallback)
 	r.Post(calendarSettingsPath+"/discover", s.handleCalendarDiscover)
 	r.Post(calendarSettingsPath+"/discover-mail", s.handleCalendarMailDiscover)
 	r.Post(calendarSettingsPath+"/connect", s.handleCalendarConnect)
@@ -103,7 +107,10 @@ func (s *Server) mountCalendarSettings(r chi.Router) {
 
 func (s *Server) calendarSettings(r *http.Request) calendarSettingsView {
 	query := r.URL.Query()
-	v := calendarSettingsView{Connect: query.Get("connect") == "1", Create: query.Get("create") == "1"}
+	v := calendarSettingsView{
+		Connect: query.Get("connect") == "1", Create: query.Get("create") == "1",
+		GoogleConnect: query.Get("google") == "1", GoogleRedirectURL: s.googleCalendarRedirectURL(),
+	}
 	var err error
 	v.Calendars, err = s.calendar.Calendars(r.Context())
 	if err != nil {
@@ -112,7 +119,7 @@ func (s *Server) calendarSettings(r *http.Request) calendarSettingsView {
 		return v
 	}
 	for _, src := range v.Calendars {
-		if src.Writable {
+		if src.CanAddEvents() {
 			v.Writable = append(v.Writable, src)
 		}
 	}
@@ -185,6 +192,20 @@ func (v *calendarSettingsView) setResult(result string) {
 		v.Error = "This action isn't available through this calendar connection. Check your provider's calendar settings."
 	case "manage-error":
 		v.Error = "Couldn't complete the calendar action. If you were creating a calendar, check your provider before trying again."
+	case "google-credentials":
+		v.Error = "Enter the Google OAuth client ID and secret to continue."
+	case "google-denied":
+		v.Error = "Google Calendar access was not granted."
+	case "google-expired":
+		v.Error = "The Google authorization request expired. Try connecting again."
+	case "google-authorization":
+		v.Error = "Couldn't authorize Google Calendar. Check the OAuth client and grant offline calendar access."
+	case "google-connection":
+		v.Error = "Couldn't find Google calendars. Check that CalDAV API is enabled and the app has calendar access."
+	case "google-account":
+		v.Error = "Choose the same Google Account to reconnect these calendars."
+	case "google-reconnected":
+		v.Notice = "Google Calendar reconnected. Sync will resume shortly."
 	case "no-selection":
 		v.Error = "Select at least one calendar."
 	case "connect-error":
@@ -240,6 +261,10 @@ func (s *Server) discoverCalendarSettings(w http.ResponseWriter, r *http.Request
 	defer cancel()
 	candidates, err := s.calendar.Preview(ctx, input)
 	if err != nil {
+		if r.URL.Path == googleCalendarOAuthCallback {
+			s.finishGoogleCalendar(w, r, 0, "google-connection")
+			return
+		}
 		view := s.calendarSettings(r)
 		view.MailAccount, view.ManualDiscovery = mailAccount, mailAccount == ""
 		if mailAccount != "" {
@@ -353,7 +378,7 @@ func (s *Server) handleCalendarEventDefaults(w http.ResponseWriter, r *http.Requ
 	if id != "" {
 		value, err := strconv.ParseInt(id, 10, 64)
 		source, lookupErr := s.calendar.Calendar(r.Context(), value)
-		if err != nil || lookupErr != nil || !source.Writable {
+		if err != nil || lookupErr != nil || !source.CanAddEvents() {
 			s.finishCalendarSettings(w, r, nil, "error", true)
 			return
 		}

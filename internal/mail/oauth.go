@@ -10,6 +10,7 @@ import (
 	"github.com/emersion/go-sasl"
 	"golang.org/x/oauth2"
 
+	"github.com/mattmezza/mimux/internal/auth"
 	"github.com/mattmezza/mimux/internal/config"
 	"github.com/mattmezza/mimux/internal/store"
 )
@@ -59,10 +60,7 @@ func OAuthConfig(cfg config.Account, baseURL string) (*oauth2.Config, error) {
 	}
 	switch cfg.Provider {
 	case "gmail":
-		c.Endpoint = oauth2.Endpoint{
-			AuthURL:  "https://accounts.google.com/o/oauth2/v2/auth",
-			TokenURL: "https://oauth2.googleapis.com/token",
-		}
+		c.Endpoint = auth.GoogleOAuthEndpoint()
 		c.Scopes = []string{"https://mail.google.com/"}
 	case "zoho":
 		// Zoho is region-specific; .com is the default. See README OAuth setup.

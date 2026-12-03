@@ -17,6 +17,7 @@ import (
 	"github.com/mattmezza/mimux/internal/auth"
 	"github.com/mattmezza/mimux/internal/config"
 	"github.com/mattmezza/mimux/internal/contacts"
+	"github.com/mattmezza/mimux/internal/dav/davtest"
 	"github.com/mattmezza/mimux/internal/store"
 )
 
@@ -66,7 +67,7 @@ func TestPeopleSidebarGroupsAddressBooksAndKeepsSearch(t *testing.T) {
 		body := rec.Body.String()
 		sidebar := regexp.MustCompile(`(?s)<form id="contacts-book-filter".*?</form>`).FindString(body)
 		for _, want := range []string{
-			`hx-trigger="submit, change"`, `hx-headers='{"X-Mimux-Contacts-Search":"book"}'`, `>Local</legend>`, "Personal",
+			`hx-trigger="submit, change"`, `hx-headers='{"X-Mimux-Contacts-Search":"book"}'`,
 			`title="Work Mail"`, `background-color:#22c55e`, "Coworkers", `id="contacts-book-3" name="book" value="3" checked`,
 			"Directory", "Read-only", "Sync issue", `>Family provider</legend>`, "Relatives",
 			`id="contacts-book-4" name="book" value="4"`,
@@ -91,6 +92,7 @@ func TestPeopleSidebarGroupsAddressBooksAndKeepsSearch(t *testing.T) {
 
 func TestPeopleReadingPaneNavigation(t *testing.T) {
 	s := serverWith(t, nil, nil)
+	davtest.AddressBook(t, s.store.DB, 1)
 	if _, err := s.contacts.Save(t.Context(), contacts.Contact{Name: "Mira Person", Emails: []string{"mira@example.test"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -199,8 +201,8 @@ func TestPeopleAddressBookFilterCombinesSelectionWithSearch(t *testing.T) {
 
 func TestPeopleRowMenuUsesScopedActionsAndBookPermissions(t *testing.T) {
 	s := serverWith(t, nil, nil)
-	local, err := s.contacts.Save(t.Context(), contacts.Contact{Name: "Mira Local"})
-	if err != nil {
+	if _, err := s.store.DB.Exec(`INSERT INTO contacts (book_id,uid,name,search_key,fields)
+		VALUES (1,'mira-local','Mira Local','mira local','{"name":"Mira Local"}')`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.store.DB.Exec(`INSERT INTO contact_books (id, name, kind, writable) VALUES (2, 'Read-only book', 'carddav', 0)`); err != nil {
@@ -209,9 +211,6 @@ func TestPeopleRowMenuUsesScopedActionsAndBookPermissions(t *testing.T) {
 	if _, err := s.store.DB.Exec(`INSERT INTO contacts (book_id, uid, name, search_key, fields)
 		VALUES (2, 'mira-remote', 'Mira Remote', 'mira remote', '{"name":"Mira Remote"}')`); err != nil {
 		t.Fatal(err)
-	}
-	if local.ID != 1 {
-		t.Fatalf("unexpected fixture ID %d", local.ID)
 	}
 	req := httptest.NewRequest(http.MethodGet, "/people?q=mira", nil)
 	rec := httptest.NewRecorder()
@@ -299,6 +298,7 @@ func TestPeopleDirectoryChunksKeepFiltersAndLetterStarts(t *testing.T) {
 
 func TestLegacyContactRoutesRedirectToPeople(t *testing.T) {
 	s := serverWith(t, nil, nil)
+	davtest.AddressBook(t, s.store.DB, 1)
 	if err := s.store.CreateUser("people", "unused"); err != nil {
 		t.Fatal(err)
 	}
@@ -369,6 +369,7 @@ func TestLegacyContactRoutesRedirectToPeople(t *testing.T) {
 
 func TestContactsEditorPreservesSearchAndProvidesAddressSuggestions(t *testing.T) {
 	s := serverWith(t, nil, nil)
+	davtest.AddressBook(t, s.store.DB, 1)
 	routes := chi.NewRouter()
 	routes.Use(limitContactImport, auth.CSRF)
 	s.mountContactRoutes(routes)
@@ -427,6 +428,9 @@ func TestContactsEditorPreservesSearchAndProvidesAddressSuggestions(t *testing.T
 	if err := multipartForm.WriteField("csrf_token", cookie.Value); err != nil {
 		t.Fatal(err)
 	}
+	if err := multipartForm.WriteField("book_id", "1"); err != nil {
+		t.Fatal(err)
+	}
 	file, err := multipartForm.CreateFormFile("vcard", "contact.vcf")
 	if err != nil {
 		t.Fatal(err)
@@ -455,6 +459,7 @@ func TestContactsEditorPreservesSearchAndProvidesAddressSuggestions(t *testing.T
 
 func TestContactsDisplayPreferencesAndLetterLinks(t *testing.T) {
 	s := serverWith(t, nil, nil)
+	davtest.AddressBook(t, s.store.DB, 1)
 	routes := chi.NewRouter()
 	routes.Use(auth.CSRF)
 	s.mountContactRoutes(routes)
@@ -499,6 +504,7 @@ func TestContactsDisplayPreferencesAndLetterLinks(t *testing.T) {
 
 func TestContactsHTMXReturnsRoutableScreensAndKeepsRejectedInput(t *testing.T) {
 	s := serverWith(t, nil, nil)
+	davtest.AddressBook(t, s.store.DB, 1)
 	routes := chi.NewRouter()
 	routes.Use(limitContactImport, auth.CSRF)
 	s.mountContactRoutes(routes)

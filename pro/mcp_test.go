@@ -17,6 +17,7 @@ import (
 	"github.com/mattmezza/mimux/internal/calendar"
 	"github.com/mattmezza/mimux/internal/config"
 	"github.com/mattmezza/mimux/internal/contacts"
+	"github.com/mattmezza/mimux/internal/dav/davtest"
 	"github.com/mattmezza/mimux/internal/ext"
 	"github.com/mattmezza/mimux/internal/mail"
 	"github.com/mattmezza/mimux/internal/store"
@@ -113,6 +114,7 @@ func TestMCPReadsCalendarInvitationWithBothScopes(t *testing.T) {
 		}
 	}
 	cs, api, st := mcpSession(t, "calendar:read mail:read")
+	davtest.Calendar(t, st.DB, calendar.LocalID)
 	id, _ := seedMeetingMessage(t, st)
 	if err := api.deps.Calendar.SetAutomation(t.Context(), calendar.LocalID, true); err != nil {
 		t.Fatal(err)

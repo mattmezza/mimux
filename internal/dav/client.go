@@ -5,6 +5,7 @@
 package dav
 
 import (
+	"context"
 	"errors"
 	"net"
 	"net/http"
@@ -15,10 +16,13 @@ import (
 
 const maxResponseSize = 16 << 20
 
+var ErrUnauthorized = errors.New("the server rejected the authorization")
+
 type Client struct {
 	endpoint *url.URL
 	username string
 	password string
+	bearer   func(context.Context) (string, error)
 	http     *http.Client
 }
 
@@ -58,6 +62,20 @@ func NewClient(rawURL, username, password string) (*Client, error) {
 	return c, nil
 }
 
+// NewBearerClient configures a token source for requests to a single HTTPS
+// origin. Resolve and the redirect policy apply before any other origin is used.
+func NewBearerClient(rawURL string, token func(context.Context) (string, error)) (*Client, error) {
+	client, err := NewClient(rawURL, "", "")
+	if err != nil {
+		return nil, err
+	}
+	if client.endpoint.Scheme != "https" || token == nil {
+		return nil, errors.New("use HTTPS for bearer authentication")
+	}
+	client.bearer = token
+	return client, nil
+}
+
 func (c *Client) Endpoint() string { return c.endpoint.String() }
 
 func (c *Client) sameOrigin(u *url.URL) bool {
@@ -91,13 +109,23 @@ func (c *Client) do(req *http.Request, client *http.Client) (*http.Response, err
 		return nil, errors.New("calendar or address book request is outside its server")
 	}
 	request := req.Clone(req.Context())
-	if c.username != "" || c.password != "" {
+	if c.bearer != nil {
+		token, err := c.bearer(req.Context())
+		if err != nil {
+			return nil, err
+		}
+		request.Header.Set("Authorization", "Bearer "+token)
+	} else if c.username != "" || c.password != "" {
 		request.SetBasicAuth(c.username, c.password)
 	}
 	response, err := client.Do(request) // #nosec G704 -- authenticated user configured this destination and requests/redirects are restricted to its origin
 	if err != nil {
 		// net/http errors can include a private subscription URL or token.
 		return nil, errors.New("could not reach the calendar or address book server")
+	}
+	if c.bearer != nil && response.StatusCode == http.StatusUnauthorized {
+		_ = response.Body.Close()
+		return nil, ErrUnauthorized
 	}
 	response.Body = http.MaxBytesReader(nil, response.Body, maxResponseSize)
 	return response, nil

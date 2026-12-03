@@ -14,11 +14,13 @@ import (
 
 	"github.com/mattmezza/mimux/internal/calendar"
 	"github.com/mattmezza/mimux/internal/contacts"
+	"github.com/mattmezza/mimux/internal/dav/davtest"
 	"github.com/mattmezza/mimux/internal/store"
 )
 
 func TestWorkspaceWebhookGrantAndDelivery(t *testing.T) {
 	e, st, mgr := testEngine(t)
+	davtest.Calendar(t, st.DB, calendar.LocalID)
 	e.calendar = calendar.New(st, mgr)
 	rc := newRecorder(http.StatusNoContent)
 	srv := httptest.NewServer(rc)
@@ -77,6 +79,7 @@ func TestPeopleWebhookDeliversSubscribedNameOnce(t *testing.T) {
 	const current = "people.contact.created"
 	const legacy = "contacts.contact.created"
 	e, st, _ := testEngine(t)
+	davtest.AddressBook(t, st.DB, contacts.LocalBookID)
 	e.contacts = contacts.New(st)
 	ctx := t.Context()
 	if err := e.contacts.SetAutomation(ctx, contacts.LocalBookID, true); err != nil {

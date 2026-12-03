@@ -71,7 +71,7 @@ func (s *Server) calendarManagement(r *http.Request, sources []calendar.Calendar
 			continue
 		}
 		seen[key] = true
-		if link.Label == "Zoho Calendar" || link.Label == "Purelymail" {
+		if link.Label == "Zoho Calendar" || link.Label == "Purelymail" || src.GoogleCalendar {
 			view.CreateLinks = append(view.CreateLinks, link)
 			continue
 		}
@@ -88,6 +88,8 @@ func (s *Server) calendarManagement(r *http.Request, sources []calendar.Calendar
 
 func providerCalendarPage(src calendar.Calendar) calendarProviderPage {
 	switch src.ConnectionHost {
+	case "apidata.googleusercontent.com":
+		return calendarProviderPage{"https://calendar.google.com/calendar/", "Google Calendar"}
 	case "purelymail.com":
 		return calendarProviderPage{"https://purelymail.com/manage/createCaldavCalendar", "Purelymail"}
 	case "caldav.fastmail.com":
@@ -101,9 +103,21 @@ func providerCalendarPage(src calendar.Calendar) calendarProviderPage {
 
 func (s *Server) mountCalendarManagement(r chi.Router) {
 	r.Post(calendarSettingsPath+"/create", s.handleCalendarCreate)
+	r.Get(calendarSettingsPath+"/{id}/export", s.handleCalendarExport)
 	for _, action := range []string{"rename", "color", "share"} {
 		r.Post(calendarSettingsPath+"/{id}/"+action, s.handleCalendarManage(action))
 	}
+}
+
+func (s *Server) handleCalendarExport(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	data, err := s.calendar.ExportLocalCalendar(r.Context(), id)
+	if err != nil {
+		status, message := calendarError(err, "Couldn’t export this calendar.")
+		http.Error(w, message, status)
+		return
+	}
+	downloadWorkspaceFile(w, "text/calendar", "calendar.ics", data)
 }
 
 func (s *Server) handleCalendarCreate(w http.ResponseWriter, r *http.Request) {
@@ -156,7 +170,7 @@ func calendarManagementResult(success string, err error) string {
 		return success
 	case errors.Is(err, calendar.ErrInvalid):
 		return "manage-invalid"
-	case errors.Is(err, calendar.ErrReadOnly):
+	case errors.Is(err, calendar.ErrReadOnly), errors.Is(err, calendar.ErrNoWritableCalendar):
 		return "manage-read-only"
 	case errors.Is(err, calendar.ErrUnsupported):
 		return "manage-unsupported"

@@ -72,16 +72,8 @@ func (s *Server) calendarReplyOptions(r *http.Request, msg *store.Message, atten
 	}
 	requested, _ := strconv.ParseInt(r.PostFormValue("reply_calendar"), 10, 64)
 	for _, source := range sources {
-		if !source.Writable {
+		if !source.CanAddEvents() {
 			continue
-		}
-		if source.ConnectionAccount != "" {
-			// A disconnected or changed mailbox can leave a cached source
-			// marked writable even though its credentials are no longer usable.
-			current, err := s.calendar.Calendar(r.Context(), source.ID)
-			if err != nil || !current.Writable {
-				continue
-			}
 		}
 		options.Calendars = append(options.Calendars, source)
 		if preserve && requested == source.ID {

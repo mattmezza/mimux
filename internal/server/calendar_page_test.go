@@ -14,11 +14,13 @@ import (
 
 	"github.com/mattmezza/mimux/internal/calendar"
 	"github.com/mattmezza/mimux/internal/config"
+	"github.com/mattmezza/mimux/internal/dav/davtest"
 	"github.com/mattmezza/mimux/internal/store"
 )
 
 func TestCalendarWebCreateEditRemove(t *testing.T) {
 	s := serverWith(t, nil, nil)
+	davtest.Calendar(t, s.store.DB, 1)
 	router := chi.NewRouter()
 	s.mountCalendarRoutes(router)
 	request := func(method, path string, form url.Values, status int, snippets ...string) *httptest.ResponseRecorder {
@@ -141,12 +143,17 @@ func TestCalendarEventDefaultsUseAvailableCalendarAndIdentity(t *testing.T) {
 		}
 	}
 	first := s.calendarIdentities()[0].Address
-	checkNew("1", "0", first)
+	checkNew("2", "0", first)
+	post("1", "work@example.com", "error")
 	post("2", "work@example.com", "saved")
-	checkNew("2", "1", "work@example.com")
+	checkNew("2", "0", "work@example.com")
 	post("2", "other@example.org", "error")
 	if _, err := s.store.DB.Exec("DELETE FROM calendar_sources WHERE id = 2"); err != nil {
 		t.Fatal(err)
 	}
-	checkNew("1", "0", "work@example.com")
+	result := httptest.NewRecorder()
+	router.ServeHTTP(result, httptest.NewRequest(http.MethodGet, "/calendar/events/new", nil))
+	if body := result.Body.String(); !strings.Contains(body, "Connect a writable calendar") || strings.Contains(body, "data-calendar-editor") {
+		t.Fatal("new event should open the connection prompt after disconnecting")
+	}
 }

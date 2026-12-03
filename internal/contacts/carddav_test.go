@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/mattmezza/mimux/internal/dav/davtest"
 )
 
 func vcardFixture(uid, name string) string {
@@ -114,10 +116,10 @@ func testCardDAVMirrorsAndWritesWithRevision(t *testing.T, first, second, change
 		t.Fatal(err)
 	}
 	books, err := s.Books(ctx)
-	if err != nil || len(books) != 2 || !books[1].Writable {
+	if err != nil || len(books) != 1 || !books[0].Writable {
 		t.Fatalf("books = %+v, err = %v", books, err)
 	}
-	bookID := books[1].ID
+	bookID := books[0].ID
 	if err := s.SetAutomation(ctx, bookID, true); err != nil {
 		t.Fatal(err)
 	}
@@ -295,9 +297,10 @@ func TestSparseCardDAVListingVerifiesAddressBookAndOmissions(t *testing.T) {
 
 func TestVCardImportRetainsExtensionsAndSkipsKnownUID(t *testing.T) {
 	s := openTestService(t)
+	davtest.AddressBook(t, s.db, LocalBookID)
 	ctx := t.Context()
 	data := vcardFixture("name", "Original")
-	if count, skipped, err := s.ImportLocal(ctx, strings.NewReader(data+data)); count != 1 || skipped != 1 || err != nil {
+	if count, skipped, err := s.Import(ctx, LocalBookID, strings.NewReader(data+data)); count != 1 || skipped != 1 || err != nil {
 		t.Fatalf("imported = %d, skipped = %d, err = %v", count, skipped, err)
 	}
 	got, err := s.List(ctx, LocalBookID, "", 10)

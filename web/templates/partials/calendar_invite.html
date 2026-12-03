@@ -99,6 +99,10 @@
         {{if and .Calendar (not .ReplyOptions.Calendars)}}
         <p class="mail-invite-meta">Calendar: <span class="inline-flex items-center gap-1 font-medium"><span class="calendar-picker-dot" data-calendar-color="{{.CalendarColor}}" aria-hidden="true"></span>{{.Calendar}}</span></p>
         {{end}}
+        {{if .NeedsCalendar}}
+        <p class="mail-invite-meta">Connect a writable calendar to save and respond to this invitation.</p>
+        {{template "calendar_connect_action" .}}
+        {{else}}
         <form method="post" action="{{.RSVPAction}}" hx-post="{{.RSVPAction}}" data-mail-invite-rsvp
               hx-target="closest [data-mail-invite-content]" hx-swap="innerHTML show:none"
               hx-disabled-elt="find fieldset" hx-disinherit="hx-disabled-elt" hx-sync="closest [data-mail-invite-content]:drop">
@@ -122,6 +126,7 @@
             {{template "calendar_invite_reply_state" .ReplyDelivery}}
           </div>
         </form>
+        {{end}}
       </section>
       {{else if .ReplyDelivery.State}}
       <div role="status">{{template "calendar_invite_reply_state" .ReplyDelivery}}</div>

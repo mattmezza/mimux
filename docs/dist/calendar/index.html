@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Calendar — mimux docs</title>
-    <meta name="description" content="Set up local calendars, CalDAV and iCalendar subscriptions in mimux, create recurring events, send invitations and respond from Calendar or Mail." />
+    <meta name="description" content="Connect CalDAV calendars and iCalendar subscriptions in mimux, create recurring events, send invitations and respond from Calendar or Mail." />
     <link rel="stylesheet" href="../style.css" />
     <link
       rel="icon"
@@ -65,11 +65,9 @@
 <h2 id="connect">Connect a calendar</h2>
 
 <p>
-  <strong>Personal</strong> is ready to use. Its events live on your mimux
-  server and are available wherever you sign in to that instance. To see or
-  edit the same events in another calendar app, save them to a connected
-  CalDAV calendar that the other app also uses. mimux connects as a CalDAV
-  client, with Personal accessible through mimux.
+  Connect a writable CalDAV calendar to add events. To work with the same
+  events in another calendar app, connect both apps to the same provider
+  calendar.
 </p>
 
 <ol>
@@ -92,19 +90,48 @@
   the server. An iCalendar subscription is always read-only, including a
   private feed that requires credentials. Use the provider’s calendar or
   feed URL. A link to the calendar’s page in a browser may be a different URL.
-  Google and Microsoft connections depend on whether the provider exposes a
-  compatible CalDAV endpoint and supports the supplied credentials. A feed
-  URL is another option for read-only viewing.
+  A feed URL is another option for read-only viewing. For Microsoft or another
+  provider, use a compatible CalDAV endpoint and credentials if available.
+</p>
+
+<h2 id="google-calendar">Google Calendar</h2>
+
+<p>
+  Google Calendar uses its own OAuth connection. You can keep using an app
+  password for Gmail in mimux.
+</p>
+<ol>
+  <li>In <a href="https://console.cloud.google.com/">Google Cloud</a>, create or
+    choose a project, enable <strong>CalDAV API</strong>, and configure your
+    OAuth consent screen. If the app is in Testing, add your Google Account
+    as a test user.</li>
+  <li>Create a <strong>Web application</strong> OAuth client, or use an existing
+    one in that project. Add <code>&lt;MIMUX_BASE_URL&gt;/settings/calendar/google/callback</code>
+    as an authorized redirect URI. Use the exact URI displayed in the mimux
+    form. Google requires HTTPS for public origins and permits HTTP on localhost.</li>
+  <li>In mimux, go to <strong>Settings → Calendar → Connect calendar →
+    Google Calendar</strong>, enter the client ID and secret, and choose
+    <strong>Continue with Google</strong>.</li>
+  <li>Grant calendar access, then select the calendars to sync and choose
+    <strong>Connect selected</strong>. Google determines which calendars you
+    can edit.</li>
+</ol>
+<p>
+  If authorization expires or you revoke access, manage a connected calendar
+  and choose <strong>Reconnect Google Calendar</strong>. Google refresh tokens
+  for External apps in Testing expire after seven days. Portable configuration
+  backups preserve the calendar links but require Google authorization again
+  after restoring to a new instance. For protocol and app setup details, see
+  <a href="https://developers.google.com/workspace/calendar/caldav/v2/guide">Google's CalDAV guide</a>
+  and <a href="https://developers.google.com/identity/protocols/oauth2#expiration">Google's refresh token rules</a>.
 </p>
 
 <h2 id="manage-calendars">Manage calendars and sharing</h2>
 
 <p>
-  Use <strong>Settings → Calendar → Create calendar</strong> to make another
-  local calendar. A compatible CalDAV provider can also appear under
-  <strong>Create in</strong> if your account can create calendars there.
-  Otherwise, create the calendar in the provider’s interface and connect it
-  afterward.
+  Use <strong>Settings → Calendar → Create calendar</strong> to create a
+  calendar with a compatible connected provider. You can also create a calendar
+  in the provider’s interface and connect it afterward.
 </p>
 
 <p>
@@ -115,6 +142,14 @@
   remove access. For other providers, manage sharing at the provider.
   Disconnecting a remote calendar removes it from mimux and leaves it at the
   provider.
+</p>
+
+<p>
+  If you already have events in Personal or another local calendar, you can
+  still view and edit them in mimux. In <strong>Settings → Calendar</strong>,
+  open <strong>Manage</strong> beside that calendar and choose
+  <strong>Export calendar (.ics)</strong>. Import the file in your provider’s
+  calendar app. You can remove the local events once you’ve checked the import.
 </p>
 
 <h2 id="views">Views and controls</h2>
@@ -188,22 +223,26 @@
 <h2 id="invitations">Send and respond to invitations</h2>
 
 <p>
-  You can send a meeting invitation from Personal with a connected Mail
-  account as the sending identity. Recipients can RSVP in their usual calendar
-  app. When an email reply arrives and matches the event and invitee, mimux
-  updates the response under <strong>Invitees</strong> in the event details.
+  You can send a meeting invitation using a connected Mail account as the
+  sending identity. Recipients can RSVP in their usual calendar app. When an
+  email reply matches the event and invitee, mimux updates the response under
+  <strong>Invitees</strong> in the event details.
   Some CalDAV providers send and receive scheduling updates themselves.
 </p>
 
 <p>
   When an invitation arrives in Mail, open its calendar card, or choose
   <strong>Review invitations</strong> or <strong>View invitations</strong> in
-  Calendar. The invitation shows your reply identity and destination calendar.
-  A newer version can show the previous and new times, and the overlap button
-  opens the conflicting events when there are any. When your connected address
+  Calendar. Choose a writable connected calendar when you respond to a new
+  invitation. An invitation already on a calendar stays where it is. A newer
+  version can show the previous and new times, and the overlap button opens
+  any conflicting events. When your connected address
   or an alias is an attendee, choose <strong>Accept</strong>,
-  <strong>Maybe</strong> or <strong>Decline</strong>. Use <strong>Add a
-  message</strong> to include a note when mimux sends the RSVP by email. If your
+  <strong>Maybe</strong> or <strong>Decline</strong>. <strong>Reply from</strong>
+  defaults to the address that received the invitation when mimux can identify
+  it. You can use another configured address, but some organizers only track
+  replies from the invited address. Use <strong>Add a message</strong> to
+  include a note when mimux sends the RSVP by email. If your
   provider sends the RSVP, use <strong>Email the organizer</strong> when
   available. The response status distinguishes an in-progress send from a sent
   response or delivery problem.
@@ -211,12 +250,18 @@
 
 <p>
   In <strong>Settings → Calendar → Invitation defaults by mailbox</strong>,
-  choose where to put invitations for each receiving address. If an invitation
-  already matches an event on a connected calendar, mimux uses that event when
-  possible. The <strong>Other actions</strong> menu offers
+  set the initial calendar choice for each mailbox. The <strong>Other
+  actions</strong> menu offers
   <strong>View invitation email</strong>, <strong>Forward invite</strong> and
   <strong>Save without replying</strong> where available. Saving without
   replying puts a separate copy on a writable calendar without sending an RSVP.
+</p>
+
+<p>
+  Under <strong>Invitees</strong>, <strong>Copy invitee emails</strong> copies
+  the attendee list. <strong>Reply all by email</strong> opens an editable
+  message to the organizer and other invitees, with the invitation context
+  filled in. It does not send anything automatically.
 </p>
 
 <dl>

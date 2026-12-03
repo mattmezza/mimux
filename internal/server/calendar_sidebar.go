@@ -23,7 +23,10 @@ func calendarSourceGroups(sources []calendarSourceView, accounts []config.Accoun
 		mailGroups[account.Name] = len(groups)
 		groups = append(groups, calendarSourceGroup{Label: account.DisplayLabel(), Origin: origins.accounts[account.Name]})
 	}
-	type connection struct{ host, login string }
+	type connection struct {
+		host, login string
+		google      bool
+	}
 	standaloneGroups := make(map[connection]int)
 	subscriptions := calendarSourceGroup{Label: "Subscriptions"}
 	for _, source := range sources {
@@ -42,13 +45,15 @@ func calendarSourceGroups(sources []calendarSourceView, accounts []config.Accoun
 			}
 			groups[index].Sources = append(groups[index].Sources, source)
 		case source.Kind == "caldav":
-			key := connection{source.ConnectionHost, source.ConnectionLogin}
+			key := connection{source.ConnectionHost, source.ConnectionLogin, source.GoogleCalendar}
 			index, exists := standaloneGroups[key]
 			if !exists {
 				index = len(groups)
 				standaloneGroups[key] = index
 				label := source.ConnectionHost
-				if label == "" {
+				if source.GoogleCalendar {
+					label = "Google Calendar"
+				} else if label == "" {
 					label = "CalDAV"
 				}
 				detail := ""

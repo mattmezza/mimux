@@ -49,6 +49,12 @@
     {{if and $p.Error (not (or $p.Editor $p.Event $p.OverlayError $p.DisplayError))}}<p role="alert" class="calendar-feedback calendar-error">{{$p.Error}}</p>{{end}}
     {{template "calendar_action_feedback" $p}}
     {{template "calendar_invitation_banner" .}}
+    {{if not $p.CanCreate}}
+    <div class="calendar-feedback flex flex-wrap items-center gap-x-3">
+      <span>Connect a writable calendar to add events.</span>
+      {{template "calendar_connect_action" .}}
+    </div>
+    {{end}}
     <section aria-label="Schedule" class="calendar-schedule">
       <span class="calendar-gesture-hint calendar-edge-hint" data-calendar-edge-hint hidden aria-hidden="true"></span>
       {{if $p.TimedGrid}}
@@ -90,6 +96,10 @@
   {{end}}
   {{template "calendar_overlay" .}}
 </div>
+{{end}}
+
+{{define "calendar_connect_action"}}
+<a href="/settings/calendar?connect=1" hx-boost="false" data-settings-link class="calendar-control calendar-primary">Connect calendar</a>
 {{end}}
 
 {{define "calendar_action_feedback"}}

@@ -354,7 +354,7 @@ func (s *Server) renderCalendarWorkspace(w http.ResponseWriter, r *http.Request,
 		source := &view.Sources[i]
 		source.Origin = origins.find(source.ConnectionAccount, source.ConnectionHost, source.ConnectionLogin)
 		byID[source.ID] = *source
-		view.CanCreate = view.CanCreate || source.Writable
+		view.CanCreate = view.CanCreate || source.CanAddEvents()
 	}
 	var events []calendar.Event
 	var eventErr error
@@ -524,6 +524,8 @@ func calendarError(err error, fallback string) (int, string) {
 	switch {
 	case errors.Is(err, calendar.ErrNotFound):
 		return http.StatusNotFound, "This event is no longer available."
+	case errors.Is(err, calendar.ErrNoWritableCalendar):
+		return http.StatusForbidden, "Connect a writable calendar to add events."
 	case errors.Is(err, calendar.ErrReadOnly):
 		return http.StatusForbidden, "You don’t have permission to change this event."
 	case errors.Is(err, calendar.ErrConflict):

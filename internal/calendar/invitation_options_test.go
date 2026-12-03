@@ -49,7 +49,7 @@ func TestInvitationResponseOptions(t *testing.T) {
 	respond := func(id int64, from string) (Event, error) {
 		return s.RespondToMessageWithOptions(ctx, msg, "", "accepted", ResponseOptions{CalendarID: id, From: from})
 	}
-	if _, err := respond(readOnly, "other@example.org"); !errors.Is(err, ErrReadOnly) {
+	if _, err := respond(readOnly, "other@example.org"); !errors.Is(err, ErrNoWritableCalendar) {
 		t.Fatalf("read-only destination = %v", err)
 	}
 	if _, err := respond(target, "not-configured@example.org"); !errors.Is(err, ErrInvalid) || len(uploaded) != 0 {

@@ -35,6 +35,9 @@ func (s *Service) mailCalendarPassword(name, endpoint, username string) string {
 }
 
 func (s *Service) discoverCalendars(ctx context.Context, input Setup) (discovery, error) {
+	if input.google != nil {
+		return discoverGoogle(ctx, input)
+	}
 	if input.mailAccount != "" {
 		input.Password = s.mailCalendarPassword(input.mailAccount, input.URL, input.Username)
 		if input.Kind != "caldav" || input.Password == "" {
@@ -45,6 +48,9 @@ func (s *Service) discoverCalendars(ctx context.Context, input Setup) (discovery
 }
 
 func (src source) davClient() (*dav.Client, error) {
+	if src.googleAccount != "" {
+		return googleDAVClient(src.endpoint, src.googleAccessToken)
+	}
 	if src.ConnectionAccount != "" && src.password == "" {
 		return nil, fmt.Errorf("%w: reconnect the Mail account or set up the calendar manually", ErrReadOnly)
 	}

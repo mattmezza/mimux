@@ -1,6 +1,7 @@
 {{define "calendar_editor"}}
 {{$p := .Page}}
 {{$e := $p.Editor}}
+{{if or $e.Editing $p.CanCreate}}
 <form method="post" action="{{$e.Action}}" hx-post="{{$e.Action}}" class="calendar-form" data-calendar-editor data-calendar-mutation="Saving event"
   {{if not $e.Attendees}}data-calendar-no-invitees{{end}} {{if $e.HasExistingGuests}}data-calendar-existing-invitees{{end}} {{if $p.Identities}}data-calendar-can-invite{{end}}>
   <input type="hidden" name="csrf_token" value="{{.CSRF}}">
@@ -59,14 +60,16 @@
     {{end}}
   </div>
   <footer class="calendar-dialog-footer calendar-editor-footer">
-    {{if or $e.Editing $p.CanCreate}}
     <div class="calendar-actions calendar-save-actions">
       {{if not (and $e.ProviderSchedules $e.HasExistingGuests)}}<button type="submit" name="notify" value="0" class="calendar-control calendar-save-quiet"><span data-calendar-save-event>Save event</span>{{if $p.Identities}}<span data-calendar-save-draft>Save draft</span>{{end}}</button>{{end}}
       {{if $p.Identities}}<button type="submit" name="notify" value="1" class="calendar-control calendar-primary" data-calendar-notify>{{if $e.HasExistingGuests}}Save and notify invitees{{else}}Save and send invitations{{end}}</button>{{end}}
     </div>
-    {{else}}
-    <p role="status" class="text-zinc-400">Choose a writable calendar in Settings to create an event.</p>
-    {{end}}
   </footer>
 </form>
+{{else}}
+<div class="calendar-dialog-content space-y-3">
+  <p>Connect a writable calendar to add events.</p>
+  {{template "calendar_connect_action" .}}
+</div>
+{{end}}
 {{end}}

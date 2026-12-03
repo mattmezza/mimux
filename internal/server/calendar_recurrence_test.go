@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/mattmezza/mimux/internal/calendar"
+	"github.com/mattmezza/mimux/internal/dav/davtest"
 )
 
 func TestCalendarRepeatFormPreservesImportedRules(t *testing.T) {
@@ -55,6 +56,7 @@ func TestCalendarRepeatFormPreservesImportedRules(t *testing.T) {
 
 func TestCalendarRecurringEditorAndActions(t *testing.T) {
 	s := serverWith(t, nil, nil)
+	davtest.Calendar(t, s.store.DB, 1)
 	router := chi.NewRouter()
 	s.mountCalendarRoutes(router)
 	request := func(method, path string, form url.Values, fragment bool, status int, snippets ...string) *httptest.ResponseRecorder {

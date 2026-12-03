@@ -21,10 +21,11 @@ import (
 )
 
 var (
-	ErrNotFound = errors.New("calendar or event not found")
-	ErrReadOnly = errors.New("calendar action is read-only")
-	ErrConflict = errors.New("the calendar changed, reload it and try again")
-	ErrInvalid  = errors.New("invalid calendar action")
+	ErrNotFound           = errors.New("calendar or event not found")
+	ErrReadOnly           = errors.New("calendar action is read-only")
+	ErrConflict           = errors.New("the calendar changed, reload it and try again")
+	ErrInvalid            = errors.New("invalid calendar action")
+	ErrNoWritableCalendar = errors.New("connect a writable calendar to add events")
 )
 
 const LocalID int64 = 1
@@ -39,10 +40,13 @@ type Calendar struct {
 	SyncError    string    `json:"sync_error,omitempty"`
 	PaletteColor int       `json:"palette_color,omitempty"`
 
+	GoogleCalendar    bool   `json:"-"`
 	ConnectionAccount string `json:"-"`
 	ConnectionHost    string `json:"-"`
 	ConnectionLogin   string `json:"-"`
 }
+
+func (c Calendar) CanAddEvents() bool { return c.Kind == "caldav" && c.Writable }
 
 type Event struct {
 	ID                int64           `json:"id"`
@@ -99,6 +103,8 @@ type Service struct {
 	store *store.Store
 	mail  mailer
 
+	googleRefresh sync.Mutex
+
 	// A provider write cannot be part of a SQLite transaction. Serialize it
 	// with sync and scheduling so an older snapshot cannot overwrite its result.
 	mutations sync.Mutex
@@ -123,10 +129,12 @@ type source struct {
 	syncToken, schedulingAddresses           string
 	autoSchedule                             bool
 	generation                               int64
+	googleAccount                            string
+	googleAccessToken                        func(context.Context) (string, error)
 }
 
 const sourceColumns = `id, name, kind, writable, automation, last_synced, sync_error,
-	endpoint, collection, username, password, sync_token, scheduling_addresses, auto_schedule, generation, connection_account, palette_color`
+	endpoint, collection, username, password, sync_token, scheduling_addresses, auto_schedule, generation, connection_account, palette_color, google_account`
 
 type scanner interface {
 	Scan(...any) error
@@ -136,7 +144,8 @@ func scanSource(row scanner) (source, error) {
 	var s source
 	var synced int64
 	err := row.Scan(&s.ID, &s.Name, &s.Kind, &s.Writable, &s.Automation, &synced, &s.SyncError,
-		&s.endpoint, &s.collection, &s.username, &s.password, &s.syncToken, &s.schedulingAddresses, &s.autoSchedule, &s.generation, &s.ConnectionAccount, &s.PaletteColor)
+		&s.endpoint, &s.collection, &s.username, &s.password, &s.syncToken, &s.schedulingAddresses, &s.autoSchedule, &s.generation, &s.ConnectionAccount, &s.PaletteColor, &s.googleAccount)
+	s.GoogleCalendar = s.googleAccount != ""
 	if synced > 0 {
 		s.LastSynced = time.Unix(synced, 0)
 	}
@@ -148,7 +157,18 @@ func scanSource(row scanner) (source, error) {
 
 func (s *Service) source(ctx context.Context, id int64) (source, error) {
 	src, err := scanSource(s.store.DB.QueryRowContext(ctx, "SELECT "+sourceColumns+" FROM calendar_sources WHERE id = ?", id))
-	if err == nil && src.ConnectionAccount != "" {
+	if err == nil {
+		s.resolveMailCredentials(&src)
+		if src.googleAccount != "" {
+			subject := src.googleAccount
+			src.googleAccessToken = func(ctx context.Context) (string, error) { return s.googleAccessToken(ctx, subject) }
+		}
+	}
+	return src, err
+}
+
+func (s *Service) resolveMailCredentials(src *source) {
+	if src.ConnectionAccount != "" {
 		src.password = ""
 		if src.Kind == "caldav" {
 			src.password = s.mailCalendarPassword(src.ConnectionAccount, src.endpoint, src.username)
@@ -157,7 +177,6 @@ func (s *Service) source(ctx context.Context, id int64) (source, error) {
 			src.Writable = false
 		}
 	}
-	return src, err
 }
 
 func (s *Service) Calendar(ctx context.Context, id int64) (Calendar, error) {
@@ -166,7 +185,9 @@ func (s *Service) Calendar(ctx context.Context, id int64) (Calendar, error) {
 }
 
 func (s *Service) sources(ctx context.Context) ([]source, error) {
-	rows, err := s.store.DB.QueryContext(ctx, "SELECT "+sourceColumns+" FROM calendar_sources ORDER BY id")
+	rows, err := s.store.DB.QueryContext(ctx, "SELECT "+sourceColumns+` FROM calendar_sources
+		WHERE kind <> 'local' OR EXISTS (SELECT 1 FROM calendar_objects WHERE calendar_id=calendar_sources.id)
+		ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -189,6 +210,7 @@ func (s *Service) Calendars(ctx context.Context) ([]Calendar, error) {
 	}
 	result := make([]Calendar, 0, len(sources))
 	for _, item := range sources {
+		s.resolveMailCredentials(&item)
 		if item.Kind == "caldav" {
 			if endpoint, err := url.Parse(item.endpoint); err == nil {
 				item.ConnectionHost = strings.ToLower(endpoint.Host)
@@ -200,19 +222,47 @@ func (s *Service) Calendars(ctx context.Context) ([]Calendar, error) {
 	return result, nil
 }
 
+// DefaultCalendar returns a zero Calendar when there is no writable connection.
 func (s *Service) DefaultCalendar(ctx context.Context, account string) (Calendar, error) {
 	var id int64
 	err := s.store.DB.QueryRowContext(ctx, "SELECT calendar_id FROM calendar_defaults WHERE account = ?", account).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		id = LocalID
-	} else if err != nil {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return Calendar{}, err
 	}
-	dst, err := s.Calendar(ctx, id)
-	if err == nil && !dst.Writable {
-		return s.Calendar(ctx, LocalID)
+	if id != 0 {
+		dst, err := s.Calendar(ctx, id)
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			return Calendar{}, err
+		}
+		if dst.CanAddEvents() {
+			return dst, nil
+		}
 	}
-	return dst, err
+	calendars, err := s.Calendars(ctx)
+	for _, dst := range calendars {
+		if dst.CanAddEvents() {
+			return dst, nil
+		}
+	}
+	return Calendar{}, err
+}
+
+func (s *Service) eventDestination(ctx context.Context, id int64, account string) (source, error) {
+	if id == 0 {
+		dst, err := s.DefaultCalendar(ctx, account)
+		if err != nil {
+			return source{}, err
+		}
+		if dst.ID == 0 {
+			return source{}, ErrNoWritableCalendar
+		}
+		id = dst.ID
+	}
+	src, err := s.source(ctx, id)
+	if err == nil && !src.CanAddEvents() {
+		return source{}, ErrNoWritableCalendar
+	}
+	return src, err
 }
 
 func (s *Service) SetDefault(ctx context.Context, account string, id int64) error {
@@ -223,8 +273,8 @@ func (s *Service) SetDefault(ctx context.Context, account string, id int64) erro
 	if err != nil {
 		return err
 	}
-	if !src.Writable {
-		return ErrReadOnly
+	if !src.CanAddEvents() {
+		return ErrNoWritableCalendar
 	}
 	_, err = s.store.DB.ExecContext(ctx, "INSERT INTO calendar_defaults(account,calendar_id) VALUES(?,?) ON CONFLICT(account) DO UPDATE SET calendar_id=excluded.calendar_id", account, id)
 	return err
@@ -245,8 +295,19 @@ func (s *Service) Disconnect(ctx context.Context, id int64) error {
 	if src.Kind == "local" {
 		return ErrReadOnly
 	}
-	result, err := s.store.DB.ExecContext(ctx, "DELETE FROM calendar_sources WHERE id = ?", id)
-	return requireUpdated(result, err)
+	tx, err := s.store.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	result, err := tx.ExecContext(ctx, "DELETE FROM calendar_sources WHERE id = ?", id)
+	if err := requireUpdated(result, err); err != nil {
+		return err
+	}
+	if err := store.DeleteUnusedGoogleCalendarAccount(ctx, tx, src.googleAccount); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func requireUpdated(result sql.Result, err error) error {

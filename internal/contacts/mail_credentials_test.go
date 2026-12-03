@@ -104,10 +104,10 @@ func TestCardDAVWithMailCredentials(t *testing.T) {
 			t.Fatal(err)
 		}
 		books, err := svc.Books(ctx)
-		if err != nil || len(books) != 2 || books[1].Writable || books[1].Name != account.Label+" · Shared book" {
+		if err != nil || len(books) != 1 || books[0].Writable || books[0].Name != account.Label+" · Shared book" {
 			t.Fatalf("selected address books = %+v, err = %v", books, err)
 		}
-		card, err := svc.List(ctx, books[1].ID, "", 10)
+		card, err := svc.List(ctx, books[0].ID, "", 10)
 		if err != nil || len(card) != 1 || card[0].Name != "Test Person" {
 			t.Fatalf("synced contacts = %+v, err = %v", card, err)
 		}
