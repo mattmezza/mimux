@@ -1045,6 +1045,13 @@ func (s *Server) handleCalendarRespond(w http.ResponseWriter, r *http.Request) {
 		} else {
 			w.Header().Set("HX-Push-Url", "false")
 		}
+		if q.Invitations {
+			// Refresh the list and its badge while keeping the response in view.
+			w.Header().Set("HX-Retarget", "#calendar-body")
+			w.Header().Set("HX-Reswap", "outerHTML show:none")
+			r = r.Clone(r.Context())
+			r.Header.Set("HX-Target", "calendar-body")
+		}
 		s.renderCalendarPage(w, r, q, &saved, nil, false, http.StatusOK, "")
 		return
 	}

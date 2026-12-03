@@ -3,11 +3,13 @@ package server
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -65,6 +67,81 @@ func TestCalendarGridEdit(t *testing.T) {
 	if !resized.Start.Equal(moved.Start) || resized.End.Sub(resized.Start) != 110*time.Minute {
 		t.Fatalf("resized event = %+v", resized)
 	}
+}
+
+func TestCalendarGridEditTwiceBeforeSync(t *testing.T) {
+	var mu sync.Mutex
+	var data, etag string
+	var writes int
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.Method {
+		case http.MethodPut:
+			if writes > 0 && r.Header.Get("If-Match") != etag {
+				w.WriteHeader(http.StatusPreconditionFailed)
+				return
+			}
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Errorf("read calendar write: %v", err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			writes++
+			etag = fmt.Sprintf(`"%d"`, writes)
+			data = strings.Replace(string(body), "END:VEVENT", "X-PROVIDER-EDIT:yes\r\nEND:VEVENT", 1)
+			w.WriteHeader(http.StatusNoContent) // A normalizing provider omits the ETag on PUT.
+		case http.MethodGet:
+			w.Header().Set("ETag", etag)
+			_, _ = io.WriteString(w, data)
+		default:
+			t.Errorf("unexpected calendar request %s", r.Method)
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		}
+	}))
+	defer remote.Close()
+	s := serverWith(t, nil, nil)
+	if _, err := s.store.DB.Exec(`INSERT INTO calendar_sources (id,name,kind,endpoint,collection,writable)
+		VALUES (2,'Provider calendar','caldav',?,'/calendar/',1)`, remote.URL); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, time.November, 27, 12, 0, 0, 0, time.UTC)
+	event, err := s.calendar.SaveEvent(t.Context(), calendar.Event{
+		CalendarID: 2, Title: "Planning", Start: start, End: start.Add(time.Hour), TimeZone: "UTC",
+	}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := chi.NewRouter()
+	s.mountCalendarRoutes(router)
+	post := func(revision int64, status int, content string) {
+		t.Helper()
+		form := url.Values{"operation": {"move"}, "value": {"30"}, "revision": {strconv.FormatInt(revision, 10)}, "zone": {"UTC"}}
+		req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/calendar/events/%d/time?date=2026-11-27&timezone=UTC", event.ID), strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("HX-Request", "true")
+		req.Header.Set("HX-Target", "calendar-body")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != status || !strings.Contains(rec.Body.String(), content) {
+			t.Fatalf("time update status = %d, want %d with %q", rec.Code, status, content)
+		}
+	}
+	post(event.Revision, http.StatusOK, `data-calendar-start="2026-11-27T12:30"`)
+	event, err = s.calendar.Event(t.Context(), event.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	post(event.Revision, http.StatusOK, `data-calendar-start="2026-11-27T13:00"`)
+	event, err = s.calendar.Event(t.Context(), event.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	etag = `"another-client"`
+	mu.Unlock()
+	post(event.Revision, http.StatusConflict, "This event changed elsewhere.")
 }
 
 func TestCalendarGridTimesAcrossClockChanges(t *testing.T) {

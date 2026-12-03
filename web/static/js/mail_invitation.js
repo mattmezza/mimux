@@ -103,12 +103,8 @@
       (anchor ?? document.querySelector("[data-calendar-invitations-title], #calendar-invitations-link"))
         ?.focus({ preventScroll: true });
     };
-    if (previous.calendar && previous.changed && pageURL() === previous.returnURL) {
-      window.htmx.ajax("GET", previous.returnURL, { target: "#calendar-body", swap: "outerHTML show:none" })
-        .then(focusTrigger, focusTrigger);
-    } else {
-      focusTrigger();
-    }
+    if (previous.refresh) previous.refresh.then(focusTrigger, focusTrigger);
+    else focusTrigger();
   }
 
   function goBack(restoreFocus = true) {
@@ -140,8 +136,7 @@
       // The Mail reading pane owns its own shortcut set, including Escape.
       // Native dialog cancellation still runs unless a control consumes it.
       event.stopPropagation();
-      const summary = !sheet && event.key === "Escape" && dialog.querySelector(
-        "[data-calendar-menu][open] > summary, [data-mail-invite-more][open] > summary");
+      const summary = !sheet && event.key === "Escape" && dialog.querySelector("[data-calendar-menu][open] > summary");
       if (summary) {
         event.preventDefault();
         summary.parentElement.open = false;
@@ -208,7 +203,7 @@
     const content = event.target.closest("[data-mail-invite-content]");
     if (!content) return;
     const path = event.composedPath();
-    for (const menu of content.querySelectorAll("[data-calendar-menu][open], [data-mail-invite-more][open]")) {
+    for (const menu of content.querySelectorAll("[data-calendar-menu][open]")) {
       if (!path.includes(menu)) menu.open = false;
     }
     const opener = event.target.closest("[data-mail-invite-sheet-open]");
@@ -220,9 +215,7 @@
       const kind = opener.dataset.mailInviteSheetOpen;
       const dialog = sheetWithin(content, kind);
       if (kind === "overlaps") showOverlap(dialog);
-      const more = opener.closest("[data-mail-invite-more]");
-      more?.removeAttribute("open");
-      showSheet(dialog, more?.querySelector("summary") ?? opener, true);
+      showSheet(dialog, opener, true);
     } else if (close || (sheetBackdropPressed && isSheetBackdrop(event))) {
       closeSheet();
     } else if (sheet && (overlap || overlapsBack)) {
@@ -296,11 +289,7 @@
           if (!initialDialog.isConnected || document.querySelector("dialog[open]")) return;
           initialDialog.showModal();
           const trigger = event.detail.requestConfig?.elt;
-          if (trigger?.matches("[data-mail-invite-more] *")) {
-            initialDialog.querySelector("[data-mail-invite-more] > summary")?.focus();
-          } else if (trigger?.isConnected) {
-            trigger.focus({ preventScroll: true });
-          }
+          if (trigger?.isConnected) trigger.focus({ preventScroll: true });
         });
         observer.observe(target, { childList: true });
       }
@@ -309,6 +298,18 @@
       if (next && next !== pageURL()) {
         if (active) active.href = next;
         history.replaceState(active ? { ...history.state, mimuxInvite: next } : history.state, "", next);
+      }
+      if (xhr.getResponseHeader("X-Invite-Updated") === "true") {
+        const body = document.getElementById("calendar-body");
+        const backURL = target.querySelector("[data-mail-invite-close]")?.getAttribute("href");
+        if (body && backURL) {
+          const scroll = body.querySelector(".calendar-invitations-scroll")?.scrollTop;
+          const refresh = window.htmx.ajax("GET", backURL, { target: body, swap: "outerHTML show:none" }).then(() => {
+            const list = document.querySelector("#calendar-body .calendar-invitations-scroll");
+            if (list && scroll !== undefined) list.scrollTop = scroll;
+          }).catch(() => {});
+          if (active) active.refresh = refresh;
+        }
       }
       const retry = target.querySelector("[data-mail-invite-sheet-reopen]");
       if (sheet?.kind === "save-copy" && retry) {
@@ -334,7 +335,6 @@
       const fields = target.querySelector("[data-reminder-list]");
       if (fields) fields.inert = false;
     }
-    if (active && xhr.getResponseHeader("X-Invite-Updated") === "true") active.changed = true;
     if (emailingOrganizer === xhr) emailingOrganizer = undefined;
     if (!elt?.matches?.("[data-mail-invite-forward]")) return;
     if (xhr.status !== 204) {

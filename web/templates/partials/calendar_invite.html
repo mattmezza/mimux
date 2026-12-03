@@ -40,7 +40,6 @@
     <span class="calendar-status-pill" data-calendar-rsvp="needs-action">{{template "calendar_status_icon" "needs-action"}} Needs response</span>
     {{end}}
   </div>
-  {{if or .MailURL .ForwardFrom .Copies .EmailOrganizerURL .OpenURL .CopyURL .IgnoreAction}}{{template "calendar_invite_other_actions" .}}{{end}}
   <a href="{{.BackURL}}" data-mail-invite-close class="mail-invite-close" aria-label="{{.BackLabel}}">
     <span class="mail-invite-back-icon">{{template "ui_icon" (dict "Name" "chevron-left" "Class" "size-5")}}</span>
     <span class="mail-invite-x">{{template "ui_icon" (dict "Name" "x-mark" "Class" "size-5")}}</span>
@@ -72,6 +71,9 @@
       <p class="calendar-detail-time">{{template "ui_icon" (dict "Name" "clock" "Class" "size-4 shrink-0")}}<span>{{if .PreviousWhen}}<strong>New</strong> {{end}}{{.When}}</span></p>
       {{if .OrigTZ}}<p class="mail-invite-meta">Event time zone {{.OrigTZ}}</p>{{end}}
       {{end}}
+      {{if .OrganizerName}}
+      <p class="mail-invite-meta">Organized by <span class="text-zinc-200">{{.OrganizerName}}</span>{{if and .OrganizerEmail (ne .OrganizerName .OrganizerEmail)}} &lt;{{.OrganizerEmail}}&gt;{{end}}</p>
+      {{end}}
       {{$calendar := .Calendar}}
       {{if gt (len .ReplyOptions.Calendars) 1}}{{$calendar = ""}}{{end}}
       {{if or $calendar .Recurrence .Scope}}
@@ -88,9 +90,6 @@
       {{end}}
     </header>
 
-    {{if .OrganizerName}}
-    <p class="mail-invite-meta">Organized by <span class="text-zinc-200">{{.OrganizerName}}</span>{{if and .OrganizerEmail (ne .OrganizerName .OrganizerEmail)}} &lt;{{.OrganizerEmail}}&gt;{{end}}</p>
-    {{end}}
     {{if .Location}}
     <dl class="calendar-detail-notes"><div><dt>Location</dt><dd>{{template "calendar_location" .Location}}</dd></div></dl>
     {{end}}
@@ -128,7 +127,16 @@
     {{template "calendar_event_reminder" (dict "Reminder" .Reminder "ID" "calendar-mail-reminder" "Revision" .ReminderRevision "CSRF" .CSRF)}}
     {{end}}
 
-    {{if or .ShowButtons .Error .ReplyDelivery.State .MyStatus}}
+    {{$ignore := and .IgnoreAction (not .Ignored) "mail-invite-ignore"}}
+    {{if .IgnoreAction}}
+    <form id="mail-invite-ignore" hidden method="post" action="{{.IgnoreAction}}" hx-post="{{.IgnoreAction}}"
+          hx-target="closest [data-mail-invite-content]" hx-swap="innerHTML show:none" hx-sync="closest [data-mail-invite-content]:drop"
+          hx-disabled-elt="#mail-invite-ignore-button">
+      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+      <input type="hidden" name="ignored" value="{{if .Ignored}}0{{else}}1{{end}}">
+    </form>
+    {{end}}
+    {{if or .ShowButtons .Error .ReplyDelivery.State .MyStatus .IgnoreAction}}
     <footer class="mail-invite-response">
       {{if .ShowButtons}}
       {{if .NeedsCalendar}}
@@ -149,7 +157,7 @@
           {{template "calendar_reply_controls" (dict "Options" .ReplyOptions "Prefix" "mail-invite-rsvp" "NoteEnabled" .ResponseNoteEnabled "Note" .ResponseNote)}}
           {{$occurrenceLabel := "This occurrence"}}
           {{if eq .Scope "Entire series"}}{{$occurrenceLabel = "First occurrence"}}{{end}}
-          {{template "calendar_reply_buttons" (dict "Scoped" (and .ReplyOccurrence .ReplySeries) "OccurrenceLabel" $occurrenceLabel "Response" .MyStatus "IgnoreForm" (and .IgnoreAction (not .Ignored) "mail-invite-ignore"))}}
+          {{template "calendar_reply_buttons" (dict "Scoped" (and .ReplyOccurrence .ReplySeries) "OccurrenceLabel" $occurrenceLabel "Response" .MyStatus "IgnoreForm" $ignore)}}
         </fieldset>
         <div role="status" class="mail-invite-reply-live">
           <p class="mail-invite-reply-state" data-mail-invite-rsvp-progress><span class="mail-invite-spinner" aria-hidden="true"></span> {{if .ProviderSchedules}}Submitting response…{{else}}Sending response…{{end}}</p>
@@ -162,12 +170,16 @@
       {{else if .MyStatus}}
       <p class="mail-invite-meta">You {{if eq .MyStatus "accepted"}}accepted{{else if eq .MyStatus "tentative"}}tentatively accepted{{else}}declined{{end}} this invitation.</p>
       {{end}}
+      {{if and .IgnoreAction (or .Ignored .NeedsCalendar (not .ShowButtons))}}
+      {{template "calendar_ignore_button" (dict "Form" "mail-invite-ignore" "Restore" .Ignored)}}
+      {{end}}
       {{if .Error}}<p role="alert" class="mail-invite-feedback is-error" tabindex="-1">{{.Error}}</p>{{end}}
       {{if .MissingOccurrence}}
       <a class="mail-invite-link" href="{{.ActivityURL}}" hx-boost="false" data-mail-invite-latest>Open series invitation</a>
       {{end}}
     </footer>
     {{end}}
+    {{template "calendar_invite_other_actions" .}}
     <p role="alert" class="mail-invite-feedback is-error" tabindex="-1" data-mail-invite-error hidden></p>
   </article>
 </div>
@@ -198,11 +210,8 @@
 {{end}}
 
 {{define "calendar_invite_other_actions"}}
-<details class="msg-actions-more mail-invite-more" data-mail-invite-more>
-  <summary class="mail-invite-close cursor-pointer" aria-label="Invitation actions" title="Invitation actions">
-    {{template "ui_icon" (dict "Name" "ellipsis-horizontal" "Class" "size-5")}}
-  </summary>
-  <div class="msg-actions-more-menu">
+{{if or .MailURL .OpenURL .CopyURL .ForwardFrom .Copies (and .EmailOrganizerURL (not .OrganizerReplyURL))}}
+  <div class="calendar-invitation-links">
     {{if .MailURL}}<a href="{{.MailURL}}" hx-boost="false">{{template "ui_icon" (dict "Name" "envelope" "Class" "size-4 shrink-0")}} Open invitation email</a>{{end}}
     {{if .OpenURL}}<a href="{{.OpenURL}}" hx-boost="false">{{template "ui_icon" (dict "Name" "calendar-days" "Class" "size-4 shrink-0")}} Open in Calendar</a>{{end}}
     {{if .CopyURL}}<a href="{{.CopyURL}}" hx-boost="false">{{template "ui_icon" (dict "Name" "calendar-days" "Class" "size-4 shrink-0")}} Open calendar copy</a>{{end}}
@@ -216,17 +225,6 @@
       {{template "ui_icon" (dict "Name" "calendar-days" "Class" "size-4 shrink-0")}} Save without replying
     </button>
     {{end}}
-    {{if .IgnoreAction}}
-    <form id="mail-invite-ignore" method="post" action="{{.IgnoreAction}}" hx-post="{{.IgnoreAction}}"
-          hx-target="closest [data-mail-invite-content]" hx-swap="innerHTML show:none" hx-sync="closest [data-mail-invite-content]:drop">
-      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-      <input type="hidden" name="ignored" value="{{if .Ignored}}0{{else}}1{{end}}">
-      <button type="submit">
-        {{if .Ignored}}{{template "ui_icon" (dict "Name" "arrow-uturn-left" "Class" "size-4 shrink-0")}} Restore invitation
-        {{else}}{{template "ui_icon" (dict "Name" "eye-slash" "Class" "size-4 shrink-0")}} Ignore{{end}}
-      </button>
-    </form>
-    {{end}}
     {{if and .EmailOrganizerURL (not .OrganizerReplyURL)}}
     <button type="button" data-mail-invite-compose title="Your calendar provider sends the response separately"
             hx-get="{{.EmailOrganizerURL}}" hx-target="#compose-root" hx-swap="innerHTML" hx-disabled-elt="this">
@@ -234,7 +232,7 @@
     </button>
     {{end}}
   </div>
-</details>
+{{end}}
 {{end}}
 
 {{define "calendar_invite_overlaps"}}

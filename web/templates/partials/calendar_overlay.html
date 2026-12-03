@@ -26,28 +26,6 @@
           </span>
           <span class="calendar-desktop-only"><span class="sr-only">Close</span>{{template "calendar_close_icon" .}}</span>
         </a>
-        {{if and $details (or $p.Event.MailURL $p.Event.IgnoreURL)}}
-        {{$e := $p.Event}}
-        <div class="calendar-detail-header-actions">
-          <details class="calendar-popover" data-calendar-menu>
-            {{template "calendar_event_menu_toggle" .}}
-            <div class="calendar-popover-menu calendar-detail-header-menu">
-              {{if $e.MailURL}}<a class="calendar-event-command" href="{{$e.MailURL}}" hx-boost="false">
-                {{template "ui_icon" (dict "Name" "envelope" "Class" "size-4 shrink-0")}} Open invitation email
-              </a>{{end}}
-              {{if $e.IgnoreURL}}
-              <form id="calendar-event-ignore" method="post" action="{{$e.IgnoreURL}}" hx-post="{{$e.IgnoreURL}}" data-calendar-mutation="Ignoring invitation">
-                <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-                <input type="hidden" name="revision" value="{{$e.IgnoreRevision}}">
-                <button type="submit" class="calendar-event-command">
-                  {{template "ui_icon" (dict "Name" "eye-slash" "Class" "size-4 shrink-0")}} Ignore
-                </button>
-              </form>
-              {{end}}
-            </div>
-          </details>
-        </div>
-        {{end}}
       </header>
       {{if $p.Error}}<p role="alert" class="calendar-feedback calendar-error" tabindex="-1">{{$p.Error}}</p>{{end}}
       <div class="calendar-dialog-activity" data-calendar-modal-network hidden role="status" aria-live="polite">
@@ -74,10 +52,4 @@
     </dialog>
   {{end}}
 </div>
-{{end}}
-
-{{define "calendar_event_menu_toggle"}}
-<summary class="calendar-control calendar-icon" aria-label="Event actions" title="Event actions">
-  {{template "ui_icon" (dict "Name" "ellipsis-horizontal" "Class" "size-5")}}
-</summary>
 {{end}}

@@ -15,6 +15,37 @@ import (
 	"github.com/mattmezza/mimux/internal/store"
 )
 
+func TestGoogleCalendarSyncUsesAccountLabel(t *testing.T) {
+	s := serverWith(t, nil, func(st *store.Store) {
+		if err := st.UpsertAccount(config.Account{Name: "gmail", Label: "Gmail", Provider: "gmail", Email: "me@gmail.com"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if _, err := s.store.DB.Exec(`INSERT INTO calendar_sources (name,kind,endpoint,collection,username,google_account) VALUES
+		('Personal','caldav',?,'/me/','me@gmail.com','first'),
+		('Shared','caldav',?,'/shared/','me@gmail.com','first'),
+		('Other','caldav',?,'/other/','other@example.com','second')`,
+		store.GoogleCalDAVOrigin, store.GoogleCalDAVOrigin, store.GoogleCalDAVOrigin); err != nil {
+		t.Fatal(err)
+	}
+	view := s.workspaceSyncStatus(t.Context(), "calendar")
+	if len(view.Accounts) != 2 {
+		t.Fatalf("Google Calendar accounts = %+v", view.Accounts)
+	}
+	for _, account := range view.Accounts {
+		want := account.Login
+		if account.Login == "me@gmail.com" {
+			want = "Gmail"
+			if len(account.Collections) != 2 {
+				t.Errorf("Gmail calendar collections = %+v", account.Collections)
+			}
+		}
+		if account.Name != want || account.Server != "Google Calendar" {
+			t.Errorf("Google sync label = %q (%q), want %q (Google Calendar)", account.Name, account.Server, want)
+		}
+	}
+}
+
 func TestWorkspaceSyncStatusAndManualRefresh(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})

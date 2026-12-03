@@ -58,11 +58,20 @@ func (s *Server) workspaceSyncStatus(ctx context.Context, area string) workspace
 	for _, account := range accounts {
 		connectionName := account.Name
 		origin := origins.find(account.MailAccount, account.Server, account.Login)
+		if area == "calendar" && account.Google {
+			account.Server = "Google Calendar"
+			if mailAccount, ok := s.accountForAddress(account.Login); ok {
+				origin = origins.accounts[mailAccount.Name]
+			}
+			if account.Login != "" {
+				account.Name = account.Login
+			}
+		}
 		if origin.Account != "" {
 			account.Name = origin.Label
 		} else if account.MailAccount != "" {
 			account.Name = account.MailAccount
-		} else if area == "calendar" && len(account.Collections) > 1 && account.Server != "" {
+		} else if area == "calendar" && !account.Google && len(account.Collections) > 1 && account.Server != "" {
 			account.Name = account.Server + " · " + account.Name
 		}
 		state := "ok"

@@ -49,7 +49,35 @@ func putRemote(ctx context.Context, src source, href, etag, data string, creatin
 	if err := remoteStatus(response.StatusCode); err != nil {
 		return "", "", err
 	}
-	return href, response.Header.Get("ETag"), nil
+	writtenETag, _ := calendarETag(response.Header.Get("ETag"))
+	return href, writtenETag, nil
+}
+
+func readRemoteCalendar(ctx context.Context, src source, href string) (syncedItem, error) {
+	client, err := src.davClient()
+	if err != nil {
+		return syncedItem{}, err
+	}
+	resource := calendarResource{href: calendarObjectURL(src, href)}
+	if err := loadCalendarData(ctx, client, &resource); err != nil {
+		return syncedItem{}, err
+	}
+	if resource.deleted {
+		return syncedItem{}, ErrNotFound
+	}
+	etag, err := calendarETag(resource.etag)
+	if err != nil || etag == "" {
+		return syncedItem{}, ErrConflict
+	}
+	cal, err := parseCalendar([]byte(resource.data))
+	if err != nil {
+		return syncedItem{}, err
+	}
+	data, err := encodeCalendar(cal)
+	if err != nil {
+		return syncedItem{}, err
+	}
+	return syncedItem{href: href, etag: etag, raw: data, cal: cal}, nil
 }
 
 func deleteRemote(ctx context.Context, src source, href, etag string, notify bool) error {

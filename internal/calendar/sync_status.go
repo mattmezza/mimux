@@ -33,7 +33,7 @@ func (s *Service) SyncAccounts(ctx context.Context) ([]dav.SyncAccount, error) {
 		if !ok {
 			i = len(accounts)
 			byConnection[key] = i
-			account := dav.SyncAccount{ID: src.ID, Name: src.Name, MailAccount: src.ConnectionAccount, Login: src.username}
+			account := dav.SyncAccount{ID: src.ID, Name: src.Name, MailAccount: src.ConnectionAccount, Google: src.GoogleCalendar, Login: src.username}
 			if endpoint, err := url.Parse(src.endpoint); err == nil {
 				account.Server = endpoint.Host
 			}

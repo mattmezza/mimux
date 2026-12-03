@@ -656,7 +656,8 @@
   padding: .625rem .875rem; background: var(--color-zinc-900); border-bottom: 1px solid var(--calendar-border);
 }
 .calendar-dialog-header h2 { font-weight: 600; font-size: 1rem; color: var(--color-zinc-100); }
-.calendar-dialog-heading { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .625rem; }
+.calendar-dialog-heading { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: .25rem .625rem; }
+.calendar-dialog-heading .calendar-status-pill { margin-inline-start: auto; }
 .calendar-dialog-back {
   display: grid; place-items: center; flex: none; width: 2.25rem; height: 2.25rem;
   margin-inline-start: auto; border-radius: .375rem; color: var(--color-zinc-400);
@@ -729,11 +730,6 @@
 .calendar-dialog-footer { justify-content: flex-end; border-top: 1px solid var(--calendar-border); border-bottom: 0; }
 .calendar-save-actions { margin-inline-start: auto; }
 .calendar-editor-footer > .calendar-danger { margin-inline-end: auto; }
-.calendar-dialog-header:has(.calendar-detail-header-actions) .calendar-dialog-back { order: 1; margin-inline-start: 0; }
-.calendar-detail-header-actions { display: flex; align-items: center; gap: .375rem; margin-inline-start: auto; }
-.calendar-detail-header-actions .calendar-icon { min-height: 2.25rem; width: 2.25rem; }
-.calendar-detail-header-actions .calendar-icon:not(.workspace-field) { border-color: transparent; color: var(--color-zinc-400); }
-.calendar-detail-header-menu { z-index: 60; min-width: 12rem; }
 .calendar-dialog.calendar-removal-dialog {
   inset: 0; width: min(38rem, calc(100vw - 2rem)); height: fit-content; max-height: calc(100dvh - 2rem);
   margin: auto; border: 1px solid var(--color-zinc-700); border-radius: .75rem;
@@ -752,7 +748,6 @@
 }
 .calendar-detail-manage { justify-content: flex-end; }
 .calendar-detail-manage .calendar-action-button { min-width: 5.75rem; }
-.calendar-detail-header-actions form .calendar-detail-header-menu .calendar-event-command { border-color: transparent; }
 .calendar-event-detail summary { display: flex; align-items: center; min-height: 2.75rem; cursor: pointer; }
 .calendar-dialog.calendar-event-actions-dialog { width: min(27rem, calc(100vw - 2rem)); }
 .calendar-event-actions-dialog .calendar-detail-title { font-size: 1.25rem; }
@@ -829,13 +824,10 @@
   .calendar-dialog-frame, .calendar-form { flex: 1; }
   .calendar-dialog-content { flex: 1; }
   .calendar-event-details-dialog .calendar-dialog-header {
-    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .25rem; padding-inline: .5rem;
+    display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .25rem; padding-inline: .5rem;
   }
   .calendar-event-details-dialog .calendar-dialog-header h2 { font-size: .875rem; }
-  .calendar-detail-header-actions { gap: .125rem; }
   .calendar-dialog-back { order: -1; width: 2.75rem; height: 2.75rem; margin-inline-start: 0; }
-  .calendar-dialog-header:has(.calendar-detail-header-actions) .calendar-dialog-back { order: -1; }
-  .calendar-detail-header-actions .calendar-icon { width: 2.75rem; min-height: 2.75rem; }
   .calendar-repeat-day { min-height: 2.5rem; }
   .calendar-repeat-controls { grid-template-columns: minmax(0, 1fr) auto; }
   .calendar-repeat-ending, .calendar-repeat-month .calendar-repeat-row { grid-column: 1 / -1; }

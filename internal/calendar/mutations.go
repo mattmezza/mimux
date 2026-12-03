@@ -243,6 +243,7 @@ func (s *Service) saveEvent(ctx context.Context, event Event, notify bool, remin
 		return Event{}, err
 	}
 	etag := old.etag
+	storedCalendar := cal
 	var move completedCalendarMove
 	if moving {
 		original, err := s.source(ctx, old.calendarID)
@@ -256,9 +257,28 @@ func (s *Service) saveEvent(ctx context.Context, event Event, notify bool, remin
 		href, etag = move.href, move.etag
 		defer move.restoreUnlessCommitted(ctx)
 	} else if src.Kind != "local" {
+		if event.ID != 0 && etag == "" {
+			// An older cached event can recover a missing ETag if its
+			// normalized iCalendar data still matches the provider's copy.
+			if current, err := readRemoteCalendar(ctx, src, href); err == nil && current.raw == old.data {
+				etag = current.etag
+			}
+		}
+		previousETag := etag
 		href, etag, err = putRemote(ctx, src, href, etag, raw, event.ID == 0)
 		if err != nil {
 			return Event{}, err
+		}
+		if etag == "" {
+			// A provider may normalize an event and omit the ETag on PUT.
+			// Cache its representation with its ETag before the next edit.
+			readCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			confirmed, err := readRemoteCalendar(readCtx, src, href)
+			cancel()
+			if err == nil && (confirmed.etag != previousETag || confirmed.raw == raw) &&
+				eventComponent(confirmed.cal, event.UID, event.RecurrenceID) != nil {
+				etag, raw, storedCalendar = confirmed.etag, confirmed.raw, confirmed.cal
+			}
 		}
 	}
 	tx, err := s.store.DB.BeginTx(ctx, nil)
@@ -272,7 +292,7 @@ func (s *Service) saveEvent(ctx context.Context, event Event, notify bool, remin
 		}
 	}
 	key := entryKey{event.UID, event.RecurrenceID}
-	ids, err := persistObject(ctx, tx, src, href, etag, raw, cal,
+	ids, err := persistObject(ctx, tx, src, href, etag, raw, storedCalendar,
 		map[entryKey]entryLink{key: {account: event.MailAccount}}, true, "mimux")
 	if err != nil {
 		return Event{}, err

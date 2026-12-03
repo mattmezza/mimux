@@ -110,6 +110,7 @@ dialog.mail-invite-dialog::backdrop { background: #09090b99; backdrop-filter: bl
 }
 .mail-invite-heading { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: .25rem .625rem; min-width: 0; }
 .mail-invite-heading h1 { font-size: 1rem; font-weight: 600; }
+.mail-invite-heading .calendar-status-pill { margin-inline-start: auto; }
 .mail-invite-content { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
 .mail-invite-surface :is(a, button, summary):focus-visible { outline: 2px solid var(--color-indigo-400); outline-offset: 2px; }
 .mail-invite-close {
@@ -156,23 +157,18 @@ dialog.mail-invite-dialog::backdrop { background: #09090b99; backdrop-filter: bl
   background: color-mix(in srgb, var(--color-red-400) 12%, transparent);
   color: var(--color-red-400);
 }
-.mail-invite-more { position: relative; }
-.mail-invite-more .msg-actions-more-menu { z-index: 20; }
-.mail-invite-more form button { width: 100%; }
-.mail-invite-more > summary { display: grid; }
-.mail-invite-more :is(button, a) {
-  display: flex;
+.calendar-invitation-links { display: flex; flex-wrap: wrap; gap: .125rem .875rem; }
+.calendar-invitation-links :is(button, a) {
+  display: inline-flex;
   align-items: center;
-  gap: .5rem;
-  min-height: 2.5rem;
-  padding: .375rem .5rem;
-  border-radius: .3125rem;
+  gap: .375rem;
+  min-height: 2.75rem;
+  color: var(--color-zinc-400);
   text-align: start;
   font-size: .8125rem;
   cursor: pointer;
 }
-.mail-invite-more :is(button, a):hover { background: var(--color-zinc-700); }
-.mail-invite-more button.htmx-request { opacity: .65; cursor: wait; }
+.calendar-invitation-links :is(button, a):hover { color: var(--color-zinc-100); }
 .mail-invite-time { margin-top: .125rem; color: var(--color-zinc-200); font-size: .875rem; }
 .mail-invite-meta { color: var(--color-zinc-400); font-size: .8125rem; }
 .mail-invite-facts { display: grid; gap: .375rem; }
@@ -446,7 +442,12 @@ dialog.mail-invite-dialog::backdrop { background: #09090b99; backdrop-filter: bl
 .calendar-detail-rsvp-ignore { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; }
 .calendar-detail-rsvp-buttons summary { width: 100%; }
 .calendar-rsvp:disabled .calendar-popover > summary { pointer-events: none; opacity: .6; }
-.calendar-detail-ignore { width: 2.75rem; color: var(--color-zinc-400); }
+.calendar-action-button.calendar-detail-ignore {
+  border: 1px solid var(--color-zinc-700);
+  border-radius: .375rem;
+  color: var(--color-zinc-400);
+}
+.calendar-detail-ignore:disabled { opacity: .55; cursor: wait; }
 .calendar-rsvp-icon { color: var(--rsvp-color); }
 .calendar-rsvp-note > summary { font-size: .8125rem; }
 .calendar-action-button {
@@ -538,8 +539,12 @@ dialog.mail-invite-dialog::backdrop { background: #09090b99; backdrop-filter: bl
 
 .calendar-check input { width: 1rem; height: 1rem; flex: none; accent-color: var(--color-indigo-500); }
 
+@media (min-width: 768px) {
+  .calendar-detail-rsvp-ignore .calendar-detail-ignore { width: 2.75rem; }
+  .calendar-detail-rsvp-ignore .calendar-ignore-label { display: none; }
+}
+
 @media (max-width: 767px) {
   .calendar-rsvp-controls, .calendar-detail-rsvp-buttons { grid-template-columns: minmax(0, 1fr); }
   .calendar-rsvp-controls { justify-content: stretch; gap: .125rem; }
-  .calendar-detail-ignore { justify-self: center; }
 }

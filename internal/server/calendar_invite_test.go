@@ -96,7 +96,7 @@ func TestMailInvitationPreviewAndActivity(t *testing.T) {
 		`name="reply_occurrence" value="20261127T123000Z"`, `value="accepted:occurrence"`, `value="accepted:series"`,
 		"Organized by <span", "Alex Example</span> &lt;host@example.com&gt;", `name="note_enabled"`,
 		"Overlaps with 1 other event", `data-mail-invite-overlap-detail="0" hidden`, "Discuss the roadmap.",
-		`aria-label="Back to invitation"`, `data-mail-invite-sheet="save-copy"`, `aria-label="Invitation actions"`,
+		`aria-label="Back to invitation"`, `data-mail-invite-sheet="save-copy"`,
 		"Forward invite", "Show 1 more", `id="invite-guests-more-1" class="mail-invite-guests-list" hidden`,
 		`data-mail-invite-sheet="forward"`, `name="recipients" type="email" multiple required`, "Queueing forward",
 		`href="https://meet.example.com/planning" target="_blank" rel="noopener noreferrer"`,
@@ -113,8 +113,9 @@ func TestMailInvitationPreviewAndActivity(t *testing.T) {
 			t.Errorf("activity dialog missing %q: %s", expected, modal)
 		}
 	}
-	if strings.Contains(modal, `aria-label="Recurring event scope"`) || strings.Contains(modal, "Your response") {
-		t.Fatal("the invitation still includes its old response panel or scope switcher")
+	if strings.Contains(modal, `aria-label="Recurring event scope"`) || strings.Contains(modal, "Your response") ||
+		strings.Contains(modal, `aria-label="Invitation actions"`) || strings.Index(modal, "Organized by") > strings.Index(modal, "Weekly · 3 events") {
+		t.Fatal("the invitation header should show the organizer near the time and omit the actions menu")
 	}
 	occurrence := request(http.MethodGet, "/messages/1/invite/activity?occurrence=20261127T123000Z", true, nil).Body.String()
 	if !strings.Contains(occurrence, "This occurrence") || !strings.Contains(occurrence, `value="accepted:series"`) {
@@ -136,9 +137,13 @@ func TestMailInvitationPreviewAndActivity(t *testing.T) {
 		t.Fatalf("incorrect standalone activity: %s", page)
 	}
 	const ignorePath = "/messages/1/invite/ignore"
-	ignored := request(http.MethodPost, ignorePath, true, url.Values{"ignored": {"1"}}).Body.String()
+	ignoredResponse := request(http.MethodPost, ignorePath, true, url.Values{"ignored": {"1"}})
+	ignored := ignoredResponse.Body.String()
 	if !strings.Contains(ignored, "Restore invitation") || strings.Contains(ignored, "Needs response") {
 		t.Fatalf("ignore did not update the invitation header: %s", ignored)
+	}
+	if ignoredResponse.Header().Get("X-Invite-Updated") != "true" {
+		t.Fatal("ignoring an invite should refresh the calendar invitation list")
 	}
 	restored := request(http.MethodPost, ignorePath, true, url.Values{"ignored": {"0"}}).Body.String()
 	if !strings.Contains(restored, "Needs response") {

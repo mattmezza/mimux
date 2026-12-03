@@ -54,11 +54,18 @@
   {{template "calendar_detail_rsvp_action" (dict "Controls" . "Label" "Maybe" "Icon" "question-mark-circle" "Value" "tentative")}}
   {{template "calendar_detail_rsvp_action" (dict "Controls" . "Label" "Decline" "Icon" "x-mark" "Value" "declined")}}
   {{if .IgnoreForm}}
-  <button type="submit" form="{{.IgnoreForm}}" class="workspace-field calendar-action-button calendar-detail-ignore" title="Ignore invitation" aria-label="Ignore invitation">
-    {{template "ui_icon" (dict "Name" "eye-slash" "Class" "size-4 shrink-0")}}
-  </button>
+  {{template "calendar_ignore_button" (dict "Form" .IgnoreForm)}}
   {{end}}
 </div>
+{{end}}
+
+{{define "calendar_ignore_button"}}
+<button type="submit" id="{{.Form}}-button" form="{{.Form}}" class="calendar-action-button calendar-detail-ignore"
+        aria-label="{{if .Restore}}Restore invitation{{else}}Ignore invitation{{end}}"
+        title="{{if .Restore}}Restore invitation{{else}}Ignore without sending a reply{{end}}">
+  {{if .Restore}}{{template "ui_icon" (dict "Name" "arrow-uturn-left" "Class" "size-4 shrink-0")}} Restore invitation
+  {{else}}{{template "ui_icon" (dict "Name" "eye-slash" "Class" "size-4 shrink-0")}} <span class="calendar-ignore-label">Ignore</span>{{end}}
+</button>
 {{end}}
 
 {{define "calendar_detail_rsvp_action"}}
