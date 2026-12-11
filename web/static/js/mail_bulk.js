@@ -17,6 +17,7 @@
   let manualMode = false;
   let anchor = "";
   let range = new Set();
+  let spaceSelectedRange = false;
   let view = 0;
   let busy = false;
   let syncFrame;
@@ -212,8 +213,36 @@
     if (document.querySelector("#reading-pane[data-section-focus]")) focusSection(-1, { moveFocus: false });
   }
 
+  function selectThrough(row) {
+    const rows = visibleRows();
+    const end = rows.indexOf(row);
+    if (end === -1) return;
+    const start = rows.indexOf(selectedRow());
+    selectRange(rows, start < 0 ? end : start, end);
+    selectRow(row);
+  }
+
   document.addEventListener("focusin", (event) => {
     if (event.target.matches(controlSelector) && event.target.closest("#message-list")) useListKeys();
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== " ") return;
+    // Ignore repeats from a range selection even if Shift is released first.
+    if (event.repeat) {
+      if (spaceSelectedRange) event.preventDefault();
+      return;
+    }
+    spaceSelectedRange = false;
+    if (!event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+    const box = event.target;
+    if (!box.matches?.(checkboxSelector) || box.disabled || !toolbar()) return;
+    const row = box.closest("#message-list [data-message-row]");
+    if (!row?.matches(rowSelector)) return;
+    spaceSelectedRange = true;
+    event.preventDefault();
+    useListKeys();
+    selectThrough(row);
   });
 
   document.addEventListener("click", (event) => {
@@ -225,7 +254,7 @@
     const checkbox = event.target.closest("[data-bulk-check]");
     if (checkbox) {
       event.stopPropagation();
-      if (!event.shiftKey) return;
+      if (!event.shiftKey || event.detail === 0) return;
     } else if (event.target.closest("a, button, input, label")) {
       if (event.target.closest(".thread-toggle")) queueSync();
       return;
@@ -236,18 +265,15 @@
       event.preventDefault();
       event.stopPropagation();
       if (event.shiftKey) {
-        const rows = visibleRows();
-        const end = rows.indexOf(row);
-        const start = rows.indexOf(selectedRow());
-        if (end !== -1) selectRange(rows, start < 0 ? end : start, end);
+        selectThrough(row);
         // Canceling a direct input click restores its pre-click checkbox state
         // after dispatch. Repaint from the range once that rollback completes.
         if (event.target.matches(checkboxSelector)) queueSync();
       } else {
         toggleTargets(targets(row), row);
+        selectRow(row);
       }
-      selectRow(row);
-      row.focus({ preventScroll: true });
+      if (!checkbox?.contains(document.activeElement)) row.focus({ preventScroll: true });
       return;
     }
     if (selected.size) clearSelection();
