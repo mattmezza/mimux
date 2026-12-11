@@ -46,7 +46,7 @@
       // Older unread conversations can put the same date in separate sections
       // as the list loads more pages. Both headings cover the same date.
       const day = row.closest("[data-day-group]")?.dataset.dayGroup;
-      if (!day) continue;
+      if (day === undefined) continue;
       if (!groups.has(day)) groups.set(day, []);
       const members = groups.get(day);
       for (const item of targets(row)) members.push(item);
@@ -475,7 +475,7 @@
     const row = focused.closest("[data-message-row]");
     const day = focused.closest("[data-day-group]")?.dataset.dayGroup;
     if (row) refreshFocus.set(xhr, `#${CSS.escape(row.id)} ${checkboxSelector}`);
-    else if (day) refreshFocus.set(xhr, `[data-day-group="${CSS.escape(day)}"] [data-bulk-day]`);
+    else if (day !== undefined) refreshFocus.set(xhr, `[data-day-group="${CSS.escape(day)}"] [data-bulk-day]`);
     else refreshFocus.set(xhr, modeSelector);
   });
   document.addEventListener("htmx:afterSwap", (event) => {

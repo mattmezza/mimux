@@ -70,13 +70,13 @@
      position and scroll all survive untouched. */}}
 {{define "message_page"}}
 {{if .Prefs.DaySeparators}}
-{{$previous := .PreviousDay}}{{range .DayGroups}}
+{{$previous := .PreviousDay}}{{range .DayGroups}}{{$label := or .Label "Unknown date"}}
 <li data-day-group="{{.Key}}" class="day-group list-none">
-  <div data-day-separator{{if eq .Key $previous}} hidden{{end}} class="flex items-center gap-2 px-3 pt-2 pb-1 text-[11px] font-medium text-zinc-500 border-b border-zinc-800/50">
+  <div data-day-separator{{if and .Key (eq .Key $previous)}} hidden{{end}} class="flex items-center gap-2 px-3 pt-2 pb-1 text-[11px] font-medium text-zinc-500 border-b border-zinc-800/50">
     <label data-bulk-check class="mail-bulk-check mail-bulk-day">
-      <input type="checkbox" data-bulk-day aria-label="Select all shown conversations from {{.Label}}">
+      <input type="checkbox" data-bulk-day aria-label="Select all shown conversations from {{$label}}">
     </label>
-    <span>{{.Label}}</span>
+    <span>{{$label}}</span>
   </div>
   <ul>{{range .Threads}}{{template "message_page_row" (dict "Thread" . "View" $)}}{{end}}</ul>
 </li>
