@@ -3,6 +3,8 @@
   const toolbar = () => document.querySelector("#message-list [data-bulk-toolbar]");
   const moveDialog = () => document.getElementById("mail-bulk-move-dialog");
   const checkboxSelector = "[data-bulk-check] input";
+  const modeSelector = "[data-bulk-mode-button]";
+  const controlSelector = `${checkboxSelector}, ${modeSelector}`;
   const rowSelector = "[data-bulk-targets], [data-bulk-account]";
   const labels = {
     delete: "Deleted", archive: "Archived", spam: "Marked as spam",
@@ -11,6 +13,7 @@
 
   const selected = new Map();
   const rowTargets = new WeakMap();
+  const refreshFocus = new WeakMap();
   let manualMode = false;
   let anchor = "";
   let range = new Set();
@@ -79,7 +82,7 @@
     const engaged = inMode();
     const modeChanged = list.hasAttribute("data-bulk-mode") !== engaged;
     list.toggleAttribute("data-bulk-mode", engaged);
-    const modeButton = list.querySelector("[data-bulk-mode-button]");
+    const modeButton = list.querySelector(modeSelector);
     if (modeButton) {
       modeButton.setAttribute("aria-pressed", String(engaged));
       modeButton.disabled = busy || (!engaged && !rows.length);
@@ -97,7 +100,7 @@
       const row = focused.closest("[data-message-row]");
       (row && shownRows.includes(row) ? row : modeButton)?.focus({ preventScroll: true });
     }
-    const hideToolbar = selected.size === 0;
+    const hideToolbar = !engaged;
     if (bar.hidden !== hideToolbar || modeChanged) {
       bar.hidden = hideToolbar;
       document.dispatchEvent(new Event("mimux:bulk-selection"));
@@ -106,10 +109,11 @@
     const text = `${selected.size} selected`;
     if (count.textContent !== text) count.textContent = text;
     bar.setAttribute("aria-busy", String(busy));
-    bar.querySelectorAll("button").forEach((button) => { button.disabled = busy; });
+    const actionsDisabled = busy || !selected.size;
+    bar.querySelectorAll("button").forEach((button) => { button.disabled = actionsDisabled; });
     const move = bar.querySelector('[data-bulk-action="move"]');
     const mixed = new Set([...selected.values()].map((item) => item.account)).size > 1;
-    move.disabled = busy || mixed;
+    move.disabled = actionsDisabled || mixed;
     move.title = mixed ? "Select messages from one account to move to a folder" : "Move to folder";
   }
 
@@ -202,6 +206,14 @@
     return true;
   }
 
+  function useListKeys() {
+    if (document.querySelector("#reading-pane[data-section-focus]")) focusSection(-1, { moveFocus: false });
+  }
+
+  document.addEventListener("focusin", (event) => {
+    if (event.target.matches(controlSelector) && event.target.closest("#message-list")) useListKeys();
+  });
+
   document.addEventListener("click", (event) => {
     if (!toolbar()) return;
     const row = event.target.closest?.("#message-list [data-message-row]");
@@ -218,6 +230,7 @@
     }
     if (event.button !== 0) return;
     if (event.shiftKey || event.ctrlKey || event.metaKey) {
+      useListKeys();
       event.preventDefault();
       event.stopPropagation();
       if (event.shiftKey) {
@@ -245,6 +258,7 @@
   document.addEventListener("change", (event) => {
     const box = event.target;
     if (!toolbar() || !box.matches(checkboxSelector) || !box.closest("#message-list")) return;
+    useListKeys();
     if (box.hasAttribute("data-bulk-day")) {
       const group = box.closest("[data-day-group]");
       toggleTargets(groupedTargets(visibleRows()).get(group) || []);
@@ -394,8 +408,8 @@
   }
 
   function runAction(action) {
-    if (!selected.size && !busy) return false;
-    if (!busy && !moveDialog()?.open) {
+    if (!inMode() && !busy) return false;
+    if (selected.size && !busy && !moveDialog()?.open) {
       if (action === "move") openMoveDialog();
       else applyBatch(action);
     }
@@ -403,7 +417,8 @@
   }
 
   document.addEventListener("click", (event) => {
-    if (event.target.closest?.("#message-list [data-bulk-mode-button]")) {
+    if (event.target.closest?.(`#message-list ${modeSelector}`)) {
+      useListKeys();
       if (!busy && !clear()) {
         manualMode = true;
         sync();
@@ -413,7 +428,7 @@
     const button = event.target.closest?.("[data-bulk-action]");
     if (button) runAction(button.dataset.bulkAction);
     if (event.target.closest?.("[data-bulk-clear]")) {
-      clear();
+      clearSelection();
       document.getElementById("mail-list-scroll")?.focus({ preventScroll: true });
     }
     if (event.target.closest?.("[data-bulk-move-cancel]")) moveDialog()?.close();
@@ -450,11 +465,31 @@
   document.addEventListener("htmx:afterRequest", (event) => {
     if (listRequests.delete(event.detail.xhr) && refreshPending) requestAnimationFrame(flushRefresh);
   });
+  document.addEventListener("htmx:beforeSwap", (event) => {
+    const { target, requestConfig, shouldSwap, xhr } = event.detail;
+    if (!shouldSwap || target?.id !== "message-list" || requestConfig?.elt?.id !== "message-list") return;
+    const focused = document.activeElement;
+    if (!focused?.matches(controlSelector) || !target.contains(focused)) return;
+    const row = focused.closest("[data-message-row]");
+    const day = focused.closest("[data-day-group]")?.dataset.dayGroup;
+    if (row) refreshFocus.set(xhr, `#${CSS.escape(row.id)} ${checkboxSelector}`);
+    else if (day) refreshFocus.set(xhr, `[data-day-group="${CSS.escape(day)}"] [data-bulk-day]`);
+    else refreshFocus.set(xhr, modeSelector);
+  });
   document.addEventListener("htmx:afterSwap", (event) => {
     if (event.target?.id === "message-list" && event.detail?.requestConfig?.elt?.id !== "message-list") reset();
   });
   document.addEventListener("htmx:afterSettle", (event) => {
-    if (event.target?.closest?.("#message-list")) sync();
+    const list = event.target?.closest?.("#message-list");
+    if (!list) return;
+    sync();
+    if (event.target !== list) return;
+    const previous = refreshFocus.get(event.detail?.xhr);
+    if (!previous || document.activeElement !== document.body) return;
+    const control = list.querySelector(previous);
+    const target = control && !control.disabled && control.getClientRects().length
+      ? control : list.querySelector(`${modeSelector}:enabled`) || list.closest("#mail-list-scroll");
+    target?.focus({ preventScroll: true });
   });
   document.addEventListener("htmx:historyRestore", reset);
   window.addEventListener("pageshow", sync);

@@ -3825,13 +3825,14 @@ function sectionEls() {
   return [document.getElementById("message-list"), document.getElementById("reading-pane")];
 }
 let curSection = 0; // start on the message list
-function focusSection(delta) {
+function focusSection(delta, { moveFocus = true } = {}) {
   const secs = sectionEls();
   curSection = Math.max(0, Math.min(secs.length - 1, curSection + delta));
   const el = secs[curSection];
   if (!el) return true;
   secs.forEach((s) => s && s.removeAttribute("data-section-focus"));
   el.setAttribute("data-section-focus", "");
+  if (!moveFocus) return true;
   if (el.id === "message-list") {
     const row = selectedRow() || listRows()[0];
     if (row) { selectRow(row); row.focus?.(); }
