@@ -458,10 +458,6 @@
     }
     const button = event.target.closest?.("[data-bulk-action]");
     if (button) runAction(button.dataset.bulkAction);
-    if (event.target.closest?.("[data-bulk-clear]")) {
-      clearSelection();
-      document.getElementById("mail-list-scroll")?.focus({ preventScroll: true });
-    }
     if (event.target.closest?.("[data-bulk-move-cancel]")) moveDialog()?.close();
   });
 
