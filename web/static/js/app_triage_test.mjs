@@ -36,8 +36,9 @@ function harness(thread = false) {
   const sandbox = { ...context, record: (id, read) => updates.push([id, read]) };
   vm.runInNewContext(source + `
     applyReadState = record;
+    applyPaneReadState = (_pane, id, read) => record(id, read);
     updateReadEmptyState = () => {};
-    globalThis.api = {markRead, readChanges, readQueues, watchBulkRead, updateBatchRead, reconcileReaderReadStates};`, sandbox);
+    globalThis.api = {markRead, readChanges, readQueues, readingRequests, watchBulkRead, updateBatchRead, reconcileReaderReadStates};`, sandbox);
   return { ...sandbox.api, calls, updates, toasts, handlers, parent, pane };
 }
 const tick = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
@@ -115,6 +116,52 @@ test('a reader ignores a bulk override for a previous message with the same ID',
   h.reconcileReaderReadStates(h.pane.current);
   assert.deepEqual(h.updates, [['1', false]]);
   assert.equal(h.pane.current.dataset.readRevision, '1');
+});
+
+test('a reader left open on an old message does not block updates for its replacement', () => {
+  const h = harness();
+  h.pane.current = { dataset: { messageId: '1', messageKey: 'a', readRevision: '4' } };
+  const watched = h.watchBulkRead(['1']);
+  h.updateBatchRead(['1'], true, watched.pending, {1: {key: 'b', revision: 1}});
+  watched.done();
+  assert.deepEqual(h.updates, [['1', true]]);
+  assert.equal(h.readChanges.get('1').key, 'b');
+  assert.equal(h.pane.current.dataset.readRevision, '4');
+});
+
+test('a full list refresh retires the list override while an older reader keeps its own copy', () => {
+  let endReaderRequest;
+  const readerXHR = { addEventListener(name, listener) { if (name === 'loadend') endReaderRequest = listener; } };
+  const h = harness(), listXHR = {};
+  const before = h.handlers.get('htmx:beforeRequest');
+  const afterSwap = h.handlers.get('htmx:afterSwap');
+  const target = { id: 'message-list', closest: () => true };
+  h.handlers.get('htmx:beforeSend')({ detail: { xhr: readerXHR, target: { id: 'reading-pane' }, requestConfig: { verb: 'get' } } });
+  const watched = h.watchBulkRead(['1']);
+  h.updateBatchRead(['1'], false, watched.pending, {1: {key: 'a', revision: 2}});
+  watched.done();
+  before({ detail: { xhr: listXHR } });
+  afterSwap({ target, detail: { xhr: listXHR } });
+  assert.equal(h.readChanges.size, 0);
+  const stale = { dataset: { messageId: '1', messageKey: 'a', readRevision: '1', isRead: '1' } };
+  h.reconcileReaderReadStates(stale, h.readingRequests.get(readerXHR));
+  assert.equal(stale.dataset.readRevision, 2);
+  assert.deepEqual(h.updates.at(-1), ['1', false]);
+  endReaderRequest();
+  assert.equal(h.readingRequests.size, 0);
+});
+
+test('messages created before the upgrade keep separate reader overrides', () => {
+  const h = harness();
+  const xhr = { addEventListener() {} };
+  h.handlers.get('htmx:beforeSend')({ detail: { xhr, target: { id: 'reading-pane' }, requestConfig: { verb: 'get' } } });
+  const watched = h.watchBulkRead(['1']);
+  h.updateBatchRead(['1'], false, watched.pending, {1: {key: '', revision: 2}});
+  watched.done();
+  const unrelated = { dataset: { messageId: '2', messageKey: '', readRevision: '0', isRead: '1' } };
+  h.reconcileReaderReadStates(unrelated, h.readingRequests.get(xhr));
+  assert.equal(unrelated.dataset.readRevision, '0');
+  assert.deepEqual(h.updates, [['1', false]]);
 });
 
 test('holding a triage shortcut after a completed batch leaves the next row alone', () => {

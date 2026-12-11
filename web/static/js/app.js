@@ -2539,16 +2539,17 @@ document.addEventListener("htmx:afterSwap", (e) => {
     const detail = e.target.querySelector("#message-detail");
     detail?.focus({ preventScroll: true });
     scrollToLatestThreadMessage(detail);
-    if (detail && detail.dataset.markReadPending) {
+    const changes = readingRequests.get(e.detail?.xhr);
+    reconcileReaderReadStates(detail, changes);
+    const latest = detail?.dataset.threadSeedId ? detail.querySelector("[data-thread-latest]") : detail;
+    const read = latest && readNodeIsRead(latest, detail);
+    const captured = latest && changes?.get(readStateKey(readNodeId(latest), latest.dataset.messageKey));
+    if (!read && detail?.dataset.markReadPending) {
       // Delay configured: flip the row once the timer fires.
       scheduleMarkRead(detail);
-    } else if (detail && activeFilter() !== "unread") {
-      // Delay 0 (or already read): the server marked it read at open, so flip
-      // the list row now to match. Under the Unread filter the server skips the
-      // read, so we must not flip the row either.
-      markRowRead(detail.dataset.messageId);
+    } else if (read && activeFilter() !== "unread" && (!captured || captured.revision < Number(latest.dataset.readRevision))) {
+      applyReadState(readNodeId(latest), true, latest.dataset.messageKey);
     }
-    reconcileReaderReadStates(detail);
   }
 });
 
@@ -2603,12 +2604,21 @@ function postMarkRead(id, read, thread) {
 const readChanges = new Map();
 const readQueues = new Map();
 const readSnapshots = new WeakMap();
+// Readers can snapshot the DB before fetching a body. Keep changes made
+// during that request even if a newer list swap has retired its overrides.
+const readingRequests = new Map();
 const readQueueKeys = new Map();
 let readRevision = 0;
 document.addEventListener("htmx:beforeRequest", (e) => {
   if (!e.detail?.xhr) return;
   readSnapshots.set(e.detail.xhr, { revision: readRevision,
     settled: [...readChanges].filter(([, c]) => !c.pending) });
+});
+document.addEventListener("htmx:beforeSend", (e) => {
+  const { target, requestConfig, xhr } = e.detail;
+  if (target?.id !== "reading-pane" || requestConfig?.verb !== "get") return;
+  readingRequests.set(xhr, new Map());
+  xhr.addEventListener("loadend", () => readingRequests.delete(xhr), { once: true });
 });
 document.addEventListener("htmx:beforeSwap", (e) => {
   const snapshot = e.detail?.xhr && readSnapshots.get(e.detail.xhr);
@@ -2669,7 +2679,13 @@ function applyReadState(id, read, key) {
   if (parent) {
     if (parent.dataset.unreadMembers.trim()) setRowUnread(parent); else setRowRead(parent);
   }
-  const pane = document.getElementById("message-detail");
+  applyPaneReadState(document.getElementById("message-detail"), id, read, key);
+  updateReadEmptyState();
+  globalThis.mailBulk?.queueSync();
+  return !!parent || matchingRows.length > 0;
+}
+
+function applyPaneReadState(pane, id, read, key) {
   if (pane?.dataset.messageId === id && (key === undefined || pane.dataset.messageKey === key)) pane.dataset.isRead = read ? "1" : "0";
   pane?.querySelectorAll("[data-thread-msg]").forEach((block) => {
     if (block.dataset.msgId === id && (key === undefined || block.dataset.messageKey === key)) {
@@ -2685,9 +2701,6 @@ function applyReadState(id, read, key) {
     const text = btn.querySelector("[data-read-label]");
     if (text) text.textContent = label;
   });
-  updateReadEmptyState();
-  globalThis.mailBulk?.queueSync();
-  return !!parent || matchingRows.length > 0;
 }
 
 const pendingBulkReadResults = new Set();
@@ -2714,29 +2727,48 @@ function readNodeId(node) {
   return node.dataset.msgId || node.dataset.messageId;
 }
 
+function readNodeIsRead(node, detail) {
+  return node === detail ? node.dataset.isRead === "1" : !node.hasAttribute("data-unread");
+}
+
+function readStateKey(id, key) {
+  return `${id}:${key}`;
+}
+
 function applyPersistedReadState(id, read, { key, revision }, message) {
   const previous = readChanges.get(id);
   if (previous && (previous.pending || (previous.key === key && previous.revision > revision))) return;
-  if (message && (message.dataset.messageKey !== key || Number(message.dataset.readRevision) > revision)) return;
-  if (message) message.dataset.readRevision = revision;
-  readChanges.set(id, { read, pending: false, key, revision });
-  readRevision++;
-  return applyReadState(id, read, key);
+  if (message && message.dataset.messageKey === key) {
+    if (Number(message.dataset.readRevision) > revision) return;
+    message.dataset.readRevision = revision;
+  }
+  const change = { read, pending: false, key, revision };
+  const identity = readStateKey(id, key);
+  for (const changes of readingRequests.values()) {
+    if (!changes.has(identity) || changes.get(identity).revision < revision) changes.set(identity, change);
+  }
+  const found = applyReadState(id, read, key);
+  if (previous?.key === undefined || previous.key === key || found) {
+    readChanges.set(id, change);
+    readRevision++;
+  }
+  return found;
 }
 
-function reconcileReaderReadStates(detail) {
+function reconcileReaderReadStates(detail, duringRequest) {
   for (const message of readingReadNodes(detail)) {
     const id = readNodeId(message);
-    const change = readChanges.get(id);
     const key = message.dataset.messageKey;
-    if (!change || change.revision === undefined || change.key !== key) continue;
+    const current = readChanges.get(id);
+    const captured = duringRequest?.get(readStateKey(id, key));
+    const change = current?.key === key && current?.revision >= (captured?.revision ?? 0) ? current : captured;
+    if (!change) continue;
     const revision = Number(message.dataset.readRevision);
     if (change.revision > revision) {
       message.dataset.readRevision = change.revision;
-      applyReadState(id, change.read, key);
+      applyPaneReadState(detail, id, change.read, key);
     } else if (change.revision < revision) {
-      const read = message === detail ? message.dataset.isRead === "1" : !message.hasAttribute("data-unread");
-      applyPersistedReadState(id, read, { key, revision }, message);
+      applyPersistedReadState(id, readNodeIsRead(message, detail), { key, revision }, message);
     }
   }
 }
