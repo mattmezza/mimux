@@ -32,6 +32,7 @@
         class="rounded px-1 py-1 font-medium text-indigo-300 hover:bg-zinc-800">Back to newest</a>
     </div>
     {{end}}
+    {{template "mail_bulk_toolbar" .}}
   </div>
   {{if .HasMessages}}
   <ul id="message-list-items">

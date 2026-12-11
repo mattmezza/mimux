@@ -177,11 +177,13 @@ func (s *Store) SetFolderModSeq(id int64, modseq uint64) error {
 	return err
 }
 
+const recountUnreadSQL = `UPDATE folders SET unread_count =
+	(SELECT COUNT(*) FROM messages WHERE COALESCE(pending_folder_id, folder_id) = ? AND is_read = 0)
+	WHERE id = ?`
+
 // RecountUnread recomputes and stores unread_count from the messages table.
 func (s *Store) RecountUnread(id int64) error {
-	_, err := s.DB.Exec(`UPDATE folders SET unread_count =
-		(SELECT COUNT(*) FROM messages WHERE COALESCE(pending_folder_id, folder_id) = ? AND is_read = 0)
-		WHERE id = ?`, id, id)
+	_, err := s.DB.Exec(recountUnreadSQL, id, id)
 	return err
 }
 

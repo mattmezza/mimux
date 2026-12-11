@@ -412,7 +412,15 @@ document.addEventListener("alpine:init", () => {
     // Reassign the whole object (not just a key) so Alpine reliably reacts even
     // for account names it hasn't seen before.
     toggleAcct(name) { this.accts = { ...this.accts, [name]: !this.accts[name] }; this._save(); },
-    setFilter(f) { this.filter = this.filter === f ? "" : f; this._save(); this._syncFilterURL(); this.$nextTick(updateReadEmptyState); },
+    setFilter(f) {
+      this.filter = this.filter === f ? "" : f;
+      this._save();
+      this._syncFilterURL();
+      this.$nextTick(() => {
+        updateReadEmptyState();
+        window.mailBulk?.reset();
+      });
+    },
     // Keep the active filter in the address bar so it's bookmarkable, without
     // adding a history entry per toggle.
     _syncFilterURL() {
@@ -1025,6 +1033,7 @@ function moveSelection(delta) {
   let i = rows.indexOf(selectedRow());
   i = i < 0 ? (delta > 0 ? 0 : rows.length - 1) : Math.min(rows.length - 1, Math.max(0, i + delta));
   selectRow(rows[i]);
+  rows[i].focus?.({ preventScroll: true });
   return true;
 }
 // J/K: same two contexts as moveSelection, but all the way to the end.
@@ -1032,7 +1041,9 @@ function jumpEdge(dir) {
   const pane = readingScroller();
   if (pane) { pane.scrollTo({ top: dir > 0 ? pane.scrollHeight : 0, behavior: "smooth" }); return true; }
   const rows = listRows();
-  if (rows.length) selectRow(dir > 0 ? rows[rows.length - 1] : rows[0]);
+  const row = dir > 0 ? rows.at(-1) : rows[0];
+  selectRow(row);
+  row?.focus?.({ preventScroll: true });
   return true;
 }
 function currentId() {
@@ -2571,7 +2582,11 @@ function postAction(path, opts) {
     init.body = new URLSearchParams(opts.body).toString();
   }
   return fetch(path, init).then((res) => {
-    if (!res.ok) throw new Error(path + " failed: " + res.status);
+    if (!res.ok) {
+      const error = new Error(path + " failed: " + res.status);
+      error.response = res;
+      throw error;
+    }
     return res;
   });
 }
@@ -2668,7 +2683,18 @@ function applyReadState(id, read) {
     if (text) text.textContent = label;
   });
   updateReadEmptyState();
+  globalThis.mailBulk?.queueSync();
   return !!parent || rowsFor(id, false).length > 0;
+}
+
+function updateBatchRead(ids, read) {
+  for (const id of ids) {
+    if (readChanges.get(id)?.pending) continue;
+    readChanges.set(id, { read, pending: false });
+    readRevision++;
+    applyReadState(id, read);
+  }
+  refreshUnreadCounts();
 }
 
 function markRead(id, read, thread, offerUndo = false) {
@@ -3083,7 +3109,7 @@ document.addEventListener("dblclick", (e) => {
     const row = e.target.closest && e.target.closest("#message-list li[data-message-row]");
     // Any of the row's own buttons (star, thread disclosure) handles its own
     // tap — never turn it into an open or a double-tap action.
-    if (!row || (e.target.closest && e.target.closest("button"))) return;
+    if (!row || e.target.closest?.("button, [data-bulk-check]")) return;
     const t = e.changedTouches[0];
     if (t && Math.hypot(t.clientX - startX, t.clientY - startY) > MOVE_THRESHOLD) return;
     // A long press already opened the row menu, and a tap that arrests a fling
@@ -3742,6 +3768,11 @@ function openWorkspaceEditor(workspace, fallbackURL) {
   return true;
 }
 
+function runTriageShortcut(action, label) {
+  if (window.mailBulk?.runAction(action)) return true;
+  return label ? moveSelected(action, label) : flagSelected(action);
+}
+
 const actionKeymap = {
   focus_list: () => focusSection(-1),
   focus_reading: () => focusSection(1),
@@ -3767,14 +3798,15 @@ const actionKeymap = {
     btn.click();
     return true;
   },
-  mark_read: () => flagSelected("read"),
-  mark_unread: () => flagSelected("unread"),
+  toggle_selection: () => window.mailBulk?.toggleFocused() || false,
+  mark_read: () => runTriageShortcut("read"),
+  mark_unread: () => runTriageShortcut("unread"),
   star: () => flagSelected("star"),
   cycle_filter: () => cycleFilter(),
-  archive: () => moveSelected("archive", "Archived"),
-  delete: () => moveSelected("delete", "Deleted"),
-  delete_alt: () => moveSelected("delete", "Deleted"),
-  spam: () => moveSelected("spam", "Marked as spam"),
+  archive: () => runTriageShortcut("archive", "Archived"),
+  delete: () => runTriageShortcut("delete", "Deleted"),
+  delete_alt: () => runTriageShortcut("delete", "Deleted"),
+  spam: () => runTriageShortcut("spam", "Marked as spam"),
   reply: () => replyCompose("reply"),
   reply_all: () => replyCompose("all"),
   forward: () => replyCompose("forward"),
@@ -3869,7 +3901,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (e.target?.closest?.("#mail-date-dialog")) return;
+  if (e.target?.closest?.("#mail-date-dialog, #mail-bulk-move-dialog")) return;
   const composeRoot = document.getElementById("compose-root");
   const composeWin = composeRoot && composeRoot.firstElementChild;
   // The popup layout leaves the rest of the app visible and interactive, so it
@@ -3893,7 +3925,8 @@ document.addEventListener("keydown", (e) => {
   // button or the panel itself is not an input, and in the popup layout the
   // list is right there behind it waiting to eat c/r/j.
   if (composeRoot && t instanceof Node && composeRoot.contains(t)) return;
-  if (t instanceof HTMLElement && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) {
+  if (t instanceof HTMLElement && !t.matches("[data-bulk-check] input") &&
+      (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) {
     // Search box: Tab cycles scope, Escape clears and returns to the inbox.
     if (t.id === "search") {
       if (e.key === "Tab") { cycleScope(); e.preventDefault(); return; }
@@ -3918,7 +3951,7 @@ document.addEventListener("keydown", (e) => {
   // A focused control owns its own Enter/Space: activating it is the browser's
   // job, not the list keymap's (which would open the selected row instead —
   // that's what made the star and thread-disclosure buttons keyboard-dead).
-  if (t instanceof HTMLElement && (e.key === "Enter" || e.key === " ") && t.closest("button, summary, a[href]")) return;
+  if (t instanceof HTMLElement && (e.key === "Enter" || e.key === " ") && t.closest("button, summary, a[href], [data-bulk-check]")) return;
   if (e.key === "Escape") {
     if (document.querySelector("[data-source-modal]")) { closeSourceModal(); return; }
     const accounts = document.getElementById("accounts-overlay");
@@ -3933,12 +3966,18 @@ document.addEventListener("keydown", (e) => {
     if (modal) { modal.hidden = true; return; }
     const menu = document.querySelector("details.msg-actions-more[open], details.send-more[open]");
     if (menu) { menu.removeAttribute("open"); return; }
+    if (window.mailBulk?.clear()) { e.preventDefault(); return; }
     closeReadingPane();
+    return;
+  }
+  if (e.shiftKey && ["ArrowUp", "ArrowDown"].includes(e.key) &&
+      window.mailBulk?.extend(e.key === "ArrowUp" ? -1 : 1)) {
+    e.preventDefault();
     return;
   }
   if (e.key === "Enter") { if (openSelected()) e.preventDefault(); return; }
   const key = e.key === " " ? "Space" : e.key;
-  if (e.repeat && (pendingSequence || sequencePrefixes.has(key))) {
+  if (e.repeat && (pendingSequence || sequencePrefixes.has(key) || actionKeymap.toggle_selection === keymap[key])) {
     e.preventDefault();
     return;
   }

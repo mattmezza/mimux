@@ -17,7 +17,7 @@ type Keybinding struct {
 func (k Keybinding) Sequence() bool { return strings.Contains(k.Binding, " ") }
 
 func (k Keybinding) canBeUnassigned() bool {
-	return k.ID == "new_calendar_event" || k.ID == "new_contact"
+	return k.ID == "new_calendar_event" || k.ID == "new_contact" || k.ID == "toggle_selection"
 }
 
 func (k Keybinding) validate(binding string) error {
@@ -47,6 +47,7 @@ var AllKeybindings = []Keybinding{
 	{"toggle_thread", "Expand or collapse thread", "Toggle the selected conversation", "Navigation", "Space"},
 	{"cycle_filter", "Cycle quick filter", "Cycle All, Unread, and Starred", "Navigation", "f"},
 	{"search", "Search", "Focus the search field", "Navigation", "/"},
+	{"toggle_selection", "Toggle message selection", "Include the focused row in a bulk action", "Actions", "x"},
 	{"mark_read", "Mark read", "Mark the selected message as read", "Actions", "r"},
 	{"mark_unread", "Mark unread", "Mark the selected message as unread", "Actions", "u"},
 	{"star", "Star or unstar", "Toggle the selected message's star", "Actions", "s"},

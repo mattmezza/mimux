@@ -468,8 +468,7 @@ func (a *api) applyRead(msg *store.Message, read bool) {
 	_ = a.store.SetRead(msg.ID, read)
 	_ = a.store.RecountUnread(msg.FolderID)
 	msg.IsRead = read
-	msgCopy := *msg
-	a.background("set read", func(ctx context.Context) error { return a.mail.SetRead(ctx, &msgCopy, read) })
+	a.background("set read", func(ctx context.Context) error { return a.mail.PushReadChanges(ctx, msg.Account, []int64{msg.ID}) })
 }
 
 func (a *api) applyStarred(msg *store.Message, starred bool) {

@@ -175,18 +175,31 @@ func changeWord(on bool, yes, no string) string {
 // event fires. A caller that pushed to IMAP before writing the store would
 // manufacture a self-inflicted "external" change on the very next sync.
 
-// SetRead adds or removes the \Seen flag on the server and, once it lands,
-// clears the store's "push still owed" marker that store.SetRead set. If the
-// push fails the marker stays and pushSeenDirty retries it every sync cycle —
-// callers fire this in the background, so a dropped error used to mean the flag
-// silently never reached the server.
-func (m *Manager) SetRead(ctx context.Context, msg *store.Message, read bool) error {
-	return m.setRead(ctx, nil, msg, read)
+// PushReadChanges sends pending \Seen changes on the account worker. Reading
+// the store on the worker keeps a delayed request or Undo from pushing a
+// superseded value. Failed writes stay dirty for the sync loop to retry.
+func (m *Manager) PushReadChanges(ctx context.Context, accountName string, ids []int64) error {
+	a := m.account(accountName)
+	if a == nil {
+		return fmt.Errorf("unknown account %q", accountName)
+	}
+	return a.submit(ctx, func(c *imapclient.Client) error {
+		for _, id := range ids {
+			msg, err := m.st.PendingRead(id)
+			if err != nil {
+				return err
+			}
+			if msg != nil {
+				if err := m.setRead(ctx, c, msg, msg.IsRead); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
 }
 
-// setRead is SetRead with the caller's own connection (see account.exec); nil c
-// means "queue it for the worker", which is what every caller but a filter rule
-// wants.
+// setRead pushes a local read change on the worker's connection.
 func (m *Manager) setRead(ctx context.Context, c *imapclient.Client, msg *store.Message, read bool) error {
 	if err := m.storeFlag(ctx, c, msg, imap.FlagSeen, read); err != nil {
 		return err

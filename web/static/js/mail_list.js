@@ -68,6 +68,7 @@
     if (event.target.id === "mail-list-scroll") queueChromeUpdate();
   }, { capture: true, passive: true });
   window.addEventListener("resize", queueChromeUpdate, { passive: true });
+  document.addEventListener("mimux:bulk-selection", queueChromeUpdate);
 
   function showDateForm() {
     const dialog = dateDialog();

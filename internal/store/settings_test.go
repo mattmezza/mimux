@@ -39,6 +39,7 @@ func TestKeybindingsRoundTripAndInvalidImportFallback(t *testing.T) {
 	s := open(t)
 	p := s.GetPrefs()
 	p.Keybindings["archive"] = "x"
+	p.Keybindings["toggle_selection"] = ""
 	if err := s.SavePrefs(p); err != nil {
 		t.Fatal(err)
 	}
@@ -51,6 +52,13 @@ func TestKeybindingsRoundTripAndInvalidImportFallback(t *testing.T) {
 	got := s.GetPrefs().Keybindings
 	if got["archive"] != "e" || got["unknown"] != "" {
 		t.Fatalf("invalid imported bindings survived: %+v", got)
+	}
+}
+
+func TestSelectionShortcutPreservesLegacyBinding(t *testing.T) {
+	got := mergeKeybindings(map[string]string{"archive": "x"})
+	if got["archive"] != "x" || got["toggle_selection"] != "" {
+		t.Fatalf("existing binding should keep x: %+v", got)
 	}
 }
 

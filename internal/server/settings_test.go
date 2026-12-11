@@ -58,6 +58,7 @@ func TestKeybindingsSaveAndValidation(t *testing.T) {
 	r := settingsRouter(s)
 	form := keybindingForm()
 	form.Set("binding:archive", "x")
+	form.Set("binding:toggle_selection", "")
 	form.Set("binding:goto_contacts", "g a")
 	form.Set("binding:new_calendar_event", "n j")
 	form.Set("binding:new_contact", "")
@@ -92,6 +93,7 @@ func TestKeybindingsSettingsAndHelpAreLive(t *testing.T) {
 	s := serverWith(t, nil, func(st *store.Store) {
 		p := st.GetPrefs()
 		p.Keybindings["help"] = "x"
+		p.Keybindings["toggle_selection"] = ""
 		if err := st.SavePrefs(p); err != nil {
 			t.Fatal(err)
 		}

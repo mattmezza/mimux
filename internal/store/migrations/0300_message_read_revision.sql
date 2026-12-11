@@ -1,0 +1,1 @@
+ALTER TABLE messages ADD COLUMN read_revision INTEGER NOT NULL DEFAULT 0;

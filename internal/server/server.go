@@ -47,8 +47,9 @@ type Server struct {
 	// Read through proView() where a template needs it.
 	pro bool
 
-	pendingMu sync.Mutex
-	pending   map[int64]*pendingMove
+	pendingMu        sync.Mutex
+	pendingReadUndos map[string]pendingReadUndo
+	pending          map[int64]*pendingMove
 
 	cliMu      sync.Mutex
 	cliTickets map[string]cliTicket // one-shot CLI login codes; see cliauth.go
@@ -343,6 +344,9 @@ func (s *Server) Handler() http.Handler {
 		r.Post("/messages/{id}/move", s.handleMoveToFolder)
 		r.Post("/messages/{id}/undo-move", s.handleUndoMove)
 		r.Post("/messages/undo-moves", s.handleUndoMoves)
+		r.Post("/messages/bulk", s.handleBulkMail)
+		r.Post("/messages/bulk/undo-read", s.handleBulkReadUndo)
+		r.Get("/messages/bulk/folders", s.handleBulkFolders)
 		r.Post("/messages/{id}/label", s.handleLabel)
 		r.Post("/messages/{id}/allow-sender", s.handleAllowSender)
 		r.Post("/messages/{id}/unsubscribe", s.handleUnsubscribe)

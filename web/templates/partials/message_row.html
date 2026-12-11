@@ -9,7 +9,7 @@
 
 {{define "sub_row"}}
 {{$m := .M}}{{$edit := index .DraftLinks $m.ID}}
-<li id="msg-s{{$m.ID}}" data-mid="{{$m.ID}}"
+<li id="msg-s{{$m.ID}}" data-mid="{{$m.ID}}" data-bulk-account="{{$m.Account}}"
     {{if $edit}}
     {{/* Same edit-first rule as /drafts and the collapsed thread row above:
          a draft opens compose, not the single-message reading pane. */}}
@@ -20,6 +20,7 @@
     hx-on:click="document.querySelectorAll('#message-list li').forEach(e=>e.classList.remove('bg-zinc-800'));this.classList.add('bg-zinc-800')"
     data-message-row data-prefetch="/messages/{{$m.ID}}/body" data-folder="{{$m.FolderID}}" {{if not $m.IsRead}}data-unread{{end}}{{if $m.IsStarred}} data-starred{{end}} tabindex="-1"
     class="flex gap-2 px-3 py-1.5 border-b border-zinc-800/40 cursor-pointer hover:bg-zinc-800/60 transition-colors duration-150 outline-none focus:bg-zinc-800">
+  {{template "mail_bulk_checkbox" $m.Subject}}
   <div class="min-w-0 flex-1">
     <div class="flex items-center gap-2 text-sm">
       {{if not $m.IsRead}}<span class="unread-dot w-1.5 h-1.5 rounded-full bg-indigo-500 shrink-0"></span>{{end}}

@@ -91,6 +91,7 @@ func (s *Store) UpsertMessage(m *Message) error {
 			-- A local \Seen flip that hasn't reached the server yet outranks the
 			-- server's flags: otherwise a re-fetch of this row (UIDVALIDITY reset,
 			-- backfill) reverts a message the user already marked read.
+			read_revision = read_revision + (seen_dirty = 0 AND is_read != excluded.is_read),
 			is_read = CASE WHEN seen_dirty = 1 THEN is_read ELSE excluded.is_read END,
 			is_starred = CASE WHEN star_dirty = 1 THEN is_starred ELSE excluded.is_starred END,
 			has_attachment = CASE WHEN excluded.structure_known = 1 THEN excluded.has_attachment ELSE has_attachment END,
@@ -816,7 +817,7 @@ func (s *Store) MessageUIDsByMessageID(folderID int64, messageID string) ([]uint
 // it in the meantime. mail.Manager.SetRead clears the marker once the flag is
 // on the server; the account worker retries it every cycle until then.
 func (s *Store) SetRead(id int64, read bool) error {
-	_, err := s.DB.Exec(`UPDATE messages SET is_read = ?, seen_dirty = 1 WHERE id = ?`, b2i(read), id)
+	_, err := s.DB.Exec(`UPDATE messages SET is_read = ?, seen_dirty = 1, read_revision = read_revision + 1 WHERE id = ?`, b2i(read), id)
 	return err
 }
 
@@ -825,7 +826,7 @@ func (s *Store) SetRead(id int64, read bool) error {
 // push is still owed — those are ahead of the server, not behind it, and
 // overwriting them is exactly how a mark-read "came back unread".
 func (s *Store) SetReadFromServer(id int64, read bool) (bool, error) {
-	return changed(s.DB.Exec(`UPDATE messages SET is_read = ? WHERE id = ? AND seen_dirty = 0 AND is_read != ?`,
+	return changed(s.DB.Exec(`UPDATE messages SET is_read = ?, read_revision = read_revision + 1 WHERE id = ? AND seen_dirty = 0 AND is_read != ?`,
 		b2i(read), id, b2i(read)))
 }
 

@@ -52,6 +52,7 @@ var templateFuncs = template.FuncMap{
 	"calendarLocationURL": calendarLocationURL,
 	"composeHTML":         composeHTML,
 	"toJSON":              toJSON,
+	"bulkTargets":         bulkTargets,
 	"humanBytes":          humanBytes,
 	"attachKind":          attachmentKind,
 	"translateLangs":      func() []translate.Language { return translate.Languages },
@@ -452,8 +453,7 @@ func (s *Server) handleThread(w http.ResponseWriter, r *http.Request) {
 		_ = s.store.SetRead(latest.ID, true)
 		_ = s.store.RecountUnread(latest.FolderID)
 		w.Header().Set("HX-Trigger", "mimux:unread")
-		msgCopy := latest
-		s.background(func(ctx context.Context) error { return s.mail.SetRead(ctx, &msgCopy, true) })
+		s.pushReadChanges(latest.Account, []int64{latest.ID})
 	}
 	qaBar, qaMenu := s.quickActionLists(prefs.QuickActions, nil)
 	appCfg := s.store.GetAppConfig()
@@ -597,7 +597,7 @@ func (s *Server) handleMessage(w http.ResponseWriter, r *http.Request) {
 		_ = s.store.RecountUnread(msg.FolderID)
 		w.Header().Set("HX-Trigger", "mimux:unread")
 		msg.IsRead = true
-		s.background(func(ctx context.Context) error { return s.mail.SetRead(ctx, msg, true) })
+		s.pushReadChanges(msg.Account, []int64{msg.ID})
 	}
 	allow := false
 	if msg.FromAddress != "" {
@@ -917,7 +917,7 @@ func (s *Server) handleMarkRead(read bool) http.HandlerFunc {
 			_ = s.store.SetRead(msg.ID, read)
 			_ = s.store.RecountUnread(msg.FolderID)
 			msg.IsRead = read
-			s.background(func(ctx context.Context) error { return s.mail.SetRead(ctx, msg, read) })
+			s.pushReadChanges(msg.Account, []int64{msg.ID})
 		}
 		s.renderRow(w, r, msg)
 	}
@@ -937,8 +937,7 @@ func (s *Server) markThreadRead(msg *store.Message, read bool) {
 	for _, m := range thread {
 		_ = s.store.SetRead(m.ID, read)
 		folders[m.FolderID] = true
-		mc := m
-		s.background(func(ctx context.Context) error { return s.mail.SetRead(ctx, &mc, read) })
+		s.pushReadChanges(m.Account, []int64{m.ID})
 	}
 	for fid := range folders {
 		_ = s.store.RecountUnread(fid)
