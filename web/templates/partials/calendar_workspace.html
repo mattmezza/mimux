@@ -1,6 +1,6 @@
 {{define "calendar_body"}}
 {{$p := .Calendar}}
-<div id="calendar-body" class="calendar-body" data-calendar-date="{{$p.Query.Date.Format "2006-01-02"}}" data-calendar-view="{{$p.Query.Layout}}"
+<div id="calendar-body" class="calendar-body" data-calendar-date="{{$p.Query.Date.Format "2006-01-02"}}" data-calendar-view="{{$p.Query.Layout}}" data-calendar-viewport="{{$p.Query.Viewport}}"
   hx-boost="true" hx-push-url="true" hx-target="#calendar-body" hx-swap="outerHTML show:none">
   <aside class="calendar-sources" id="calendar-sources" aria-label="Calendars">
     <div class="calendar-source-list">
@@ -174,7 +174,8 @@
         <span class="calendar-display-word">Display</span>
       </summary>
       <dialog class="calendar-command-panel" aria-labelledby="calendar-display-title">
-        {{template "calendar_command_header" (dict "ID" "calendar-display-title" "Title" "Calendar display")}}
+        {{$title := "Calendar display · Desktop"}}{{if eq $p.Query.Viewport "mobile"}}{{$title = "Calendar display · Mobile"}}{{end}}
+        {{template "calendar_command_header" (dict "ID" "calendar-display-title" "Title" $title)}}
         {{template "calendar_display" .}}
       </dialog>
     </details>

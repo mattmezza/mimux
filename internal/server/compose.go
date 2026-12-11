@@ -81,6 +81,9 @@ type composeView struct {
 	UndoSendDelay  int    // seconds the split-button "Send" waits (undo window)
 	Autosave       bool   // opt-in: client debounce-saves the draft while typing
 	Error          string
+
+	// Used by the attachment reminder to recognize localized quote headers.
+	ReplyAttributionPattern string
 	// Signatures maps lowercased identity address -> its linked signature
 	// variants, embedded so the client inserts the right one per From identity.
 	Signatures map[string]sigVar
@@ -345,7 +348,7 @@ func (s *Server) prefillReply(ctx context.Context, view *composeView, orig *stor
 		}
 	} else {
 		view.Body = mail.QuoteOriginal(view.Mode, prefs.ReplyQuote, prefs.ReplyQuoteLines,
-			orig.Date, from, text, htmlBody)
+			orig.Date, from, text, htmlBody, prefs.ReplyAttribution)
 		view.InReplyTo = orig.MessageID
 		view.References = mail.ComputeReferences(orig.Refs, orig.MessageID)
 	}

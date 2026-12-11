@@ -41,7 +41,7 @@ func SanitizeComposeHTML(fragment string) string {
 }
 
 // emailDocTemplate wraps an HTML fragment in a minimal, boring, email-safe
-// document: a max-width container with a readable sans-serif base. Kept
+// document: a left-aligned, max-width container with a readable sans-serif base. Kept
 // deliberately plain for broad client compatibility. The container div keeps
 // its inline base styles (font/size/line-height/color) so clients that strip
 // <head><style> still get readable text; the scoped .mimux-body stylesheet layers
@@ -68,7 +68,7 @@ const emailDocHead = `<!DOCTYPE html>
 .mimux-body th{background:#f6f8fa;font-weight:600}
 </style></head>
 <body style="margin:0;padding:0;background:#ffffff;">
-<div class="mimux-body" style="max-width:640px;margin:0 auto;padding:16px;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#1a1a1a;word-wrap:break-word;">
+<div class="mimux-body" style="max-width:640px;margin:0;padding:16px 0;text-align:left;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#1a1a1a;word-wrap:break-word;">
 `
 const emailDocTail = `
 </div>

@@ -30,7 +30,7 @@ func calendarFragment(r *http.Request) string {
 
 func (s *Server) renderCalendarResponse(w http.ResponseWriter, r *http.Request, status int, view calendarPageView, csrf string) {
 	headers := w.Header()
-	headers.Add("Vary", "HX-Request, HX-Target, HX-History-Restore-Request")
+	headers.Add("Vary", "HX-Request, HX-Target, HX-History-Restore-Request, X-Mimux-Calendar-Viewport, Cookie, Sec-CH-UA-Mobile, User-Agent")
 	headers.Set("Content-Type", "text/html; charset=utf-8")
 	fragment := calendarFragment(r)
 	if fragment != "" && status >= http.StatusBadRequest {

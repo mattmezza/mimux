@@ -9,7 +9,6 @@
   let lastTrigger;
   let lastScroll;
   let nextZoneListID = 0;
-  let showMobileZones = false;
   let editor;
   let eventActionsAnchor;
   let historyPosition = history.state?.calendarPosition ?? 0;
@@ -18,6 +17,24 @@
   const getBody = () => root.querySelector("#calendar-body");
   const isReminderTarget = (target) => target?.matches("#calendar-editor-reminder, #calendar-event-reminder");
   const isWorkspaceTarget = (target) => ["calendar-body", "calendar-overlay", "calendar-removal"].includes(target?.id) || isReminderTarget(target);
+  const viewport = () => desktop.matches ? "desktop" : "mobile";
+  function rememberViewport() {
+    const pair = "mimux_calendar_viewport=" + viewport();
+    const secure = location.protocol === "https:" ? "; Secure" : "";
+    document.cookie = pair + "; Path=/; SameSite=Lax; Max-Age=31536000" + secure;
+    return document.cookie.split("; ").includes(pair);
+  }
+  // Full page requests use the browser's most recent viewport. Correct the
+  // initial render once when the user agent alone guessed the wrong layout.
+  if (rememberViewport() && getBody()?.dataset.calendarViewport !== viewport()) {
+    location.reload();
+    return;
+  }
+  document.addEventListener("htmx:configRequest", (event) => {
+    if (isWorkspaceTarget(event.detail.target) || event.detail.elt?.matches("[data-calendar-zone-pin]")) {
+      event.detail.headers["X-Mimux-Calendar-Viewport"] = viewport();
+    }
+  });
   const setSidebar = (open) => {
     if (desktop.matches) {
       root.dataset.calendarSidebar = open ? "open" : "closed";
@@ -41,11 +58,10 @@
     const timeline = toggle.closest("[data-calendar-timeline]");
     const pending = timeline.dataset.calendarZonesPending;
     const pinned = pending === undefined ? timeline.hasAttribute("data-calendar-zones-pinned") : pending === "1";
-    timeline.toggleAttribute("data-calendar-zones-mobile", !desktop.matches && showMobileZones);
-    toggle.setAttribute("aria-pressed", String(desktop.matches ? pinned : showMobileZones));
+    toggle.setAttribute("aria-pressed", String(pinned));
     toggle.title = desktop.matches
       ? pinned ? "Unpin additional time zones" : "Pin additional time zones"
-      : showMobileZones ? "Hide additional time zones" : "Show additional time zones";
+      : pinned ? "Hide additional time zones" : "Show additional time zones";
   }
 
   function setTimedFields(form) {
@@ -301,7 +317,7 @@
   try { root.dataset.calendarSidebar = localStorage.getItem("mimux.calendarSidebar") || "open"; }
   catch { root.dataset.calendarSidebar = "open"; }
   desktop.addEventListener("change", () => {
-    showMobileZones = false;
+    rememberViewport();
     root.querySelector(".calendar-toolbar-container")?.removeAttribute("data-calendar-toolbar-hidden");
     syncZoneVisibility();
     syncSidebarToggle();
@@ -570,12 +586,6 @@
         const focus = open ? root.querySelector("header [data-calendar-sidebar-toggle]") : root.querySelector(".calendar-source-settings");
         focus?.focus();
       }
-      return;
-    }
-    if (!desktop.matches && event.target.closest("[data-calendar-zone-toggle]")) {
-      event.preventDefault();
-      showMobileZones = !showMobileZones;
-      syncZoneVisibility();
       return;
     }
     const back = event.target.closest("[data-calendar-back]");

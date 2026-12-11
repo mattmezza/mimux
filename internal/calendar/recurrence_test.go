@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -256,6 +257,61 @@ func TestRecurringInvitationOccurrenceRSVPAndSeriesDefault(t *testing.T) {
 	c := eventComponent(reply, single.UID, key)
 	if c == nil || field(c.Props, ical.PropComment) != "I have a conflict that day." {
 		t.Fatalf("scoped reply missed the original start or comment: %s", m.sent[0].data)
+	}
+	single, err = s.EventOccurrence(ctx, single.ID, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetEventDeclineHidden(ctx, single.ID, single.Revision, key, true); err != nil {
+		t.Fatal(err)
+	}
+	schedule, err = s.CalendarSchedule(ctx, from, to)
+	if err != nil || len(schedule.Events) != 2 || len(schedule.Invitations) != 2 {
+		t.Fatalf("hidden occurrence should stay in the invitation list only: %+v, %v", schedule, err)
+	}
+	backup, err := s.store.Export()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if backup.Workspace == nil || !slices.Contains(backup.Workspace.HiddenDeclines, single.InvitationVersion()) {
+		t.Fatal("the portable backup did not include the hidden decline")
+	}
+	restored := newCalendarTest(t, &calendarTestMail{})
+	if _, err := restored.store.Import(backup); err != nil {
+		t.Fatal(err)
+	}
+	if hidden, err := restored.store.CalendarDeclineHidden(ctx, single.InvitationVersion()); err != nil || !hidden {
+		t.Fatalf("restored decline visibility = %t, %v", hidden, err)
+	}
+	if err := s.SetEventDeclineHidden(ctx, single.ID, single.Revision, key, false); err != nil {
+		t.Fatal(err)
+	}
+	series, err = s.RespondToMessage(ctx, msg, "decline")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const firstKey = "20261127T123000Z"
+	const thirdKey = "20261129T123000Z"
+	if _, err := s.RespondToMessageOccurrence(ctx, msg, thirdKey, "accept", ""); err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.EventOccurrence(ctx, series.ID, firstKey)
+	if err != nil || first.Response != "declined" {
+		t.Fatalf("generated declined occurrence = %+v, %v", first, err)
+	}
+	if err := s.SetEventDeclineHidden(ctx, first.ID, first.Revision, firstKey, true); err != nil {
+		t.Fatal(err)
+	}
+	schedule, err = s.CalendarSchedule(ctx, from, to)
+	if err != nil || len(schedule.Events) != 2 || schedule.Events[0].Occurrence != key || schedule.Events[1].Occurrence != thirdKey {
+		t.Fatalf("hiding a generated occurrence affected other slots: %+v, %v", schedule.Events, err)
+	}
+	if err := s.SetEventDeclineHidden(ctx, series.ID, first.Revision, "", true); err != nil {
+		t.Fatal(err)
+	}
+	schedule, err = s.CalendarSchedule(ctx, from, to)
+	if err != nil || len(schedule.Events) != 1 || schedule.Events[0].Occurrence != thirdKey || schedule.Events[0].Response != "accepted" {
+		t.Fatalf("hiding a declined series should preserve accepted exceptions: %+v, %v", schedule.Events, err)
 	}
 }
 

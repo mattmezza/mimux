@@ -4,6 +4,7 @@ package server
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -158,5 +159,54 @@ func TestForwardBodyKeepsOriginalQuoteBoundaries(t *testing.T) {
 				t.Fatalf("bottom reply was stripped: %q", body)
 			}
 		})
+	}
+}
+
+func TestReplyAttributionFromSettings(t *testing.T) {
+	s, id := replyServer(t, store.Prefs{ComposeMode: "plain", ReplyQuote: "all"})
+	settings := settingsRouter(s)
+	save := func(mode, language, template, date string, wantStatus int) {
+		t.Helper()
+		response := postSettings(t, settings, url.Values{
+			"section":                    {"composing"},
+			"compose_mode":               {mode},
+			"reply_attribution_language": {language},
+			"reply_attribution_template": {template},
+			"reply_attribution_date":     {date},
+		})
+		if response.Code != wantStatus {
+			t.Fatalf("save status = %d, want %d: %s", response.Code, wantStatus, response.Body.String())
+		}
+	}
+
+	save("plain", "fr", "", "", http.StatusSeeOther)
+	if body := openReply(t, s, id); !strings.Contains(body, "Le 20/07/2026 à 10:30, Alice &lt;alice@example.com&gt; a écrit :") {
+		t.Fatal("plain reply is missing French attribution")
+	}
+	if page := renderSection(t, s, "composing"); !strings.Contains(page, `name="reply_attribution_language"`) ||
+		!strings.Contains(page, "Le 20/07/2026 à 14:30") {
+		t.Fatal("composing settings are missing the language selector or French example")
+	}
+
+	const custom = "{sender} — {date} <quoted>"
+	for _, mode := range []string{"markdown", "html"} {
+		save(mode, "custom", custom, "year-first", http.StatusSeeOther)
+		router := chi.NewRouter()
+		router.Get("/compose", s.handleComposeNew)
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/compose?mode=all&reply="+strconv.FormatInt(id, 10), nil))
+		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "2026-07-20 10:30") ||
+			!strings.Contains(response.Body.String(), "&lt;quoted&gt;") {
+			t.Fatalf("%s reply-all is missing the custom attribution", mode)
+		}
+	}
+
+	save("html", "de", "", "", http.StatusSeeOther)
+	if got := s.store.GetPrefs().ReplyAttribution; got.Template != custom || got.DateFormat != "year-first" {
+		t.Fatalf("switching languages discarded the custom settings: %+v", got)
+	}
+	save("html", "custom", "{sender}", "year-first", http.StatusBadRequest)
+	if got := s.store.GetPrefs().ReplyAttribution.Language; got != "de" {
+		t.Fatalf("invalid custom attribution replaced the saved language: %q", got)
 	}
 }

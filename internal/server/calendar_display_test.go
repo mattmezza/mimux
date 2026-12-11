@@ -24,8 +24,9 @@ func TestCalendarDisplayPreferencesRoundTrip(t *testing.T) {
 	}
 	const session = "calendar-test-session"
 	const otherSession = "calendar-other-session"
+	const mobileSession = "calendar-mobile-session"
 	const csrf = "calendar-test-csrf"
-	for _, token := range []string{session, otherSession} {
+	for _, token := range []string{session, otherSession, mobileSession} {
 		if err := s.store.CreateSession(token, user.ID, time.Now().Add(time.Hour)); err != nil {
 			t.Fatal(err)
 		}
@@ -42,6 +43,9 @@ func TestCalendarDisplayPreferencesRoundTrip(t *testing.T) {
 		if ajax {
 			r.Header.Set("HX-Request", "true")
 			r.Header.Set("HX-Target", "calendar-body")
+		}
+		if token == mobileSession {
+			r.Header.Set("X-Mimux-Calendar-Viewport", "mobile")
 		}
 		r.AddCookie(&http.Cookie{Name: auth.CSRFCookie, Value: csrf})
 		w := httptest.NewRecorder()
@@ -142,6 +146,45 @@ func TestCalendarDisplayPreferencesRoundTrip(t *testing.T) {
 		}
 	}
 	assertPreferences(s)
+	mobileRequest := httptest.NewRequest(http.MethodGet, "/calendar?date=2026-11-27", nil)
+	mobileRequest.AddCookie(&http.Cookie{Name: calendarViewportCookie, Value: "mobile"})
+	mobileRequest.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: otherSession})
+	if inherited := s.calendarQueryFor(mobileRequest); inherited.Density != 10 || inherited.Layout != "day" {
+		t.Fatalf("mobile should inherit the existing display and layout: %+v", inherited)
+	}
+	density.Set("density", "5")
+	if w := post(calendarDensityPath+query, density, mobileSession, true); w.Code != http.StatusOK {
+		t.Fatalf("mobile density save returned %d", w.Code)
+	}
+	if inherited := s.calendarQueryFor(mobileRequest); inherited.Density != 5 || inherited.TimeZone != "America/New_York" ||
+		inherited.WeekStart != time.Sunday || !inherited.WeekNumbers || !slices.Equal(inherited.SecondaryZones, wantZones) {
+		t.Fatalf("mobile density gesture changed other display preferences: %+v", inherited)
+	}
+	mobileForm := url.Values{
+		auth.CSRFField: {csrf}, "timezone": {"Europe/Zurich"}, "secondary_timezone": {"Asia/Tokyo"}, "density": {"60"},
+		"week_start": {"monday"}, "week_numbers": {"0"},
+	}
+	if w := post(displayPath, mobileForm, mobileSession, true); w.Code != http.StatusOK {
+		t.Fatalf("mobile display save returned %d", w.Code)
+	}
+	layout.Set("layout", "3-day")
+	if w := post(layoutPath, layout, mobileSession, true); w.Code != http.StatusOK {
+		t.Fatalf("mobile layout save returned %d", w.Code)
+	}
+	pin.Set("pinned", "0")
+	if w := post(calendarZoneVisibilityPath, pin, mobileSession, false); w.Code != http.StatusNoContent {
+		t.Fatalf("mobile zone visibility save returned %d", w.Code)
+	}
+	assertMobilePreferences := func(s *Server) {
+		t.Helper()
+		q := s.calendarQueryFor(mobileRequest)
+		if q.Viewport != "mobile" || q.TimeZone != "Europe/Zurich" || q.Density != 60 || q.SecondaryZonesPinned ||
+			q.WeekStart != time.Monday || q.WeekNumbers || !slices.Equal(q.SecondaryZones, []string{"Asia/Tokyo"}) || q.Layout != "3-day" {
+			t.Fatalf("mobile display profile = %+v", q)
+		}
+	}
+	assertMobilePreferences(s)
+	assertPreferences(s)
 	backup, err := s.store.Export()
 	if err != nil {
 		t.Fatal(err)
@@ -151,6 +194,7 @@ func TestCalendarDisplayPreferencesRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertPreferences(restored)
+	assertMobilePreferences(restored)
 	q = s.calendarQueryFor(httptest.NewRequest(http.MethodGet, "/calendar?date=2026-11-27&density=30&timezone=&secondary_timezone=", nil))
 	if q.displayLocation() != time.Local || len(q.SecondaryZones) != 0 || q.Density != 30 ||
 		q.path("/calendar") != "/calendar?date=2026-11-27&density=30&secondary_timezone=&timezone=&view=day" {

@@ -65,18 +65,17 @@
     {{end}}
   </div>
   <footer class="calendar-dialog-footer calendar-editor-footer">
-    {{if $e.RemoveURL}}
-    <a class="calendar-control calendar-danger" href="{{$e.RemoveURL}}" hx-get="{{$e.RemoveURL}}" {{template "calendar_removal_target"}}>
-      {{template "calendar_removal_icon" $e}}
-      <span>{{template "calendar_removal_label" $e}}</span>
-    </a>
-    {{end}}
-    <div class="calendar-actions calendar-save-actions">
       {{if not (and $e.ProviderSchedules $e.HasExistingGuests)}}
       <button type="submit" name="notify" value="0" class="calendar-control calendar-save-quiet">
         {{template "ui_icon" (dict "Name" "check" "Class" "size-4 shrink-0")}}
         <span><span data-calendar-save-event>Save event</span>{{if $p.Identities}}<span data-calendar-save-draft>Save draft</span>{{end}}</span>
       </button>
+      {{end}}
+      {{if $e.RemoveURL}}
+      <a class="calendar-control calendar-danger" href="{{$e.RemoveURL}}" hx-get="{{$e.RemoveURL}}" {{template "calendar_removal_target"}}>
+        {{template "calendar_removal_icon" $e}}
+        <span>{{template "calendar_removal_label" $e}}</span>
+      </a>
       {{end}}
       {{if or $p.Identities $e.ProviderSchedules}}
       <button type="submit" name="notify" value="1" class="calendar-control calendar-primary" data-calendar-notify>
@@ -84,7 +83,6 @@
         <span>{{if $e.HasExistingGuests}}Save and notify invitees{{else}}Save and send invitations{{end}}</span>
       </button>
       {{end}}
-    </div>
   </footer>
 </form>
 {{with $e.Reminder}}

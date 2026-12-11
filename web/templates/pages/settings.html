@@ -423,6 +423,46 @@
                 </label>
               </div>
             </fieldset>
+            {{$attribution := .Prefs.ReplyAttribution}}
+            <fieldset class="space-y-2"
+              x-data="replyAttribution($el.dataset)"
+              data-language="{{$attribution.Language}}" data-template="{{$attribution.Template}}"
+              data-date-format="{{$attribution.DateFormat}}" data-sender="{{.ReplySender}}">
+              <legend class="text-sm text-zinc-200">Reply attribution</legend>
+              <p class="text-xs text-zinc-500">The line that introduces the quoted message in a reply.</p>
+              <label class="block space-y-1">
+                <span class="sr-only">Attribution language</span>
+                <select name="reply_attribution_language" x-model="language" x-ref="languages"
+                  class="rounded-md bg-zinc-800 border border-zinc-700 focus:border-indigo-500 focus:ring-indigo-500 text-sm">
+                  {{range .ReplyLanguages}}
+                  <option value="{{.ID}}" data-example="{{.Example}}" {{if eq $attribution.Language .ID}}selected{{end}}>{{.Label}}</option>
+                  {{end}}
+                  <option value="custom" {{if eq $attribution.Language "custom"}}selected{{end}}>Custom</option>
+                </select>
+              </label>
+              <div class="space-y-2" x-show="language === 'custom'" x-cloak>
+                <label class="block space-y-1">
+                  <span class="text-xs text-zinc-400">Attribution text</span>
+                  <input type="text" name="reply_attribution_template" x-model="template" value="{{$attribution.Template}}"
+                    maxlength="{{.ReplyTemplateMax}}" :required="language === 'custom'" aria-describedby="reply-attribution-help"
+                    data-custom-pattern="(?=.*\{date\})(?=.*\{sender\})(?!.*\{date\}.*\{date\})(?!.*\{sender\}.*\{sender\}).*"
+                    :pattern="language === 'custom' ? $el.dataset.customPattern : null"
+                    title="Include {date} and {sender} once each"
+                    class="block w-full max-w-lg rounded-md bg-zinc-800 border border-zinc-700 focus:border-indigo-500 focus:ring-indigo-500 text-sm">
+                </label>
+                <p id="reply-attribution-help" class="text-xs text-zinc-500">Use <code>{date}</code> and <code>{sender}</code> once each. Put them wherever they fit your sentence.</p>
+                <label class="block space-y-1">
+                  <span class="text-xs text-zinc-400">Date format</span>
+                  <select name="reply_attribution_date" x-model="dateFormat" x-ref="dates"
+                    class="rounded-md bg-zinc-800 border border-zinc-700 focus:border-indigo-500 focus:ring-indigo-500 text-sm">
+                    {{range .ReplyDates}}
+                    <option value="{{.ID}}" data-example="{{.Example}}" {{if eq $attribution.DateFormat .ID}}selected{{end}}>{{.Label}}</option>
+                    {{end}}
+                  </select>
+                </label>
+              </div>
+              <p class="text-xs text-zinc-400">Example <output class="ml-1 text-zinc-200" aria-live="polite" dir="auto" x-text="example">{{$attribution.Example}}</output></p>
+            </fieldset>
             <fieldset class="space-y-2">
               <legend class="text-sm text-zinc-200">Undo send</legend>
               <p class="text-xs text-zinc-500">Pressing Send holds the message this long so you can undo it before it leaves.</p>

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -73,6 +74,25 @@ func TestOAuthStartRedirectsToProvider(t *testing.T) {
 	}
 	if loc.Query().Get("access_type") != "offline" {
 		t.Errorf("access_type = %q, want offline", loc.Query().Get("access_type"))
+	}
+}
+
+func TestAccountsManagerShowsReconnectWithExpiredOAuthToken(t *testing.T) {
+	s := testServer(t)
+	if err := s.store.SaveToken("Personal", store.StoredToken{
+		Access: "expired", Refresh: "stored-refresh-token", Expiry: time.Now().Add(-time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := httptest.NewRecorder()
+	s.renderAccountsManager(rec, httptest.NewRequest(http.MethodGet, "/settings", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, `href="/oauth/Personal/start"`) || !strings.Contains(body, ">Reconnect</a>") {
+		t.Fatal("expected a Reconnect link for the account with a stored token")
 	}
 }
 

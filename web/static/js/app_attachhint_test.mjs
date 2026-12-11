@@ -10,8 +10,9 @@ const end = app.indexOf("// Handles the 204", start);
 const context = { document: { addEventListener() {} }, window: {} };
 vm.runInNewContext(`${app.slice(start, end)}; globalThis.needsAttachmentReminder = needsAttachmentReminder;`, context);
 
-function form(subject, body, attachments = [], nodes = {}) {
+function form(subject, body, attachments = [], nodes = {}, dataset = {}) {
   return {
+    dataset,
     querySelector(selector) {
       if (selector === 'input[type=file][name="attachments"]') return { files: attachments };
       if (selector === '[name="subject"]') return { value: subject };
@@ -48,4 +49,11 @@ test('existing uploads and selected forward attachments suppress the reminder', 
     {'input[name="forward_attachment"]:checked': {}},
     {'[name="forward_eml_id"]': {value:'42'}},
   ]) assert.equal(context.needsAttachmentReminder(form('', 'I attached it.', [], nodes)), false);
+});
+
+test("attachment reminder skips a custom attribution only when it introduces a quote", () => {
+  const dataset = { replyAttributionPattern: String.raw`^Attached by .+? on [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:$` };
+  const header = "Attached by Alice on 2026-07-20 14:30:";
+  assert.equal(context.needsAttachmentReminder(form("", header + "\n\n> Invoice", [], {}, dataset)), false);
+  assert.equal(context.needsAttachmentReminder(form("", header + "\nInvoice", [], {}, dataset)), true);
 });

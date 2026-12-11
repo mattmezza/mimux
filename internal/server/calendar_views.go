@@ -28,6 +28,7 @@ func calendarLocationURL(location string) string {
 
 type calendarQuery struct {
 	Date                 time.Time // UTC midnight represents the selected civil date.
+	Viewport             string
 	Layout               string
 	PreferredLayout      string
 	TimeZone             string

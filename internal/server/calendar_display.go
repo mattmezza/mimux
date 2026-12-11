@@ -24,6 +24,42 @@ const calendarDensityPath = "/calendar/display/density"
 const calendarZoneVisibilitySetting = store.CalendarZoneVisibilitySetting
 const calendarZoneVisibilityPath = "/calendar/display/zones"
 
+const calendarViewportCookie = "mimux_calendar_viewport"
+
+func calendarViewport(r *http.Request) string {
+	switch viewport := r.Header.Get("X-Mimux-Calendar-Viewport"); viewport {
+	case "mobile", "desktop":
+		return viewport
+	}
+	if cookie, err := r.Cookie(calendarViewportCookie); err == nil {
+		switch cookie.Value {
+		case "mobile", "desktop":
+			return cookie.Value
+		}
+	}
+	ua := r.UserAgent()
+	if r.Header.Get("Sec-CH-UA-Mobile") == "?1" || strings.Contains(ua, "Mobile") || strings.Contains(ua, "iPad") {
+		return "mobile"
+	}
+	return "desktop"
+}
+
+func calendarViewportSetting(viewport, base string) string {
+	if viewport == "mobile" {
+		return base + "_mobile"
+	}
+	return base
+}
+
+func (s *Server) calendarSetting(viewport, base string) (string, bool) {
+	if viewport == "mobile" {
+		if value, ok := s.store.Setting(calendarViewportSetting(viewport, base)); ok {
+			return value, true
+		}
+	}
+	return s.store.Setting(base)
+}
+
 type calendarDisplayPreferences struct {
 	Layout               string   `json:"-"`
 	TimeZone             string   `json:"timezone"`
@@ -35,16 +71,23 @@ type calendarDisplayPreferences struct {
 }
 
 func (s *Server) calendarQueryFor(r *http.Request) calendarQuery {
-	display := s.calendarDisplayPreferences()
-	pinned, _ := s.store.Setting(calendarZoneVisibilitySetting)
+	viewport := calendarViewport(r)
+	display := s.calendarDisplayFor(viewport)
+	pinned, _ := s.calendarSetting(viewport, calendarZoneVisibilitySetting)
 	display.SecondaryZonesPinned = pinned == "1"
-	display.Layout, _ = s.store.Setting(calendarLayoutSetting)
-	return calendarQueryFor(r, display)
+	display.Layout, _ = s.calendarSetting(viewport, calendarLayoutSetting)
+	q := calendarQueryFor(r, display)
+	q.Viewport = viewport
+	return q
 }
 
 func (s *Server) calendarDisplayPreferences() calendarDisplayPreferences {
+	return s.calendarDisplayFor("desktop")
+}
+
+func (s *Server) calendarDisplayFor(viewport string) calendarDisplayPreferences {
 	display := calendarDisplayPreferences{Density: calendarDefaultDensity}
-	if stored, ok := s.store.Setting(calendarDisplaySetting); ok {
+	if stored, ok := s.calendarSetting(viewport, calendarDisplaySetting); ok {
 		if err := json.Unmarshal([]byte(stored), &display); err != nil {
 			display = calendarDisplayPreferences{Density: calendarDefaultDensity}
 		}
@@ -60,7 +103,7 @@ func (s *Server) handleCalendarLayout(w http.ResponseWriter, r *http.Request) {
 		s.renderCalendarPage(w, r, q, nil, nil, false, http.StatusUnprocessableEntity, "Choose a calendar view.")
 		return
 	}
-	if err := s.store.SetSetting(calendarLayoutSetting, value); err != nil {
+	if err := s.store.SetSetting(calendarViewportSetting(q.Viewport, calendarLayoutSetting), value); err != nil {
 		slog.Error("save preferred calendar layout", "err", err)
 		s.renderCalendarPage(w, r, q, nil, nil, false, http.StatusInternalServerError, "Couldn’t save the calendar view.")
 		return
@@ -148,7 +191,7 @@ func (s *Server) handleCalendarDisplay(w http.ResponseWriter, r *http.Request) {
 		WeekStart: updated.weekStartName(), WeekNumbers: updated.WeekNumbers,
 	})
 	if err == nil {
-		err = s.store.SetSetting(calendarDisplaySetting, string(encoded))
+		err = s.store.SetSetting(calendarViewportSetting(q.Viewport, calendarDisplaySetting), string(encoded))
 	}
 	if err != nil {
 		slog.Error("save calendar display settings", "err", err)
@@ -166,10 +209,13 @@ func (s *Server) handleCalendarDensity(w http.ResponseWriter, r *http.Request) {
 		s.renderCalendarPage(w, r, q, nil, nil, false, http.StatusUnprocessableEntity, "Choose a supported time grid density.")
 		return
 	}
-	// Patch just density so a gesture cannot overwrite simultaneous edits to other preferences.
-	_, err = s.store.DB.ExecContext(r.Context(), `INSERT INTO app_settings (key, value) VALUES (?, json_object('density', ?))
-		ON CONFLICT(key) DO UPDATE SET value = json_patch(
-			CASE WHEN json_valid(app_settings.value) THEN app_settings.value ELSE '{}' END, excluded.value)`, calendarDisplaySetting, density)
+	// Patch just density so a gesture cannot overwrite simultaneous edits. A
+	// mobile profile's first gesture inherits the existing display settings.
+	_, err = s.store.DB.ExecContext(r.Context(), `INSERT INTO app_settings (key, value)
+		VALUES (?, json_set(COALESCE((SELECT value FROM app_settings WHERE key=? AND json_valid(value)), '{}'), '$.density', ?))
+		ON CONFLICT(key) DO UPDATE SET value = json_set(
+			CASE WHEN json_valid(app_settings.value) THEN app_settings.value ELSE '{}' END, '$.density', ?)`,
+		calendarViewportSetting(q.Viewport, calendarDisplaySetting), calendarDisplaySetting, density, density)
 	if err != nil {
 		slog.Error("save calendar density", "err", err)
 		s.renderCalendarPage(w, r, q, nil, nil, false, http.StatusInternalServerError, "Couldn’t save calendar density. Try again.")
@@ -189,7 +235,7 @@ func (s *Server) handleCalendarZoneVisibility(w http.ResponseWriter, r *http.Req
 		http.Error(w, "Choose whether to pin additional time zones.", http.StatusUnprocessableEntity)
 		return
 	}
-	if err := s.store.SetSetting(calendarZoneVisibilitySetting, pinned); err != nil {
+	if err := s.store.SetSetting(calendarViewportSetting(calendarViewport(r), calendarZoneVisibilitySetting), pinned); err != nil {
 		slog.Error("save calendar time zone visibility", "err", err)
 		http.Error(w, "Couldn’t save time zone visibility.", http.StatusInternalServerError)
 		return

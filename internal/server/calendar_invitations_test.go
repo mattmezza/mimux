@@ -171,7 +171,7 @@ func TestCalendarInvitationListAndGridStatuses(t *testing.T) {
 	pendingID := seed(1, "meeting-1", "Pending workshop", "", 0)
 	acceptedID := seed(2, "meeting-2", "Accepted sync", "accepted", 0)
 	seed(3, "meeting-3", "Tentative review", "tentative", 0)
-	seed(4, "meeting-4", "Declined call", "declined", 0)
+	declinedID := seed(4, "meeting-4", "Declined call", "declined", 0)
 
 	router := chi.NewRouter()
 	s.mountCalendarRoutes(router)
@@ -217,6 +217,24 @@ func TestCalendarInvitationListAndGridStatuses(t *testing.T) {
 	request(http.MethodGet, calendarInvitationsPath+query+"&tab=responded&filter=1&source=1", "calendar-body", nil, http.StatusOK,
 		"No invitations here for the selected calendars.", `name="tab" value="responded"`, `action="/calendar/invitations"`)
 	const origin = query + "&from=" + calendarInvitationSource
+	declinedPath := calendarEventPath(declinedID)
+	request(http.MethodGet, declinedPath+origin, "calendar-overlay", nil, http.StatusOK,
+		"Declined call", "Hide from calendar", "More invitation actions", "Open invitation email")
+	declined, err := s.calendar.Event(t.Context(), declinedID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	visibility := url.Values{"revision": {fmt.Sprint(declined.Revision)}, "hidden": {"1"}}
+	hidden := request(http.MethodPost, declinedPath+"/visibility"+query, "calendar-overlay", visibility, http.StatusOK,
+		"Hidden from your calendar. Your decline is still recorded.")
+	if hidden.Header().Get("HX-Retarget") != "#calendar-body" || strings.Contains(hidden.Body.String(), "Declined call") {
+		t.Fatal("hiding should refresh the schedule and remove the declined card")
+	}
+	request(http.MethodGet, calendarInvitationsPath+query+"&tab=responded", "calendar-body", nil, http.StatusOK, "Declined call")
+	request(http.MethodGet, declinedPath+origin, "calendar-overlay", nil, http.StatusOK, "Show on calendar")
+	visibility.Set("hidden", "0")
+	request(http.MethodPost, declinedPath+"/visibility"+query, "calendar-overlay", visibility, http.StatusOK,
+		"Declined invitation shown on your calendar.", "Declined call")
 	request(http.MethodGet, invitationActivityPath(pendingID)+origin, "", nil, http.StatusOK,
 		`aria-label="Back to invitations"`, `&amp;from=calendar-invitations`, "Pending workshop",
 		`data-calendar-workspace`, `open data-calendar-invite-initial`, `id="calendar-body"`, `name="reply_calendar"`, "Project Calendar")

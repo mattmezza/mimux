@@ -62,6 +62,7 @@ func (s *Server) composeData(view composeView) composeView {
 	// Normalize here so the format selector always has an option to mark
 	// selected, whatever the pref/draft/posted value was.
 	view.Mode = validMode(view.Mode)
+	view.ReplyAttributionPattern = s.store.ReplyAttribution().QuotePattern()
 	return view
 }
 

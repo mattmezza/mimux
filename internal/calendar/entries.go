@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -342,6 +343,14 @@ func (s *Service) projectEventEntries(ctx context.Context, query string, from, t
 		}
 	}
 	result := Schedule{Events: make([]Event, 0)}
+	hiddenSeries := make(map[int64]bool)
+	var hidden map[store.CalendarInvitationVersion]bool
+	if includeInvitations && !listOnly {
+		hidden, err = s.store.HiddenCalendarDeclines(ctx)
+		if err != nil {
+			return Schedule{}, err
+		}
+	}
 	for _, r := range entries {
 		if err := ctx.Err(); err != nil {
 			return Schedule{}, err
@@ -367,7 +376,21 @@ func (s *Service) projectEventEntries(ctx context.Context, query string, from, t
 		if listOnly || event.Cancelled || (!includeInvitations && event.Response == "declined") {
 			continue
 		}
+		if event.Response == "declined" && event.SeriesID == event.ID && hidden[event.InvitationVersion()] {
+			hiddenSeries[event.ID] = true
+			continue
+		}
 		result.Events = append(result.Events, occurrences(component, event, from, to, exceptions[key])...)
+	}
+	if len(hidden) > 0 {
+		result.Events = slices.DeleteFunc(result.Events, func(event Event) bool {
+			if event.Response != "declined" {
+				return false
+			}
+			version := event.InvitationVersion()
+			version.RecurrenceID = event.Occurrence
+			return hiddenSeries[event.SeriesID] || hidden[version]
+		})
 	}
 	sortedEvents(result.Events)
 	return result, nil
