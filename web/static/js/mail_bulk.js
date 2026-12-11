@@ -11,6 +11,7 @@
 
   const selected = new Map();
   const rowTargets = new WeakMap();
+  let manualMode = false;
   let anchor = "";
   let range = new Set();
   let view = 0;
@@ -33,11 +34,40 @@
     return toolbar() ? listRows().filter((row) => row.matches(rowSelector)) : [];
   }
 
+  function groupedTargets(rows) {
+    const groups = new Map();
+    for (const row of rows) {
+      // The date headings group list conversations. Their expanded rows can
+      // include messages from other dates and folders.
+      if (!row.hasAttribute("data-bulk-targets")) continue;
+      const group = row.closest("[data-day-group]");
+      if (!group) continue;
+      if (!groups.has(group)) groups.set(group, []);
+      const members = groups.get(group);
+      for (const item of targets(row)) members.push(item);
+    }
+    return groups;
+  }
+
+  function syncCheckbox(box, represented) {
+    const count = represented.filter(isSelected).length;
+    box.checked = count > 0 && count === represented.length;
+    box.indeterminate = count > 0 && !box.checked;
+    box.disabled = busy || !represented.length;
+    return count > 0;
+  }
+
+  function inMode() {
+    return manualMode || selected.size > 0;
+  }
+
   function sync() {
     const bar = toolbar();
     if (!bar) return;
-    const rows = [...document.querySelectorAll("#message-list [data-message-row]")].filter((row) => row.matches(rowSelector));
-    const visible = new Set(visibleRows().flatMap((row) => targets(row).map(messageValue)));
+    const list = bar.closest("#message-list");
+    const rows = [...list.querySelectorAll("[data-message-row]")].filter((row) => row.matches(rowSelector));
+    const shownRows = visibleRows();
+    const visible = new Set(shownRows.flatMap((row) => targets(row).map(messageValue)));
     const rendered = new Set(rows.flatMap((row) => targets(row).map((item) => item.id)));
     for (const [id, target] of selected) {
       // A same-scope refresh reloads the newest page. Older selected rows
@@ -45,18 +75,31 @@
       // their location. Hidden rows and reused ids never inherit selection.
       if (rendered.has(id) && !visible.has(messageValue(target))) selected.delete(id);
     }
+    const focused = document.activeElement;
+    const engaged = inMode();
+    const modeChanged = list.hasAttribute("data-bulk-mode") !== engaged;
+    list.toggleAttribute("data-bulk-mode", engaged);
+    const modeButton = list.querySelector("[data-bulk-mode-button]");
+    if (modeButton) {
+      modeButton.setAttribute("aria-pressed", String(engaged));
+      modeButton.disabled = busy || (!engaged && !rows.length);
+    }
     for (const row of rows) {
       const box = row.querySelector(checkboxSelector);
       if (!box) continue;
-      const represented = targets(row);
-      const count = represented.filter((item) => isSelected(item)).length;
-      box.checked = count > 0 && count === represented.length;
-      box.indeterminate = count > 0 && !box.checked;
-      box.disabled = busy;
-      row.toggleAttribute("data-bulk-selected", count > 0);
+      row.toggleAttribute("data-bulk-selected", syncCheckbox(box, targets(row)));
     }
-    if (bar.hidden !== (selected.size === 0)) {
-      bar.hidden = selected.size === 0;
+    const groups = engaged ? groupedTargets(shownRows) : new Map();
+    for (const box of list.querySelectorAll("[data-bulk-day]")) {
+      syncCheckbox(box, groups.get(box.closest("[data-day-group]")) || []);
+    }
+    if (!engaged && focused?.matches(checkboxSelector) && !focused.getClientRects().length) {
+      const row = focused.closest("[data-message-row]");
+      (row && shownRows.includes(row) ? row : modeButton)?.focus({ preventScroll: true });
+    }
+    const hideToolbar = selected.size === 0;
+    if (bar.hidden !== hideToolbar || modeChanged) {
+      bar.hidden = hideToolbar;
       document.dispatchEvent(new Event("mimux:bulk-selection"));
     }
     const count = bar.querySelector("[data-bulk-count]");
@@ -71,37 +114,44 @@
   }
 
   function queueSync() {
-    if (!selected.size || syncFrame) return;
+    if (!inMode() || syncFrame) return;
     syncFrame = requestAnimationFrame(() => {
       syncFrame = undefined;
       sync();
     });
   }
 
-  function clear() {
-    const hadSelection = selected.size > 0;
+  function clearSelection() {
     selected.clear();
     anchor = "";
     range.clear();
     sync();
-    return hadSelection;
+  }
+
+  function clear() {
+    const wasEngaged = inMode();
+    if (wasEngaged) {
+      manualMode = false;
+      clearSelection();
+    }
+    return wasEngaged;
   }
 
   function reset() {
     view++;
     moveDialog()?.close();
-    clear();
+    manualMode = false;
+    clearSelection();
   }
 
-  function toggle(row) {
-    if (busy) return;
-    const represented = targets(row);
-    const allSelected = represented.every((item) => isSelected(item));
+  function toggleTargets(represented, row) {
+    if (busy || !represented.length) return;
+    const allSelected = represented.every(isSelected);
     for (const item of represented) {
       if (allSelected) selected.delete(item.id);
       else selected.set(item.id, item);
     }
-    anchor = row.id;
+    anchor = row?.id || "";
     range.clear();
     sync();
   }
@@ -134,7 +184,7 @@
   function toggleFocused() {
     const row = rowForKeys(visibleRows());
     if (!row) return false;
-    toggle(row);
+    toggleTargets(targets(row), row);
     selectRow(row);
     return true;
   }
@@ -176,13 +226,13 @@
         const start = rows.indexOf(selectedRow());
         if (end !== -1) selectRange(rows, start < 0 ? end : start, end);
       } else {
-        toggle(row);
+        toggleTargets(targets(row), row);
       }
       selectRow(row);
       row.focus({ preventScroll: true });
       return;
     }
-    if (selected.size) clear();
+    if (selected.size) clearSelection();
     anchor = row.id;
     range.clear();
   }, true);
@@ -193,10 +243,16 @@
   }, true);
 
   document.addEventListener("change", (event) => {
-    if (!toolbar() || !event.target.matches(checkboxSelector)) return;
-    const row = event.target.closest("[data-message-row]");
+    const box = event.target;
+    if (!toolbar() || !box.matches(checkboxSelector) || !box.closest("#message-list")) return;
+    if (box.hasAttribute("data-bulk-day")) {
+      const group = box.closest("[data-day-group]");
+      toggleTargets(groupedTargets(visibleRows()).get(group) || []);
+      return;
+    }
+    const row = box.closest("[data-message-row]");
     if (!row?.matches(rowSelector)) return;
-    toggle(row);
+    toggleTargets(targets(row), row);
     selectRow(row);
   });
 
@@ -269,7 +325,7 @@
     try {
       const response = await postAction("/messages/bulk", { body });
       const result = await response.json();
-      if (view === currentView) clear();
+      if (view === currentView) clearSelection();
       if (result.ids.length === 0) {
         toast("The selected messages are already up to date.");
         return;
@@ -292,7 +348,7 @@
     } catch (error) {
       toast(await errorText(error, "Couldn't update the selected messages."));
       if (error.response?.status === 409) {
-        if (view === currentView) clear();
+        if (view === currentView) clearSelection();
         refreshList();
       }
     } finally {
@@ -347,6 +403,13 @@
   }
 
   document.addEventListener("click", (event) => {
+    if (event.target.closest?.("#message-list [data-bulk-mode-button]")) {
+      if (!busy && !clear()) {
+        manualMode = true;
+        sync();
+      }
+      return;
+    }
     const button = event.target.closest?.("[data-bulk-action]");
     if (button) runAction(button.dataset.bulkAction);
     if (event.target.closest?.("[data-bulk-clear]")) {

@@ -1,7 +1,11 @@
 {{define "mail_bulk_checkbox"}}
 <label data-bulk-check class="mail-bulk-check">
-  <input type="checkbox" aria-label="Select {{or . "(no subject)"}}">
+  {{template "mail_bulk_checkbox_input" .}}
 </label>
+{{end}}
+
+{{define "mail_bulk_checkbox_input"}}
+<input type="checkbox" aria-label="Select {{or . "(no subject)"}}">
 {{end}}
 
 {{define "mail_bulk_toolbar"}}

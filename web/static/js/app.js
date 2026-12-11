@@ -931,7 +931,21 @@ document.addEventListener("htmx:afterSettle", (e) => {
     if (seen.has(li.id)) li.remove();
     else seen.add(li.id);
   });
+  // A date can continue on the next page. Keep it in one section so its
+  // checkbox and quick-filter visibility cover every loaded row in the section.
+  let previous;
+  for (const group of document.querySelectorAll("#message-list-items > [data-day-group]")) {
+    if (previous?.dataset.dayGroup === group.dataset.dayGroup) {
+      previous.lastElementChild.append(...group.lastElementChild.children);
+      group.remove();
+    } else {
+      const heading = group.querySelector("[data-day-separator]");
+      if (heading) heading.hidden = false;
+      previous = group;
+    }
+  }
   document.querySelectorAll("#message-list-items [data-day-group]").forEach(cleanupDayGroup);
+  window.mailBulk?.queueSync();
 });
 document.addEventListener("htmx:afterSwap", (e) => {
   if (!e.target || e.target.id !== "message-list") return;
@@ -1149,6 +1163,7 @@ function removeRowAnimated(el) {
     el.remove();
     sub?.remove();
     cleanupDayGroup(group);
+    window.mailBulk?.queueSync();
   }, 200);
 }
 window.removeRowAnimated = removeRowAnimated;
@@ -1891,6 +1906,7 @@ function applyMailStars(state) {
     const message = document.querySelector(`[data-thread-msg][data-msg-id="${id}"] [data-thread-message-star]`);
     if (message) message.hidden = !starred;
   }
+  window.mailBulk?.queueSync();
 }
 
 window.applyMailStarResponse = function (event) {
