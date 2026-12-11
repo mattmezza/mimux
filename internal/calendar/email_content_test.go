@@ -25,6 +25,9 @@ func TestCalendarEmailHTML(t *testing.T) {
 					t.Errorf("missing %q in rendered HTML:\n%s", want, got.HTML)
 				}
 			}
+			if strings.Contains(got.HTML, "lang=") {
+				t.Fatalf("outgoing HTML declares a language:\n%s", got.HTML)
+			}
 			if strings.Contains(got.HTML, "ZgotmplZ") || strings.Contains(got.HTML, "<notes>") {
 				t.Fatalf("invalid or unescaped HTML:\n%s", got.HTML)
 			}

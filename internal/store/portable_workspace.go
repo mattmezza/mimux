@@ -30,6 +30,7 @@ type WorkspaceExport struct {
 	Defaults           []calendarDestExport        `json:"calendar_defaults,omitempty"`
 	Events             []calendarItemExport        `json:"local_calendar_objects,omitempty"`
 	IgnoredInvitations []CalendarInvitationVersion `json:"ignored_calendar_invitations,omitempty"`
+	HiddenDeclines     []CalendarInvitationVersion `json:"hidden_calendar_declines,omitempty"`
 	AddressBooks       []cardDAVLinkExport         `json:"carddav_connections,omitempty"`
 	Contacts           []contactItemExport         `json:"local_contacts,omitempty"`
 }
@@ -70,15 +71,19 @@ type calendarDestExport struct {
 const (
 	CalendarEventDefaultsSetting  = "calendar_event_defaults"
 	CalendarDisplaySetting        = "calendar_display"
+	CalendarMobileDisplaySetting  = CalendarDisplaySetting + "_mobile"
 	CalendarReminderClockSetting  = "calendar_reminder_clock"
 	CalendarAgendaSetting         = "calendar_daily_agenda"
 	CalendarLayoutSetting         = "calendar_preferred_layout"
+	CalendarMobileLayoutSetting   = CalendarLayoutSetting + "_mobile"
 	CalendarZoneVisibilitySetting = "calendar_secondary_timezones_pinned"
+	CalendarMobileZonesSetting    = CalendarZoneVisibilitySetting + "_mobile"
 	ContactsNameFormatSetting     = "contacts_name_format"
 )
 
 var workspacePreferenceKeys = [...]string{
 	CalendarDisplaySetting, CalendarLayoutSetting, CalendarZoneVisibilitySetting,
+	CalendarMobileDisplaySetting, CalendarMobileLayoutSetting, CalendarMobileZonesSetting,
 	CalendarReminderClockSetting, CalendarAgendaSetting,
 	ContactsNameFormatSetting, workspaceSyncSetting,
 }
@@ -226,6 +231,10 @@ func (s *Store) exportWorkspace() (*WorkspaceExport, error) {
 	if err != nil {
 		return nil, err
 	}
+	out.HiddenDeclines, err = exportHiddenCalendarDeclines(tx)
+	if err != nil {
+		return nil, err
+	}
 	out.AddressBooks, err = portableRows(tx, `SELECT url,username,CASE WHEN connection_account='' AND google_account='' THEN password ELSE '' END,
 		name,read_only,connection_account,google_account FROM contact_connections ORDER BY url,username`,
 		func(rows *sql.Rows, c *cardDAVLinkExport) error {
@@ -346,6 +355,14 @@ func (s *Store) importWorkspace(e ConfigExport, sum *ImportSummary) error {
 			return errors.New("import: invalid ignored calendar invitation")
 		}
 		if _, err := tx.Exec(setCalendarIgnored, append(invite.args(), invite.Account)...); err != nil {
+			return err
+		}
+	}
+	for _, invite := range w.HiddenDeclines {
+		if invite.Account == "" || invite.UID == "" || invite.Organizer == "" || invite.Attendee == "" {
+			return errors.New("import: invalid hidden calendar decline")
+		}
+		if _, err := tx.Exec(setCalendarDeclineHidden, append(invite.args(), invite.Account)...); err != nil {
 			return err
 		}
 	}

@@ -19,6 +19,7 @@
         {{else}}
           <h2 id="calendar-pane-title">Calendar unavailable</h2>
         {{end}}
+        {{if and $details $p.Event.MailURL}}{{template "calendar_invitation_email_menu" $p.Event.MailURL}}{{end}}
         <a class="calendar-dialog-back" href="{{$p.BackURL}}" hx-get="{{$p.BackURL}}" hx-target="#calendar-body" data-calendar-back>
           <span class="calendar-mobile-only">
             <span class="sr-only">Back to {{if $p.Invitations}}invitations{{else}}calendar{{end}}</span>

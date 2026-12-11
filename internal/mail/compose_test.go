@@ -12,6 +12,7 @@ import (
 	emmail "github.com/emersion/go-message/mail"
 
 	"github.com/mattmezza/mimux/internal/config"
+	"github.com/mattmezza/mimux/internal/replyattribution"
 )
 
 func TestPrefixSubject(t *testing.T) {
@@ -50,10 +51,11 @@ func TestQuoteOriginal(t *testing.T) {
 	const from = "Alice <alice@example.com>"
 	const text = "line one\nline two\nline three"
 	const htmlBody = `<p>line <b>one</b></p><script>alert(1)</script>`
+	settings := replyattribution.Settings{}
 	const attr = "On Mon, 20 Jul 2026 10:30, Alice <alice@example.com> wrote:"
 
 	t.Run("plain quotes every line", func(t *testing.T) {
-		got := QuoteOriginal("plain", "all", 10, date, from, text, htmlBody)
+		got := QuoteOriginal("plain", "all", 10, date, from, text, htmlBody, settings)
 		want := "\n\n" + attr + "\n> line one\n> line two\n> line three\n"
 		if got != want {
 			t.Errorf("got\n%q\nwant\n%q", got, want)
@@ -61,7 +63,7 @@ func TestQuoteOriginal(t *testing.T) {
 	})
 
 	t.Run("markdown separates the attribution from the blockquote", func(t *testing.T) {
-		got := QuoteOriginal("markdown", "all", 10, date, from, text, htmlBody)
+		got := QuoteOriginal("markdown", "all", 10, date, from, text, htmlBody, settings)
 		want := "\n\n" + attr + "\n\n> line one\n> line two\n> line three\n"
 		if got != want {
 			t.Errorf("got\n%q\nwant\n%q", got, want)
@@ -69,7 +71,7 @@ func TestQuoteOriginal(t *testing.T) {
 	})
 
 	t.Run("html blockquotes the sanitized original", func(t *testing.T) {
-		got := QuoteOriginal("html", "all", 10, date, from, text, htmlBody)
+		got := QuoteOriginal("html", "all", 10, date, from, text, htmlBody, settings)
 		if !strings.HasPrefix(got, "<p><br></p><blockquote>") || !strings.HasSuffix(got, "</blockquote>") {
 			t.Fatalf("not a top-posted blockquote: %q", got)
 		}
@@ -82,7 +84,7 @@ func TestQuoteOriginal(t *testing.T) {
 	})
 
 	t.Run("html falls back to the text alternative", func(t *testing.T) {
-		got := QuoteOriginal("html", "all", 10, date, from, text, "")
+		got := QuoteOriginal("html", "all", 10, date, from, text, "", settings)
 		if !strings.Contains(got, "line one<br>line two") {
 			t.Errorf("text fallback missing: %q", got)
 		}
@@ -90,7 +92,7 @@ func TestQuoteOriginal(t *testing.T) {
 
 	t.Run("first N lines truncates and marks it, html included", func(t *testing.T) {
 		for _, mode := range []string{"plain", "markdown", "html"} {
-			got := QuoteOriginal(mode, "lines", 2, date, from, text, htmlBody)
+			got := QuoteOriginal(mode, "lines", 2, date, from, text, htmlBody, settings)
 			if strings.Contains(got, "line three") {
 				t.Errorf("%s: quoted past the line budget: %q", mode, got)
 			}
@@ -106,7 +108,7 @@ func TestQuoteOriginal(t *testing.T) {
 	})
 
 	t.Run("a short original is not marked as truncated", func(t *testing.T) {
-		got := QuoteOriginal("plain", "lines", 10, date, from, text, "")
+		got := QuoteOriginal("plain", "lines", 10, date, from, text, "", settings)
 		if strings.Contains(got, truncMarker) {
 			t.Errorf("marked short body as truncated: %q", got)
 		}
@@ -114,7 +116,7 @@ func TestQuoteOriginal(t *testing.T) {
 
 	t.Run("none quotes nothing at all", func(t *testing.T) {
 		for _, mode := range []string{"plain", "markdown", "html"} {
-			if got := QuoteOriginal(mode, "none", 10, date, from, text, htmlBody); got != "" {
+			if got := QuoteOriginal(mode, "none", 10, date, from, text, htmlBody, settings); got != "" {
 				t.Errorf("%s: want empty body, got %q", mode, got)
 			}
 		}
@@ -354,7 +356,13 @@ func TestRenderMarkdown(t *testing.T) {
 // TestWrapHTMLEmail checks the wrapper ships a full document whose stylesheet is
 // scoped to the .mimux-body container so it can't bleed into quoted replies.
 func TestWrapHTMLEmail(t *testing.T) {
-	out := WrapHTMLEmail("<p>hi</p>")
+	out := WrapHTMLEmail(SanitizeComposeHTML(`<html lang="en"><body lang="en"><p lang="en" xml:lang="en">hi</p></body></html>`))
+	if strings.Contains(out, "lang=") {
+		t.Errorf("outgoing HTML declares a language: %s", out)
+	}
+	if !strings.Contains(out, `class="mimux-body" style="max-width:640px;margin:0;padding:16px 0;text-align:left;`) {
+		t.Errorf("outgoing HTML should align its column and text to the left: %s", out)
+	}
 	for _, want := range []string{"<!DOCTYPE html>", "<style>", ".mimux-body ", `class="mimux-body"`, "<p>hi</p>"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("WrapHTMLEmail missing %q in:\n%s", want, out)

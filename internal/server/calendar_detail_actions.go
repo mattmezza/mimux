@@ -15,6 +15,25 @@ type calendarDetailTarget struct {
 	ReplyRevision      int64
 }
 
+type calendarDeclineAction struct {
+	URL, Scope string
+	Revision   int64
+	Hidden     bool
+}
+
+func (s *Server) calendarDeclineAction(r *http.Request, q calendarQuery, event calendar.Event, scope string) calendarDeclineAction {
+	if !event.CanHideDecline() {
+		return calendarDeclineAction{}
+	}
+	hidden, err := s.store.CalendarDeclineHidden(r.Context(), event.InvitationVersion())
+	if err != nil {
+		return calendarDeclineAction{}
+	}
+	return calendarDeclineAction{
+		URL: q.eventURL(event.ID, "/visibility", event.Occurrence), Scope: scope, Revision: event.Revision, Hidden: hidden,
+	}
+}
+
 func calendarFirstOccurrence(event calendar.Event) string {
 	if event.AllDay {
 		return event.Start.Format("20060102")
@@ -101,6 +120,19 @@ func (s *Server) prepareCalendarDetail(r *http.Request, q calendarQuery, detail 
 		}
 	}
 	detail.RecurrenceSummary = calendarRecurrenceSummary(series, q.displayLocation())
+	if !detail.Actions && detail.CanHideDecline() {
+		if series.SeriesID > 0 && series.Occurrence == "" {
+			detail.SeriesDecline = s.calendarDeclineAction(r, q, series, "entire series")
+		}
+		if !detail.SeriesDecline.Hidden {
+			switch {
+			case event.Occurrence != "":
+				detail.EventDecline = s.calendarDeclineAction(r, q, event, "this occurrence")
+			case detail.SeriesDecline.URL == "":
+				detail.EventDecline = s.calendarDeclineAction(r, q, event, "event")
+			}
+		}
+	}
 	if detail.StatusKey != "needs-action" {
 		return
 	}
@@ -176,4 +208,31 @@ func (s *Server) handleCalendarEventIgnore(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	s.finishCalendarPost(w, r, q, "/calendar", "invite-ignored")
+}
+
+func (s *Server) handleCalendarDeclineVisibility(w http.ResponseWriter, r *http.Request) {
+	q := s.calendarQueryFor(r)
+	event, err := s.calendarEventFor(r)
+	if err != nil {
+		status, problem := calendarError(err, "Couldn’t load this invitation.")
+		s.renderCalendarPage(w, r, q, nil, nil, false, status, problem)
+		return
+	}
+	value := r.PostFormValue("hidden")
+	if value != "0" && value != "1" {
+		s.renderCalendarPage(w, r, q, &event, nil, false, http.StatusUnprocessableEntity, "Choose whether to show this declined invitation.")
+		return
+	}
+	revision, _ := strconv.ParseInt(r.PostFormValue("revision"), 10, 64)
+	hidden := value == "1"
+	if err := s.calendar.SetEventDeclineHidden(r.Context(), event.ID, revision, q.Occurrence, hidden); err != nil {
+		status, problem := calendarError(err, "Couldn’t change this invitation’s visibility.")
+		s.renderCalendarPage(w, r, q, &event, nil, false, status, problem)
+		return
+	}
+	notice := "decline-shown"
+	if hidden {
+		notice = "decline-hidden"
+	}
+	s.finishCalendarPost(w, r, q, "/calendar", notice)
 }

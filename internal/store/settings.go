@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/mattmezza/mimux/internal/config"
+	"github.com/mattmezza/mimux/internal/replyattribution"
 )
 
 // Prefs holds user-tunable app preferences. Zero-config defaults live in
@@ -54,6 +55,9 @@ type Prefs struct {
 	RowDoubleAction     string            // double-click / double-tap a list row; see AllRowActions (default "unread")
 	SwipeLeftAction     string            // swipe a list row left; see AllRowActions (default "none")
 	SwipeRightAction    string            // swipe a list row right; see AllRowActions (default "unread")
+
+	ReplyAttribution replyattribution.Settings
+
 	// NotifyScope is the master switch for notifications (Settings →
 	// Notifications): "off" (default — nothing is ever sent, and no permission
 	// prompt is ever shown), "rules" (only messages matched by a filter rule
@@ -456,6 +460,7 @@ func (s *Store) GetPrefs() Prefs {
 			p.ReplyQuoteLines = n
 		}
 	}
+	p.ReplyAttribution = s.ReplyAttribution()
 	if v, ok := s.getSetting("thread_order"); ok && (v == "oldest" || v == "newest") {
 		p.ThreadOrder = v
 	}
@@ -512,8 +517,23 @@ func (s *Store) AccountColors() map[string]string {
 	return colors
 }
 
+// ReplyAttribution returns the reply attribution preferences as one setting.
+func (s *Store) ReplyAttribution() replyattribution.Settings {
+	var settings replyattribution.Settings
+	if value, ok := s.getSetting("reply_attribution"); ok {
+		if err := json.Unmarshal([]byte(value), &settings); err != nil {
+			settings = replyattribution.Settings{}
+		}
+	}
+	return settings.Normalized()
+}
+
 // SavePrefs writes all preference keys.
 func (s *Store) SavePrefs(p Prefs) error {
+	attribution, err := json.Marshal(p.ReplyAttribution.Normalized())
+	if err != nil {
+		return err
+	}
 	bindings, _ := json.Marshal(p.Keybindings)
 	kv := map[string]string{
 		"mark_read_delay":       strconv.Itoa(p.MarkReadDelay),
@@ -544,6 +564,7 @@ func (s *Store) SavePrefs(p Prefs) error {
 		"compose_autosave":      boolStr(p.ComposeAutosave),
 		"reply_quote":           p.ReplyQuote,
 		"reply_quote_lines":     strconv.Itoa(p.ReplyQuoteLines),
+		"reply_attribution":     string(attribution),
 		"undo_send_delay":       strconv.Itoa(p.UndoSendDelay),
 		"thread_order":          p.ThreadOrder,
 		"row_double_action":     p.RowDoubleAction,

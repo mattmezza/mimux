@@ -13,6 +13,7 @@ import (
 	"github.com/mattmezza/mimux/internal/account"
 	"github.com/mattmezza/mimux/internal/auth"
 	"github.com/mattmezza/mimux/internal/config"
+	"github.com/mattmezza/mimux/internal/replyattribution"
 	"github.com/mattmezza/mimux/internal/store"
 	"github.com/mattmezza/mimux/internal/translate"
 )
@@ -140,6 +141,10 @@ func (s *Server) settingsData(w http.ResponseWriter, r *http.Request) map[string
 		"KeybindingActions": store.AllKeybindings,
 		"NotifyScopes":      store.AllNotifyScopes,
 		"ReplyQuotes":       store.AllReplyQuotes,
+		"ReplyLanguages":    replyattribution.LanguageOptions(),
+		"ReplyDates":        replyattribution.DateOptions(),
+		"ReplySender":       replyattribution.ExampleSender,
+		"ReplyTemplateMax":  replyattribution.MaxTemplateSize,
 		"PushDevices":       pushDevices,
 		"VAPIDKey":          s.mail.VAPIDPublicKey(),
 		"Accents":           store.AllAccents,
@@ -226,7 +231,10 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		s.applyReading(&p, r)
 	}
 	if in("composing") {
-		applyComposing(&p, r)
+		if err := applyComposing(&p, r); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 	}
 	if in("quick-actions") {
 		p.QuickActions = store.JoinQuickActions(store.SplitQuickActions(r.PostFormValue("quick_actions")))
@@ -372,7 +380,7 @@ func (s *Server) applyReading(p *store.Prefs, r *http.Request) {
 }
 
 // applyComposing reads Settings → Composing.
-func applyComposing(p *store.Prefs, r *http.Request) {
+func applyComposing(p *store.Prefs, r *http.Request) error {
 	p.ComposeMode = oneOf(r.PostFormValue("compose_mode"), "html", "plain", "markdown")
 	p.ComposeLayout = oneOf(r.PostFormValue("compose_layout"), "fullscreen", "popup", "modal")
 	p.ReplyLayout = oneOf(r.PostFormValue("reply_layout"), "popup", "fullscreen", "modal")
@@ -387,11 +395,26 @@ func applyComposing(p *store.Prefs, r *http.Request) {
 	} else if p.ReplyQuoteLines > 200 {
 		p.ReplyQuoteLines = 200
 	}
+	if language := r.PostFormValue("reply_attribution_language"); language != "" {
+		attribution := p.ReplyAttribution
+		attribution.Language = language
+		template := strings.TrimSpace(r.PostFormValue("reply_attribution_template"))
+		if replyattribution.ValidTemplate(template) {
+			attribution.Template = template
+		} else if language == replyattribution.Custom {
+			return fmt.Errorf("the custom reply attribution must contain {date} and {sender} once each on one line")
+		}
+		if date := r.PostFormValue("reply_attribution_date"); date != "" {
+			attribution.DateFormat = date
+		}
+		p.ReplyAttribution = attribution.Normalized()
+	}
 	switch p.UndoSendDelay = atoiDefault(r.PostFormValue("undo_send_delay"), 5); p.UndoSendDelay {
 	case 3, 5, 10:
 	default:
 		p.UndoSendDelay = 5
 	}
+	return nil
 }
 
 // applyNotifications reads Settings → Notifications. Neither control is ever

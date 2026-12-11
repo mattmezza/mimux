@@ -39,6 +39,7 @@ func (s *Server) mountCalendarRoutes(r chi.Router) {
 	r.Post("/calendar/events/{id}/remove", s.handleCalendarDelete)
 	r.Post("/calendar/events/{id}/respond", s.handleCalendarRespond)
 	r.Post("/calendar/events/{id}/ignore", s.handleCalendarEventIgnore)
+	r.Post("/calendar/events/{id}/visibility", s.handleCalendarDeclineVisibility)
 	r.Get("/calendar/events/{id}/reply-delivery", s.handleCalendarReplyDelivery)
 	r.Get("/calendar/events/{id}/email-invitees", s.handleCalendarEmailInvitees)
 	r.Post("/calendar/events/{id}/notify", s.handleCalendarNotify)
@@ -161,6 +162,7 @@ type calendarDetail struct {
 	ResponseNoteEnabled                    bool
 	IgnoreRevision                         int64
 	ScopeOccurrence, ScopeSeries           calendarDetailTarget
+	EventDecline, SeriesDecline            calendarDeclineAction
 	ReplyDelivery                          calendarReplyDelivery
 	Reminder                               *calendarEventReminderView
 	ConfirmRemove                          bool
@@ -549,6 +551,10 @@ func calendarNotice(notice string) string {
 		return "Event cancelled. Invitees will be notified."
 	case "accepted", "tentative", "declined":
 		return "Response recorded."
+	case "decline-hidden":
+		return "Hidden from your calendar. Your decline is still recorded."
+	case "decline-shown":
+		return "Declined invitation shown on your calendar."
 	case "invite-ignored":
 		return "Invitation ignored. No response sent."
 	case "invite-restored":

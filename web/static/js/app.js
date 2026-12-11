@@ -386,6 +386,23 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
   if ((localStorage.getItem("mimux.theme") || "system") === "system") applyTheme();
 });
 
+document.addEventListener("alpine:init", () => {
+  Alpine.data("replyAttribution", ({ language, template, dateFormat, sender }) => ({
+    language,
+    template,
+    dateFormat,
+    get example() {
+      if (this.language !== "custom") {
+        return Array.from(this.$refs.languages.options)
+          .find(option => option.value === this.language)?.dataset.example || "";
+      }
+      const date = Array.from(this.$refs.dates.options)
+        .find(option => option.value === this.dateFormat)?.dataset.example || "";
+      return this.template.trim().replace(/\{(date|sender)\}/g, (_, token) => token === "date" ? date : sender);
+    },
+  }));
+});
+
 // --- Alpine UI state (sidebar collapse, per-account tree open/closed, quick
 // filter) persisted in localStorage so it survives reloads. Referenced by
 // x-data="mimuxUI" on the page roots. Registered on alpine:init so it's available
@@ -2294,7 +2311,7 @@ const attachKeywords = /\b(attach|attached|attachment|attachments|attaching|encl
 
 // Remove only complete quote regions, preserving authored text between and
 // below them. Unmarked legacy forwards are ambiguous, so retain their text.
-function stripQuotedText(text) {
+function stripQuotedText(text, replyAttribution) {
   const tags = /<!--[^]*?-->|<\/?([a-z][a-z0-9-]*)\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
   let depth = 0, start = 0, kept = 0, unquoted = "";
   for (const tag of text.matchAll(tags)) {
@@ -2313,7 +2330,7 @@ function stripQuotedText(text) {
   const lines = (unquoted + text.slice(kept)).split(/\r?\n/);
   return lines.filter((line, i) => {
     if (/^[ \t]*>/.test(line)) return false;
-    if (/^[ \t]*(?:On .+ wrote:|---------- Forwarded message ----------)[ \t]*$/i.test(line)) {
+    if (/^[ \t]*(?:On .+ wrote:|---------- Forwarded message ----------)[ \t]*$/i.test(line) || replyAttribution?.test(line.trim())) {
       let next = i + 1;
       while (next < lines.length && !lines[next].trim()) next++;
       if (next < lines.length && /^[ \t]*>/.test(lines[next])) return false;
@@ -2368,7 +2385,9 @@ function needsAttachmentReminder(form) {
   if (form.querySelector('input[name="forward_attachment"]:checked')) return false;
   if (form.querySelector('[name="forward_eml_id"]')?.value > 0) return false;
   const subject = form.querySelector('[name="subject"]')?.value || "";
-  const body = stripQuotedText(form.querySelector('textarea[name="body"]')?.value || "");
+  const pattern = form.dataset.replyAttributionPattern;
+  const body = stripQuotedText(form.querySelector('textarea[name="body"]')?.value || "",
+    pattern ? new RegExp(pattern) : null);
   // Strip HTML tags so the WYSIWYG markup doesn't hide/emit false keywords.
   const text = (subject + " " + body).replace(/<[^>]+>/g, " ");
   return attachKeywords.test(text);

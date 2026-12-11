@@ -40,11 +40,25 @@
     <span class="calendar-status-pill" data-calendar-rsvp="needs-action">{{template "calendar_status_icon" "needs-action"}} Needs response</span>
     {{end}}
   </div>
+  {{with .MailURL}}{{template "calendar_invitation_email_menu" .}}{{end}}
   <a href="{{.BackURL}}" data-mail-invite-close class="mail-invite-close" aria-label="{{.BackLabel}}">
     <span class="mail-invite-back-icon">{{template "ui_icon" (dict "Name" "chevron-left" "Class" "size-5")}}</span>
     <span class="mail-invite-x">{{template "ui_icon" (dict "Name" "x-mark" "Class" "size-5")}}</span>
   </a>
 </header>
+{{end}}
+
+{{define "calendar_invitation_email_menu"}}
+<details class="calendar-popover calendar-invitation-menu" data-calendar-menu>
+  <summary class="calendar-invitation-more" aria-label="More invitation actions" title="More invitation actions">
+    {{template "ui_icon" (dict "Name" "ellipsis-horizontal" "Class" "size-5")}}
+  </summary>
+  <div class="calendar-popover-menu">
+    <a class="calendar-event-command" href="{{.}}" hx-boost="false">
+      {{template "ui_icon" (dict "Name" "envelope" "Class" "size-4 shrink-0")}} Open invitation email
+    </a>
+  </div>
+</details>
 {{end}}
 
 {{define "calendar_invite_activity"}}
@@ -210,9 +224,8 @@
 {{end}}
 
 {{define "calendar_invite_other_actions"}}
-{{if or .MailURL .OpenURL .CopyURL .ForwardFrom .Copies (and .EmailOrganizerURL (not .OrganizerReplyURL))}}
+{{if or .OpenURL .CopyURL .ForwardFrom .Copies (and .EmailOrganizerURL (not .OrganizerReplyURL))}}
   <div class="calendar-invitation-links">
-    {{if .MailURL}}<a href="{{.MailURL}}" hx-boost="false">{{template "ui_icon" (dict "Name" "envelope" "Class" "size-4 shrink-0")}} Open invitation email</a>{{end}}
     {{if .OpenURL}}<a href="{{.OpenURL}}" hx-boost="false">{{template "ui_icon" (dict "Name" "calendar-days" "Class" "size-4 shrink-0")}} Open in Calendar</a>{{end}}
     {{if .CopyURL}}<a href="{{.CopyURL}}" hx-boost="false">{{template "ui_icon" (dict "Name" "calendar-days" "Class" "size-4 shrink-0")}} Open calendar copy</a>{{end}}
     {{if .ForwardFrom}}

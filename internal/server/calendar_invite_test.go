@@ -113,9 +113,11 @@ func TestMailInvitationPreviewAndActivity(t *testing.T) {
 			t.Errorf("activity dialog missing %q: %s", expected, modal)
 		}
 	}
+	header, _, _ := strings.Cut(modal, "</header>")
 	if strings.Contains(modal, `aria-label="Recurring event scope"`) || strings.Contains(modal, "Your response") ||
-		strings.Contains(modal, `aria-label="Invitation actions"`) || strings.Index(modal, "Organized by") > strings.Index(modal, "Weekly · 3 events") {
-		t.Fatal("the invitation header should show the organizer near the time and omit the actions menu")
+		strings.Index(modal, "Organized by") > strings.Index(modal, "Weekly · 3 events") ||
+		!strings.Contains(header, "Open invitation email") || strings.Count(modal, "Open invitation email") != 1 {
+		t.Fatal("the invitation should show the organizer near the time and link to the email from the header menu")
 	}
 	occurrence := request(http.MethodGet, "/messages/1/invite/activity?occurrence=20261127T123000Z", true, nil).Body.String()
 	if !strings.Contains(occurrence, "This occurrence") || !strings.Contains(occurrence, `value="accepted:series"`) {

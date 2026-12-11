@@ -401,6 +401,18 @@ dialog.mail-invite-dialog::backdrop { background: #09090b99; backdrop-filter: bl
   background: var(--color-zinc-900);
   box-shadow: 0 8px 24px #0004;
 }
+.calendar-invitation-menu .calendar-event-command { border-color: transparent; white-space: nowrap; }
+.calendar-invitation-more {
+  display: grid; place-items: center; width: 2.25rem; height: 2.25rem;
+  border-radius: .375rem; color: var(--color-zinc-400); cursor: pointer;
+}
+.calendar-invitation-more:hover, .calendar-invitation-menu[open] .calendar-invitation-more {
+  background: var(--color-zinc-800); color: var(--color-zinc-100);
+}
+.calendar-invitation-menu + .calendar-dialog-back { margin-inline-start: 0; }
+@media (max-width: 767px) {
+  .calendar-invitation-more { width: 2.75rem; height: 2.75rem; }
+}
 
 .calendar-field { flex: 1; }
 .calendar-field { display: grid; gap: .25rem; min-width: 0; color: var(--color-zinc-200); font-weight: 500; }

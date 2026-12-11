@@ -3,7 +3,6 @@ package mail
 
 import (
 	"bytes"
-	"fmt"
 	"html"
 	"io"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	emmail "github.com/emersion/go-message/mail"
 
 	"github.com/mattmezza/mimux/internal/config"
+	"github.com/mattmezza/mimux/internal/replyattribution"
 )
 
 func htmlesc(s string) string { return html.EscapeString(s) }
@@ -93,25 +93,22 @@ func PrefixSubject(kind, subject string) string {
 // wrote:" header followed by the original body with every line prefixed by
 // "> ".
 func QuoteBody(date time.Time, from, body string) string {
-	return quoteText(date, from, body, "\n")
+	return quoteText((replyattribution.Settings{}).Format(date, from), body, "\n")
 }
 
 // quoteText is QuoteBody with a caller-chosen gap between the attribution line
 // and the quote. Markdown needs a blank line there: without it the attribution
 // is swallowed into the blockquote as a lazy continuation line.
-func quoteText(date time.Time, from, body, gap string) string {
+func quoteText(attribution, body, gap string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s%s", attribution(date, from), gap)
+	b.WriteString(attribution)
+	b.WriteString(gap)
 	for _, line := range strings.Split(body, "\n") {
 		b.WriteString("> ")
 		b.WriteString(line)
 		b.WriteString("\n")
 	}
 	return b.String()
-}
-
-func attribution(date time.Time, from string) string {
-	return fmt.Sprintf("On %s, %s wrote:", date.Format("Mon, 2 Jan 2006 15:04"), from)
 }
 
 // truncMarker closes a quote cut short by the "first N lines" setting.
@@ -142,7 +139,7 @@ func firstLines(s string, n int) (string, bool) {
 // "lines" always truncates the text alternative, html mode included: cutting a
 // markup tree at the tenth line leaves unbalanced tags, and a text quote is the
 // honest version of "the first few lines".
-func QuoteOriginal(mode, style string, lines int, date time.Time, from, text, htmlBody string) string {
+func QuoteOriginal(mode, style string, lines int, date time.Time, from, text, htmlBody string, settings replyattribution.Settings) string {
 	if style == "none" {
 		return ""
 	}
@@ -153,26 +150,27 @@ func QuoteOriginal(mode, style string, lines int, date time.Time, from, text, ht
 			text, htmlBody = cut, ""
 		}
 	}
+	attribution := settings.Format(date, from)
 	switch mode {
 	case "html":
 		if safe := SanitizeComposeHTML(htmlBody); strings.TrimSpace(safe) != "" {
-			return "<p><br></p><blockquote>" + htmlesc(attribution(date, from)) + "<br>" + safe + "</blockquote>"
+			return "<p><br></p><blockquote>" + htmlesc(attribution) + "<br>" + safe + "</blockquote>"
 		}
-		return QuoteBodyHTML(date, from, text)
+		return quoteBodyHTML(attribution, text)
 	case "markdown":
-		return "\n\n" + quoteText(date, from, text, "\n\n")
+		return "\n\n" + quoteText(attribution, text, "\n\n")
 	default:
-		return "\n\n" + quoteText(date, from, text, "\n")
+		return "\n\n" + quoteText(attribution, text, "\n")
 	}
 }
 
-// QuoteBodyHTML renders the reply quote for html (WYSIWYG) mode: an empty
+// quoteBodyHTML renders the reply quote for html (WYSIWYG) mode: an empty
 // paragraph to type into, then the original wrapped in a <blockquote> with line
 // breaks preserved. Body is plain text (the stored snippet), HTML-escaped.
-func QuoteBodyHTML(date time.Time, from, body string) string {
+func quoteBodyHTML(attribution, body string) string {
 	var b strings.Builder
 	b.WriteString("<p><br></p><blockquote>")
-	b.WriteString(htmlesc(attribution(date, from)) + "<br>")
+	b.WriteString(htmlesc(attribution) + "<br>")
 	for i, line := range strings.Split(body, "\n") {
 		if i > 0 {
 			b.WriteString("<br>")

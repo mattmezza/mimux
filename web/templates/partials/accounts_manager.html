@@ -13,9 +13,9 @@
         <span class="block text-sm text-zinc-100 truncate">{{acctLabel .Name}}{{if .Label}} <span class="text-xs text-zinc-500">({{.Name}})</span>{{end}}</span>
         <span class="block text-xs text-zinc-500 truncate">{{.Email}} · {{if .Provider}}{{.Provider}}{{else}}custom{{end}} · {{.Auth}}{{if .Aliases}} · {{len .Aliases}} alias{{if gt (len .Aliases) 1}}es{{end}}{{end}}</span>
       </span>
-      {{if .NeedsAuth}}
+      {{if and .CanOAuth (eq .Auth "oauth2")}}
       <a href="/oauth/{{.Name}}/start"
-         class="shrink-0 text-xs px-2.5 py-1 rounded-md bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 transition-colors duration-150">Connect</a>
+         class="shrink-0 text-xs px-2.5 py-1 rounded-md bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 transition-colors duration-150">{{if .NeedsAuth}}Connect{{else}}Reconnect{{end}}</a>
       {{end}}
       <button type="button" data-acct='{{toJSON .Editable}}' @click="edit($event.currentTarget.dataset.acct)"
         class="shrink-0 text-xs px-2.5 py-1 rounded-md border border-zinc-700 text-zinc-300 hover:bg-zinc-700 transition-colors duration-150">Edit</button>
@@ -113,7 +113,7 @@
           <button type="button" @click="showSecret=!showSecret" class="shrink-0 px-2 rounded-md border border-zinc-700 text-xs text-zinc-400 hover:text-zinc-100" x-text="showSecret ? 'Hide' : 'Show'"></button>
         </span>
       </label>
-      <p class="text-xs text-zinc-500">Save the account, then use its <span class="text-amber-300">Connect</span> button to authorize.</p>
+      <p class="text-xs text-zinc-500">Save the account, then use <span class="text-amber-300">Connect</span> or <span class="text-amber-300">Reconnect</span> to authorize.</p>
     </div>
 
     {{/* custom servers (no preset) */}}

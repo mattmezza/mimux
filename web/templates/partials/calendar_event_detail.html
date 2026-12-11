@@ -59,12 +59,12 @@
   {{template "calendar_ignore_button" (dict "Form" "calendar-event-ignore")}}
   {{end}}
   {{if $e.ReplyDelivery.State}}<div class="calendar-reply-live" role="status">{{template "calendar_invite_reply_state" $e.ReplyDelivery}}</div>{{end}}
-  {{if and (not $e.Actions) $e.MailURL}}
-  <div class="calendar-invitation-links"><a href="{{$e.MailURL}}" hx-boost="false">
-    {{template "ui_icon" (dict "Name" "envelope" "Class" "size-4 shrink-0")}} Open invitation email
-  </a></div>
+  {{if or $e.EventDecline.URL $e.SeriesDecline.URL}}
+  <div class="calendar-actions">
+    {{template "calendar_decline_visibility" (dict "Action" $e.EventDecline "CSRF" .CSRF)}}
+    {{template "calendar_decline_visibility" (dict "Action" $e.SeriesDecline "CSRF" .CSRF)}}
+  </div>
   {{end}}
-
   {{$canNotify := and $e.CanEdit (or $e.MailAccount $e.ProviderSchedules) $e.Attendees (not $e.Cancelled) (ne $e.ScheduleStatus "pending") (ne $e.ScheduleStatus "uncertain")}}
   {{if $e.Actions}}<footer class="calendar-detail-actions">
     {{if $e.Actions}}
@@ -102,6 +102,27 @@
   </footer>
   {{end}}
 </article>
+{{end}}
+
+{{define "calendar_decline_visibility"}}
+{{$a := .Action}}
+{{if $a.URL}}
+<form method="post" action="{{$a.URL}}" hx-post="{{$a.URL}}" hx-sync="closest [data-invite-reply-scope]:drop"
+      data-calendar-mutation="{{if $a.Hidden}}Showing invitation{{else}}Hiding invitation{{end}}">
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+  <input type="hidden" name="revision" value="{{$a.Revision}}">
+  <input type="hidden" name="hidden" value="{{if $a.Hidden}}0{{else}}1{{end}}">
+  <button class="calendar-event-command" type="submit">
+    {{if $a.Hidden}}
+      {{template "ui_icon" (dict "Name" "arrow-uturn-left" "Class" "size-4 shrink-0")}}
+      Show {{if eq $a.Scope "event"}}on calendar{{else}}{{$a.Scope}} on calendar{{end}}
+    {{else}}
+      {{template "ui_icon" (dict "Name" "eye-slash" "Class" "size-4 shrink-0")}}
+      Hide {{if ne $a.Scope "event"}}{{$a.Scope}} {{end}}from calendar
+    {{end}}
+  </button>
+</form>
+{{end}}
 {{end}}
 
 {{define "calendar_invitee_actions"}}
