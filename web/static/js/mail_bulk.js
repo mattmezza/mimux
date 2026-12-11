@@ -24,7 +24,7 @@
     if (!rowTargets.has(row)) {
       rowTargets.set(row, row.dataset.bulkTargets
         ? JSON.parse(row.dataset.bulkTargets)
-        : [{ id: row.dataset.mid, folder: row.dataset.folder, account: row.dataset.bulkAccount }]);
+        : [{ id: row.dataset.mid, folder: row.dataset.folder, account: row.dataset.bulkAccount, key: row.dataset.bulkKey }]);
     }
     return rowTargets.get(row);
   }
@@ -36,16 +36,20 @@
   function sync() {
     const bar = toolbar();
     if (!bar) return;
-    const rows = visibleRows();
-    const available = new Set(rows.flatMap((row) => targets(row).map(messageValue)));
+    const rows = [...document.querySelectorAll("#message-list [data-message-row]")].filter((row) => row.matches(rowSelector));
+    const visible = new Set(visibleRows().flatMap((row) => targets(row).map(messageValue)));
+    const rendered = new Set(rows.flatMap((row) => targets(row).map((item) => item.id)));
     for (const [id, target] of selected) {
-      if (!available.has(messageValue(target))) selected.delete(id);
+      // A same-scope refresh reloads the newest page. Older selected rows
+      // remain selected until they are rendered again or the server rejects
+      // their location. Hidden rows and reused ids never inherit selection.
+      if (rendered.has(id) && !visible.has(messageValue(target))) selected.delete(id);
     }
-    for (const row of document.querySelectorAll("#message-list [data-message-row]")) {
+    for (const row of rows) {
       const box = row.querySelector(checkboxSelector);
       if (!box) continue;
       const represented = targets(row);
-      const count = represented.filter((item) => selected.get(item.id)?.folder === item.folder).length;
+      const count = represented.filter((item) => isSelected(item)).length;
       box.checked = count > 0 && count === represented.length;
       box.indeterminate = count > 0 && !box.checked;
       box.disabled = busy;
@@ -92,7 +96,7 @@
   function toggle(row) {
     if (busy) return;
     const represented = targets(row);
-    const allSelected = represented.every((item) => selected.get(item.id)?.folder === item.folder);
+    const allSelected = represented.every((item) => isSelected(item));
     for (const item of represented) {
       if (allSelected) selected.delete(item.id);
       else selected.set(item.id, item);
@@ -107,7 +111,7 @@
     const first = rows.findIndex((row) => row.id === anchor);
     const from = first < 0 ? start : first;
     anchor = rows[from].id;
-    for (const id of range) selected.delete(id);
+    if (first >= 0) for (const id of range) selected.delete(id);
     range = new Set();
     for (const row of rows.slice(Math.min(from, end), Math.max(from, end) + 1)) {
       for (const item of targets(row)) {
@@ -196,7 +200,21 @@
   });
 
   function messageValue(target) {
-    return `${target.id}:${target.folder}`;
+    return `${target.id}:${target.folder}:${target.key}`;
+  }
+
+  function isSelected(target) {
+    const item = selected.get(target.id);
+    return !!item && item.folder === target.folder && item.key === target.key;
+  }
+
+  function invalidateThreadRows(ids) {
+    const affected = new Set(ids);
+    for (const row of document.querySelectorAll("#message-list [data-mid]")) {
+      if (affected.has(row.dataset.mid)) {
+        row.closest('li[id^="sub-"]')?.setAttribute("data-thread-rows-stale", "");
+      }
+    }
   }
 
   function flushRefresh() {
@@ -222,18 +240,24 @@
     const body = new URLSearchParams({ undo_token: result.undo_token });
     const path = readAction ? "/messages/bulk/undo-read" : "/messages/undo-moves";
     if (!readAction) result.ids.forEach((id) => body.append("id", id));
+    const watched = readAction && watchBulkRead(result.ids);
     try {
       const response = await postAction(path, { body });
       if (readAction) {
         const restored = await response.json();
-        updateBatchRead(restored.ids, restored.read);
+        updateBatchRead(restored.ids, restored.read, watched.pending);
         if (restored.ids.length !== result.ids.length) {
           toast(`Restored ${restored.ids.length} of ${description(result.ids.length)}. The others changed after this action.`);
         }
+      } else {
+        invalidateThreadRows(result.ids);
+        refreshUnreadCounts();
       }
       refreshList();
     } catch (error) {
       toast(await errorText(error, "Couldn't undo the batch."));
+    } finally {
+      if (watched) watched.done();
     }
   }
 
@@ -244,6 +268,9 @@
     const body = new URLSearchParams({ action });
     if (folder) body.set("folder", folder);
     for (const target of selected.values()) body.append("message", messageValue(target));
+    const ids = [...selected.keys()];
+    const readAction = action === "read" || action === "unread";
+    const watched = readAction && watchBulkRead(ids);
 
     closeRowMenu();
     busy = true;
@@ -256,10 +283,10 @@
         toast("The selected messages are already up to date.");
         return;
       }
-      const readAction = action === "read" || action === "unread";
       if (readAction) {
-        updateBatchRead(result.ids, result.read);
+        updateBatchRead(result.ids, result.read, watched.pending);
       } else {
+        invalidateThreadRows(result.ids);
         const detail = document.getElementById("message-detail");
         const moved = new Set(result.ids);
         if (moved.has(detail?.dataset.messageId) || moved.has(detail?.dataset.threadSeedId) ||
@@ -274,8 +301,13 @@
       });
     } catch (error) {
       toast(await errorText(error, "Couldn't update the selected messages."));
-      if (error.response?.status === 409) refreshList();
+      if (error.response?.status === 409) {
+        invalidateThreadRows(ids);
+        if (view === currentView) clear();
+        refreshList();
+      }
     } finally {
+      if (watched) watched.done();
       busy = false;
       sync();
     }
@@ -366,9 +398,11 @@
   document.addEventListener("htmx:afterRequest", (event) => {
     if (listRequests.delete(event.detail.xhr) && refreshPending) requestAnimationFrame(flushRefresh);
   });
-  document.addEventListener("htmx:afterSettle", (event) => {
+  document.addEventListener("htmx:afterSwap", (event) => {
     if (event.target?.id === "message-list" && event.detail?.requestConfig?.elt?.id !== "message-list") reset();
-    else if (event.target?.closest?.("#message-list")) sync();
+  });
+  document.addEventListener("htmx:afterSettle", (event) => {
+    if (event.target?.closest?.("#message-list")) sync();
   });
   document.addEventListener("htmx:historyRestore", reset);
   window.addEventListener("pageshow", sync);

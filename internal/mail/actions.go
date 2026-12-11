@@ -185,7 +185,7 @@ func (m *Manager) PushReadChanges(ctx context.Context, accountName string, ids [
 	}
 	return a.submit(ctx, func(c *imapclient.Client) error {
 		for _, id := range ids {
-			msg, err := m.st.PendingRead(id)
+			msg, err := m.st.PendingRead(accountName, id)
 			if err != nil {
 				return err
 			}
@@ -414,20 +414,23 @@ func (m *Manager) moveToFolder(ctx context.Context, c *imapclient.Client, msg *s
 // MovePending applies a placement staged by the web UI or API. If IMAP
 // fails, removing the placement exposes the original folder and UID again.
 func (m *Manager) MovePending(ctx context.Context, move store.MessageMove) error {
+	return m.movePending(ctx, nil, move)
+}
+
+func (m *Manager) movePending(ctx context.Context, c *imapclient.Client, move store.MessageMove) error {
 	msg, err := m.st.MessageByID(move.ID)
 	if err != nil || msg == nil {
 		return err
 	}
-	if msg.SourceFolderID != move.SourceID || msg.FolderID != move.TargetID {
+	if msg.SourceFolderID != move.SourceID || msg.FolderID != move.TargetID ||
+		(move.InstanceKey != nil && msg.InstanceKey != *move.InstanceKey) {
 		return store.ErrMessageMoveChanged
 	}
 	finish := func(err error) error {
-		if err != nil {
-			_ = m.st.CancelMessageMoves([]store.MessageMove{move})
+		m.finishPendingMove(move, err)
+		if c == nil {
+			m.changed(msg)
 		}
-		_ = m.st.RecountUnread(move.SourceID)
-		_ = m.st.RecountUnread(move.TargetID)
-		m.changed(msg)
 		return err
 	}
 	target, err := m.st.FolderByID(move.TargetID)
@@ -436,6 +439,9 @@ func (m *Manager) MovePending(ctx context.Context, move store.MessageMove) error
 	}
 	if target == nil {
 		return finish(fmt.Errorf("destination folder no longer exists"))
+	}
+	if c != nil {
+		return finish(m.moveTo(ctx, c, msg, target))
 	}
 	account := m.account(msg.Account)
 	if account == nil {
@@ -454,6 +460,14 @@ func (m *Manager) MovePending(ctx context.Context, move store.MessageMove) error
 		return finish(err)
 	}
 	return err
+}
+
+func (m *Manager) finishPendingMove(move store.MessageMove, err error) {
+	if err != nil {
+		_ = m.st.CancelMessageMoves([]store.MessageMove{move})
+	}
+	_ = m.st.RecountUnread(move.SourceID)
+	_ = m.st.RecountUnread(move.TargetID)
 }
 
 func (m *Manager) moveTo(ctx context.Context, c *imapclient.Client, msg *store.Message, target *store.Folder) error {
@@ -480,7 +494,7 @@ func (m *Manager) moveTo(ctx context.Context, c *imapclient.Client, msg *store.M
 			if err != nil {
 				return err
 			}
-			if current == nil || current.SourceFolderID != src.ID || current.FolderID != target.ID || current.UID != msg.UID {
+			if current == nil || current.SourceFolderID != src.ID || current.FolderID != target.ID || current.UID != msg.UID || current.InstanceKey != msg.InstanceKey {
 				return store.ErrMessageMoveChanged
 			}
 		}

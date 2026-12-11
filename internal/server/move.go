@@ -144,7 +144,7 @@ func appendMove(w http.ResponseWriter, moves *[]store.MessageMove, msg *store.Me
 		writeMoveError(w, store.ErrMessageMoveChanged)
 		return false
 	}
-	*moves = append(*moves, store.MessageMove{ID: msg.ID, SourceID: msg.FolderID, TargetID: targetID})
+	*moves = append(*moves, store.MessageMove{ID: msg.ID, SourceID: msg.FolderID, TargetID: targetID, Account: msg.Account, InstanceKey: &msg.InstanceKey})
 	return true
 }
 
@@ -174,16 +174,21 @@ func (s *Server) queueMoves(moves []store.MessageMove, undoToken string) error {
 	s.recountMoveFolders(moves)
 	time.AfterFunc(undoGrace, func() {
 		s.pendingMu.Lock()
-		active := make([]store.MessageMove, 0, len(batch))
+		active := make(map[string][]store.MessageMove)
 		for _, pending := range batch {
 			if s.pending[pending.ID] == pending {
 				delete(s.pending, pending.ID)
-				active = append(active, pending.MessageMove)
+				active[pending.Account] = append(active[pending.Account], pending.MessageMove)
 			}
 		}
 		s.pendingMu.Unlock()
-		for _, move := range active {
-			s.background(func(ctx context.Context) error { return s.mail.MovePending(ctx, move) })
+		for account, moves := range active {
+			s.background(func(ctx context.Context) error {
+				if len(moves) == 1 {
+					return s.mail.MovePending(ctx, moves[0])
+				}
+				return s.mail.MovePendingBatch(ctx, account, moves)
+			})
 		}
 	})
 	return nil

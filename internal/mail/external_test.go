@@ -265,10 +265,10 @@ func TestPendingMovesWithSharedSourceUID(t *testing.T) {
 		t.Fatal(err)
 	}
 	drainCmds(t, a, c)
+	if err := m.MovePendingBatch(t.Context(), "acct", moves); err != nil {
+		t.Fatal(err)
+	}
 	for i, move := range moves {
-		if err := m.MovePending(context.Background(), move); err != nil {
-			t.Fatal(err)
-		}
 		msg, err := st.MessageByID(move.ID)
 		wantUID := uint32(i + 2)
 		if err != nil || msg == nil || msg.SourceFolderID != 0 || msg.FolderID != archive.ID || msg.UID != wantUID {

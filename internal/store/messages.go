@@ -15,6 +15,8 @@ type Message struct {
 	ID       int64
 	Account  string
 	FolderID int64
+	// InstanceKey distinguishes a message from a later reuse of its SQLite id.
+	InstanceKey string `json:"-"`
 	// SourceFolderID is set during an optimistic move. UID still belongs to
 	// this folder until IMAP confirms the move to FolderID.
 	SourceFolderID   int64
@@ -84,8 +86,8 @@ func (s *Store) UpsertMessage(m *Message) error {
 	_, err := s.DB.Exec(`
 		INSERT INTO messages
 			(account, folder_id, uid, message_id, in_reply_to, refs, from_name, from_address,
-			 to_addresses, cc_addresses, subject, date, size, is_read, is_starred, has_attachment, snippet, gm_thrid, labels, structure_known)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			 to_addresses, cc_addresses, subject, date, size, is_read, is_starred, has_attachment, snippet, gm_thrid, labels, structure_known, instance_key)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, lower(hex(randomblob(16))))
 		ON CONFLICT(folder_id, uid) DO UPDATE SET
 			date = excluded.date,
 			-- A local \Seen flip that hasn't reached the server yet outranks the
@@ -110,7 +112,7 @@ func scanMessage(sc interface{ Scan(...any) error }) (*Message, error) {
 	var structureKnown bool
 	err := sc.Scan(&m.ID, &m.Account, &m.FolderID, &m.UID, &m.MessageID, &m.InReplyTo, &m.Refs,
 		&m.FromName, &m.FromAddress, &m.ToAddresses, &m.CcAddresses, &m.Subject, &date, &m.Size,
-		&m.IsRead, &m.IsStarred, &m.HasAttachment, &m.Snippet, &m.GmThrID, &m.Labels, &structureKnown, &m.SourceFolderID)
+		&m.IsRead, &m.IsStarred, &m.HasAttachment, &m.Snippet, &m.GmThrID, &m.Labels, &structureKnown, &m.SourceFolderID, &m.InstanceKey)
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +123,7 @@ func scanMessage(sc interface{ Scan(...any) error }) (*Message, error) {
 
 const messageCols = `id, account, COALESCE(pending_folder_id, folder_id), uid, message_id, in_reply_to, refs, from_name,
 	from_address, to_addresses, cc_addresses, subject, date, size, is_read, is_starred, has_attachment, snippet, gm_thrid, labels, structure_known,
-	CASE WHEN pending_folder_id IS NULL THEN 0 ELSE folder_id END`
+	CASE WHEN pending_folder_id IS NULL THEN 0 ELSE folder_id END, instance_key`
 
 // StructureRetryDue limits malformed messages to one structure request per day.
 func (s *Store) StructureRetryDue(folderID int64, uid uint32, now time.Time) bool {
@@ -924,6 +926,9 @@ type MessageMove struct {
 	ID       int64
 	SourceID int64
 	TargetID int64
+	Account  string
+	// InstanceKey is set by callers that checked the message before staging.
+	InstanceKey *string
 }
 
 var ErrMessageMoveChanged = errors.New("message location changed or another move is pending")
@@ -932,14 +937,14 @@ var ErrMessageMoveChanged = errors.New("message location changed or another move
 // The source IMAP location stays valid during the undo window.
 func (s *Store) StageMessageMoves(moves []MessageMove) error {
 	return s.updateMessageMoves(moves, `UPDATE messages SET pending_folder_id = ?
-		WHERE pending_folder_id IS NULL AND pending_move = 0 AND id = ? AND folder_id = ?`)
+		WHERE pending_folder_id IS NULL AND pending_move = 0 AND id = ? AND folder_id = ? AND instance_key = COALESCE(?, instance_key)`)
 }
 
 // CancelMessageMoves returns staged messages to their source folders. The
 // destination guard keeps an old undo from clearing a different placement.
 func (s *Store) CancelMessageMoves(moves []MessageMove) error {
 	return s.updateMessageMoves(moves, `UPDATE messages SET pending_folder_id = NULL
-		WHERE pending_folder_id = ? AND id = ? AND folder_id = ?`)
+		WHERE pending_folder_id = ? AND id = ? AND folder_id = ? AND instance_key = COALESCE(?, instance_key)`)
 }
 
 func (s *Store) updateMessageMoves(moves []MessageMove, query string) error {
@@ -952,7 +957,7 @@ func (s *Store) updateMessageMoves(moves []MessageMove, query string) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	for _, move := range moves {
-		ok, err := changed(tx.Exec(query, move.TargetID, move.ID, move.SourceID))
+		ok, err := changed(tx.Exec(query, move.TargetID, move.ID, move.SourceID, move.InstanceKey))
 		if err != nil {
 			return err
 		}

@@ -9,7 +9,7 @@
 
 {{define "sub_row"}}
 {{$m := .M}}{{$edit := index .DraftLinks $m.ID}}
-<li id="msg-s{{$m.ID}}" data-mid="{{$m.ID}}" data-bulk-account="{{$m.Account}}"
+<li id="msg-s{{$m.ID}}" data-mid="{{$m.ID}}" data-bulk-account="{{$m.Account}}" data-bulk-key="{{$m.InstanceKey}}"
     {{if $edit}}
     {{/* Same edit-first rule as /drafts and the collapsed thread row above:
          a draft opens compose, not the single-message reading pane. */}}

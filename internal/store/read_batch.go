@@ -7,14 +7,16 @@ import (
 )
 
 type MessageLocation struct {
-	ID       int64
-	FolderID int64
+	ID          int64
+	FolderID    int64
+	InstanceKey string
 }
 
 type MessageReadChange struct {
-	ID       int64
-	Account  string
-	Revision int64
+	ID          int64
+	Account     string
+	Revision    int64
+	InstanceKey string
 }
 
 var ErrMessageLocationChanged = errors.New("a selected message has moved or is no longer available")
@@ -24,7 +26,7 @@ var ErrMessageLocationChanged = errors.New("a selected message has moved or is n
 func (s *Store) MarkMessagesRead(locations []MessageLocation, read bool) ([]MessageReadChange, error) {
 	targets := make([]readTarget, 0, len(locations))
 	for _, loc := range locations {
-		targets = append(targets, readTarget{id: loc.ID, folderID: loc.FolderID})
+		targets = append(targets, readTarget{id: loc.ID, folderID: loc.FolderID, key: loc.InstanceKey})
 	}
 	return s.updateReadBatch(targets, read)
 }
@@ -34,13 +36,14 @@ func (s *Store) MarkMessagesRead(locations []MessageLocation, read bool) ([]Mess
 func (s *Store) RestoreMessagesRead(changes []MessageReadChange, read bool) ([]MessageReadChange, error) {
 	targets := make([]readTarget, 0, len(changes))
 	for _, change := range changes {
-		targets = append(targets, readTarget{id: change.ID, revision: change.Revision})
+		targets = append(targets, readTarget{id: change.ID, revision: change.Revision, key: change.InstanceKey})
 	}
 	return s.updateReadBatch(targets, read)
 }
 
 type readTarget struct {
 	id, folderID, revision int64
+	key                    string
 }
 
 func (s *Store) updateReadBatch(targets []readTarget, read bool) ([]MessageReadChange, error) {
@@ -54,16 +57,16 @@ func (s *Store) updateReadBatch(targets []readTarget, read bool) ([]MessageReadC
 	for _, target := range targets {
 		var folderID, revision int64
 		var wasRead bool
-		var account string
-		err := tx.QueryRow(`SELECT COALESCE(pending_folder_id, folder_id), is_read, read_revision, account
-			FROM messages WHERE id = ?`, target.id).Scan(&folderID, &wasRead, &revision, &account)
+		var account, key string
+		err := tx.QueryRow(`SELECT COALESCE(pending_folder_id, folder_id), is_read, read_revision, account, instance_key
+			FROM messages WHERE id = ?`, target.id).Scan(&folderID, &wasRead, &revision, &account, &key)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
 		}
-		if target.folderID != 0 && (errors.Is(err, sql.ErrNoRows) || folderID != target.folderID) {
+		if target.folderID != 0 && (errors.Is(err, sql.ErrNoRows) || folderID != target.folderID || key != target.key) {
 			return nil, ErrMessageLocationChanged
 		}
-		if errors.Is(err, sql.ErrNoRows) || (target.revision != 0 && revision != target.revision) || wasRead == read {
+		if errors.Is(err, sql.ErrNoRows) || (target.revision != 0 && (revision != target.revision || key != target.key)) || wasRead == read {
 			continue
 		}
 		if _, err := tx.Exec(`UPDATE messages SET is_read = ?, seen_dirty = 1, read_revision = read_revision + 1
@@ -71,7 +74,7 @@ func (s *Store) updateReadBatch(targets []readTarget, read bool) ([]MessageReadC
 			return nil, err
 		}
 		folders[folderID] = true
-		changes = append(changes, MessageReadChange{ID: target.id, Account: account, Revision: revision + 1})
+		changes = append(changes, MessageReadChange{ID: target.id, Account: account, Revision: revision + 1, InstanceKey: key})
 	}
 	for id := range folders {
 		if _, err := tx.Exec(recountUnreadSQL, id, id); err != nil {
@@ -82,8 +85,8 @@ func (s *Store) updateReadBatch(targets []readTarget, read bool) ([]MessageReadC
 }
 
 // PendingRead loads the current state just before the account worker pushes it.
-func (s *Store) PendingRead(id int64) (*Message, error) {
-	m, err := scanMessage(s.DB.QueryRow(`SELECT `+messageCols+` FROM messages WHERE id = ? AND seen_dirty = 1`, id))
+func (s *Store) PendingRead(account string, id int64) (*Message, error) {
+	m, err := scanMessage(s.DB.QueryRow(`SELECT `+messageCols+` FROM messages WHERE id = ? AND account = ? AND seen_dirty = 1`, id, account))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

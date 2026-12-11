@@ -8,7 +8,7 @@
 <div hidden data-bulk-toolbar class="border-t border-zinc-800 px-2 py-1">
   <div class="flex flex-wrap items-center justify-between gap-x-2">
     <span data-bulk-count role="status" class="whitespace-nowrap px-1 text-xs font-medium text-zinc-300"></span>
-    <div role="group" aria-label="Actions for selected messages" class="flex">
+    <div role="group" aria-label="Actions for selected messages" class="flex flex-wrap">
       {{template "mail_bulk_button" (dict "Action" "delete" "Label" "Delete" "Icon" "trash")}}
       {{template "mail_bulk_button" (dict "Action" "archive" "Label" "Archive" "Icon" "archive-box")}}
       {{template "mail_bulk_button" (dict "Action" "spam" "Label" "Mark as spam" "Icon" "exclamation-circle")}}

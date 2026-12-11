@@ -36,7 +36,7 @@ function harness(thread = false) {
   vm.runInNewContext(source + `
     applyReadState = record;
     updateReadEmptyState = () => {};
-    globalThis.api = {markRead, readChanges, readQueues};`, sandbox);
+    globalThis.api = {markRead, readChanges, readQueues, watchBulkRead, updateBatchRead};`, sandbox);
   return { ...sandbox.api, calls, updates, toasts, handlers, parent };
 }
 const tick = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
@@ -69,6 +69,37 @@ test('a failed older request cannot undo newer intent; two failures restore the 
   h.calls[1].reject(new Error('offline')); await b;
   assert.deepEqual(h.updates.at(-1), ['1', false]);
   assert.equal(h.readChanges.size, 0);
+});
+
+test('a late bulk response preserves a newer single-message read action', async () => {
+  const h = harness();
+  const watched = h.watchBulkRead(['1', '2']);
+  const single = h.markRead('1', false, false);
+  await tick();
+  h.calls[0].resolve();
+  await single;
+  h.readChanges.delete('1'); // A fresh list already retired the local override.
+  h.updateBatchRead(['1', '2'], true, watched.pending);
+  watched.done();
+  assert.deepEqual(h.updates, [['1', false], ['2', true]]);
+});
+
+test('holding a triage shortcut after a completed batch leaves the next row alone', () => {
+  const start = app.indexOf('const bulkShortcutKeys');
+  const end = app.indexOf('const actionKeymap', start);
+  let selected = true, singleDeletes = 0;
+  const sandbox = {
+    window: { mailBulk: { runAction: () => selected } },
+    moveSelected: () => { singleDeletes++; },
+  };
+  vm.runInNewContext(app.slice(start, end) + '; globalThis.shortcut = runTriageShortcut;', sandbox);
+  const key = { code: 'KeyD', key: 'd', repeat: false };
+  sandbox.shortcut(key, 'delete', 'Deleted');
+  selected = false;
+  sandbox.shortcut({ ...key, repeat: true }, 'delete', 'Deleted');
+  assert.equal(singleDeletes, 0);
+  sandbox.shortcut(key, 'delete', 'Deleted');
+  assert.equal(singleDeletes, 1);
 });
 
 test('thread Undo restores only messages that were unread', async () => {

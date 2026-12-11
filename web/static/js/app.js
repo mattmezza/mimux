@@ -905,7 +905,8 @@ document.addEventListener("htmx:afterSettle", (e) => {
     const btn = box.previousElementSibling?.querySelector(".thread-toggle");
     if (!btn) return;
     const rows = box.firstElementChild;
-    const stale = rows && rows.childElementCount !== Number(btn.dataset.threadSize);
+    const stale = rows && (box.hasAttribute("data-thread-rows-stale") || rows.childElementCount !== Number(btn.dataset.threadSize));
+    box.removeAttribute("data-thread-rows-stale");
     if (box.classList.contains("hidden")) {
       if (stale) box.replaceChildren();
       return;
@@ -2687,9 +2688,24 @@ function applyReadState(id, read) {
   return !!parent || rowsFor(id, false).length > 0;
 }
 
-function updateBatchRead(ids, read) {
+const pendingBulkReadResults = new Set();
+
+function supersedeBulkRead(ids) {
+  for (const pending of pendingBulkReadResults) {
+    for (const id of ids) pending.delete(id);
+  }
+}
+
+function watchBulkRead(ids) {
+  supersedeBulkRead(ids);
+  const pending = new Set(ids);
+  pendingBulkReadResults.add(pending);
+  return { pending, done: () => pendingBulkReadResults.delete(pending) };
+}
+
+function updateBatchRead(ids, read, pending) {
   for (const id of ids) {
-    if (readChanges.get(id)?.pending) continue;
+    if (!pending.has(id) || readChanges.get(id)?.pending) continue;
     readChanges.set(id, { read, pending: false });
     readRevision++;
     applyReadState(id, read);
@@ -2702,6 +2718,7 @@ function markRead(id, read, thread, offerUndo = false) {
   const parent = [...document.querySelectorAll("#message-list [data-members]")]
     .find((row) => row.dataset.members.trim().split(/\s+/).includes(id));
   const ids = thread && parent ? parent.dataset.members.trim().split(/\s+/) : [id];
+  supersedeBulkRead(ids);
   const unread = new Set(parent?.dataset.unreadMembers.trim().split(/\s+/) || []);
   const changes = ids.map((mid) => {
     const previous = readChanges.get(mid);
@@ -3768,8 +3785,16 @@ function openWorkspaceEditor(workspace, fallbackURL) {
   return true;
 }
 
-function runTriageShortcut(action, label) {
-  if (window.mailBulk?.runAction(action)) return true;
+// A key held through the end of a bulk action still belongs to that action.
+const bulkShortcutKeys = new Set();
+function runTriageShortcut(event, action, label) {
+  const key = event.code || event.key;
+  if (!event.repeat) bulkShortcutKeys.delete(key);
+  else if (bulkShortcutKeys.has(key)) return true;
+  if (window.mailBulk?.runAction(action)) {
+    bulkShortcutKeys.add(key);
+    return true;
+  }
   return label ? moveSelected(action, label) : flagSelected(action);
 }
 
@@ -3799,14 +3824,14 @@ const actionKeymap = {
     return true;
   },
   toggle_selection: () => window.mailBulk?.toggleFocused() || false,
-  mark_read: () => runTriageShortcut("read"),
-  mark_unread: () => runTriageShortcut("unread"),
+  mark_read: (event) => runTriageShortcut(event, "read"),
+  mark_unread: (event) => runTriageShortcut(event, "unread"),
   star: () => flagSelected("star"),
   cycle_filter: () => cycleFilter(),
-  archive: () => runTriageShortcut("archive", "Archived"),
-  delete: () => runTriageShortcut("delete", "Deleted"),
-  delete_alt: () => runTriageShortcut("delete", "Deleted"),
-  spam: () => runTriageShortcut("spam", "Marked as spam"),
+  archive: (event) => runTriageShortcut(event, "archive", "Archived"),
+  delete: (event) => runTriageShortcut(event, "delete", "Deleted"),
+  delete_alt: (event) => runTriageShortcut(event, "delete", "Deleted"),
+  spam: (event) => runTriageShortcut(event, "spam", "Marked as spam"),
   reply: () => replyCompose("reply"),
   reply_all: () => replyCompose("all"),
   forward: () => replyCompose("forward"),
@@ -3985,7 +4010,7 @@ document.addEventListener("keydown", (e) => {
     const fn = sequenceKeymap[`${pendingSequence} ${key}`];
     pendingSequence = "";
     clearTimeout(pendingSequenceTimer);
-    if (fn) fn();
+    if (fn) fn(e);
     // A second sequence key is always consumed. Falling through to its direct
     // binding could archive/delete mail after a mistyped go-to shortcut.
     e.preventDefault();
@@ -3999,7 +4024,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   const fn = keymap[key];
-  if (fn && fn() !== false) e.preventDefault();
+  if (fn && fn(e) !== false) e.preventDefault();
 });
 
 // --- Outgoing page: live countdown for "Sending soon" rows. Ticks every second

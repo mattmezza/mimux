@@ -79,7 +79,7 @@ func TestBulkReadUndoRestoresOnlyTheUnchangedReadEdits(t *testing.T) {
 	post := bulkPost(s)
 
 	// A row moved after selection. That stale location aborts the whole batch.
-	stale := fmt.Sprintf("%d:%d", second.ID, inbox+1)
+	stale := fmt.Sprintf("%d:%d:%s", second.ID, inbox+1, second.InstanceKey)
 	res := post("/messages/bulk", url.Values{"action": {"read"}, "message": {bulkValue(first), stale}})
 	if res.Code != http.StatusConflict {
 		t.Fatalf("stale batch: %d %s", res.Code, res.Body)
@@ -122,6 +122,44 @@ func TestBulkReadUndoRestoresOnlyTheUnchangedReadEdits(t *testing.T) {
 	if replay := post("/messages/bulk/undo-read", url.Values{"undo_token": {result.UndoToken}}); replay.Code != http.StatusConflict {
 		t.Fatalf("replayed undo: %d %s", replay.Code, replay.Body)
 	}
+}
+
+func TestBulkActionsAndUndoRejectAReusedMessageID(t *testing.T) {
+	s := serverWith(t, nil, nil)
+	inbox := bulkFolder(t, s, "A", "inbox")
+	_ = bulkFolder(t, s, "A", "trash")
+	original := bulkMessage(t, s, "A", inbox, 1, false, "")
+	post := bulkPost(s)
+
+	form := url.Values{"action": {"read"}, "message": {bulkValue(original)}}
+	res := post("/messages/bulk", form)
+	var result bulkReadResult
+	if res.Code != http.StatusOK || json.Unmarshal(res.Body.Bytes(), &result) != nil || result.UndoToken == "" {
+		t.Fatalf("read batch: %d %s", res.Code, res.Body)
+	}
+	if err := s.store.DeleteMessage(original.ID); err != nil {
+		t.Fatal(err)
+	}
+	replacement := bulkMessage(t, s, "A", inbox, 2, false, "")
+	if replacement.ID != original.ID || replacement.InstanceKey == original.InstanceKey {
+		t.Fatalf("expected a reused id with a fresh key, got %+v", replacement)
+	}
+	if err := s.store.SetRead(replacement.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{"unread", "delete"} {
+		form.Set("action", action)
+		if res := post("/messages/bulk", form); res.Code != http.StatusConflict {
+			t.Fatalf("stale %s: %d %s", action, res.Code, res.Body)
+		}
+	}
+	res = post("/messages/bulk/undo-read", url.Values{"undo_token": {result.UndoToken}})
+	var undone bulkReadResult
+	if res.Code != http.StatusOK || json.Unmarshal(res.Body.Bytes(), &undone) != nil || len(undone.IDs) != 0 {
+		t.Fatalf("stale Undo: %d %s", res.Code, res.Body)
+	}
+	assertBulkRead(t, s, replacement, true)
+	assertBulkPlacement(t, s, replacement, inbox)
 }
 
 func bulkPost(s *Server) func(string, url.Values) *httptest.ResponseRecorder {
@@ -186,5 +224,7 @@ func bulkMessageByID(t *testing.T, s *Server, id int64) *store.Message {
 	return msg
 }
 
-func bulkID(msg *store.Message) string    { return strconv.FormatInt(msg.ID, 10) }
-func bulkValue(msg *store.Message) string { return fmt.Sprintf("%d:%d", msg.ID, msg.FolderID) }
+func bulkID(msg *store.Message) string { return strconv.FormatInt(msg.ID, 10) }
+func bulkValue(msg *store.Message) string {
+	return fmt.Sprintf("%d:%d:%s", msg.ID, msg.FolderID, msg.InstanceKey)
+}

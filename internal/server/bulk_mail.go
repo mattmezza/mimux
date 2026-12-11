@@ -18,12 +18,13 @@ type bulkTarget struct {
 	ID       int64  `json:"id,string"`
 	FolderID int64  `json:"folder,string"`
 	Account  string `json:"account"`
+	Key      string `json:"key"`
 }
 
 func bulkTargets(msgs []store.Message) string {
 	targets := make([]bulkTarget, 0, len(msgs))
 	for _, msg := range msgs {
-		targets = append(targets, bulkTarget{ID: msg.ID, FolderID: msg.FolderID, Account: msg.Account})
+		targets = append(targets, bulkTarget{ID: msg.ID, FolderID: msg.FolderID, Account: msg.Account, Key: msg.InstanceKey})
 	}
 	return toJSON(targets)
 }
@@ -55,18 +56,24 @@ func parseBulkTargets(w http.ResponseWriter, values []string) []store.MessageLoc
 		return nil
 	}
 	targets := make([]store.MessageLocation, 0, len(values))
-	seen := make(map[int64]int64, len(values))
+	seen := make(map[int64]store.MessageLocation, len(values))
 	for _, value := range values {
-		idValue, folderValue, _ := strings.Cut(value, ":")
-		id, idErr := strconv.ParseInt(idValue, 10, 64)
-		folder, folderErr := strconv.ParseInt(folderValue, 10, 64)
-		if idErr != nil || id <= 0 || folderErr != nil || folder <= 0 || (seen[id] != 0 && seen[id] != folder) {
+		parts := strings.SplitN(value, ":", 3)
+		if len(parts) != 3 {
 			http.Error(w, "Invalid message selection.", http.StatusBadRequest)
 			return nil
 		}
-		if seen[id] == 0 {
-			seen[id] = folder
-			targets = append(targets, store.MessageLocation{ID: id, FolderID: folder})
+		id, idErr := strconv.ParseInt(parts[0], 10, 64)
+		folder, folderErr := strconv.ParseInt(parts[1], 10, 64)
+		location := store.MessageLocation{ID: id, FolderID: folder, InstanceKey: parts[2]}
+		previous, duplicate := seen[id]
+		if idErr != nil || id <= 0 || folderErr != nil || folder <= 0 || (duplicate && previous != location) {
+			http.Error(w, "Invalid message selection.", http.StatusBadRequest)
+			return nil
+		}
+		if !duplicate {
+			seen[id] = location
+			targets = append(targets, location)
 		}
 	}
 	return targets
@@ -90,7 +97,7 @@ func (s *Server) moveBulk(w http.ResponseWriter, targets []store.MessageLocation
 		return
 	}
 	for i, msg := range msgs {
-		if msg.FolderID != targets[i].FolderID {
+		if msg.FolderID != targets[i].FolderID || msg.InstanceKey != targets[i].InstanceKey {
 			http.Error(w, store.ErrMessageLocationChanged.Error(), http.StatusConflict)
 			return
 		}
