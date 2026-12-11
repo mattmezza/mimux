@@ -683,14 +683,12 @@ document.body.addEventListener("htmx:afterSwap", (e) => {
     es.addEventListener("read-state", (e) => {
       const state = JSON.parse(e.data);
       const id = String(state.id);
-      if (!readChanges.get(id)?.pending) {
-        readChanges.set(id, { read: state.read, pending: false });
-        readRevision++;
-        const found = applyReadState(id, state.read);
-        // Marking an older message unread elsewhere can make a conversation
-        // enter this list for the first time. Only that case needs a fetch.
-        if (!state.read && !found) document.body.dispatchEvent(new Event("mimux:refresh"));
-      }
+      const detail = document.getElementById("message-detail");
+      const message = [...readingReadNodes(detail)].find((node) => readNodeId(node) === id);
+      const found = applyPersistedReadState(id, state.read, state, message);
+      // Marking an older message unread elsewhere can make a conversation
+      // enter this list for the first time. Only that case needs a fetch.
+      if (!state.read && found === false) document.body.dispatchEvent(new Event("mimux:refresh"));
       refreshUnreadCounts();
     });
     es.addEventListener("new-mail", () => { document.body.dispatchEvent(new Event("mimux:refresh")); refreshUnreadCounts(); });
@@ -2550,14 +2548,7 @@ document.addEventListener("htmx:afterSwap", (e) => {
       // read, so we must not flip the row either.
       markRowRead(detail.dataset.messageId);
     }
-    for (const message of readingReadNodes(detail)) {
-      const id = message.dataset.msgId || message.dataset.messageId;
-      const change = readChanges.get(id);
-      if (change?.revision > Number(message.dataset.readRevision)) {
-        message.dataset.readRevision = change.revision;
-        applyReadState(id, change.read);
-      }
-    }
+    reconcileReaderReadStates(detail);
   }
 });
 
@@ -2642,7 +2633,7 @@ document.addEventListener("htmx:afterSwap", (e) => {
       if (readChanges.get(id) === change) readChanges.delete(id);
     });
   }
-  readChanges.forEach((c, id) => applyReadState(id, c.read));
+  readChanges.forEach((c, id) => applyReadState(id, c.read, c.key));
   updateReadEmptyState();
 });
 
@@ -2663,25 +2654,25 @@ function updateReadEmptyState() {
 
 // Thread membership lets an individual message event update a collapsed
 // conversation correctly without fetching or replacing the list.
-function applyReadState(id, read) {
+function applyReadState(id, read, key) {
   const parents = [...document.querySelectorAll("#message-list [data-members]")];
-  const parent = parents.find((row) => row.dataset.members.trim().split(/\s+/).includes(id));
+  const parent = parents.find((row) => key === undefined
+    ? row.dataset.members.trim().split(/\s+/).includes(id)
+    : globalThis.mailBulk?.represents(row, id, key));
+  const matchingRows = rowsFor(id, false).filter((row) => key === undefined || (row.dataset.bulkKey ?? row.dataset.messageKey) === key);
   if (parent) {
     const unread = new Set(parent.dataset.unreadMembers.trim().split(/\s+/).filter(Boolean));
     if (read) unread.delete(id); else unread.add(id);
     parent.dataset.unreadMembers = [...unread].join(" ");
   }
-  if (parent) {
-    const sub = document.getElementById(`msg-s${id}`);
-    if (sub) { if (read) setRowRead(sub); else setRowUnread(sub); }
-  } else if (read) markRowRead(id); else markRowUnread(id);
+  matchingRows.filter((row) => !parent || row.dataset.mid).forEach(read ? setRowRead : setRowUnread);
   if (parent) {
     if (parent.dataset.unreadMembers.trim()) setRowUnread(parent); else setRowRead(parent);
   }
   const pane = document.getElementById("message-detail");
-  if (pane?.dataset.messageId === id) pane.dataset.isRead = read ? "1" : "0";
+  if (pane?.dataset.messageId === id && (key === undefined || pane.dataset.messageKey === key)) pane.dataset.isRead = read ? "1" : "0";
   pane?.querySelectorAll("[data-thread-msg]").forEach((block) => {
-    if (block.dataset.msgId === id) {
+    if (block.dataset.msgId === id && (key === undefined || block.dataset.messageKey === key)) {
       setThreadMsgRead(block, read);
     }
   });
@@ -2696,7 +2687,7 @@ function applyReadState(id, read) {
   });
   updateReadEmptyState();
   globalThis.mailBulk?.queueSync();
-  return !!parent || rowsFor(id, false).length > 0;
+  return !!parent || matchingRows.length > 0;
 }
 
 const pendingBulkReadResults = new Set();
@@ -2719,20 +2710,42 @@ function readingReadNodes(detail) {
   return detail.dataset.threadSeedId ? detail.querySelectorAll("[data-thread-msg]") : [detail];
 }
 
-function updateBatchRead(ids, read, pending, revisions) {
-  const detail = document.getElementById("message-detail");
-  const opened = new Map();
+function readNodeId(node) {
+  return node.dataset.msgId || node.dataset.messageId;
+}
+
+function applyPersistedReadState(id, read, { key, revision }, message) {
+  const previous = readChanges.get(id);
+  if (previous && (previous.pending || (previous.key === key && previous.revision > revision))) return;
+  if (message && (message.dataset.messageKey !== key || Number(message.dataset.readRevision) > revision)) return;
+  if (message) message.dataset.readRevision = revision;
+  readChanges.set(id, { read, pending: false, key, revision });
+  readRevision++;
+  return applyReadState(id, read, key);
+}
+
+function reconcileReaderReadStates(detail) {
   for (const message of readingReadNodes(detail)) {
-    opened.set(message.dataset.msgId || message.dataset.messageId, message);
+    const id = readNodeId(message);
+    const change = readChanges.get(id);
+    const key = message.dataset.messageKey;
+    if (!change || change.revision === undefined || change.key !== key) continue;
+    const revision = Number(message.dataset.readRevision);
+    if (change.revision > revision) {
+      message.dataset.readRevision = change.revision;
+      applyReadState(id, change.read, key);
+    } else if (change.revision < revision) {
+      const read = message === detail ? message.dataset.isRead === "1" : !message.hasAttribute("data-unread");
+      applyPersistedReadState(id, read, { key, revision }, message);
+    }
   }
+}
+
+function updateBatchRead(ids, read, pending, versions) {
+  const detail = document.getElementById("message-detail");
+  const opened = new Map([...readingReadNodes(detail)].map((message) => [readNodeId(message), message]));
   for (const id of ids) {
-    const message = opened.get(id);
-    const revision = revisions[id];
-    if (!pending.has(id) || readChanges.get(id)?.pending || Number(message?.dataset.readRevision) > revision) continue;
-    if (message) message.dataset.readRevision = revision;
-    readChanges.set(id, { read, pending: false, revision });
-    readRevision++;
-    applyReadState(id, read);
+    if (pending.has(id)) applyPersistedReadState(id, read, versions[id], opened.get(id));
   }
   refreshUnreadCounts();
 }

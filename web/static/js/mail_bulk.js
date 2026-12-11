@@ -237,7 +237,7 @@
       const response = await postAction(path, { body });
       if (readAction) {
         const restored = await response.json();
-        updateBatchRead(restored.ids, restored.read, watched.pending, restored.revisions);
+        updateBatchRead(restored.ids, restored.read, watched.pending, restored.versions);
         if (restored.ids.length !== result.ids.length) {
           toast(`Restored ${restored.ids.length} of ${description(result.ids.length)}. The others changed after this action.`);
         }
@@ -275,7 +275,7 @@
         return;
       }
       if (readAction) {
-        updateBatchRead(result.ids, result.read, watched.pending, result.revisions);
+        updateBatchRead(result.ids, result.read, watched.pending, result.versions);
       } else {
         const detail = document.getElementById("message-detail");
         const moved = new Set(result.ids);
@@ -396,5 +396,9 @@
   document.addEventListener("htmx:historyRestore", reset);
   window.addEventListener("pageshow", sync);
 
-  window.mailBulk = { clear, reset, toggleFocused, extend, queueSync, runAction };
+  function represents(row, id, key) {
+    return targets(row).some((item) => item.id === id && item.key === key);
+  }
+
+  window.mailBulk = { clear, reset, toggleFocused, extend, queueSync, runAction, represents };
 })();

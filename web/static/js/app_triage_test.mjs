@@ -37,7 +37,7 @@ function harness(thread = false) {
   vm.runInNewContext(source + `
     applyReadState = record;
     updateReadEmptyState = () => {};
-    globalThis.api = {markRead, readChanges, readQueues, watchBulkRead, updateBatchRead};`, sandbox);
+    globalThis.api = {markRead, readChanges, readQueues, watchBulkRead, updateBatchRead, reconcileReaderReadStates};`, sandbox);
   return { ...sandbox.api, calls, updates, toasts, handlers, parent, pane };
 }
 const tick = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
@@ -80,7 +80,7 @@ test('a late bulk response preserves a newer single-message read action', async 
   h.calls[0].resolve();
   await single;
   h.readChanges.delete('1'); // A fresh list already retired the local override.
-  h.updateBatchRead(['1', '2'], true, watched.pending, {1: 1, 2: 1});
+  h.updateBatchRead(['1', '2'], true, watched.pending, {1: {key: 'a', revision: 1}, 2: {key: 'b', revision: 1}});
   watched.done();
   assert.deepEqual(h.updates, [['1', false], ['2', true]]);
 });
@@ -88,10 +88,33 @@ test('a late bulk response preserves a newer single-message read action', async 
 test('a reader opened after a bulk edit keeps its newer auto-read state', () => {
   const h = harness();
   const watched = h.watchBulkRead(['1', '2']);
-  h.pane.current = { dataset: { messageId: '1', readRevision: '3' } };
-  h.updateBatchRead(['1', '2'], false, watched.pending, {1: 2, 2: 1});
+  h.pane.current = { dataset: { messageId: '1', messageKey: 'a', readRevision: '3' } };
+  h.updateBatchRead(['1', '2'], false, watched.pending, {1: {key: 'a', revision: 2}, 2: {key: 'b', revision: 1}});
   watched.done();
   assert.deepEqual(h.updates, [['2', false]]);
+});
+
+test('a newer reader response replaces an older batch override before a list swap', () => {
+  const h = harness();
+  const watched = h.watchBulkRead(['1']);
+  h.updateBatchRead(['1'], false, watched.pending, {1: {key: 'a', revision: 2}});
+  watched.done();
+  h.pane.current = { dataset: { messageId: '1', messageKey: 'a', readRevision: '3', isRead: '1' } };
+  h.reconcileReaderReadStates(h.pane.current);
+  h.handlers.get('htmx:afterSwap')({ target: { id: 'sub-4', closest: () => true } });
+  assert.deepEqual(h.updates, [['1', false], ['1', true], ['1', true]]);
+  assert.equal(h.readChanges.get('1').revision, 3);
+});
+
+test('a reader ignores a bulk override for a previous message with the same ID', () => {
+  const h = harness();
+  const watched = h.watchBulkRead(['1']);
+  h.updateBatchRead(['1'], false, watched.pending, {1: {key: 'a', revision: 4}});
+  watched.done();
+  h.pane.current = { dataset: { messageId: '1', messageKey: 'b', readRevision: '1', isRead: '1' } };
+  h.reconcileReaderReadStates(h.pane.current);
+  assert.deepEqual(h.updates, [['1', false]]);
+  assert.equal(h.pane.current.dataset.readRevision, '1');
 });
 
 test('holding a triage shortcut after a completed batch leaves the next row alone', () => {
@@ -231,17 +254,21 @@ test('a targeted event for the latest member preserves other unread messages in 
   const states = [];
   const sandbox = {
     document: { querySelectorAll: () => [parent], getElementById: () => null },
+    mailBulk: { represents: (_row, id, key) => ({1: 'a', 2: 'b'})[id] === key, queueSync() {} },
     rowsFor: () => [],
     setRowRead: () => states.push('read'), setRowUnread: () => states.push('unread'),
     updateReadEmptyState() {},
   };
   vm.runInNewContext(app.slice(start, end) + '; globalThis.apply = applyReadState;', sandbox);
-  sandbox.apply('2', true, false);
+  sandbox.apply('2', true, 'replaced-message');
+  assert.equal(parent.dataset.unreadMembers, '1 2');
+  assert.deepEqual(states, []);
+  sandbox.apply('2', true, 'b');
   assert.equal(parent.dataset.unreadMembers, '1');
   assert.deepEqual(states, ['unread']);
-  sandbox.apply('1', true, false);
+  sandbox.apply('1', true, 'a');
   assert.deepEqual(states, ['unread', 'read']);
-  sandbox.apply('2', false, false);
+  sandbox.apply('2', false, 'b');
   assert.equal(parent.dataset.unreadMembers, '2');
   assert.deepEqual(states, ['unread', 'read', 'unread']);
 });

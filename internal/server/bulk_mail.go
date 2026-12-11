@@ -168,10 +168,15 @@ type pendingReadUndo struct {
 }
 
 type bulkReadResult struct {
-	IDs       []string         `json:"ids"`
-	Read      bool             `json:"read"`
-	Revisions map[string]int64 `json:"revisions"`
-	UndoToken string           `json:"undo_token,omitempty"`
+	IDs       []string               `json:"ids"`
+	Read      bool                   `json:"read"`
+	Versions  map[string]readVersion `json:"versions"`
+	UndoToken string                 `json:"undo_token,omitempty"`
+}
+
+type readVersion struct {
+	Key      string `json:"key"`
+	Revision int64  `json:"revision"`
 }
 
 func (s *Server) markBulkRead(w http.ResponseWriter, targets []store.MessageLocation, read bool) {
@@ -225,11 +230,11 @@ func (s *Server) handleBulkReadUndo(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) finishBulkRead(w http.ResponseWriter, changes []store.MessageReadChange, read bool, token string) {
 	byAccount := make(map[string][]int64)
-	result := bulkReadResult{IDs: make([]string, 0, len(changes)), Read: read, UndoToken: token, Revisions: make(map[string]int64, len(changes))}
+	result := bulkReadResult{IDs: make([]string, 0, len(changes)), Read: read, UndoToken: token, Versions: make(map[string]readVersion, len(changes))}
 	for _, change := range changes {
 		id := strconv.FormatInt(change.ID, 10)
 		result.IDs = append(result.IDs, id)
-		result.Revisions[id] = change.Revision
+		result.Versions[id] = readVersion{Key: change.InstanceKey, Revision: change.Revision}
 		byAccount[change.Account] = append(byAccount[change.Account], change.ID)
 	}
 	for account, ids := range byAccount {

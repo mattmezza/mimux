@@ -212,10 +212,13 @@ func (m *Manager) setRead(ctx context.Context, c *imapclient.Client, msg *store.
 	// every open list after IMAP finishes and disrupt optimistic triage.
 	defer func() {
 		current, err := m.st.MessageByID(msg.ID)
-		if err != nil || current == nil {
+		if err != nil || current == nil || current.InstanceKey != msg.InstanceKey {
 			return
 		}
-		data, _ := json.Marshal(map[string]any{"id": strconv.FormatInt(msg.ID, 10), "read": current.IsRead})
+		data, _ := json.Marshal(map[string]any{
+			"id": strconv.FormatInt(msg.ID, 10), "read": current.IsRead,
+			"key": current.InstanceKey, "revision": current.ReadRevision,
+		})
 		m.hub.broadcast(Event{Type: "read-state", Data: string(data)})
 	}()
 	m.updated(msg, changeWord(read, "read", "unread"), originMimux)
@@ -227,35 +230,24 @@ func (m *Manager) setRead(ctx context.Context, c *imapclient.Client, msg *store.
 // 30s budget while the worker was reconnecting, or one still queued when the
 // process restarted. It runs on the worker's own connection at the top of each
 // sync cycle, before the flag sync reads the server's truth back.
-//
-// NOTE: one SELECT per row and no batching — the set is empty in the steady
-// state and a handful otherwise. Group by folder if a wedged account ever makes
-// this show up. Reusing store.Outbox was the other option and doesn't fit: its
-// columns are a compose payload and the scheduler drains it into Manager.Send.
-func (a *account) pushSeenDirty(c *imapclient.Client) {
+func (a *account) pushSeenDirty(ctx context.Context, c *imapclient.Client) {
 	msgs, err := a.m.st.DirtySeen(a.cfg.Name, 200)
 	if err != nil || len(msgs) == 0 {
 		return
 	}
-	for i := range msgs {
-		msg := &msgs[i]
-		f, err := a.m.st.FolderByID(msg.IMAPFolderID())
-		if err != nil || f == nil {
-			continue
-		}
-		if _, err := c.Select(f.Name, nil).Wait(); err != nil {
-			return // connection is unhappy: leave the rest owed, next cycle retries
-		}
-		op := imap.StoreFlagsAdd
-		if !msg.IsRead {
-			op = imap.StoreFlagsDel
-		}
-		set := imap.UIDSet{}
-		set.AddNum(imap.UID(msg.UID))
-		if err := c.Store(set, &imap.StoreFlags{Op: op, Silent: true, Flags: []imap.Flag{imap.FlagSeen}}, nil).Close(); err != nil {
+	for _, dirty := range msgs {
+		// Let body fetches, searches, and newer read changes use the connection
+		// between writes. A command may already have handled this message.
+		if _, err := a.yield(ctx, c); err != nil {
 			return
 		}
-		_ = a.m.st.ClearSeenDirty(msg.ID, msg.IsRead)
+		msg, err := a.m.st.PendingRead(a.cfg.Name, dirty.ID)
+		if err != nil || msg == nil {
+			continue
+		}
+		if err := a.m.setRead(ctx, c, msg, msg.IsRead); err != nil {
+			return
+		}
 	}
 }
 
@@ -325,7 +317,7 @@ func (a *account) pushStarredBatch(c *imapclient.Client, msgs []store.Message) e
 }
 
 func (m *Manager) storeFlag(ctx context.Context, c *imapclient.Client, msg *store.Message, flag imap.Flag, add bool) error {
-	a := m.accounts[msg.Account]
+	a := m.account(msg.Account)
 	if a == nil {
 		return fmt.Errorf("unknown account %q", msg.Account)
 	}

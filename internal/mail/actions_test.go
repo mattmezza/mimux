@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/emersion/go-imap/v2"
+	"github.com/emersion/go-imap/v2/imapclient"
 
 	"github.com/mattmezza/mimux/internal/config"
 	"github.com/mattmezza/mimux/internal/store"
@@ -80,8 +81,10 @@ func TestUserActionsBroadcast(t *testing.T) {
 		case e := <-events:
 			if act.name == "read" {
 				var state struct {
-					ID   string `json:"id"`
-					Read bool   `json:"read"`
+					ID       string `json:"id"`
+					Read     bool   `json:"read"`
+					Key      string `json:"key"`
+					Revision int64  `json:"revision"`
 				}
 				if e.Type != "read-state" || json.Unmarshal([]byte(e.Data), &state) != nil || state.ID != strconv.FormatInt(msg.ID, 10) {
 					t.Fatalf("invalid targeted read event: %+v", e)
@@ -89,7 +92,7 @@ func TestUserActionsBroadcast(t *testing.T) {
 				// Broadcast the database truth, including when this IMAP completion
 				// belongs to an older action.
 				current, _ := st.MessageByID(msg.ID)
-				if state.Read != current.IsRead {
+				if state.Read != current.IsRead || state.Key != current.InstanceKey || state.Revision != current.ReadRevision {
 					t.Fatalf("stale read state: %+v", state)
 				}
 			} else if e.Type != "new-mail" || e.Data != "acct" {
@@ -102,6 +105,49 @@ func TestUserActionsBroadcast(t *testing.T) {
 		case e := <-events:
 			t.Errorf("%s broadcast twice: also %q", act.name, e.Type)
 		default:
+		}
+	}
+}
+
+func TestSeenRetryYieldsBeforePushingCurrentState(t *testing.T) {
+	st := testStore(t)
+	c := newTestIMAP(t, testMessage("ada@example.com", "first"), testMessage("ada@example.com", "second"))
+	m := NewManager(&config.Config{}, st)
+	a := newTestAccount(m, "acct", "ok")
+	syncInbox(t, a, c)
+	folder, err := st.FolderBySpecial("acct", "inbox")
+	if err != nil || folder == nil {
+		t.Fatalf("inbox lookup: %v (%v)", folder, err)
+	}
+	messages, err := st.ListMessages(folder.ID, 2)
+	if err != nil || len(messages) != 2 {
+		t.Fatalf("stored %d messages: %v", len(messages), err)
+	}
+	for _, msg := range messages {
+		if err := st.SetRead(msg.ID, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	done := make(chan error, 1)
+	a.cmds <- cmd{done: done, fn: func(*imapclient.Client) error {
+		return st.SetRead(messages[0].ID, false)
+	}}
+	a.pushSeenDirty(context.Background(), c)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	default:
+		t.Fatal("read retries skipped the account queue")
+	}
+	if pending, err := st.DirtySeen("acct", 2); err != nil || len(pending) != 0 {
+		t.Fatalf("read retries left %d writes pending: %v", len(pending), err)
+	}
+	for i, msg := range messages {
+		flags, err := c.Fetch(imap.UIDSetNum(imap.UID(msg.UID)), &imap.FetchOptions{Flags: true}).Collect()
+		if err != nil || len(flags) != 1 || slices.Contains(flags[0].Flags, imap.FlagSeen) != (i != 0) {
+			t.Fatalf("message %d got flags %+v: %v", msg.ID, flags, err)
 		}
 	}
 }

@@ -43,7 +43,7 @@
     {{$msg := .}}
     {{$edit := index $.DraftLinks .ID}}
     {{$expanded := eq .ID $latest.ID}}
-    <div data-thread-msg data-msg-id="{{.ID}}" data-read-revision="{{.ReadRevision}}"{{if $expanded}} data-thread-latest class="expanded"{{end}}{{if not .IsRead}} data-unread{{end}}>
+    <div data-thread-msg data-msg-id="{{.ID}}"{{if $expanded}} data-thread-latest class="expanded"{{end}} data-message-key="{{.InstanceKey}}" data-read-revision="{{.ReadRevision}}"{{if not .IsRead}} data-unread{{end}}>
       <button type="button" onclick="toggleThreadMessage(this)"
         aria-expanded="{{$expanded}}" aria-controls="thread-body-{{.ID}}"
         class="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-zinc-800/40 transition-colors duration-150 outline-none focus:bg-zinc-800/60">

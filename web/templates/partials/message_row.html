@@ -38,6 +38,7 @@
 {{define "message_row"}}
 {{$m := .M}}{{$edit := index .DraftLinks $m.ID}}
 <li id="msg-{{$m.ID}}"
+    data-message-key="{{$m.InstanceKey}}"
     {{if $edit}}
     hx-get="{{$edit}}" hx-target="#compose-root" hx-swap="innerHTML"
     {{else}}

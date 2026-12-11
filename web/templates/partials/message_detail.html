@@ -27,7 +27,7 @@
 
 {{define "message_detail"}}
 {{$m := .Msg}}
-<div class="h-full w-full flex flex-col" id="message-detail" data-message-id="{{$m.ID}}" data-read-revision="{{$m.ReadRevision}}" data-is-read="{{if $m.IsRead}}1{{else}}0{{end}}" data-dark-default="{{if .DarkDefault}}1{{else}}0{{end}}" data-remember-theme="{{if .RememberTheme}}1{{else}}0{{end}}" data-mark-read-delay="{{.MarkReadDelay}}"{{if .MarkReadPending}} data-mark-read-pending="1"{{end}} tabindex="-1">
+<div class="h-full w-full flex flex-col" id="message-detail" data-message-id="{{$m.ID}}" data-message-key="{{$m.InstanceKey}}" data-read-revision="{{$m.ReadRevision}}" data-is-read="{{if $m.IsRead}}1{{else}}0{{end}}" data-dark-default="{{if .DarkDefault}}1{{else}}0{{end}}" data-remember-theme="{{if .RememberTheme}}1{{else}}0{{end}}" data-mark-read-delay="{{.MarkReadDelay}}"{{if .MarkReadPending}} data-mark-read-pending="1"{{end}} tabindex="-1">
   <div class="shrink-0 border-b border-zinc-800 p-4">
     {{/* Row 1: back (mobile) on the left, quick actions on the right — the
          subject gets its own full-width row below instead of being squeezed. */}}
