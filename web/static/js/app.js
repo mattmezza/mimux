@@ -905,15 +905,18 @@ document.addEventListener("htmx:afterSettle", (e) => {
     const btn = box.previousElementSibling?.querySelector(".thread-toggle");
     if (!btn) return;
     const rows = box.firstElementChild;
-    const stale = rows && (box.hasAttribute("data-thread-rows-stale") || rows.childElementCount !== Number(btn.dataset.threadSize));
-    box.removeAttribute("data-thread-rows-stale");
+    const stale = rows && (rows.childElementCount !== Number(btn.dataset.threadSize) ||
+      rows.dataset.threadLocations !== btn.dataset.threadLocations);
     if (box.classList.contains("hidden")) {
       if (stale) box.replaceChildren();
       return;
     }
     btn.setAttribute("aria-expanded", "true");
     btn.firstElementChild.classList.add("rotate-90");
-    if (stale) htmx.trigger(btn, "mimux:thread-refresh");
+    if (stale) {
+      box.replaceChildren();
+      htmx.trigger(btn, "mimux:thread-refresh");
+    }
   });
 });
 // A page appended by the #list-more sentinel can, in one race, repeat a row the
@@ -2547,6 +2550,14 @@ document.addEventListener("htmx:afterSwap", (e) => {
       // read, so we must not flip the row either.
       markRowRead(detail.dataset.messageId);
     }
+    for (const message of readingReadNodes(detail)) {
+      const id = message.dataset.msgId || message.dataset.messageId;
+      const change = readChanges.get(id);
+      if (change?.revision > Number(message.dataset.readRevision)) {
+        message.dataset.readRevision = change.revision;
+        applyReadState(id, change.read);
+      }
+    }
   }
 });
 
@@ -2703,10 +2714,23 @@ function watchBulkRead(ids) {
   return { pending, done: () => pendingBulkReadResults.delete(pending) };
 }
 
-function updateBatchRead(ids, read, pending) {
+function readingReadNodes(detail) {
+  if (!detail) return [];
+  return detail.dataset.threadSeedId ? detail.querySelectorAll("[data-thread-msg]") : [detail];
+}
+
+function updateBatchRead(ids, read, pending, revisions) {
+  const detail = document.getElementById("message-detail");
+  const opened = new Map();
+  for (const message of readingReadNodes(detail)) {
+    opened.set(message.dataset.msgId || message.dataset.messageId, message);
+  }
   for (const id of ids) {
-    if (!pending.has(id) || readChanges.get(id)?.pending) continue;
-    readChanges.set(id, { read, pending: false });
+    const message = opened.get(id);
+    const revision = revisions[id];
+    if (!pending.has(id) || readChanges.get(id)?.pending || Number(message?.dataset.readRevision) > revision) continue;
+    if (message) message.dataset.readRevision = revision;
+    readChanges.set(id, { read, pending: false, revision });
     readRevision++;
     applyReadState(id, read);
   }

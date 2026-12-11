@@ -4,7 +4,7 @@
      owns msg-<id> for the conversation's latest message; data-mid tells app.js
      the row is one message, not a thread. */}}
 {{define "thread_subrows"}}
-<ul class="ml-6 border-l-2 border-zinc-700 bg-zinc-900/60">{{range .Msgs}}{{template "sub_row" (dict "M" . "DraftLinks" $.DraftLinks)}}{{end}}</ul>
+<ul data-thread-locations="{{.MemberLocations}}" class="ml-6 border-l-2 border-zinc-700 bg-zinc-900/60">{{range .Msgs}}{{template "sub_row" (dict "M" . "DraftLinks" $.DraftLinks)}}{{end}}</ul>
 {{end}}
 
 {{define "sub_row"}}

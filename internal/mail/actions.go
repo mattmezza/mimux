@@ -183,20 +183,24 @@ func (m *Manager) PushReadChanges(ctx context.Context, accountName string, ids [
 	if a == nil {
 		return fmt.Errorf("unknown account %q", accountName)
 	}
-	return a.submit(ctx, func(c *imapclient.Client) error {
-		for _, id := range ids {
+	if len(ids) > 1 {
+		// Every message gets its own wait at the queue, with other worker
+		// commands able to run between writes.
+		ctx = context.WithoutCancel(ctx)
+	}
+	for _, id := range ids {
+		err := a.submit(ctx, func(c *imapclient.Client) error {
 			msg, err := m.st.PendingRead(accountName, id)
-			if err != nil {
+			if err != nil || msg == nil {
 				return err
 			}
-			if msg != nil {
-				if err := m.setRead(ctx, c, msg, msg.IsRead); err != nil {
-					return err
-				}
-			}
+			return m.setRead(ctx, c, msg, msg.IsRead)
+		})
+		if err != nil {
+			return err
 		}
-		return nil
-	})
+	}
+	return nil
 }
 
 // setRead pushes a local read change on the worker's connection.
@@ -414,10 +418,6 @@ func (m *Manager) moveToFolder(ctx context.Context, c *imapclient.Client, msg *s
 // MovePending applies a placement staged by the web UI or API. If IMAP
 // fails, removing the placement exposes the original folder and UID again.
 func (m *Manager) MovePending(ctx context.Context, move store.MessageMove) error {
-	return m.movePending(ctx, nil, move)
-}
-
-func (m *Manager) movePending(ctx context.Context, c *imapclient.Client, move store.MessageMove) error {
 	msg, err := m.st.MessageByID(move.ID)
 	if err != nil || msg == nil {
 		return err
@@ -428,9 +428,7 @@ func (m *Manager) movePending(ctx context.Context, c *imapclient.Client, move st
 	}
 	finish := func(err error) error {
 		m.finishPendingMove(move, err)
-		if c == nil {
-			m.changed(msg)
-		}
+		m.changed(msg)
 		return err
 	}
 	target, err := m.st.FolderByID(move.TargetID)
@@ -439,9 +437,6 @@ func (m *Manager) movePending(ctx context.Context, c *imapclient.Client, move st
 	}
 	if target == nil {
 		return finish(fmt.Errorf("destination folder no longer exists"))
-	}
-	if c != nil {
-		return finish(m.moveTo(ctx, c, msg, target))
 	}
 	account := m.account(msg.Account)
 	if account == nil {

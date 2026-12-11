@@ -264,8 +264,25 @@ func TestPendingMovesWithSharedSourceUID(t *testing.T) {
 	if err := st.StageMessageMoves(moves); err != nil {
 		t.Fatal(err)
 	}
-	drainCmds(t, a, c)
-	if err := m.MovePendingBatch(t.Context(), "acct", moves); err != nil {
+	batchDone := make(chan error, 1)
+	go func() { batchDone <- m.MovePendingBatch(t.Context(), "acct", moves) }()
+	runNext := func() {
+		t.Helper()
+		select {
+		case next := <-a.cmds:
+			next.done <- next.fn(c)
+		case <-time.After(3 * time.Second):
+			t.Fatal("batch didn't enqueue a move")
+		}
+	}
+	runNext()
+	// The worker can serve another command while the second move is queued.
+	second, err := st.MessageByID(moves[1].ID)
+	if err != nil || second == nil || second.SourceFolderID != moves[1].SourceID {
+		t.Fatalf("second move ran in the first command: %+v (%v)", second, err)
+	}
+	runNext()
+	if err := <-batchDone; err != nil {
 		t.Fatal(err)
 	}
 	for i, move := range moves {

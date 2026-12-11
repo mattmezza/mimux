@@ -144,6 +144,7 @@
     const row = rowForKeys(rows);
     if (!row) return false;
     const start = rows.indexOf(row);
+    if (!selected.size) anchor = row.id;
     const end = Math.max(0, Math.min(rows.length - 1, start + delta));
     selectRange(rows, start, end);
     selectRow(rows[end]);
@@ -208,15 +209,6 @@
     return !!item && item.folder === target.folder && item.key === target.key;
   }
 
-  function invalidateThreadRows(ids) {
-    const affected = new Set(ids);
-    for (const row of document.querySelectorAll("#message-list [data-mid]")) {
-      if (affected.has(row.dataset.mid)) {
-        row.closest('li[id^="sub-"]')?.setAttribute("data-thread-rows-stale", "");
-      }
-    }
-  }
-
   function flushRefresh() {
     if (!refreshPending || listRequests.size) return;
     refreshPending = false;
@@ -245,12 +237,11 @@
       const response = await postAction(path, { body });
       if (readAction) {
         const restored = await response.json();
-        updateBatchRead(restored.ids, restored.read, watched.pending);
+        updateBatchRead(restored.ids, restored.read, watched.pending, restored.revisions);
         if (restored.ids.length !== result.ids.length) {
           toast(`Restored ${restored.ids.length} of ${description(result.ids.length)}. The others changed after this action.`);
         }
       } else {
-        invalidateThreadRows(result.ids);
         refreshUnreadCounts();
       }
       refreshList();
@@ -284,9 +275,8 @@
         return;
       }
       if (readAction) {
-        updateBatchRead(result.ids, result.read, watched.pending);
+        updateBatchRead(result.ids, result.read, watched.pending, result.revisions);
       } else {
-        invalidateThreadRows(result.ids);
         const detail = document.getElementById("message-detail");
         const moved = new Set(result.ids);
         if (moved.has(detail?.dataset.messageId) || moved.has(detail?.dataset.threadSeedId) ||
@@ -302,7 +292,6 @@
     } catch (error) {
       toast(await errorText(error, "Couldn't update the selected messages."));
       if (error.response?.status === 409) {
-        invalidateThreadRows(ids);
         if (view === currentView) clear();
         refreshList();
       }

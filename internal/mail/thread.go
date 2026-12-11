@@ -3,7 +3,9 @@ package mail
 
 import (
 	"fmt"
+	"hash/fnv"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,6 +26,8 @@ type Thread struct {
 	// Total is the conversation's size across all folders,
 	// set by the list handler only; 0 means "not known here".
 	Total int
+	// MemberLocations changes when members move or their cached rows change.
+	MemberLocations string
 }
 
 // Size is what the UI shows as the conversation's message count: the whole
@@ -344,6 +348,7 @@ func (m *Manager) ConversationSizes(ids []int64) (map[int64]int, error) {
 type ConversationSummary struct {
 	Size                int
 	Starred, AllStarred bool
+	MemberLocations     string
 }
 
 // ConversationSummaries reports counts and star state across the whole conversation.
@@ -392,6 +397,7 @@ func (m *Manager) Conversation(id int64) *Thread {
 	t := makeThread(msgs)
 	summary := group.summary()
 	t.Starred, t.AllStarred = summary.Starred, summary.AllStarred
+	t.MemberLocations = summary.MemberLocations
 	return &t
 }
 
@@ -424,10 +430,13 @@ type conversationGroup struct {
 
 func (g conversationGroup) summary() ConversationSummary {
 	summary := ConversationSummary{Size: len(g.visible), AllStarred: len(g.members) > 0}
+	locations := fnv.New64a()
 	for _, msg := range g.members {
+		_, _ = fmt.Fprintf(locations, "%d:%d:%s;", msg.ID, msg.FolderID, msg.InstanceKey)
 		summary.Starred = summary.Starred || msg.IsStarred
 		summary.AllStarred = summary.AllStarred && msg.IsStarred
 	}
+	summary.MemberLocations = strconv.FormatUint(locations.Sum64(), 16)
 	return summary
 }
 

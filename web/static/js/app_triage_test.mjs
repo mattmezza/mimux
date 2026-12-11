@@ -14,6 +14,7 @@ function deferred() {
 }
 function harness(thread = false) {
   const handlers = new Map(), calls = [], updates = [], toasts = [];
+  const pane = { current: null };
   const parent = { id: 'msg-1', dataset: { members: '1 2', unreadMembers: '1 2' } };
   const rows = new Map(['1', '2', '3'].map(id => [id, { hasAttribute: () => true }]));
   const context = {
@@ -21,7 +22,7 @@ function harness(thread = false) {
     document: {
       addEventListener(name, fn) { handlers.set(name, fn); },
       querySelectorAll() { return thread ? [parent] : []; },
-      getElementById() { return null; },
+      getElementById(id) { return id === "message-detail" ? pane.current : null; },
       body: { classList: { remove() {} }, dispatchEvent() {} },
     },
     window: {}, activeFilter: () => 'unread',
@@ -37,7 +38,7 @@ function harness(thread = false) {
     applyReadState = record;
     updateReadEmptyState = () => {};
     globalThis.api = {markRead, readChanges, readQueues, watchBulkRead, updateBatchRead};`, sandbox);
-  return { ...sandbox.api, calls, updates, toasts, handlers, parent };
+  return { ...sandbox.api, calls, updates, toasts, handlers, parent, pane };
 }
 const tick = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
 
@@ -79,9 +80,18 @@ test('a late bulk response preserves a newer single-message read action', async 
   h.calls[0].resolve();
   await single;
   h.readChanges.delete('1'); // A fresh list already retired the local override.
-  h.updateBatchRead(['1', '2'], true, watched.pending);
+  h.updateBatchRead(['1', '2'], true, watched.pending, {1: 1, 2: 1});
   watched.done();
   assert.deepEqual(h.updates, [['1', false], ['2', true]]);
+});
+
+test('a reader opened after a bulk edit keeps its newer auto-read state', () => {
+  const h = harness();
+  const watched = h.watchBulkRead(['1', '2']);
+  h.pane.current = { dataset: { messageId: '1', readRevision: '3' } };
+  h.updateBatchRead(['1', '2'], false, watched.pending, {1: 2, 2: 1});
+  watched.done();
+  assert.deepEqual(h.updates, [['2', false]]);
 });
 
 test('holding a triage shortcut after a completed batch leaves the next row alone', () => {

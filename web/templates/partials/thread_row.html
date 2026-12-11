@@ -28,7 +28,7 @@
        list resync swaps in a brand-new button, which would reset "once" even
        though the hx-preserve'd container below is still populated) and stay in
        the DOM across collapses; the click must never reach the row's own hx-get. */}}
-  <button type="button" aria-expanded="false" aria-label="Show the {{$n}} messages in this thread" data-thread-size="{{$n}}"
+  <button type="button" aria-expanded="false" aria-label="Show the {{$n}} messages in this thread" data-thread-size="{{$n}}" data-thread-locations="{{$t.MemberLocations}}"
     hx-get="/t/{{$t.RootID}}/rows" hx-target="#sub-{{$t.RootID}}" hx-swap="innerHTML"
     hx-trigger="click[!document.getElementById('sub-{{$t.RootID}}').firstElementChild], mimux:thread-refresh"
     hx-on:click="event.stopPropagation();var b=document.getElementById('sub-{{$t.RootID}}'),open=!b.classList.toggle('hidden');this.setAttribute('aria-expanded',open);this.firstElementChild.classList.toggle('rotate-90',open)"
@@ -65,6 +65,6 @@
 {{/* hx-preserve: the 60s resync swaps all of #message-list, which would collapse
      every expanded thread. htmx carries this container (id + contents + the
      hidden class, i.e. the expanded state) through the swap. app.js restores
-     the new button's state and refreshes any rows whose count changed. */}}
+     the new button's state and refreshes rows when members move. */}}
 {{if gt $n 1}}<li id="sub-{{$t.RootID}}" class="hidden" hx-preserve></li>{{end}}
 {{end}}

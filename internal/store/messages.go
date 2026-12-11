@@ -16,7 +16,8 @@ type Message struct {
 	Account  string
 	FolderID int64
 	// InstanceKey distinguishes a message from a later reuse of its SQLite id.
-	InstanceKey string `json:"-"`
+	InstanceKey  string `json:"-"`
+	ReadRevision int64  `json:"-"`
 	// SourceFolderID is set during an optimistic move. UID still belongs to
 	// this folder until IMAP confirms the move to FolderID.
 	SourceFolderID   int64
@@ -112,7 +113,7 @@ func scanMessage(sc interface{ Scan(...any) error }) (*Message, error) {
 	var structureKnown bool
 	err := sc.Scan(&m.ID, &m.Account, &m.FolderID, &m.UID, &m.MessageID, &m.InReplyTo, &m.Refs,
 		&m.FromName, &m.FromAddress, &m.ToAddresses, &m.CcAddresses, &m.Subject, &date, &m.Size,
-		&m.IsRead, &m.IsStarred, &m.HasAttachment, &m.Snippet, &m.GmThrID, &m.Labels, &structureKnown, &m.SourceFolderID, &m.InstanceKey)
+		&m.IsRead, &m.IsStarred, &m.HasAttachment, &m.Snippet, &m.GmThrID, &m.Labels, &structureKnown, &m.SourceFolderID, &m.InstanceKey, &m.ReadRevision)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +124,7 @@ func scanMessage(sc interface{ Scan(...any) error }) (*Message, error) {
 
 const messageCols = `id, account, COALESCE(pending_folder_id, folder_id), uid, message_id, in_reply_to, refs, from_name,
 	from_address, to_addresses, cc_addresses, subject, date, size, is_read, is_starred, has_attachment, snippet, gm_thrid, labels, structure_known,
-	CASE WHEN pending_folder_id IS NULL THEN 0 ELSE folder_id END, instance_key`
+	CASE WHEN pending_folder_id IS NULL THEN 0 ELSE folder_id END, instance_key, read_revision`
 
 // StructureRetryDue limits malformed messages to one structure request per day.
 func (s *Store) StructureRetryDue(folderID int64, uid uint32, now time.Time) bool {
@@ -426,7 +427,7 @@ type convRow struct {
 	ID, FolderID                        int64
 	Account, MessageID, Refs, InReplyTo string
 	sortDate                            string // stored UTC RFC3339, so it sorts as a plain string
-	GmThrID                             string
+	GmThrID, InstanceKey                string
 	CalendarThread                      CalendarThreadKey
 	IsRead, IsStarred                   bool
 	priority                            int
@@ -445,7 +446,7 @@ type convRow struct {
 func (s *Store) conversationRows(where string, args ...any) ([]convRow, error) {
 	// #nosec G202 -- where is a fixed fragment from this package; every value is bound.
 	rows, err := s.DB.Query(`SELECT m.id, f.id, m.account, m.date, m.is_read, m.is_starred, m.message_id, m.refs, m.in_reply_to,
-		m.gm_thrid, CASE f.special_use WHEN 'inbox' THEN 0 WHEN 'sent' THEN 1 ELSE 2 END, `+calendarThreadColumns+`
+		m.gm_thrid, m.instance_key, CASE f.special_use WHEN 'inbox' THEN 0 WHEN 'sent' THEN 1 ELSE 2 END, `+calendarThreadColumns+`
 		FROM messages m JOIN folders f ON f.id = COALESCE(m.pending_folder_id, m.folder_id) `+calendarThreadJoin+` WHERE `+where, args...)
 	if err != nil {
 		return nil, err
@@ -480,7 +481,7 @@ func (s *Store) conversationRows(where string, args ...any) ([]convRow, error) {
 	for rows.Next() {
 		var r convRow
 		ct := &r.CalendarThread
-		if err := rows.Scan(&r.ID, &r.FolderID, &r.Account, &r.sortDate, &r.IsRead, &r.IsStarred, &r.MessageID, &r.Refs, &r.InReplyTo, &r.GmThrID, &r.priority,
+		if err := rows.Scan(&r.ID, &r.FolderID, &r.Account, &r.sortDate, &r.IsRead, &r.IsStarred, &r.MessageID, &r.Refs, &r.InReplyTo, &r.GmThrID, &r.InstanceKey, &r.priority,
 			&ct.Account, &ct.Organizer, &ct.UID, &ct.RecurrenceID); err != nil {
 			return nil, err
 		}
@@ -587,11 +588,11 @@ func (s *Store) ConversationCandidates(ids []int64) ([]ConversationBand, error) 
 				band.Messages = append(band.Messages, Message{
 					ID: r.ID, FolderID: r.FolderID, Account: r.Account, Date: date, IsRead: r.IsRead, IsStarred: r.IsStarred,
 					MessageID: r.MessageID, Refs: r.Refs, InReplyTo: r.InReplyTo, GmThrID: r.GmThrID,
-					CalendarThread: r.CalendarThread,
+					CalendarThread: r.CalendarThread, InstanceKey: r.InstanceKey,
 				})
 			} else {
 				band.Copies[representative] = append(band.Copies[representative], Message{
-					ID: r.ID, FolderID: r.FolderID, Account: r.Account, IsStarred: r.IsStarred, MessageID: r.MessageID,
+					ID: r.ID, FolderID: r.FolderID, Account: r.Account, IsStarred: r.IsStarred, MessageID: r.MessageID, InstanceKey: r.InstanceKey,
 				})
 			}
 			if requested[r.ID] {
@@ -812,15 +813,27 @@ func (s *Store) MessageUIDsByMessageID(folderID int64, messageID string) ([]uint
 	return out, rows.Err()
 }
 
+const setReadSQL = `UPDATE messages SET is_read = ?, seen_dirty = 1, read_revision = read_revision + 1 WHERE id = ?`
+
 // SetRead records a LOCAL read/unread decision: it flips is_read and marks the
 // \Seen push as still owed (seen_dirty). Every local entry point goes through
 // here — the read handler, mark-read-at-open, filter rules — so the intent
 // survives a failed/timed-out IMAP push and a restart, and sync can't overwrite
-// it in the meantime. mail.Manager.SetRead clears the marker once the flag is
+// it in the meantime. the mail worker clears the marker once the flag is
 // on the server; the account worker retries it every cycle until then.
 func (s *Store) SetRead(id int64, read bool) error {
-	_, err := s.DB.Exec(`UPDATE messages SET is_read = ?, seen_dirty = 1, read_revision = read_revision + 1 WHERE id = ?`, b2i(read), id)
+	_, err := s.DB.Exec(setReadSQL, b2i(read), id)
 	return err
+}
+
+// MarkReadOnOpen records the new state and its revision in the reader snapshot.
+func (s *Store) MarkReadOnOpen(msg *Message) error {
+	var revision int64
+	if err := s.DB.QueryRow(setReadSQL+` AND instance_key = ? RETURNING read_revision`, 1, msg.ID, msg.InstanceKey).Scan(&revision); err != nil {
+		return err
+	}
+	msg.IsRead, msg.ReadRevision = true, revision
+	return nil
 }
 
 // SetReadFromServer applies the server's \Seen truth during sync, reporting
