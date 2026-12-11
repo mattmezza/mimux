@@ -43,10 +43,12 @@
       // The date headings group list conversations. Their expanded rows can
       // include messages from other dates and folders.
       if (!row.hasAttribute("data-bulk-targets")) continue;
-      const group = row.closest("[data-day-group]");
-      if (!group) continue;
-      if (!groups.has(group)) groups.set(group, []);
-      const members = groups.get(group);
+      // Older unread conversations can put the same date in separate sections
+      // as the list loads more pages. Both headings cover the same date.
+      const day = row.closest("[data-day-group]")?.dataset.dayGroup;
+      if (!day) continue;
+      if (!groups.has(day)) groups.set(day, []);
+      const members = groups.get(day);
       for (const item of targets(row)) members.push(item);
     }
     return groups;
@@ -94,7 +96,7 @@
     }
     const groups = engaged ? groupedTargets(shownRows) : new Map();
     for (const box of list.querySelectorAll("[data-bulk-day]")) {
-      syncCheckbox(box, groups.get(box.closest("[data-day-group]")) || []);
+      syncCheckbox(box, groups.get(box.closest("[data-day-group]")?.dataset.dayGroup) || []);
     }
     if (!engaged && focused?.matches(checkboxSelector) && !focused.getClientRects().length) {
       const row = focused.closest("[data-message-row]");
@@ -260,8 +262,8 @@
     if (!toolbar() || !box.matches(checkboxSelector) || !box.closest("#message-list")) return;
     useListKeys();
     if (box.hasAttribute("data-bulk-day")) {
-      const group = box.closest("[data-day-group]");
-      toggleTargets(groupedTargets(visibleRows()).get(group) || []);
+      const day = box.closest("[data-day-group]")?.dataset.dayGroup;
+      toggleTargets(groupedTargets(visibleRows()).get(day) || []);
       return;
     }
     const row = box.closest("[data-message-row]");
