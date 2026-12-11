@@ -221,12 +221,12 @@
     const row = event.target.closest?.("#message-list [data-message-row]");
     if (!row?.matches(rowSelector)) return;
     // Row clicks normally run an htmx GET at the target. Stop selection
-    // clicks at capture time, leaving the checkbox's native change intact.
-    if (event.target.closest("[data-bulk-check]")) {
+    // clicks at capture time, leaving an ordinary checkbox change intact.
+    const checkbox = event.target.closest("[data-bulk-check]");
+    if (checkbox) {
       event.stopPropagation();
-      return;
-    }
-    if (event.target.closest("a, button, input, label")) {
+      if (!event.shiftKey) return;
+    } else if (event.target.closest("a, button, input, label")) {
       if (event.target.closest(".thread-toggle")) queueSync();
       return;
     }
@@ -240,6 +240,9 @@
         const end = rows.indexOf(row);
         const start = rows.indexOf(selectedRow());
         if (end !== -1) selectRange(rows, start < 0 ? end : start, end);
+        // Canceling a direct input click restores its pre-click checkbox state
+        // after dispatch. Repaint from the range once that rollback completes.
+        if (event.target.matches(checkboxSelector)) queueSync();
       } else {
         toggleTargets(targets(row), row);
       }
