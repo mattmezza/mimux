@@ -15,6 +15,9 @@ type Message struct {
 	ID       int64
 	Account  string
 	FolderID int64
+	// InstanceKey distinguishes a message from a later reuse of its SQLite id.
+	InstanceKey  string `json:"-"`
+	ReadRevision int64  `json:"-"`
 	// SourceFolderID is set during an optimistic move. UID still belongs to
 	// this folder until IMAP confirms the move to FolderID.
 	SourceFolderID   int64
@@ -84,13 +87,14 @@ func (s *Store) UpsertMessage(m *Message) error {
 	_, err := s.DB.Exec(`
 		INSERT INTO messages
 			(account, folder_id, uid, message_id, in_reply_to, refs, from_name, from_address,
-			 to_addresses, cc_addresses, subject, date, size, is_read, is_starred, has_attachment, snippet, gm_thrid, labels, structure_known)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			 to_addresses, cc_addresses, subject, date, size, is_read, is_starred, has_attachment, snippet, gm_thrid, labels, structure_known, instance_key)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, lower(hex(randomblob(16))))
 		ON CONFLICT(folder_id, uid) DO UPDATE SET
 			date = excluded.date,
 			-- A local \Seen flip that hasn't reached the server yet outranks the
 			-- server's flags: otherwise a re-fetch of this row (UIDVALIDITY reset,
 			-- backfill) reverts a message the user already marked read.
+			read_revision = read_revision + (seen_dirty = 0 AND is_read != excluded.is_read),
 			is_read = CASE WHEN seen_dirty = 1 THEN is_read ELSE excluded.is_read END,
 			is_starred = CASE WHEN star_dirty = 1 THEN is_starred ELSE excluded.is_starred END,
 			has_attachment = CASE WHEN excluded.structure_known = 1 THEN excluded.has_attachment ELSE has_attachment END,
@@ -109,7 +113,7 @@ func scanMessage(sc interface{ Scan(...any) error }) (*Message, error) {
 	var structureKnown bool
 	err := sc.Scan(&m.ID, &m.Account, &m.FolderID, &m.UID, &m.MessageID, &m.InReplyTo, &m.Refs,
 		&m.FromName, &m.FromAddress, &m.ToAddresses, &m.CcAddresses, &m.Subject, &date, &m.Size,
-		&m.IsRead, &m.IsStarred, &m.HasAttachment, &m.Snippet, &m.GmThrID, &m.Labels, &structureKnown, &m.SourceFolderID)
+		&m.IsRead, &m.IsStarred, &m.HasAttachment, &m.Snippet, &m.GmThrID, &m.Labels, &structureKnown, &m.SourceFolderID, &m.InstanceKey, &m.ReadRevision)
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +124,7 @@ func scanMessage(sc interface{ Scan(...any) error }) (*Message, error) {
 
 const messageCols = `id, account, COALESCE(pending_folder_id, folder_id), uid, message_id, in_reply_to, refs, from_name,
 	from_address, to_addresses, cc_addresses, subject, date, size, is_read, is_starred, has_attachment, snippet, gm_thrid, labels, structure_known,
-	CASE WHEN pending_folder_id IS NULL THEN 0 ELSE folder_id END`
+	CASE WHEN pending_folder_id IS NULL THEN 0 ELSE folder_id END, instance_key, read_revision`
 
 // StructureRetryDue limits malformed messages to one structure request per day.
 func (s *Store) StructureRetryDue(folderID int64, uid uint32, now time.Time) bool {
@@ -423,7 +427,7 @@ type convRow struct {
 	ID, FolderID                        int64
 	Account, MessageID, Refs, InReplyTo string
 	sortDate                            string // stored UTC RFC3339, so it sorts as a plain string
-	GmThrID                             string
+	GmThrID, InstanceKey                string
 	CalendarThread                      CalendarThreadKey
 	IsRead, IsStarred                   bool
 	priority                            int
@@ -442,7 +446,7 @@ type convRow struct {
 func (s *Store) conversationRows(where string, args ...any) ([]convRow, error) {
 	// #nosec G202 -- where is a fixed fragment from this package; every value is bound.
 	rows, err := s.DB.Query(`SELECT m.id, f.id, m.account, m.date, m.is_read, m.is_starred, m.message_id, m.refs, m.in_reply_to,
-		m.gm_thrid, CASE f.special_use WHEN 'inbox' THEN 0 WHEN 'sent' THEN 1 ELSE 2 END, `+calendarThreadColumns+`
+		m.gm_thrid, m.instance_key, CASE f.special_use WHEN 'inbox' THEN 0 WHEN 'sent' THEN 1 ELSE 2 END, `+calendarThreadColumns+`
 		FROM messages m JOIN folders f ON f.id = COALESCE(m.pending_folder_id, m.folder_id) `+calendarThreadJoin+` WHERE `+where, args...)
 	if err != nil {
 		return nil, err
@@ -477,7 +481,7 @@ func (s *Store) conversationRows(where string, args ...any) ([]convRow, error) {
 	for rows.Next() {
 		var r convRow
 		ct := &r.CalendarThread
-		if err := rows.Scan(&r.ID, &r.FolderID, &r.Account, &r.sortDate, &r.IsRead, &r.IsStarred, &r.MessageID, &r.Refs, &r.InReplyTo, &r.GmThrID, &r.priority,
+		if err := rows.Scan(&r.ID, &r.FolderID, &r.Account, &r.sortDate, &r.IsRead, &r.IsStarred, &r.MessageID, &r.Refs, &r.InReplyTo, &r.GmThrID, &r.InstanceKey, &r.priority,
 			&ct.Account, &ct.Organizer, &ct.UID, &ct.RecurrenceID); err != nil {
 			return nil, err
 		}
@@ -584,11 +588,11 @@ func (s *Store) ConversationCandidates(ids []int64) ([]ConversationBand, error) 
 				band.Messages = append(band.Messages, Message{
 					ID: r.ID, FolderID: r.FolderID, Account: r.Account, Date: date, IsRead: r.IsRead, IsStarred: r.IsStarred,
 					MessageID: r.MessageID, Refs: r.Refs, InReplyTo: r.InReplyTo, GmThrID: r.GmThrID,
-					CalendarThread: r.CalendarThread,
+					CalendarThread: r.CalendarThread, InstanceKey: r.InstanceKey,
 				})
 			} else {
 				band.Copies[representative] = append(band.Copies[representative], Message{
-					ID: r.ID, FolderID: r.FolderID, Account: r.Account, IsStarred: r.IsStarred, MessageID: r.MessageID,
+					ID: r.ID, FolderID: r.FolderID, Account: r.Account, IsStarred: r.IsStarred, MessageID: r.MessageID, InstanceKey: r.InstanceKey,
 				})
 			}
 			if requested[r.ID] {
@@ -809,15 +813,27 @@ func (s *Store) MessageUIDsByMessageID(folderID int64, messageID string) ([]uint
 	return out, rows.Err()
 }
 
+const setReadSQL = `UPDATE messages SET is_read = ?, seen_dirty = 1, read_revision = read_revision + 1 WHERE id = ?`
+
 // SetRead records a LOCAL read/unread decision: it flips is_read and marks the
 // \Seen push as still owed (seen_dirty). Every local entry point goes through
 // here — the read handler, mark-read-at-open, filter rules — so the intent
 // survives a failed/timed-out IMAP push and a restart, and sync can't overwrite
-// it in the meantime. mail.Manager.SetRead clears the marker once the flag is
+// it in the meantime. the mail worker clears the marker once the flag is
 // on the server; the account worker retries it every cycle until then.
 func (s *Store) SetRead(id int64, read bool) error {
-	_, err := s.DB.Exec(`UPDATE messages SET is_read = ?, seen_dirty = 1 WHERE id = ?`, b2i(read), id)
+	_, err := s.DB.Exec(setReadSQL, b2i(read), id)
 	return err
+}
+
+// MarkReadOnOpen records the new state and its revision in the reader snapshot.
+func (s *Store) MarkReadOnOpen(msg *Message) error {
+	var revision int64
+	if err := s.DB.QueryRow(setReadSQL+` AND instance_key = ? RETURNING read_revision`, 1, msg.ID, msg.InstanceKey).Scan(&revision); err != nil {
+		return err
+	}
+	msg.IsRead, msg.ReadRevision = true, revision
+	return nil
 }
 
 // SetReadFromServer applies the server's \Seen truth during sync, reporting
@@ -825,7 +841,7 @@ func (s *Store) SetRead(id int64, read bool) error {
 // push is still owed — those are ahead of the server, not behind it, and
 // overwriting them is exactly how a mark-read "came back unread".
 func (s *Store) SetReadFromServer(id int64, read bool) (bool, error) {
-	return changed(s.DB.Exec(`UPDATE messages SET is_read = ? WHERE id = ? AND seen_dirty = 0 AND is_read != ?`,
+	return changed(s.DB.Exec(`UPDATE messages SET is_read = ?, read_revision = read_revision + 1 WHERE id = ? AND seen_dirty = 0 AND is_read != ?`,
 		b2i(read), id, b2i(read)))
 }
 
@@ -923,6 +939,9 @@ type MessageMove struct {
 	ID       int64
 	SourceID int64
 	TargetID int64
+	Account  string
+	// InstanceKey is set by callers that checked the message before staging.
+	InstanceKey *string
 }
 
 var ErrMessageMoveChanged = errors.New("message location changed or another move is pending")
@@ -931,14 +950,14 @@ var ErrMessageMoveChanged = errors.New("message location changed or another move
 // The source IMAP location stays valid during the undo window.
 func (s *Store) StageMessageMoves(moves []MessageMove) error {
 	return s.updateMessageMoves(moves, `UPDATE messages SET pending_folder_id = ?
-		WHERE pending_folder_id IS NULL AND pending_move = 0 AND id = ? AND folder_id = ?`)
+		WHERE pending_folder_id IS NULL AND pending_move = 0 AND id = ? AND folder_id = ? AND instance_key = COALESCE(?, instance_key)`)
 }
 
 // CancelMessageMoves returns staged messages to their source folders. The
 // destination guard keeps an old undo from clearing a different placement.
 func (s *Store) CancelMessageMoves(moves []MessageMove) error {
 	return s.updateMessageMoves(moves, `UPDATE messages SET pending_folder_id = NULL
-		WHERE pending_folder_id = ? AND id = ? AND folder_id = ?`)
+		WHERE pending_folder_id = ? AND id = ? AND folder_id = ? AND instance_key = COALESCE(?, instance_key)`)
 }
 
 func (s *Store) updateMessageMoves(moves []MessageMove, query string) error {
@@ -951,7 +970,7 @@ func (s *Store) updateMessageMoves(moves []MessageMove, query string) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	for _, move := range moves {
-		ok, err := changed(tx.Exec(query, move.TargetID, move.ID, move.SourceID))
+		ok, err := changed(tx.Exec(query, move.TargetID, move.ID, move.SourceID, move.InstanceKey))
 		if err != nil {
 			return err
 		}

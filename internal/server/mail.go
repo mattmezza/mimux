@@ -52,6 +52,7 @@ var templateFuncs = template.FuncMap{
 	"calendarLocationURL": calendarLocationURL,
 	"composeHTML":         composeHTML,
 	"toJSON":              toJSON,
+	"bulkTargets":         bulkTargets,
 	"humanBytes":          humanBytes,
 	"attachKind":          attachmentKind,
 	"translateLangs":      func() []translate.Language { return translate.Languages },
@@ -266,6 +267,7 @@ func (s *Server) fillList(data map[string]any, folder *store.Folder, unified boo
 		for i := range threads {
 			summary := summaries[threads[i].RootID()]
 			threads[i].Total = summary.Size
+			threads[i].MemberLocations = summary.MemberLocations
 			if summary.Size > 1 {
 				threads[i].Starred, threads[i].AllStarred = summary.Starred, summary.AllStarred
 			}
@@ -448,12 +450,11 @@ func (s *Server) handleThread(w http.ResponseWriter, r *http.Request) {
 	// (X-Mimux-No-Auto-Read); marking becomes fully manual there.
 	noAutoRead := r.Header.Get("X-Mimux-No-Auto-Read") == "1"
 	wasUnread := !latest.IsRead && !noAutoRead
-	if wasUnread && prefs.MarkReadDelay == 0 {
-		_ = s.store.SetRead(latest.ID, true)
+	if wasUnread && prefs.MarkReadDelay == 0 && s.store.MarkReadOnOpen(&latest) == nil {
+		thread.Messages[len(thread.Messages)-1] = latest
 		_ = s.store.RecountUnread(latest.FolderID)
 		w.Header().Set("HX-Trigger", "mimux:unread")
-		msgCopy := latest
-		s.background(func(ctx context.Context) error { return s.mail.SetRead(ctx, &msgCopy, true) })
+		s.pushReadChanges(latest.Account, []int64{latest.ID})
 	}
 	qaBar, qaMenu := s.quickActionLists(prefs.QuickActions, nil)
 	appCfg := s.store.GetAppConfig()
@@ -529,7 +530,7 @@ func (s *Server) handleThreadRows(w http.ResponseWriter, r *http.Request) {
 			msgs[len(msgs)-1-i] = m
 		}
 	}
-	s.renderPartial(w, "thread_subrows", map[string]any{"Msgs": msgs, "DraftLinks": s.draftLinks(msgs)})
+	s.renderPartial(w, "thread_subrows", map[string]any{"Msgs": msgs, "DraftLinks": s.draftLinks(msgs), "MemberLocations": t.MemberLocations})
 }
 
 // rowMenuActions are the actions a list row's right-click menu can offer: the
@@ -592,12 +593,10 @@ func (s *Server) handleMessage(w http.ResponseWriter, r *http.Request) {
 	// (neither now nor via MarkReadPending) — marking is fully manual there.
 	prefs := s.store.GetPrefs()
 	wasUnread := !msg.IsRead && r.Header.Get("X-Mimux-No-Auto-Read") != "1"
-	if wasUnread && prefs.MarkReadDelay == 0 {
-		_ = s.store.SetRead(msg.ID, true)
+	if wasUnread && prefs.MarkReadDelay == 0 && s.store.MarkReadOnOpen(msg) == nil {
 		_ = s.store.RecountUnread(msg.FolderID)
 		w.Header().Set("HX-Trigger", "mimux:unread")
-		msg.IsRead = true
-		s.background(func(ctx context.Context) error { return s.mail.SetRead(ctx, msg, true) })
+		s.pushReadChanges(msg.Account, []int64{msg.ID})
 	}
 	allow := false
 	if msg.FromAddress != "" {
@@ -917,7 +916,7 @@ func (s *Server) handleMarkRead(read bool) http.HandlerFunc {
 			_ = s.store.SetRead(msg.ID, read)
 			_ = s.store.RecountUnread(msg.FolderID)
 			msg.IsRead = read
-			s.background(func(ctx context.Context) error { return s.mail.SetRead(ctx, msg, read) })
+			s.pushReadChanges(msg.Account, []int64{msg.ID})
 		}
 		s.renderRow(w, r, msg)
 	}
@@ -937,8 +936,7 @@ func (s *Server) markThreadRead(msg *store.Message, read bool) {
 	for _, m := range thread {
 		_ = s.store.SetRead(m.ID, read)
 		folders[m.FolderID] = true
-		mc := m
-		s.background(func(ctx context.Context) error { return s.mail.SetRead(ctx, &mc, read) })
+		s.pushReadChanges(m.Account, []int64{m.ID})
 	}
 	for fid := range folders {
 		_ = s.store.RecountUnread(fid)

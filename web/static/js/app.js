@@ -412,7 +412,15 @@ document.addEventListener("alpine:init", () => {
     // Reassign the whole object (not just a key) so Alpine reliably reacts even
     // for account names it hasn't seen before.
     toggleAcct(name) { this.accts = { ...this.accts, [name]: !this.accts[name] }; this._save(); },
-    setFilter(f) { this.filter = this.filter === f ? "" : f; this._save(); this._syncFilterURL(); this.$nextTick(updateReadEmptyState); },
+    setFilter(f) {
+      this.filter = this.filter === f ? "" : f;
+      this._save();
+      this._syncFilterURL();
+      this.$nextTick(() => {
+        updateReadEmptyState();
+        window.mailBulk?.reset();
+      });
+    },
     // Keep the active filter in the address bar so it's bookmarkable, without
     // adding a history entry per toggle.
     _syncFilterURL() {
@@ -675,14 +683,12 @@ document.body.addEventListener("htmx:afterSwap", (e) => {
     es.addEventListener("read-state", (e) => {
       const state = JSON.parse(e.data);
       const id = String(state.id);
-      if (!readChanges.get(id)?.pending) {
-        readChanges.set(id, { read: state.read, pending: false });
-        readRevision++;
-        const found = applyReadState(id, state.read);
-        // Marking an older message unread elsewhere can make a conversation
-        // enter this list for the first time. Only that case needs a fetch.
-        if (!state.read && !found) document.body.dispatchEvent(new Event("mimux:refresh"));
-      }
+      const detail = document.getElementById("message-detail");
+      const message = [...readingReadNodes(detail)].find((node) => readNodeId(node) === id);
+      const found = applyPersistedReadState(id, state.read, state, message);
+      // Marking an older message unread elsewhere can make a conversation
+      // enter this list for the first time. Only that case needs a fetch.
+      if (!state.read && found === false) document.body.dispatchEvent(new Event("mimux:refresh"));
       refreshUnreadCounts();
     });
     es.addEventListener("new-mail", () => { document.body.dispatchEvent(new Event("mimux:refresh")); refreshUnreadCounts(); });
@@ -897,14 +903,18 @@ document.addEventListener("htmx:afterSettle", (e) => {
     const btn = box.previousElementSibling?.querySelector(".thread-toggle");
     if (!btn) return;
     const rows = box.firstElementChild;
-    const stale = rows && rows.childElementCount !== Number(btn.dataset.threadSize);
+    const stale = rows && (rows.childElementCount !== Number(btn.dataset.threadSize) ||
+      rows.dataset.threadLocations !== btn.dataset.threadLocations);
     if (box.classList.contains("hidden")) {
       if (stale) box.replaceChildren();
       return;
     }
     btn.setAttribute("aria-expanded", "true");
     btn.firstElementChild.classList.add("rotate-90");
-    if (stale) htmx.trigger(btn, "mimux:thread-refresh");
+    if (stale) {
+      box.replaceChildren();
+      htmx.trigger(btn, "mimux:thread-refresh");
+    }
   });
 });
 // A page appended by the #list-more sentinel can, in one race, repeat a row the
@@ -921,7 +931,21 @@ document.addEventListener("htmx:afterSettle", (e) => {
     if (seen.has(li.id)) li.remove();
     else seen.add(li.id);
   });
+  // A date can continue on the next page. Keep it in one section so its
+  // checkbox and quick-filter visibility cover every loaded row in the section.
+  let previous;
+  for (const group of document.querySelectorAll("#message-list-items > [data-day-group]")) {
+    if (previous?.dataset.dayGroup === group.dataset.dayGroup) {
+      previous.lastElementChild.append(...group.lastElementChild.children);
+      group.remove();
+    } else {
+      const heading = group.querySelector("[data-day-separator]");
+      if (heading) heading.hidden = false;
+      previous = group;
+    }
+  }
   document.querySelectorAll("#message-list-items [data-day-group]").forEach(cleanupDayGroup);
+  window.mailBulk?.queueSync();
 });
 document.addEventListener("htmx:afterSwap", (e) => {
   if (!e.target || e.target.id !== "message-list") return;
@@ -1025,6 +1049,7 @@ function moveSelection(delta) {
   let i = rows.indexOf(selectedRow());
   i = i < 0 ? (delta > 0 ? 0 : rows.length - 1) : Math.min(rows.length - 1, Math.max(0, i + delta));
   selectRow(rows[i]);
+  rows[i].focus?.({ preventScroll: true });
   return true;
 }
 // J/K: same two contexts as moveSelection, but all the way to the end.
@@ -1032,7 +1057,9 @@ function jumpEdge(dir) {
   const pane = readingScroller();
   if (pane) { pane.scrollTo({ top: dir > 0 ? pane.scrollHeight : 0, behavior: "smooth" }); return true; }
   const rows = listRows();
-  if (rows.length) selectRow(dir > 0 ? rows[rows.length - 1] : rows[0]);
+  const row = dir > 0 ? rows.at(-1) : rows[0];
+  selectRow(row);
+  row?.focus?.({ preventScroll: true });
   return true;
 }
 function currentId() {
@@ -1136,6 +1163,7 @@ function removeRowAnimated(el) {
     el.remove();
     sub?.remove();
     cleanupDayGroup(group);
+    window.mailBulk?.queueSync();
   }, 200);
 }
 window.removeRowAnimated = removeRowAnimated;
@@ -1878,6 +1906,7 @@ function applyMailStars(state) {
     const message = document.querySelector(`[data-thread-msg][data-msg-id="${id}"] [data-thread-message-star]`);
     if (message) message.hidden = !starred;
   }
+  window.mailBulk?.queueSync();
 }
 
 window.applyMailStarResponse = function (event) {
@@ -2526,14 +2555,16 @@ document.addEventListener("htmx:afterSwap", (e) => {
     const detail = e.target.querySelector("#message-detail");
     detail?.focus({ preventScroll: true });
     scrollToLatestThreadMessage(detail);
-    if (detail && detail.dataset.markReadPending) {
+    const changes = readingRequests.get(e.detail?.xhr);
+    reconcileReaderReadStates(detail, changes);
+    const latest = detail?.dataset.threadSeedId ? detail.querySelector("[data-thread-latest]") : detail;
+    const read = latest && readNodeIsRead(latest, detail);
+    const captured = latest && changes?.get(readStateKey(readNodeId(latest), latest.dataset.messageKey));
+    if (!read && detail?.dataset.markReadPending) {
       // Delay configured: flip the row once the timer fires.
       scheduleMarkRead(detail);
-    } else if (detail && activeFilter() !== "unread") {
-      // Delay 0 (or already read): the server marked it read at open, so flip
-      // the list row now to match. Under the Unread filter the server skips the
-      // read, so we must not flip the row either.
-      markRowRead(detail.dataset.messageId);
+    } else if (read && activeFilter() !== "unread" && (!captured || captured.revision < Number(latest.dataset.readRevision))) {
+      applyReadState(readNodeId(latest), true, latest.dataset.messageKey);
     }
   }
 });
@@ -2571,7 +2602,11 @@ function postAction(path, opts) {
     init.body = new URLSearchParams(opts.body).toString();
   }
   return fetch(path, init).then((res) => {
-    if (!res.ok) throw new Error(path + " failed: " + res.status);
+    if (!res.ok) {
+      const error = new Error(path + " failed: " + res.status);
+      error.response = res;
+      throw error;
+    }
     return res;
   });
 }
@@ -2585,12 +2620,21 @@ function postMarkRead(id, read, thread) {
 const readChanges = new Map();
 const readQueues = new Map();
 const readSnapshots = new WeakMap();
+// Readers can snapshot the DB before fetching a body. Keep changes made
+// during that request even if a newer list swap has retired its overrides.
+const readingRequests = new Map();
 const readQueueKeys = new Map();
 let readRevision = 0;
 document.addEventListener("htmx:beforeRequest", (e) => {
   if (!e.detail?.xhr) return;
   readSnapshots.set(e.detail.xhr, { revision: readRevision,
     settled: [...readChanges].filter(([, c]) => !c.pending) });
+});
+document.addEventListener("htmx:beforeSend", (e) => {
+  const { target, requestConfig, xhr } = e.detail;
+  if (target?.id !== "reading-pane" || requestConfig?.verb !== "get") return;
+  readingRequests.set(xhr, new Map());
+  xhr.addEventListener("loadend", () => readingRequests.delete(xhr), { once: true });
 });
 document.addEventListener("htmx:beforeSwap", (e) => {
   const snapshot = e.detail?.xhr && readSnapshots.get(e.detail.xhr);
@@ -2615,7 +2659,7 @@ document.addEventListener("htmx:afterSwap", (e) => {
       if (readChanges.get(id) === change) readChanges.delete(id);
     });
   }
-  readChanges.forEach((c, id) => applyReadState(id, c.read));
+  readChanges.forEach((c, id) => applyReadState(id, c.read, c.key));
   updateReadEmptyState();
 });
 
@@ -2636,25 +2680,31 @@ function updateReadEmptyState() {
 
 // Thread membership lets an individual message event update a collapsed
 // conversation correctly without fetching or replacing the list.
-function applyReadState(id, read) {
+function applyReadState(id, read, key) {
   const parents = [...document.querySelectorAll("#message-list [data-members]")];
-  const parent = parents.find((row) => row.dataset.members.trim().split(/\s+/).includes(id));
+  const parent = parents.find((row) => key === undefined
+    ? row.dataset.members.trim().split(/\s+/).includes(id)
+    : globalThis.mailBulk?.represents(row, id, key));
+  const matchingRows = rowsFor(id, false).filter((row) => key === undefined || (row.dataset.bulkKey ?? row.dataset.messageKey) === key);
   if (parent) {
     const unread = new Set(parent.dataset.unreadMembers.trim().split(/\s+/).filter(Boolean));
     if (read) unread.delete(id); else unread.add(id);
     parent.dataset.unreadMembers = [...unread].join(" ");
   }
-  if (parent) {
-    const sub = document.getElementById(`msg-s${id}`);
-    if (sub) { if (read) setRowRead(sub); else setRowUnread(sub); }
-  } else if (read) markRowRead(id); else markRowUnread(id);
+  matchingRows.filter((row) => !parent || row.dataset.mid).forEach(read ? setRowRead : setRowUnread);
   if (parent) {
     if (parent.dataset.unreadMembers.trim()) setRowUnread(parent); else setRowRead(parent);
   }
-  const pane = document.getElementById("message-detail");
-  if (pane?.dataset.messageId === id) pane.dataset.isRead = read ? "1" : "0";
+  applyPaneReadState(document.getElementById("message-detail"), id, read, key);
+  updateReadEmptyState();
+  globalThis.mailBulk?.queueSync();
+  return !!parent || matchingRows.length > 0;
+}
+
+function applyPaneReadState(pane, id, read, key) {
+  if (pane?.dataset.messageId === id && (key === undefined || pane.dataset.messageKey === key)) pane.dataset.isRead = read ? "1" : "0";
   pane?.querySelectorAll("[data-thread-msg]").forEach((block) => {
-    if (block.dataset.msgId === id) {
+    if (block.dataset.msgId === id && (key === undefined || block.dataset.messageKey === key)) {
       setThreadMsgRead(block, read);
     }
   });
@@ -2667,8 +2717,85 @@ function applyReadState(id, read) {
     const text = btn.querySelector("[data-read-label]");
     if (text) text.textContent = label;
   });
-  updateReadEmptyState();
-  return !!parent || rowsFor(id, false).length > 0;
+}
+
+const pendingBulkReadResults = new Set();
+
+function supersedeBulkRead(ids) {
+  for (const pending of pendingBulkReadResults) {
+    for (const id of ids) pending.delete(id);
+  }
+}
+
+function watchBulkRead(ids) {
+  supersedeBulkRead(ids);
+  const pending = new Set(ids);
+  pendingBulkReadResults.add(pending);
+  return { pending, done: () => pendingBulkReadResults.delete(pending) };
+}
+
+function readingReadNodes(detail) {
+  if (!detail) return [];
+  return detail.dataset.threadSeedId ? detail.querySelectorAll("[data-thread-msg]") : [detail];
+}
+
+function readNodeId(node) {
+  return node.dataset.msgId || node.dataset.messageId;
+}
+
+function readNodeIsRead(node, detail) {
+  return node === detail ? node.dataset.isRead === "1" : !node.hasAttribute("data-unread");
+}
+
+function readStateKey(id, key) {
+  return `${id}:${key}`;
+}
+
+function applyPersistedReadState(id, read, { key, revision }, message) {
+  const previous = readChanges.get(id);
+  if (previous && (previous.pending || (previous.key === key && previous.revision > revision))) return;
+  if (message && message.dataset.messageKey === key) {
+    if (Number(message.dataset.readRevision) > revision) return;
+    message.dataset.readRevision = revision;
+  }
+  const change = { read, pending: false, key, revision };
+  const identity = readStateKey(id, key);
+  for (const changes of readingRequests.values()) {
+    if (!changes.has(identity) || changes.get(identity).revision < revision) changes.set(identity, change);
+  }
+  const found = applyReadState(id, read, key);
+  if (previous?.key === undefined || previous.key === key || found) {
+    readChanges.set(id, change);
+    readRevision++;
+  }
+  return found;
+}
+
+function reconcileReaderReadStates(detail, duringRequest) {
+  for (const message of readingReadNodes(detail)) {
+    const id = readNodeId(message);
+    const key = message.dataset.messageKey;
+    const current = readChanges.get(id);
+    const captured = duringRequest?.get(readStateKey(id, key));
+    const change = current?.key === key && current?.revision >= (captured?.revision ?? 0) ? current : captured;
+    if (!change) continue;
+    const revision = Number(message.dataset.readRevision);
+    if (change.revision > revision) {
+      message.dataset.readRevision = change.revision;
+      applyPaneReadState(detail, id, change.read, key);
+    } else if (change.revision < revision) {
+      applyPersistedReadState(id, readNodeIsRead(message, detail), { key, revision }, message);
+    }
+  }
+}
+
+function updateBatchRead(ids, read, pending, versions) {
+  const detail = document.getElementById("message-detail");
+  const opened = new Map([...readingReadNodes(detail)].map((message) => [readNodeId(message), message]));
+  for (const id of ids) {
+    if (pending.has(id)) applyPersistedReadState(id, read, versions[id], opened.get(id));
+  }
+  refreshUnreadCounts();
 }
 
 function markRead(id, read, thread, offerUndo = false) {
@@ -2676,6 +2803,7 @@ function markRead(id, read, thread, offerUndo = false) {
   const parent = [...document.querySelectorAll("#message-list [data-members]")]
     .find((row) => row.dataset.members.trim().split(/\s+/).includes(id));
   const ids = thread && parent ? parent.dataset.members.trim().split(/\s+/) : [id];
+  supersedeBulkRead(ids);
   const unread = new Set(parent?.dataset.unreadMembers.trim().split(/\s+/) || []);
   const changes = ids.map((mid) => {
     const previous = readChanges.get(mid);
@@ -3083,7 +3211,7 @@ document.addEventListener("dblclick", (e) => {
     const row = e.target.closest && e.target.closest("#message-list li[data-message-row]");
     // Any of the row's own buttons (star, thread disclosure) handles its own
     // tap — never turn it into an open or a double-tap action.
-    if (!row || (e.target.closest && e.target.closest("button"))) return;
+    if (!row || e.target.closest?.("button, [data-bulk-check]")) return;
     const t = e.changedTouches[0];
     if (t && Math.hypot(t.clientX - startX, t.clientY - startY) > MOVE_THRESHOLD) return;
     // A long press already opened the row menu, and a tap that arrests a fling
@@ -3697,13 +3825,14 @@ function sectionEls() {
   return [document.getElementById("message-list"), document.getElementById("reading-pane")];
 }
 let curSection = 0; // start on the message list
-function focusSection(delta) {
+function focusSection(delta, { moveFocus = true } = {}) {
   const secs = sectionEls();
   curSection = Math.max(0, Math.min(secs.length - 1, curSection + delta));
   const el = secs[curSection];
   if (!el) return true;
   secs.forEach((s) => s && s.removeAttribute("data-section-focus"));
   el.setAttribute("data-section-focus", "");
+  if (!moveFocus) return true;
   if (el.id === "message-list") {
     const row = selectedRow() || listRows()[0];
     if (row) { selectRow(row); row.focus?.(); }
@@ -3742,6 +3871,19 @@ function openWorkspaceEditor(workspace, fallbackURL) {
   return true;
 }
 
+// A key held through the end of a bulk action still belongs to that action.
+const bulkShortcutKeys = new Set();
+function runTriageShortcut(event, action, label) {
+  const key = event.code || event.key;
+  if (!event.repeat) bulkShortcutKeys.delete(key);
+  else if (bulkShortcutKeys.has(key)) return true;
+  if (window.mailBulk?.runAction(action)) {
+    bulkShortcutKeys.add(key);
+    return true;
+  }
+  return label ? moveSelected(action, label) : flagSelected(action);
+}
+
 const actionKeymap = {
   focus_list: () => focusSection(-1),
   focus_reading: () => focusSection(1),
@@ -3767,14 +3909,15 @@ const actionKeymap = {
     btn.click();
     return true;
   },
-  mark_read: () => flagSelected("read"),
-  mark_unread: () => flagSelected("unread"),
+  toggle_selection: () => window.mailBulk?.toggleFocused() || false,
+  mark_read: (event) => runTriageShortcut(event, "read"),
+  mark_unread: (event) => runTriageShortcut(event, "unread"),
   star: () => flagSelected("star"),
   cycle_filter: () => cycleFilter(),
-  archive: () => moveSelected("archive", "Archived"),
-  delete: () => moveSelected("delete", "Deleted"),
-  delete_alt: () => moveSelected("delete", "Deleted"),
-  spam: () => moveSelected("spam", "Marked as spam"),
+  archive: (event) => runTriageShortcut(event, "archive", "Archived"),
+  delete: (event) => runTriageShortcut(event, "delete", "Deleted"),
+  delete_alt: (event) => runTriageShortcut(event, "delete", "Deleted"),
+  spam: (event) => runTriageShortcut(event, "spam", "Marked as spam"),
   reply: () => replyCompose("reply"),
   reply_all: () => replyCompose("all"),
   forward: () => replyCompose("forward"),
@@ -3869,7 +4012,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (e.target?.closest?.("#mail-date-dialog")) return;
+  if (e.target?.closest?.("#mail-date-dialog, #mail-bulk-move-dialog")) return;
   const composeRoot = document.getElementById("compose-root");
   const composeWin = composeRoot && composeRoot.firstElementChild;
   // The popup layout leaves the rest of the app visible and interactive, so it
@@ -3893,7 +4036,8 @@ document.addEventListener("keydown", (e) => {
   // button or the panel itself is not an input, and in the popup layout the
   // list is right there behind it waiting to eat c/r/j.
   if (composeRoot && t instanceof Node && composeRoot.contains(t)) return;
-  if (t instanceof HTMLElement && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) {
+  if (t instanceof HTMLElement && !t.matches("[data-bulk-check] input") &&
+      (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) {
     // Search box: Tab cycles scope, Escape clears and returns to the inbox.
     if (t.id === "search") {
       if (e.key === "Tab") { cycleScope(); e.preventDefault(); return; }
@@ -3918,7 +4062,7 @@ document.addEventListener("keydown", (e) => {
   // A focused control owns its own Enter/Space: activating it is the browser's
   // job, not the list keymap's (which would open the selected row instead —
   // that's what made the star and thread-disclosure buttons keyboard-dead).
-  if (t instanceof HTMLElement && (e.key === "Enter" || e.key === " ") && t.closest("button, summary, a[href]")) return;
+  if (t instanceof HTMLElement && (e.key === "Enter" || e.key === " ") && t.closest("button, summary, a[href], [data-bulk-check]")) return;
   if (e.key === "Escape") {
     if (document.querySelector("[data-source-modal]")) { closeSourceModal(); return; }
     const accounts = document.getElementById("accounts-overlay");
@@ -3933,12 +4077,18 @@ document.addEventListener("keydown", (e) => {
     if (modal) { modal.hidden = true; return; }
     const menu = document.querySelector("details.msg-actions-more[open], details.send-more[open]");
     if (menu) { menu.removeAttribute("open"); return; }
+    if (window.mailBulk?.clear()) { e.preventDefault(); return; }
     closeReadingPane();
+    return;
+  }
+  if (e.shiftKey && ["ArrowUp", "ArrowDown"].includes(e.key) &&
+      window.mailBulk?.extend(e.key === "ArrowUp" ? -1 : 1)) {
+    e.preventDefault();
     return;
   }
   if (e.key === "Enter") { if (openSelected()) e.preventDefault(); return; }
   const key = e.key === " " ? "Space" : e.key;
-  if (e.repeat && (pendingSequence || sequencePrefixes.has(key))) {
+  if (e.repeat && (pendingSequence || sequencePrefixes.has(key) || actionKeymap.toggle_selection === keymap[key])) {
     e.preventDefault();
     return;
   }
@@ -3946,7 +4096,7 @@ document.addEventListener("keydown", (e) => {
     const fn = sequenceKeymap[`${pendingSequence} ${key}`];
     pendingSequence = "";
     clearTimeout(pendingSequenceTimer);
-    if (fn) fn();
+    if (fn) fn(e);
     // A second sequence key is always consumed. Falling through to its direct
     // binding could archive/delete mail after a mistyped go-to shortcut.
     e.preventDefault();
@@ -3960,7 +4110,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   const fn = keymap[key];
-  if (fn && fn() !== false) e.preventDefault();
+  if (fn && fn(e) !== false) e.preventDefault();
 });
 
 // --- Outgoing page: live countdown for "Sending soon" rows. Ticks every second

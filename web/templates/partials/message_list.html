@@ -23,6 +23,9 @@
         <button type="button" data-mail-date-open class="mail-list-icon" title="Jump to date" aria-label="Jump to date" aria-haspopup="dialog">
           {{template "ui_icon" (dict "Name" "calendar-days" "Class" "size-4")}}
         </button>
+        <button type="button" data-bulk-mode-button class="mail-list-icon" title="Select messages" aria-label="Select messages" aria-pressed="false"{{if not .HasMessages}} disabled{{end}}>
+          {{template "ui_icon" (dict "Name" "check-circle" "Class" "size-4")}}
+        </button>
       </div>
     </div>
     {{if .JumpDate}}
@@ -32,6 +35,7 @@
         class="rounded px-1 py-1 font-medium text-indigo-300 hover:bg-zinc-800">Back to newest</a>
     </div>
     {{end}}
+    {{template "mail_bulk_toolbar" .}}
   </div>
   {{if .HasMessages}}
   <ul id="message-list-items">
@@ -66,9 +70,14 @@
      position and scroll all survive untouched. */}}
 {{define "message_page"}}
 {{if .Prefs.DaySeparators}}
-{{$previous := .PreviousDay}}{{range .DayGroups}}
+{{$previous := .PreviousDay}}{{range .DayGroups}}{{$label := or .Label "Unknown date"}}
 <li data-day-group="{{.Key}}" class="day-group list-none">
-  {{if ne .Key $previous}}<div data-day-separator class="px-3 pt-2 pb-1 text-[11px] font-medium text-zinc-500 border-b border-zinc-800/50" aria-label="Messages from {{.Label}}">{{.Label}}</div>{{end}}
+  <div data-day-separator{{if and .Key (eq .Key $previous)}} hidden{{end}} class="flex items-center gap-2 px-3 pt-2 pb-1 text-[11px] font-medium text-zinc-500 border-b border-zinc-800/50">
+    <label data-bulk-check class="mail-bulk-check mail-bulk-day">
+      <input type="checkbox" data-bulk-day aria-label="Select all shown conversations from {{$label}}">
+    </label>
+    <span>{{$label}}</span>
+  </div>
   <ul>{{range .Threads}}{{template "message_page_row" (dict "Thread" . "View" $)}}{{end}}</ul>
 </li>
 {{$previous = .Key}}{{end}}

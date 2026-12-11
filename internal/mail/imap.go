@@ -506,7 +506,7 @@ func (a *account) steadyWithBudget(ctx context.Context, c *imapclient.Client, ca
 		if sync {
 			a.setStatus("syncing", "")
 			// Push pending flags before reading remote changes.
-			a.pushSeenDirty(c)
+			a.pushSeenDirty(ctx, c)
 			_ = a.pushStarredDirty(c)
 			// Same debt, different table: a draft saved while the server was
 			// unreachable (or before it was an IMAP thing at all — migration

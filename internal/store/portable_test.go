@@ -53,6 +53,7 @@ func seedConfig(t *testing.T, s *Store) {
 	prefs.ShowListLabels = true
 	prefs.AvatarShape = "square"
 	prefs.Keybindings["archive"] = "x"
+	prefs.Keybindings["toggle_selection"] = ""
 	// Notification *preferences* travel (they're just settings). The VAPID
 	// private key and the push subscriptions deliberately do NOT — they live in
 	// their own tables precisely so this dump can't carry them; see migration

@@ -245,6 +245,56 @@
   transition: color 150ms, background-color 150ms;
 }
 .mail-list-icon:hover { color: var(--color-zinc-100); background: var(--color-zinc-800); }
+.mail-list-icon[data-bulk-mode-button][aria-pressed="true"] {
+  color: var(--color-indigo-500);
+  background-color: color-mix(in srgb, var(--color-indigo-500) 17%, var(--color-zinc-900));
+}
+.mail-bulk-check {
+  display: none;
+  flex: none;
+  width: 2rem;
+  min-height: 1.75rem;
+  place-items: center;
+  align-self: start;
+  cursor: pointer;
+}
+.mail-bulk-avatar, [data-bulk-mode] .mail-bulk-check { display: grid; }
+.mail-bulk-avatar { position: relative; height: 2rem; border-radius: .375rem; }
+.mail-bulk-day { min-height: 1.5rem; }
+.mail-bulk-check input {
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--color-indigo-500);
+  cursor: pointer;
+}
+#message-list:not([data-bulk-mode]) .mail-bulk-avatar input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  z-index: 1;
+}
+#message-list:not([data-bulk-mode]) .mail-bulk-avatar:has(input:focus-visible) {
+  outline: 2px solid var(--color-indigo-500);
+  outline-offset: 2px;
+}
+.hide-avatars #message-list:not([data-bulk-mode]) .mail-bulk-avatar,
+[data-bulk-mode] .mail-bulk-avatar .sender-avatar { display: none; }
+@media (max-width: 767px) {
+  .hide-avatars-mobile #message-list:not([data-bulk-mode]) .mail-bulk-avatar { display: none; }
+}
+[data-message-row][data-bulk-selected] {
+  background-color: color-mix(in srgb, var(--color-indigo-500) 17%, var(--color-zinc-900));
+}
+#message-list[data-bulk-mode] [data-message-row].bg-zinc-800 {
+  box-shadow: inset 3px 0 var(--color-indigo-500);
+}
+[data-bulk-toolbar] button:disabled, [data-bulk-mode-button]:disabled { opacity: .45; cursor: default; }
+@media (pointer: coarse) {
+  .mail-bulk-check:not(.mail-bulk-avatar) { min-height: 2rem; }
+}
+
 .mail-list-reveal {
   opacity: 0;
   transform: translateX(.25rem);
@@ -253,7 +303,7 @@
 .mail-list-reveal:not([inert]) { opacity: 1; transform: none; }
 @keyframes mail-search-reveal { from { opacity: .55; translate: 0 -.25rem; } }
 
-#mail-date-dialog {
+#mail-date-dialog, #mail-bulk-move-dialog {
   position: fixed;
   inset: 0;
   width: min(calc(100% - 1.5rem), 24rem);
@@ -264,8 +314,8 @@
   color: var(--color-zinc-100);
   box-shadow: 0 1rem 2.5rem rgb(0 0 0 / .35);
 }
-#mail-date-dialog[open] { animation: mail-date-enter 160ms ease-out; }
-#mail-date-dialog::backdrop { background: rgb(9 9 11 / .55); backdrop-filter: blur(4px); }
+#mail-date-dialog[open], #mail-bulk-move-dialog[open] { animation: mail-date-enter 160ms ease-out; }
+#mail-date-dialog::backdrop, #mail-bulk-move-dialog::backdrop { background: rgb(9 9 11 / .55); backdrop-filter: blur(4px); }
 @keyframes mail-date-enter { from { opacity: 0; transform: translateY(.375rem) scale(.985); } }
 
 @media (min-width: 768px) {

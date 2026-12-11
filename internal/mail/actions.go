@@ -175,18 +175,35 @@ func changeWord(on bool, yes, no string) string {
 // event fires. A caller that pushed to IMAP before writing the store would
 // manufacture a self-inflicted "external" change on the very next sync.
 
-// SetRead adds or removes the \Seen flag on the server and, once it lands,
-// clears the store's "push still owed" marker that store.SetRead set. If the
-// push fails the marker stays and pushSeenDirty retries it every sync cycle —
-// callers fire this in the background, so a dropped error used to mean the flag
-// silently never reached the server.
-func (m *Manager) SetRead(ctx context.Context, msg *store.Message, read bool) error {
-	return m.setRead(ctx, nil, msg, read)
+// PushReadChanges sends pending \Seen changes on the account worker. Reading
+// the store on the worker keeps a delayed request or Undo from pushing a
+// superseded value. Failed writes stay dirty for the sync loop to retry.
+func (m *Manager) PushReadChanges(ctx context.Context, accountName string, ids []int64) error {
+	a := m.account(accountName)
+	if a == nil {
+		return fmt.Errorf("unknown account %q", accountName)
+	}
+	if len(ids) > 1 {
+		// Every message gets its own wait at the queue, with other worker
+		// commands able to run between writes.
+		ctx = context.WithoutCancel(ctx)
+	}
+	for _, id := range ids {
+		err := a.submit(ctx, func(c *imapclient.Client) error {
+			msg, err := m.st.PendingRead(accountName, id)
+			if err != nil || msg == nil {
+				return err
+			}
+			return m.setRead(ctx, c, msg, msg.IsRead)
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-// setRead is SetRead with the caller's own connection (see account.exec); nil c
-// means "queue it for the worker", which is what every caller but a filter rule
-// wants.
+// setRead pushes a local read change on the worker's connection.
 func (m *Manager) setRead(ctx context.Context, c *imapclient.Client, msg *store.Message, read bool) error {
 	if err := m.storeFlag(ctx, c, msg, imap.FlagSeen, read); err != nil {
 		return err
@@ -195,10 +212,13 @@ func (m *Manager) setRead(ctx context.Context, c *imapclient.Client, msg *store.
 	// every open list after IMAP finishes and disrupt optimistic triage.
 	defer func() {
 		current, err := m.st.MessageByID(msg.ID)
-		if err != nil || current == nil {
+		if err != nil || current == nil || current.InstanceKey != msg.InstanceKey {
 			return
 		}
-		data, _ := json.Marshal(map[string]any{"id": strconv.FormatInt(msg.ID, 10), "read": current.IsRead})
+		data, _ := json.Marshal(map[string]any{
+			"id": strconv.FormatInt(msg.ID, 10), "read": current.IsRead,
+			"key": current.InstanceKey, "revision": current.ReadRevision,
+		})
 		m.hub.broadcast(Event{Type: "read-state", Data: string(data)})
 	}()
 	m.updated(msg, changeWord(read, "read", "unread"), originMimux)
@@ -210,35 +230,24 @@ func (m *Manager) setRead(ctx context.Context, c *imapclient.Client, msg *store.
 // 30s budget while the worker was reconnecting, or one still queued when the
 // process restarted. It runs on the worker's own connection at the top of each
 // sync cycle, before the flag sync reads the server's truth back.
-//
-// NOTE: one SELECT per row and no batching — the set is empty in the steady
-// state and a handful otherwise. Group by folder if a wedged account ever makes
-// this show up. Reusing store.Outbox was the other option and doesn't fit: its
-// columns are a compose payload and the scheduler drains it into Manager.Send.
-func (a *account) pushSeenDirty(c *imapclient.Client) {
+func (a *account) pushSeenDirty(ctx context.Context, c *imapclient.Client) {
 	msgs, err := a.m.st.DirtySeen(a.cfg.Name, 200)
 	if err != nil || len(msgs) == 0 {
 		return
 	}
-	for i := range msgs {
-		msg := &msgs[i]
-		f, err := a.m.st.FolderByID(msg.IMAPFolderID())
-		if err != nil || f == nil {
-			continue
-		}
-		if _, err := c.Select(f.Name, nil).Wait(); err != nil {
-			return // connection is unhappy: leave the rest owed, next cycle retries
-		}
-		op := imap.StoreFlagsAdd
-		if !msg.IsRead {
-			op = imap.StoreFlagsDel
-		}
-		set := imap.UIDSet{}
-		set.AddNum(imap.UID(msg.UID))
-		if err := c.Store(set, &imap.StoreFlags{Op: op, Silent: true, Flags: []imap.Flag{imap.FlagSeen}}, nil).Close(); err != nil {
+	for _, dirty := range msgs {
+		// Let body fetches, searches, and newer read changes use the connection
+		// between writes. A command may already have handled this message.
+		if _, err := a.yield(ctx, c); err != nil {
 			return
 		}
-		_ = a.m.st.ClearSeenDirty(msg.ID, msg.IsRead)
+		msg, err := a.m.st.PendingRead(a.cfg.Name, dirty.ID)
+		if err != nil || msg == nil {
+			continue
+		}
+		if err := a.m.setRead(ctx, c, msg, msg.IsRead); err != nil {
+			return
+		}
 	}
 }
 
@@ -308,7 +317,7 @@ func (a *account) pushStarredBatch(c *imapclient.Client, msgs []store.Message) e
 }
 
 func (m *Manager) storeFlag(ctx context.Context, c *imapclient.Client, msg *store.Message, flag imap.Flag, add bool) error {
-	a := m.accounts[msg.Account]
+	a := m.account(msg.Account)
 	if a == nil {
 		return fmt.Errorf("unknown account %q", msg.Account)
 	}
@@ -405,15 +414,12 @@ func (m *Manager) MovePending(ctx context.Context, move store.MessageMove) error
 	if err != nil || msg == nil {
 		return err
 	}
-	if msg.SourceFolderID != move.SourceID || msg.FolderID != move.TargetID {
+	if msg.SourceFolderID != move.SourceID || msg.FolderID != move.TargetID ||
+		(move.InstanceKey != nil && msg.InstanceKey != *move.InstanceKey) {
 		return store.ErrMessageMoveChanged
 	}
 	finish := func(err error) error {
-		if err != nil {
-			_ = m.st.CancelMessageMoves([]store.MessageMove{move})
-		}
-		_ = m.st.RecountUnread(move.SourceID)
-		_ = m.st.RecountUnread(move.TargetID)
+		m.finishPendingMove(move, err)
 		m.changed(msg)
 		return err
 	}
@@ -443,6 +449,14 @@ func (m *Manager) MovePending(ctx context.Context, move store.MessageMove) error
 	return err
 }
 
+func (m *Manager) finishPendingMove(move store.MessageMove, err error) {
+	if err != nil {
+		_ = m.st.CancelMessageMoves([]store.MessageMove{move})
+	}
+	_ = m.st.RecountUnread(move.SourceID)
+	_ = m.st.RecountUnread(move.TargetID)
+}
+
 func (m *Manager) moveTo(ctx context.Context, c *imapclient.Client, msg *store.Message, target *store.Folder) error {
 	a := m.account(msg.Account)
 	if a == nil {
@@ -467,7 +481,7 @@ func (m *Manager) moveTo(ctx context.Context, c *imapclient.Client, msg *store.M
 			if err != nil {
 				return err
 			}
-			if current == nil || current.SourceFolderID != src.ID || current.FolderID != target.ID || current.UID != msg.UID {
+			if current == nil || current.SourceFolderID != src.ID || current.FolderID != target.ID || current.UID != msg.UID || current.InstanceKey != msg.InstanceKey {
 				return store.ErrMessageMoveChanged
 			}
 		}

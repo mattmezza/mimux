@@ -21,7 +21,6 @@ const undoGrace = 11 * time.Second
 
 type pendingMove struct {
 	store.MessageMove
-	timer     *time.Timer
 	undoToken string
 }
 
@@ -52,22 +51,9 @@ func (s *Server) handleSpecialMove(target string, wholeThread bool) http.Handler
 				msgs = thread.Messages
 			}
 		}
-		targets := map[string]*store.Folder{}
-		moves := make([]store.MessageMove, 0, len(msgs))
-		for _, msg := range msgs {
-			tf := targets[msg.Account]
-			if tf == nil {
-				var err error
-				tf, err = s.store.FolderBySpecial(msg.Account, target)
-				if err != nil || tf == nil {
-					http.Error(w, "no "+target+" folder for "+msg.Account, http.StatusBadRequest)
-					return
-				}
-				targets[msg.Account] = tf
-			}
-			if !appendMove(w, &moves, &msg, tf.ID) {
-				return
-			}
+		moves, ok := s.planSpecialMoves(w, msgs, target)
+		if !ok {
+			return
 		}
 		var undoToken string
 		if wholeThread && len(moves) > 0 {
@@ -78,16 +64,41 @@ func (s *Server) handleSpecialMove(target string, wholeThread bool) http.Handler
 			return
 		}
 		if wholeThread {
-			ids := make([]string, 0, len(moves))
-			for _, move := range moves {
-				ids = append(ids, strconv.FormatInt(move.ID, 10))
-			}
-			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(threadMoveResult{IDs: ids, UndoToken: undoToken})
+			writeMoveResult(w, moves, undoToken)
 		} else if len(moves) == 0 {
 			w.WriteHeader(http.StatusNoContent)
 		}
 	}
+}
+
+func (s *Server) planSpecialMoves(w http.ResponseWriter, msgs []store.Message, target string) ([]store.MessageMove, bool) {
+	targets := map[string]*store.Folder{}
+	moves := make([]store.MessageMove, 0, len(msgs))
+	for _, msg := range msgs {
+		tf := targets[msg.Account]
+		if tf == nil {
+			var err error
+			tf, err = s.store.FolderBySpecial(msg.Account, target)
+			if err != nil || tf == nil {
+				http.Error(w, "no "+target+" folder for "+msg.Account, http.StatusBadRequest)
+				return nil, false
+			}
+			targets[msg.Account] = tf
+		}
+		if !appendMove(w, &moves, &msg, tf.ID) {
+			return nil, false
+		}
+	}
+	return moves, true
+}
+
+func writeMoveResult(w http.ResponseWriter, moves []store.MessageMove, undoToken string) {
+	ids := make([]string, 0, len(moves))
+	for _, move := range moves {
+		ids = append(ids, strconv.FormatInt(move.ID, 10))
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(threadMoveResult{IDs: ids, UndoToken: undoToken})
 }
 
 func (s *Server) handleMoveToFolder(w http.ResponseWriter, r *http.Request) {
@@ -133,7 +144,7 @@ func appendMove(w http.ResponseWriter, moves *[]store.MessageMove, msg *store.Me
 		writeMoveError(w, store.ErrMessageMoveChanged)
 		return false
 	}
-	*moves = append(*moves, store.MessageMove{ID: msg.ID, SourceID: msg.FolderID, TargetID: targetID})
+	*moves = append(*moves, store.MessageMove{ID: msg.ID, SourceID: msg.FolderID, TargetID: targetID, Account: msg.Account, InstanceKey: &msg.InstanceKey})
 	return true
 }
 
@@ -151,22 +162,35 @@ func (s *Server) queueMoves(moves []store.MessageMove, undoToken string) error {
 	if err := s.store.StageMessageMoves(moves); err != nil {
 		return err
 	}
+	if len(moves) == 0 {
+		return nil
+	}
+	batch := make([]*pendingMove, 0, len(moves))
 	for _, move := range moves {
 		pending := &pendingMove{MessageMove: move, undoToken: undoToken}
 		s.pending[move.ID] = pending
-		pending.timer = time.AfterFunc(undoGrace, func() {
-			s.pendingMu.Lock()
-			active := s.pending[move.ID] == pending
-			if active {
-				delete(s.pending, move.ID)
-			}
-			s.pendingMu.Unlock()
-			if active {
-				s.background(func(ctx context.Context) error { return s.mail.MovePending(ctx, move) })
-			}
-		})
+		batch = append(batch, pending)
 	}
 	s.recountMoveFolders(moves)
+	time.AfterFunc(undoGrace, func() {
+		s.pendingMu.Lock()
+		active := make(map[string][]store.MessageMove)
+		for _, pending := range batch {
+			if s.pending[pending.ID] == pending {
+				delete(s.pending, pending.ID)
+				active[pending.Account] = append(active[pending.Account], pending.MessageMove)
+			}
+		}
+		s.pendingMu.Unlock()
+		for account, moves := range active {
+			s.background(func(ctx context.Context) error {
+				if len(moves) == 1 {
+					return s.mail.MovePending(ctx, moves[0])
+				}
+				return s.mail.MovePendingBatch(ctx, account, moves)
+			})
+		}
+	})
 	return nil
 }
 
@@ -223,7 +247,6 @@ func (s *Server) undoMoves(w http.ResponseWriter, ids []int64, folderID int64, t
 		return
 	}
 	for _, move := range moves {
-		s.pending[move.ID].timer.Stop()
 		delete(s.pending, move.ID)
 	}
 	s.recountMoveFolders(moves)
