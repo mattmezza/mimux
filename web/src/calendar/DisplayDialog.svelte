@@ -106,22 +106,24 @@
     </div>
 
     <section class="calendar-display-zones" aria-labelledby={formId + "-zones"}>
-      <h3 id={formId + "-zones"}><Icon name="clock" class="size-4" /> Time zones</h3>
-      <SuggestField name="timezone" label="Primary time zone" bind:value={primary} placeholder="Server time zone" inlineOptions />
-      <div class="calendar-display-additional">
-        <p>Additional time zones</p>
-        {#each zones as zone, index (zone.id)}
-          <div class="calendar-display-zone-row">
-            <SuggestField fieldId={zoneId(zone.id)} name="secondary_timezone" label="Additional time zone" bind:value={zone.value}
-              placeholder="Search time zones" hideLabel inlineOptions />
-            <button type="button" class="calendar-display-remove" id={zoneId(zone.id) + "-remove"}
-              aria-label="Remove time zone" title="Remove time zone" onclick={() => removeZone(index)}><Icon name="x-mark" class="size-4" /></button>
-          </div>
-        {/each}
+      <div class="calendar-display-zones-header">
+        <h3 id={formId + "-zones"}><Icon name="clock" class="size-4" /> Time zones</h3>
         {#if zones.length < maxZones}
           <button type="button" class="calendar-display-add" bind:this={addButton} onclick={addZone}><Icon name="plus" class="size-4" /> Add time zone</button>
         {/if}
       </div>
+      <div class="calendar-display-zone-row calendar-display-primary-zone">
+        <SuggestField name="timezone" label="Primary time zone" bind:value={primary} placeholder="Server time zone" hideLabel inlineOptions />
+        <span class="calendar-display-primary-tag" aria-hidden="true">Primary</span>
+      </div>
+      {#each zones as zone, index (zone.id)}
+        <div class="calendar-display-zone-row">
+          <SuggestField fieldId={zoneId(zone.id)} name="secondary_timezone" label="Additional time zone" bind:value={zone.value}
+            placeholder="Search time zones" hideLabel inlineOptions />
+          <button type="button" class="calendar-display-remove" id={zoneId(zone.id) + "-remove"}
+            aria-label="Remove time zone" title="Remove time zone" onclick={() => removeZone(index)}><Icon name="x-mark" class="size-4" /></button>
+        </div>
+      {/each}
     </section>
   </form>
 
