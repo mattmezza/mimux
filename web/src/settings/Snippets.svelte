@@ -1,4 +1,5 @@
 <script>
+  import EmptyState from '../EmptyState.svelte'
   import Field from './Field.svelte'
   import { button, card, options, primary, row } from './ui.js'
 
@@ -21,10 +22,12 @@
   }
 </script>
 
-<div class="flex items-center justify-between gap-2">
-  <p class="text-sm text-zinc-400">{signature ? 'Add signatures to your sending identities.' : 'Reuse a saved message body when composing.'}</p>
-  <button type="button" class={button} onclick={() => edit(null)}>New {noun}</button>
-</div>
+{#if entries.length}
+  <div class="flex items-center justify-between gap-2">
+    <p class="text-sm text-zinc-400">{signature ? 'Add signatures to your sending identities.' : 'Reuse a saved message body when composing.'}</p>
+    <button type="button" class={button} onclick={() => edit(null)}>New {noun}</button>
+  </div>
+{/if}
 {#each entries as entry (entry.ID)}
   <div class={row}>
     <div class="min-w-0 flex-1">
@@ -34,6 +37,14 @@
     <button type="button" class={button} onclick={() => edit(entry)}>Edit</button>
     <button type="button" class={button} disabled={pending} onclick={() => confirm('Delete ' + entry.Name + '?') && run(path + '/' + entry.ID + '/delete', {})}>Delete</button>
   </div>
+{:else}
+  {#if !draft}
+    <EmptyState compact={signature} icon={signature ? 'pencil' : 'document-text'}
+      title={signature ? 'No signatures yet' : 'No templates yet'}
+      description={signature ? 'Add a signature you can attach to any sending identity.' : 'Save a message body to reuse when composing.'}>
+      <button type="button" class={primary} onclick={() => edit(null)}>New {noun}</button>
+    </EmptyState>
+  {/if}
 {/each}
 {#if draft}
   {#key editID}

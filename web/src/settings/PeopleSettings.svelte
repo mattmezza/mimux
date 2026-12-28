@@ -1,4 +1,5 @@
 <script>
+  import EmptyState from '../EmptyState.svelte'
   import Field from './Field.svelte'
   import GoogleConnect from './GoogleConnect.svelte'
   import { button, card, dateLabel, errorClass, link, options, primary, row } from './ui.js'
@@ -84,7 +85,9 @@
       </div>
     {/if}
   {:else}
-    <p class="text-sm text-zinc-400">No connected address books.</p>
+    {#if !view.Discovery && !view.Connect && !view.GoogleConnect}
+      <EmptyState compact icon="address-book" title="No connected address books" description="Connect Google Contacts or a CardDAV account to sync more contacts." />
+    {/if}
   {/each}
 </section>
 

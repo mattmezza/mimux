@@ -1,7 +1,8 @@
 <script>
   import { api, navigate, post, toast } from '../api.js'
+  import EmptyState from '../EmptyState.svelte'
   import Field from './Field.svelte'
-  import { button, card, errorClass, field, formParams, link, options, primary } from './ui.js'
+  import { button, card, errorClass, field, formParams, options, primary } from './ui.js'
 
   let { url } = $props()
   let data = $state(null)
@@ -61,7 +62,7 @@
   <div class="mx-auto max-w-3xl space-y-4 p-4 sm:p-6">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h1 class="text-xl font-semibold">Filters</h1>
-      {#if !draft}<a href="/filters?new=1" class={primary}>New rule</a>{/if}
+      {#if !draft && data?.Rules?.length}<a href="/filters?new=1" class={primary}>New rule</a>{/if}
     </div>
     {#if error || data?.Error}<p class={errorClass} role="alert">{error || data.Error}</p>{/if}
     {#if draft}
@@ -155,7 +156,11 @@
         </div>
       </article>
     {:else}
-      {#if data && !draft}<p class="text-sm text-zinc-400">No filters yet. <a class={link} href="/filters?new=1">Create a rule</a> to act on incoming mail.</p>{/if}
+      {#if data && !draft}
+        <EmptyState icon="funnel" title="No filters yet" description="Create rules to label, move or act on incoming mail automatically.">
+          <a href="/filters?new=1" class={primary}>New rule</a>
+        </EmptyState>
+      {/if}
       {#if !data && !error}<p class="text-sm text-zinc-400" role="status">Loading filters…</p>{/if}
     {/each}
   </div>

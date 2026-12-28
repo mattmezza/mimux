@@ -1,4 +1,5 @@
 <script>
+  import EmptyState from '../EmptyState.svelte'
   import Field from './Field.svelte'
   import GoogleExpiry from './GoogleExpiry.svelte'
   import { button, card, dateLabel, field, options, primary, row } from './ui.js'
@@ -58,7 +59,9 @@
         onclick={() => confirm('Remove ' + account.Label + ' and its synced mail?') && run('/settings/accounts/' + encodeURIComponent(item.name) + '/delete', {})}>Remove</button>
     </div>
   {:else}
-    <p class="text-sm text-zinc-400">No mail accounts are connected.</p>
+    {#if !draft}
+      <EmptyState compact icon="envelope" title="No mail accounts are connected" description="Add an account to sync your folders and messages." />
+    {/if}
   {/each}
 </section>
 {#if draft}

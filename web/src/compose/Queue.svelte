@@ -1,5 +1,6 @@
 <script>
   import {api,compose,post,toast} from '../api.js'
+  import EmptyState from '../EmptyState.svelte'
   import Icon from '../Icon.svelte'
   let {url,app} = $props()
   let drafts = $derived(url.startsWith('/drafts')), data = $state(), problem = $state(''), busy = $state(false), now = $state(Date.now())
@@ -57,7 +58,9 @@
           {#if row.Message}<a href={'/?t='+row.Message+'&src='+row.FolderID}>Read</a>{/if}
           <button aria-label="Delete draft" class="p-2 text-red-400" disabled={busy} onclick={() => action('/drafts/'+(row.Edit || 'message/'+row.Message)+'/delete','Delete this draft?')}><Icon name="trash"/></button>
         </article>
-      {:else}<p class="py-12 text-center text-zinc-400">No unfinished messages.</p>{/each}
+      {:else}
+        <EmptyState icon="pencil-square" title="No unfinished messages" description="Messages you save as drafts appear here." />
+      {/each}
       {#if data.Scheduled?.length}<a class="text-indigo-400" href="/outgoing">{data.Scheduled.length} queued for delivery</a>{/if}
     {:else}
       {#each groups as [key,title]}
@@ -84,7 +87,9 @@
           {/each}
         {/if}
       {/each}
-      {#if groups.every(([key]) => !data[key]?.length)}<p class="py-12 text-center text-zinc-400">Nothing waiting to send.</p>{/if}
+      {#if groups.every(([key]) => !data[key]?.length)}
+        <EmptyState icon="paper-airplane" title="Nothing waiting to send" description="Scheduled messages and recent sends appear here." />
+      {/if}
     {/if}
   </div>
 </section>

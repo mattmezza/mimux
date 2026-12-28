@@ -1,4 +1,5 @@
 <script>
+  import EmptyState from '../EmptyState.svelte'
   import { api, post, toast } from '../api.js'
   import Field from './Field.svelte'
   import { button, card, dateLabel, errorClass, link, row } from './ui.js'
@@ -119,7 +120,7 @@
       <button type="button" class={button} disabled={working} onclick={() => removeDevice(device)}>Remove device</button>
     </div>
   {:else}
-    <p class="text-sm text-zinc-400">No registered devices.</p>
+    <EmptyState compact icon="bell" title="No registered devices" />
   {/each}
 </div>
 <input type="hidden" name="keep_ntfy_url" value="1" />

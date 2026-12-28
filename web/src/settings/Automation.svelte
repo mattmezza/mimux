@@ -1,4 +1,5 @@
 <script>
+  import EmptyState from '../EmptyState.svelte'
   import { navigate, toast } from '../api.js'
   import Field from './Field.svelte'
   import { button, card, dateLabel, hasDate, options, primary, row } from './ui.js'
@@ -103,7 +104,7 @@
       {/if}
     </div>
   {:else}
-    <p class="text-sm text-zinc-400">No API tokens.</p>
+    <EmptyState compact icon="tag" title="No API tokens" />
   {/each}
 {:else if data.Endpoint}
   <a class={button} href={base}>Back to webhooks</a>
@@ -121,7 +122,7 @@
   {#each data.Deliveries || [] as item (item.ID)}
     {@render delivery(item, data.Endpoint.ID, true)}
   {:else}
-    <p class="text-sm text-zinc-400">No matching deliveries.</p>
+    <EmptyState compact icon="queue-list" title="No matching deliveries" description="Try a different status or event filter." />
   {/each}
   <nav class="flex items-center justify-between gap-2" aria-label="Delivery pages">
     {#if data.PrevURL}<a class={button} href={data.PrevURL}>Previous</a>{/if}
@@ -161,7 +162,7 @@
       {/if}
     </section>
   {:else}
-    <p class="text-sm text-zinc-400">No webhook endpoints.</p>
+    <EmptyState compact icon="link" title="No webhook endpoints" description="Add an endpoint to receive updates from mimux." />
   {/each}
 
   <form class={card} onsubmit={(e) => submit(e, base)}>
