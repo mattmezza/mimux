@@ -20,11 +20,14 @@
   let currentURL = $state(untrack(() => `/messages/${message.ID}/body`))
   let dark = $state(untrack(() => view.RememberTheme ? getLocal(`message-theme:${message.ID}`, priorMessageTheme(message.ID, view.DarkDefault)) : view.DarkDefault))
   let confirmUnsubscribe = $state()
-  let invitation = $state(null)
+  let Invitation = $state.raw(null)
+  let invitationPreview = $state.raw(null)
   let seenDarkSignal = untrack(() => darkSignal)
   let lastCommand
   let serial = 0
   let controller
+  let inviteRequest
+  let previewRevision = -1
   async function loadInfo() {
     controller?.abort()
     const ctrl = new AbortController()
@@ -38,14 +41,40 @@
   onMount(() => {
     if (inline) void loadInfo()
     else info = {Blocked: view.Blocked, Busy: view.Busy, Unsub: view.Unsub}
-    let alive = true
-    import('../calendar/Invitation.svelte').then(component => { if (alive) invitation = component.default }).catch(() => {})
-    return () => { alive = false; controller?.abort() }
+    return () => { controller?.abort(); inviteRequest?.abort() }
   })
+  async function refreshInvitation() {
+    inviteRequest?.abort()
+    const request = new AbortController()
+    inviteRequest = request
+    const viewport = matchMedia('(max-width: 767px)').matches ? 'mobile' : 'desktop'
+    try {
+      const preview = await api(`/messages/${message.ID}/invite`, {
+        signal: request.signal, headers: {'X-Mimux-Calendar-Viewport': viewport},
+      })
+      if (request.signal.aborted) return
+      if (preview?.HasCard && !Invitation) {
+        const component = await import('../calendar/Invitation.svelte')
+        if (request.signal.aborted) return
+        Invitation = component.default
+      }
+      invitationPreview = preview
+    } catch (error) {
+      if (!request.signal.aborted && error.status !== 404) throw error
+    }
+  }
+  function probeInvitation() {
+    previewRevision = serial
+    void refreshInvitation().catch(() => {})
+  }
   function setURL(refresh = false, tr = translating) {
     const params = new URLSearchParams()
     if (external) params.set('ext', '1')
-    if (refresh) { params.set('refresh', '1'); params.set('r', String(++serial)) }
+    if (refresh) {
+      inviteRequest?.abort()
+      params.set('refresh', '1')
+      params.set('r', String(++serial))
+    }
     if (tr) { params.set('tr', '1'); params.set('sl', sourceLanguage); params.set('tl', targetLanguage) }
     currentURL = `/messages/${message.ID}/body${params.size ? `?${params}` : ''}`
   }
@@ -64,6 +93,15 @@
     if (command.action === 'translate') { translation = !translation; if (translation) translate() }
     if (command.action === 'summarize') summary = !summary
   })
+  $effect(() => {
+    // Both reader paths fetch body metadata first, so the preview can use the hot body cache.
+    if (info && !info.Busy && !serial) probeInvitation()
+  })
+  function bodyLoaded(state, loadedURL) {
+    translationError = state === 'error' ? 'Translation unavailable. Showing original.' : ''
+    // Wait for a forced body fetch to update the cache before probing again.
+    if (previewRevision !== serial && loadedURL === new URL(currentURL, location.origin).href) probeInvitation()
+  }
   function translate() { translating = true; translationError = ''; setURL(false, true) }
   function original() { translating = false; translationError = ''; setURL(false, false) }
   async function allow(always) {
@@ -105,7 +143,9 @@
 {/if}
 {#if message.StructureUnknown}<p class="px-4 py-2 text-xs text-zinc-500">Attachment status and preview unavailable for this message.</p>
 {:else if message.HasAttachment && !info?.Busy}<Attachments id={message.ID}/>{/if}
-{#if invitation && info && !info.Busy}{const Invitation = $derived(invitation)}<Invitation id={Number(message.ID)}/>{/if}
+{#if Invitation && info && !info.Busy}
+  {#key message.ID}<Invitation id={message.ID} preview={invitationPreview} onrefreshpreview={refreshInvitation}/>{/key}
+{/if}
 {#if info?.Busy || metaError}
   <div class="grid min-h-40 flex-1 place-content-center gap-2 p-5 text-center text-sm text-zinc-400" role="alert">
     <p>{metaError || "This account is busy syncing, so the message wasn't loaded."}</p><button class="mx-auto rounded bg-zinc-800 px-3 py-1.5 text-zinc-100 hover:bg-zinc-700" onclick={loadInfo}>Try again</button>
@@ -113,5 +153,5 @@
 {:else if !info && loading}
   <p role="status" class="grid min-h-40 place-content-center text-sm text-zinc-400">Loading message body…</p>
 {:else if info}
-  <BodyFrame url={currentURL} {dark} {inline} {onscroll} {onbodykey} translated={state => translationError = state === 'error' ? 'Translation unavailable. Showing original.' : ''}/>
+  <BodyFrame url={currentURL} {dark} {inline} {onscroll} {onbodykey} translated={bodyLoaded}/>
 {/if}

@@ -12,10 +12,9 @@
   import ReplyDelivery from "./ReplyDelivery.svelte";
   import { formValues, modal, viewportHeaders } from "./calendar.js";
 
-  let { id = null, url = "", invitation = null, onupdate = () => {}, onclose } = $props();
+  let { id = null, url = "", invitation = null, preview = null, onrefreshpreview = async () => {}, onupdate = () => {}, onclose } = $props();
   const heading = $props.id();
   let view = $state(null);
-  let preview = $state(null);
   let pending = $state(false);
   let error = $state("");
   let sheet = $state("");
@@ -24,32 +23,10 @@
   let standalone = $derived(!!url && !id && !invitation);
   let source = $derived(view?.ReplyOptions?.Calendars?.length > 1 ? "" : view?.Calendar);
 
-  async function loadPreview(messageID, signal) {
-    try {
-      const result = await api(`/messages/${messageID}/invite`, { signal, headers: viewportHeaders() });
-      if (!signal.aborted) preview = result;
-    } catch (problem) {
-      if (!signal.aborted && problem.status !== 404) error = problem.message;
-    }
-  }
-
-  $effect(() => {
-    const messageID = id;
-    if (!messageID) return;
-    const controller = new AbortController();
-    preview = null;
-    view = null;
-    error = "";
-    void loadPreview(messageID, controller.signal);
-    return () => { controller.abort(); request?.abort(); };
-  });
-
   $effect(() => {
     if (invitation) view = invitation;
-    else if (url) {
-      void open(url, false);
-      return () => request?.abort();
-    }
+    else if (url) void open(url, false);
+    return () => request?.abort();
   });
 
   async function open(path, inline = true) {
@@ -121,8 +98,10 @@
     }
   }
 
-  function refreshPreview() {
-    if (id) void loadPreview(id, new AbortController().signal);
+  async function refreshPreview() {
+    if (!id) return;
+    try { await onrefreshpreview(); }
+    catch (problem) { error = problem.message; }
   }
 
   function ignore() {

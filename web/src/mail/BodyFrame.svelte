@@ -31,7 +31,7 @@
     pending = false
     fitWidth()
     const state = doc.querySelector('[data-mimux-error]') ? 'error' : ''
-    translated(state || '')
+    translated(state, doc.URL)
     let pinch
     const distance = touches => Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY)
     const midpoint = touches => ({x: (touches[0].clientX + touches[1].clientX) / 2, y: (touches[0].clientY + touches[1].clientY) / 2})
