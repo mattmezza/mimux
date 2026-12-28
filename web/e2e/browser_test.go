@@ -4,6 +4,7 @@ package e2e
 import (
 	"bytes"
 	"encoding/gob"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -73,6 +74,30 @@ func TestBrowser(t *testing.T) {
 		Calendar []byte
 	}{"Team invitation", []byte(ics)}))
 	check(st.SaveMessageBody(invitation.ID, body.Bytes()))
+	layoutFolder, err := st.UpsertFolder("Personal", "Layout fixtures", "", 2)
+	check(err)
+	latest := time.Now()
+	for i := uint32(1); i <= 30; i++ {
+		check(st.UpsertMessage(&store.Message{
+			Account: "Personal", FolderID: layoutFolder, UID: i,
+			MessageID: fmt.Sprintf("layout-%d@example.test", i), Subject: fmt.Sprintf("Layout message %02d", i),
+			FromName: "Test Newsletter", FromAddress: "newsletter@example.test", ToAddresses: "me@example.test",
+			Snippet: "Layout fixture preview", Date: latest.Add(-time.Duration(i) * time.Minute), IsRead: true,
+		}))
+	}
+	layoutMessage, err := st.MessageByFolderUID(layoutFolder, 1)
+	check(err)
+	body.Reset()
+	check(gob.NewEncoder(&body).Encode(struct {
+		Text                string
+		ListUnsubscribe     string
+		ListUnsubscribePost string
+	}{
+		Text:                strings.Repeat("Newsletter content\n", 200),
+		ListUnsubscribe:     "<https://newsletter.example.test/unsubscribe>",
+		ListUnsubscribePost: "List-Unsubscribe=One-Click",
+	}))
+	check(st.SaveMessageBody(layoutMessage.ID, body.Bytes()))
 	davtest.Calendar(t, st.DB, 2)
 	davtest.AddressBook(t, st.DB, 2)
 	cfg := &config.Config{Server: config.Server{BaseURL: "http://localhost"}}
