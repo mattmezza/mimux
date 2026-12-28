@@ -96,8 +96,10 @@ func TestConnectAddressBooksFromMailSettings(t *testing.T) {
 		t.Fatalf("setup ticket was not bound to its session, redirect = %q", got)
 	}
 	forged := request(http.MethodPost, connect, "owner-session", url.Values{"setup": {token}, "book": {"/unlisted/"}})
-	if got := forged.Header().Get("Location"); got != location+"&result=mail-selection-invalid" || requests != before {
-		t.Fatalf("unlisted address book was not rejected, redirect = %q", got)
+	redirect, err := url.Parse(forged.Header().Get("Location"))
+	if err != nil || forged.Code != http.StatusSeeOther || redirect.Path != peopleSettingsPath ||
+		redirect.Query().Get("setup") != token || redirect.Query().Get("result") != "mail-selection-invalid" || requests != before {
+		t.Fatalf("unlisted address book was not rejected, redirect = %q", forged.Header().Get("Location"))
 	}
 	saved := request(http.MethodPost, connect, "owner-session", selection)
 	if got := saved.Header().Get("Location"); got != peopleSettingsPath+"?result=connected" {
