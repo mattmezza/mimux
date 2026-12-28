@@ -5,7 +5,6 @@
 package pro
 
 import (
-	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"net/http"
@@ -177,7 +176,7 @@ func (t *jobTable) view(j *searchJob, st *store.Store) map[string]any {
 }
 
 // startDeepSearch creates a job and fans the IMAP search out per account, the
-// same shape as the HTML client's server search: per-account 10s cap, envelope
+// same shape as the web client's server search: per-account 10s cap, envelope
 // caching for hits, result-id set cached so an identical re-query is instant.
 func (a *api) startDeepSearch(raw string, q *search.SearchQuery, scope search.Scope, account string, folderID int64) *searchJob {
 	buf := make([]byte, 8)
@@ -196,37 +195,20 @@ func (a *api) startDeepSearch(raw string, q *search.SearchQuery, scope search.Sc
 
 	accounts := a.mail.SearchAccounts(scope, account, folderID)
 	go func() {
-		crit := mail.Criteria(q)
-		results := make(chan []int64, len(accounts))
+		results := make(chan mail.ProviderResult, len(accounts))
 		for _, acct := range accounts {
-			go func(acct string) {
-				ctx, cancel := context.WithTimeout(context.Background(), mail.SearchTimeout)
-				defer cancel()
-				var folders []store.Folder
-				if scope == search.ScopeFolder {
-					if f, _ := a.store.FolderByID(folderID); f != nil {
-						folders = []store.Folder{*f}
-					}
-				} else {
-					folders = a.mail.SearchFolders(acct, q)
-				}
-				var ids []int64
-				for _, f := range folders {
-					uids, err := a.mail.SearchFolder(ctx, acct, &f, crit)
-					if err != nil || len(uids) == 0 {
-						continue
-					}
-					fids, _ := a.mail.CacheEnvelopes(ctx, acct, &f, uids)
-					ids = append(ids, fids...)
-				}
-				results <- ids
-			}(acct)
+			go func() { results <- a.mail.SearchProvider(acct, q, scope, folderID, nil) }()
 		}
 		var all []int64
+		complete := len(accounts) > 0
 		for range accounts {
-			all = append(all, <-results...)
+			result := <-results
+			all = append(all, result.IDs...)
+			complete = complete && !result.Incomplete
 		}
-		_ = a.store.SearchCachePut(store.QueryHash(raw, scope, account, folderID), all)
+		if complete {
+			_ = a.store.SearchCachePut(store.QueryHash(raw, scope, account, folderID), all)
+		}
 		job.mu.Lock()
 		job.status, job.ids = "done", all
 		job.mu.Unlock()

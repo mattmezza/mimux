@@ -183,3 +183,12 @@ func TestSearchHistoryAndSaved(t *testing.T) {
 		t.Fatalf("saved not deleted: %v", saved)
 	}
 }
+
+func TestProviderSearchCacheScope(t *testing.T) {
+	if QueryHash("report", search.ScopeFolder, "A", 1) == QueryHash("report", search.ScopeFolder, "A", 2) {
+		t.Error("results from different folders share a key")
+	}
+	if QueryHash("report", search.ScopeAll, "", 1) != QueryHash("report", search.ScopeAll, "", 2) {
+		t.Error("the current folder should not affect an all-mail search")
+	}
+}

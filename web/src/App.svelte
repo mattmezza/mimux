@@ -110,7 +110,7 @@
       // The aggregate may stay the same as individual accounts transition.
       refreshVisibleHealth()
     })
-    for (const type of ['read-state','new-mail','search-started','search-results','search-done','sync-status','workspace-sync']) {
+    for (const type of ['read-state','new-mail','search-started','search-progress','search-results','search-done','sync-status','workspace-sync']) {
       stream.addEventListener(type, e => {
         emit(type,e.data)
         if (workspace !== 'Mail' && ['read-state','new-mail'].includes(type)) counts()

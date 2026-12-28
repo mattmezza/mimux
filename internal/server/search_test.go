@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/mattmezza/mimux/internal/config"
+	"github.com/mattmezza/mimux/internal/search"
 	"github.com/mattmezza/mimux/internal/store"
 )
 
@@ -63,5 +64,38 @@ func TestSearchResultIncludesHighlightTermsAndTreatsSubjectAsText(t *testing.T) 
 	}
 	if len(result.Groups[0].Msgs) != 1 || result.Groups[0].Msgs[0].Subject != "<script>Quarterly report</script>" || strings.Contains(rec.Body.String(), "<script>") {
 		t.Fatalf("subject was not encoded as text: %s", rec.Body.String())
+	}
+}
+
+func TestProviderSearchReportsUnavailableWorkerAndSkipsCache(t *testing.T) {
+	s := serverWith(t, nil, func(st *store.Store) {
+		if _, err := st.UpsertFolder("A", "INBOX", "inbox", 0); err != nil {
+			t.Fatal(err)
+		}
+	})
+	events, cancel := s.mail.Subscribe()
+	defer cancel()
+	s.runServerSearch("req", "report", search.Parse("report"), search.ScopeAll, "", 0, []string{"A"})
+	for _, want := range []string{"search-started", "search-done"} {
+		select {
+		case event := <-events:
+			var data struct {
+				RequestID  string `json:"request_id"`
+				Account    string
+				Total      int
+				Incomplete bool
+			}
+			if err := json.Unmarshal([]byte(event.Data), &data); err != nil {
+				t.Fatal(err)
+			}
+			if event.Type != want || data.Account != "A" || data.RequestID != "req" || (want == "search-started" && data.Total != 1) || (want == "search-done" && !data.Incomplete) {
+				t.Fatalf("want %s, got %+v", want, event)
+			}
+		default:
+			t.Fatalf("missing %s event", want)
+		}
+	}
+	if _, ok := s.store.SearchCacheGet(store.QueryHash("report", search.ScopeAll, "", 0), serverCacheTTL); ok {
+		t.Error("incomplete results were cached")
 	}
 }

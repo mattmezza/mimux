@@ -2,7 +2,6 @@
 package server
 
 import (
-	"context"
 	"crypto/rand"
 	"encoding/json"
 	"net/http"
@@ -141,7 +140,7 @@ func pills(q *search.SearchQuery) []searchPill {
 // --- server (deep) search ---
 
 // handleServerSearch kicks off IMAP SEARCH across the relevant accounts and
-// folders. Results stream back over SSE (search-started/results/done); this
+// folders. Results stream back over SSE (search-started/progress/results/done); this
 // returns the per-account spinner scaffold immediately.
 func (s *Server) handleServerSearch(w http.ResponseWriter, r *http.Request) {
 	raw := strings.TrimSpace(r.FormValue("q"))
@@ -181,50 +180,46 @@ func (s *Server) searchAccounts(scope search.Scope, account string, folderID int
 // runServerSearch fans out one goroutine per account (each capped at 10s),
 // emits SSE events, caches envelopes for uncached hits, and stores the id set.
 func (s *Server) runServerSearch(requestID, raw string, q *search.SearchQuery, scope search.Scope, account string, folderID int64, accounts []string) {
-	crit := mail.Criteria(q)
-	var allIDs []int64
-	results := make(chan []int64, len(accounts))
-
+	results := make(chan mail.ProviderResult, len(accounts))
 	for _, acct := range accounts {
-		go func(acct string) {
-			ctx, cancel := context.WithTimeout(context.Background(), mail.SearchTimeout)
-			defer cancel()
-			s.mail.Broadcast("search-started", jsonData(map[string]any{"request_id": requestID, "account": acct}))
-
-			var folders []store.Folder
-			if scope == search.ScopeFolder {
-				if f, _ := s.store.FolderByID(folderID); f != nil {
-					folders = []store.Folder{*f}
+		go func() {
+			var last time.Time
+			incomplete := false
+			result := s.mail.SearchProvider(acct, q, scope, folderID, func(processed, total int, hits []int64) {
+				// Keep the lossy browser stream free for results and completion.
+				if processed != 0 && len(hits) == 0 && (processed == total || time.Since(last) < 250*time.Millisecond) {
+					return
 				}
-			} else {
-				folders = s.mail.SearchFolders(acct, q)
-			}
-
-			var ids []int64
-			for _, f := range folders {
-				uids, err := s.mail.SearchFolder(ctx, acct, &f, crit)
-				if err != nil || len(uids) == 0 {
-					continue
+				event := "search-progress"
+				data := map[string]any{"request_id": requestID, "account": acct, "processed": processed, "total": total}
+				if processed == 0 {
+					event = "search-started"
+				} else if len(hits) > 0 {
+					msgs, err := s.store.MessagesByIDs(hits)
+					if err != nil || len(msgs) != len(hits) {
+						incomplete = true
+					}
+					data["rows"] = viewMessages(msgs, false)
+					event = "search-results"
 				}
-				fids, _ := s.mail.CacheEnvelopes(ctx, acct, &f, uids)
-				msgs, _ := s.store.MessagesByIDs(fids)
-				if len(msgs) > 0 {
-					ids = append(ids, fids...)
-					s.mail.Broadcast("search-results", jsonData(map[string]any{
-						"request_id": requestID,
-						"account":    acct,
-						"rows":       viewMessages(msgs, false),
-					}))
-				}
-			}
-			s.mail.Broadcast("search-done", jsonData(map[string]any{"request_id": requestID, "account": acct, "count": len(ids)}))
-			results <- ids
-		}(acct)
+				s.mail.Broadcast(event, jsonData(data))
+				last = time.Now()
+			})
+			result.Incomplete = result.Incomplete || incomplete
+			s.mail.Broadcast("search-done", jsonData(map[string]any{"request_id": requestID, "account": acct, "count": len(result.IDs), "incomplete": result.Incomplete}))
+			results <- result
+		}()
 	}
+	complete := len(accounts) > 0
+	var allIDs []int64
 	for range accounts {
-		allIDs = append(allIDs, <-results...)
+		result := <-results
+		complete = complete && !result.Incomplete
+		allIDs = append(allIDs, result.IDs...)
 	}
-	_ = s.store.SearchCachePut(store.QueryHash(raw, scope, account, folderID), allIDs)
+	if complete {
+		_ = s.store.SearchCachePut(store.QueryHash(raw, scope, account, folderID), allIDs)
+	}
 }
 
 func jsonData(v any) string {
