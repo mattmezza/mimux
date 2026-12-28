@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {chromium, expect} from '@playwright/test'
 
+import {testMail} from './mail.mjs'
+import {testProviderSearch} from './provider-search.mjs'
+import {testWorkspaces} from './workspaces.mjs'
 import {testSettings} from './settings.mjs'
 
 const baseURL = process.argv[2]
@@ -25,6 +28,11 @@ try {
   await field('password').fill('local-test-password')
   await page.locator('form button').first().click()
   await shown('Browser test')
+  const tabs = page.getByRole('navigation', {name:'Workspaces'})
+  const desktop = await tabs.boundingBox()
+  expect(desktop.y).toBeLessThan(5)
+  expect(Math.abs(desktop.x + desktop.width / 2 - 640)).toBeLessThan(1)
+  await testMail(page)
   await button('Keyboard shortcuts').click()
   await shown('Customize shortcuts')
   await page.keyboard.press('Escape')
@@ -38,6 +46,7 @@ try {
   await search.press('Enter')
   await page.waitForURL(/\/search\?q=Browser/)
   await expect(page.locator('mark').first()).toHaveText('Browser')
+  await testProviderSearch(page)
   await page.goBack()
   await page.getByText('Browser test',{exact:true}).first().click()
   await expect(page.frameLocator('iframe[data-mail-body]').first().locator('body')).toContainText('Private message text')
@@ -109,11 +118,23 @@ try {
   await page.reload()
   await shown('Browser event')
 
+  await testWorkspaces(page)
   await testSettings(page)
   await page.setViewportSize({width:390,height:844})
   await page.goto('/')
   await shown('Browser test')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  const mobile = await tabs.boundingBox()
+  expect(mobile.y + mobile.height).toBe(844)
+  const links = await tabs.getByRole('link').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()))
+  expect(links).toHaveLength(3)
+  for (const link of links) {
+    expect(link.height).toBeGreaterThanOrEqual(44)
+    expect(link.left).toBeGreaterThanOrEqual(18)
+    expect(link.right).toBeLessThanOrEqual(390 - 18)
+    expect(link.bottom).toBeLessThanOrEqual(844 - 8)
+  }
+  expect((await page.locator('main').boundingBox()).height).toBeLessThanOrEqual(mobile.y)
   await page.waitForFunction(() => !!navigator.serviceWorker.controller)
   const paths = await page.evaluate(async () => {
     const paths = []

@@ -67,8 +67,8 @@ export async function testMail(page) {
   const content = page.frameLocator('iframe[data-mail-body]')
   await expect(content.locator('body')).toContainText('Newsletter content')
   const subjectPosition = await subject.evaluate(node => node.getBoundingClientRect().top)
-  const scrolled = await content.locator('html').evaluate(node => {
-    const scroller = node.ownerDocument.scrollingElement
+  const scrolled = await page.locator('iframe[data-mail-body]').evaluate(node => {
+    const scroller = node.contentDocument.scrollingElement
     scroller.scrollTop = 320
     return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(scroller.scrollTop))))
   })
