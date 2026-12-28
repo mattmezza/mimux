@@ -867,7 +867,7 @@
     </div>
   </section>
 
-  <!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions (A focusable separator exposes the window splitter keyboard interaction.) -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (A focusable separator exposes the window splitter keyboard interaction.) -->
   <div class="relative z-20 hidden w-1.5 shrink-0 cursor-col-resize hover:bg-indigo-500/40 focus-visible:bg-indigo-500/40 md:block" role="separator" aria-label="Resize message list" aria-orientation="vertical" aria-valuemin="240" aria-valuemax="700" aria-valuenow={width} tabindex="0" onpointerdown={startResize} onpointermove={resizeDrag} onpointerup={() => resizer = undefined} onpointercancel={() => resizer = undefined} onkeydown={resizeKey}></div>
 
   <div id="reading-pane" aria-label="Reading pane" class={["relative min-w-0 flex-1 overflow-hidden", {"mobile-hidden": !readerPath}]} aria-busy={readPending}>

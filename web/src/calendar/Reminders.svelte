@@ -5,7 +5,8 @@
   import { viewportHeaders } from "./calendar.js";
 
   let { reminder, csrf, revision, editor = false, onbusy = () => {} } = $props();
-  const privateForm = $props.id() + "-reminders";
+  const uid = $props.id();
+  const privateForm = uid + "-reminders";
   let model = $state(null);
   let rows = $state([]);
   let inherited = $state(false);
