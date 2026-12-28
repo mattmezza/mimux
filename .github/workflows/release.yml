@@ -37,10 +37,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Tailwind build
+      - name: Build Svelte application
         run: |
           npm ci
-          npx @tailwindcss/cli -i web/static/css/app.css -o web/static/css/dist.css --minify
+          npm run build
 
       # Three kinds of image tag, and the difference between them is the whole
       # pinning story:

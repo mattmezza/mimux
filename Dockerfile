@@ -1,13 +1,12 @@
-# Stage 1: Build Tailwind CSS. Pinned to the build platform (native) so multi-
+# Stage 1: Build Svelte application. Pinned to the build platform (native) so multi-
 # arch builds don't run npm under QEMU emulation.
-FROM --platform=$BUILDPLATFORM node:22-alpine AS css
+FROM --platform=$BUILDPLATFORM node:22-alpine AS frontend
 WORKDIR /build
 COPY package.json package-lock.json ./
 RUN npm ci
-COPY web/static/css/ web/static/css/
-COPY web/static/js/app.js web/static/js/app.js
-COPY web/templates/ web/templates/
-RUN npx @tailwindcss/cli -i web/static/css/app.css -o web/static/css/dist.css --minify
+COPY vite.config.js ./
+COPY web/ web/
+RUN npm run build
 
 # Stage 2: Build the Go binary. Runs on the native build platform and
 # cross-compiles to the target arch (CGO disabled), so arm64 images build at
@@ -30,7 +29,7 @@ WORKDIR /build
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-COPY --from=css /build/web/static/css/dist.css web/static/css/dist.css
+COPY --from=frontend /build/web/dist/ web/dist/
 # ${LICENCE_PUBKEY:+...} so an unset key adds no -X at all — injecting an empty
 # string would blank the compiled-in key and make every licence fail to verify.
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \

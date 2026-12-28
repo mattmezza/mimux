@@ -1,0 +1,10 @@
+.git
+node_modules
+**/node_modules
+web/dist
+tmp
+bin
+data
+config.toml
+.google.oauth
+*.env

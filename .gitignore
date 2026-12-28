@@ -4,5 +4,7 @@ tmp/
 data/
 node_modules/
 config.toml
-web/static/css/dist.css
+web/dist/
+test-results/
+playwright-report/
 __pycache__/

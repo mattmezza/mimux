@@ -14,10 +14,10 @@ dev: ## Run with hot reload (requires air)
 # this one when you are working on the API, MCP, webhooks or the CLI.
 .PHONY: dev-pro
 dev-pro: ## Run with hot reload, pro layer included
-	$(shell go env GOPATH)/bin/air --build.cmd "go build -tags pro -o ./tmp/mimux ./cmd/mimux"
+	$(shell go env GOPATH)/bin/air --build.cmd "npm run build && go build -tags pro -o ./tmp/mimux ./cmd/mimux"
 
 .PHONY: run
-run: ## Build and run locally
+run: frontend ## Build and run locally
 	go run ./cmd/mimux
 
 # account/ is its own module with its own env file (gitignored: it holds the
@@ -60,13 +60,9 @@ dev-webhook: ## Forward Stripe webhooks to the local account service (prints a f
 	stripe listen --forward-to localhost:$(ACCOUNT_PORT)/stripe/webhook \
 		--events checkout.session.completed,invoice.payment_succeeded,customer.subscription.deleted,invoice.payment_failed
 
-.PHONY: css
-css: ## Build Tailwind CSS (watch mode)
-	npx @tailwindcss/cli -i web/static/css/app.css -o web/static/css/dist.css --watch
-
-.PHONY: css-build
-css-build: ## Build Tailwind CSS (production)
-	npx @tailwindcss/cli -i web/static/css/app.css -o web/static/css/dist.css --minify
+.PHONY: frontend
+frontend: ## Build the production Svelte SPA, CSS and service worker
+	npm run build
 
 ##@ Testing
 .PHONY: test
@@ -75,7 +71,7 @@ test: ## Run tests
 
 .PHONY: test-js
 test-js: ## Run browser-logic regression tests (Node.js)
-	node --test web/static/js/*_test.mjs
+	npm run test:js
 
 .PHONY: lint
 lint: ## Run linter
@@ -96,11 +92,11 @@ diagnose: ## Sanitised environment dump to paste into a bug report
 # The free build passes no build tags, so every file in pro/ (each carrying
 # //go:build pro) is excluded from the build graph entirely. See LICENSING.md.
 .PHONY: build
-build: css-build ## Build the free binary (AGPL-3.0 only)
+build: frontend ## Build the free binary (AGPL-3.0 only)
 	CGO_ENABLED=0 go build -ldflags="-s -w -X main.version=$(VERSION)" -o bin/$(BINARY) ./cmd/mimux
 
 .PHONY: build-pro
-build-pro: css-build ## Build the commercial binary (AGPL client + ELv2 pro)
+build-pro: frontend ## Build the commercial binary (AGPL client + ELv2 pro)
 	CGO_ENABLED=0 go build -tags pro -ldflags="-s -w -X main.version=$(VERSION)-pro" -o bin/$(BINARY)-pro ./cmd/mimux
 
 .PHONY: docker
