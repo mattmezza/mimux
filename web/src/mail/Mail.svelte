@@ -6,8 +6,9 @@
   import MailRow from './MailRow.svelte'
   import MailSearch from './MailSearch.svelte'
   import MailSidebar from './MailSidebar.svelte'
+  import MessageLabels from './MessageLabels.svelte'
   import Reader from './Reader.svelte'
-  import {getLocal, messageRow, moveLabels, saveLocal, searchURL, selectedState, subject, updateRead, updateRowRead} from './state.js'
+  import {getLocal, mailGesture, mailReaderPath, messageRow, moveLabels, priorMailUI, priorMailWidth, readTracker, saveLocal, searchURL, selectedState, subject, updateRead, updateRowRead} from './state.js'
 
   let {url, app, sidebar = false, closeSidebar = () => {}} = $props()
   let page = $derived(new URL(url, location.origin))
@@ -25,9 +26,9 @@
   let defaultScope = $derived((app.Sidebar?.length || 0) > 1 ? 'u' : app.Sidebar?.[0]?.Folders?.find(f => f.SpecialUse === 'inbox')?.ID || '')
   let listPath = $derived(!scope || scope === defaultScope ? '/' : scope === 'u' ? '/u' : `/f/${scope}`)
   let listRequest = $derived(searchPath || listPath + (date ? `?date=${date}` : ''))
-  let readerPath = $derived(threadID ? `/t/${threadID}?src=${encodeURIComponent(scope)}` : messageID ? `/messages/${messageID}` : '')
+  let readerPath = $derived(mailReaderPath({threadID, messageID, scope}))
   let explicitFilter = $derived(page.searchParams.get('filter'))
-  let storedFilter = $state(getLocal('mail-filter', ''))
+  let storedFilter = $state(getLocal('mail-filter', priorMailUI().filter || ''))
   let filter = $derived(searching ? '' : explicitFilter ?? storedFilter)
   let prefs = $derived(app.Prefs || {})
   let list = $state(null)
@@ -36,6 +37,7 @@
   let listError = $state('')
   let loadingMore = $state(false)
   let cursor = $state('')
+  let pageThrough = $state('')
   let meta = $state(null)
   let accounts = $derived(meta?.Sidebar ?? app.Sidebar ?? [])
   let saved = $state(untrack(() => app.Saved || []))
@@ -43,6 +45,8 @@
   let unread = $state(untrack(() => ({inbox: app.TotalUnread || 0, folders: {}})))
   let focused = $state('')
   let selection = $state(new Map())
+  let selectionMode = $state(false)
+  let rangeAnchor = ''
   let disclosure = $state({})
   let contextMenu = $state(null)
   let readView = $state(null)
@@ -55,7 +59,7 @@
   let readerFocus = $state()
   let firstVisible = $state(true)
   let sentinel = $state()
-  let width = $state(getLocal('mail-list-width', 360))
+  let width = $state(getLocal('mail-list-width', priorMailWidth()))
   let dateDialog = $state()
   let jumpDate = $state('')
   let bulkDialog = $state()
@@ -76,9 +80,10 @@
   let eventsTimer, unreadTimer, prefetchTimer, touch
   let resizer
   const delayedReads = new Map()
-  const readChanges = new Map()
+  const reads = readTracker()
   const prefetchCache = new Set()
-  const postedReads = new Set()
+  const readQueues = new Map()
+  const bulkKeys = new Set()
 
   let currentFolder = $derived(list?.Folder || accounts.flatMap(a => a.Folders || []).find(f => f.ID === String(list?.Folder || list?.CurrentFolder || scope)))
   let scopeValue = $derived(list?.Src || scope)
@@ -103,13 +108,20 @@
     const subs = disclosure[row.RootID]
     return [{row, key: row.RootID}, ...(subs?.open ? (subs.data?.Msgs || []).map(m => ({row: messageRow(m), key: `sub:${m.ID}`, parent: row.RootID})) : [])]
   }))
-  let selectedAccounts = $derived(new Set([...selection.values()].flatMap(row => row.Members.map(member => member.account))))
+  let selectedAccounts = $derived(new Set([...selection.values()].map(member => member.account)))
 
-  function patchMessage(msg) { return updateRead(msg, readChanges.get(msg.ID) || {}) }
+  function readSnapshot(msg) {
+    return {id: msg.ID, key: msg.InstanceKey, revision: msg.ReadRevision, read: msg.IsRead}
+  }
+  function patchMessage(msg) {
+    const base = readSnapshot(msg)
+    reads.record(base)
+    return updateRead(msg, reads.current(base.id, base.key))
+  }
   function patchRow(row) {
     return row.Members.reduce((current, member) => {
-      const update = readChanges.get(member.id)
-      return update ? updateRowRead(current, update) : current
+      reads.record({id: member.id, key: member.key, revision: member.Revision, read: member.Read})
+      return updateRowRead(current, reads.current(member.id, member.key))
     }, row)
   }
   function patchPage(data) {
@@ -138,10 +150,11 @@
     if (reset) {
       moreRows = []
       cursor = data.NextCursor ?? ''
+      pageThrough = data.PageThrough || ''
     } else {
       const firstPageIDs = new Set((data.Threads || []).map(row => row.RootID))
       moreRows = moreRows.filter(row => !firstPageIDs.has(row.RootID))
-      if (initial || !moreRows.length) cursor = data.NextCursor ?? ''
+      if (initial || !moreRows.length) { cursor = data.NextCursor ?? ''; pageThrough = data.PageThrough || '' }
     }
     if (!searching) {
       for (const row of data.Threads || []) {
@@ -162,7 +175,10 @@
       list = null
       moreRows = []
       cursor = ''
+      pageThrough = ''
       selection = new Map()
+      selectionMode = false
+      rangeAnchor = ''
       disclosure = {}
       focused = ''
       contextMenu = null
@@ -192,6 +208,7 @@
       const seen = new Set(rows.map(row => row.RootID))
       moreRows = [...moreRows, ...(data.Threads || []).filter(row => !seen.has(row.RootID)).map(patchRow)]
       cursor = data.NextCursor || ''
+      pageThrough = data.PageThrough || ''
     } catch (error) { toast(error.message) }
     finally { loadingMore = false }
   }
@@ -226,6 +243,7 @@
   }
   function openRow(row, sub) {
     const target = readerLink(row, sub)
+    if (selection.size && !selectionMode) clearSelection()
     if (target.startsWith('/compose')) compose(target)
     else if (target !== url) navigate(target)
   }
@@ -240,7 +258,8 @@
     const delay = readView?.MarkReadDelay || 0
     delayedReads.set(message.ID, setTimeout(() => {
       delayedReads.delete(message.ID)
-      void action('read', message, false, {automatic: true})
+      const latest = reads.recorded(message.ID, message.InstanceKey)
+      if (!latest || latest.revision === message.ReadRevision && !latest.read) void action('read', message, false, {automatic: true})
     }, delay * 1000))
   }
   function loadReader(path, noAuto, ctrl) {
@@ -253,13 +272,14 @@
     api(path, {headers, signal: ctrl.signal}).then(data => {
       if (ctrl.signal.aborted) return
       if (!data) { back(); return }
+      const serverLatest = data.Latest || data.Msg
       readView = patchReader(data)
-      const latest = readView.Latest || readView.Msg
-      if (latest) {
-        applyRead({id: latest.ID, read: latest.IsRead, key: latest.InstanceKey, revision: latest.ReadRevision})
-        if (readView.MarkReadPending) scheduleRead(latest, true)
+      if (serverLatest) {
+        applyRead(readSnapshot(serverLatest))
+        if (readView.MarkReadPending) scheduleRead(readView.Latest || readView.Msg, true)
       }
       queueUnread()
+      readPending = false
       tick().then(() => { if (!closing) readerFocus?.focus({preventScroll: true}) })
     }).catch(error => { if (!ctrl.signal.aborted) readError = error.message }).finally(() => {
       clearTimeout(wait)
@@ -289,6 +309,8 @@
     const msg = data.M
     const patch = m => m?.ID === msg.ID ? {...m, Labels: msg.Labels} : m
     if (readView) readView = {...readView, Msg: patch(readView.Msg), Latest: patch(readView.Latest), Ordered: readView.Ordered?.map(patch), Known: data.Known}
+    if (list?.Threads) list = {...list, Threads: list.Threads.map(row => ({...row, LatestMessage: patch(row.LatestMessage)}))}
+    moreRows = moreRows.map(row => ({...row, LatestMessage: patch(row.LatestMessage)}))
     patchMessages(patch)
   }
   function patchMessages(patch) {
@@ -300,16 +322,45 @@
   }
   function applyRead(data) {
     const update = {...data, id: String(data.id)}
-    const previous = readChanges.get(update.id)
-    if (previous?.key === update.key && previous.revision > update.revision) return
-    readChanges.set(update.id, update)
-    if (readChanges.size > 2000) readChanges.delete(readChanges.keys().next().value)
+    reads.record(update)
+    reflectRead(reads.current(update.id, update.key))
+  }
+  function reflectRead(update) {
     if (update.read) { clearTimeout(delayedReads.get(update.id)); delayedReads.delete(update.id) }
     const patch = m => updateRead(m, update)
     if (readView) readView = {...readView, Msg: patch(readView.Msg), Latest: patch(readView.Latest), Ordered: readView.Ordered?.map(patch)}
     if (list?.Threads) list = {...list, Threads: list.Threads.map(row => updateRowRead(row, update))}
     moreRows = moreRows.map(row => updateRowRead(row, update))
     patchMessages(patch)
+  }
+  async function markRead(kind, msg, whole, id, options) {
+    const parent = rows.find(row => row.Members.some(member => member.id === msg.ID))
+    const wholeReader = whole && options.reader && readView?.Ordered
+    const members = wholeReader ? readView.Ordered.map(readSnapshot) : whole && parent ? parent.Members.map(member => ({
+      id: member.id, key: member.key, revision: member.Revision, read: member.Read,
+    })) : [readSnapshot(msg)]
+    const original = members.map(member => reads.recorded(member.id, member.key) || member)
+    for (const member of members) {
+      clearTimeout(delayedReads.get(member.id))
+      delayedReads.delete(member.id)
+    }
+    const token = reads.begin(original, kind === 'read')
+    for (const member of original) reflectRead(reads.current(member.id, member.key))
+    const grouping = parent?.RootID || readView?.ThreadSeedID || id
+    const giveUndo = kind === 'read' && filter === 'unread' && !options.automatic
+    const currentReader = readerPath
+    const request = (readQueues.get(grouping) || Promise.resolve()).catch(() => {}).then(() => post(`/messages/${id}/${kind}`,
+      {undo: giveUndo ? '1' : null}, {headers: whole ? {'X-Mimux-Thread': wholeReader ? 'all' : '1'} : undefined}))
+    readQueues.set(grouping, request)
+    try {
+      const result = await request
+      applyBulkRead(result)
+      if (giveUndo && result.undo_token) offerReadUndo('Marked read', result.undo_token)
+      if (!options.automatic && kind === 'read' && prefs.CloseOnMarkRead && readerPath && readerPath === currentReader && (options.reader || (readView?.Latest?.ID || readView?.Msg?.ID) === msg.ID || whole && String(readView?.ThreadSeedID) === id)) back()
+    } finally {
+      if (readQueues.get(grouping) === request) readQueues.delete(grouping)
+      for (const update of reads.finish(original, token)) reflectRead(update)
+    }
   }
   function applyStars(result) {
     const patch = m => m && m.ID in result.messages ? {...m, IsStarred: result.messages[m.ID]} : m
@@ -330,16 +381,7 @@
         const result = await post(`${whole ? '/t' : '/messages'}/${id}/${options.allStarred ? 'unstar' : 'star'}`, {})
         if (result) applyStars(result)
       } else if (kind === 'read' || kind === 'unread') {
-        if (postedReads.has(id)) return
-        clearTimeout(delayedReads.get(id)); delayedReads.delete(id)
-        postedReads.add(id)
-        try {
-          const result = await post(`/messages/${id}/${kind}`, {}, {headers: whole ? {'X-Mimux-Thread': '1'} : undefined})
-          if (result?.versions) applyBulkRead(result)
-          else if (result) applyRead({id: result.ID, key: result.InstanceKey, revision: result.ReadRevision, read: result.IsRead})
-        } finally { postedReads.delete(id) }
-        if (!options.automatic && kind === 'read' && prefs.CloseOnMarkRead && readerPath && (readView?.Latest?.ID || readView?.Msg?.ID) === msg.ID) back()
-        queueUnread()
+        await markRead(kind, msg, whole, id, options)
       } else if (moveLabels[kind]) {
         const response = await post(`${whole && kind !== 'move' ? '/t' : '/messages'}/${id}/${kind}`, {folder: options.folder})
         const ids = response?.ids || []
@@ -350,8 +392,15 @@
     } catch (error) { toast(error.message); if (error.status === 409) queueRefresh() }
   }
   function applyBulkRead(result) {
-    for (const id of result.ids || []) applyRead({id, read: result.read, ...result.versions?.[id]})
+    for (const id of result?.ids || []) applyRead({id, read: result.read, ...result.versions?.[id]})
     queueUnread()
+  }
+  function offerReadUndo(text, token) {
+    const run = async () => {
+      try { applyBulkRead(await post('/messages/bulk/undo-read', {undo_token: token})); toast('Read status restored') }
+      catch (error) { toast(error.message) }
+    }
+    toast(text, token ? {label: 'Undo', run} : undefined, 10000)
   }
   function applyMoves(ids) {
     moveVersion++
@@ -369,7 +418,7 @@
       if (removed.has(id)) { delete disclosure[id]; continue }
       if (state.data) disclosure = {...disclosure, [id]: {...state, data: {...state.data, Msgs: state.data.Msgs.filter(m => !removed.has(m.ID))}}}
     }
-    selection = new Map([...selection].filter(([, row]) => !row.Members.some(member => removed.has(member.id))))
+    selection = new Map([...selection].filter(([id]) => !removed.has(id)))
     queueRefresh()
     queueUnread()
   }
@@ -402,38 +451,49 @@
     }
   }
   function canSelect() { return !searching }
-  function select(key, row) {
-    if (!canSelect()) return
+  function select(key, row, event) {
+    if (!canSelect() || bulkBusy) return
     const next = new Map(selection)
-    if (next.has(key)) next.delete(key)
-    else next.set(key, row)
+    const start = visibleTargets.findIndex(item => item.key === rangeAnchor)
+    const end = visibleTargets.findIndex(item => item.key === key)
+    if (event?.shiftKey && start >= 0 && end >= 0) {
+      const range = visibleTargets.slice(Math.min(start, end), Math.max(start, end) + 1)
+      for (const item of range) for (const member of item.row.Members) next.set(member.id, member)
+    } else {
+      const remove = selectedState([row], selection).checked
+      for (const member of row.Members) {
+        if (remove) next.delete(member.id)
+        else next.set(member.id, member)
+      }
+      rangeAnchor = key
+    }
     selection = next
   }
   function selectGroup(group) {
     const next = new Map(selection)
-    const remove = group.every(row => next.has(row.RootID))
-    for (const row of group) {
-      if (remove) next.delete(row.RootID)
-      else next.set(row.RootID, row)
+    const remove = selectedState(group, selection).checked
+    for (const row of group) for (const member of row.Members) {
+      if (remove) next.delete(member.id)
+      else next.set(member.id, member)
     }
     selection = next
   }
+  function clearSelection() {
+    selection = new Map()
+    selectionMode = false
+    rangeAnchor = ''
+  }
   async function bulk(kind, folder) {
     if (!selection.size || bulkBusy) return
-    const entry = [...selection.values()]
-    const members = [...new Map(entry.flatMap(row => row.Members).map(member => [member.id, member])).values()]
+    const members = [...selection.values()]
     bulkBusy = true
     try {
       const response = await post('/messages/bulk', {action: kind, folder, message: members.map(m => `${m.id}:${m.folder}:${m.key}`)})
       bulkDialog?.close()
-      selection = new Map()
+      clearSelection()
       if (kind === 'read' || kind === 'unread') {
         applyBulkRead(response)
-        const run = async () => {
-          try { applyBulkRead(await post('/messages/bulk/undo-read', {undo_token: response.undo_token})); toast('Read status restored') }
-          catch (error) { toast(error.message) }
-        }
-        toast(kind === 'read' ? 'Marked read' : 'Marked unread', response.undo_token ? {label: 'Undo', run} : undefined, 10000)
+        offerReadUndo(kind === 'read' ? 'Marked read' : 'Marked unread', response.undo_token)
       } else if (response?.ids?.length) {
         applyMoves(response.ids)
         offerMoveUndo(moveLabels[kind], response.ids, response.undo_token)
@@ -468,12 +528,12 @@
     const {row, parent} = item
     if (kind === 'open') { openRow(row, !!parent); return }
     if (!kind || kind === 'none') return
-    const chosen = kind === 'unread' && row.Unread ? 'read' : kind
-    void action(chosen, row.LatestMessage, !parent && row.Count > 1, {seed: row.RootID, allStarred: row.AllStarred})
+    const intent = mailGesture(kind, row, parent)
+    void action(intent.kind, row.LatestMessage, intent.whole, {seed: row.RootID, allStarred: row.AllStarred})
   }
   function prefetch(id) {
-    if (prefetchCache.has(id) || navigator.connection?.saveData) return
     clearTimeout(prefetchTimer)
+    if (!id || prefetchCache.has(id) || navigator.connection?.saveData) return
     prefetchTimer = setTimeout(() => {
       prefetchCache.add(id)
       if (prefetchCache.size > 40) prefetchCache.delete(prefetchCache.values().next().value)
@@ -486,7 +546,7 @@
     const path = new URL(url, location.origin)
     path.searchParams.set('filter', value)
     navigate(path.pathname + path.search, true)
-    selection = new Map()
+    clearSelection()
     if (value === 'unread') clearDelayed()
   }
   async function deepSearch() {
@@ -582,8 +642,30 @@
     searchOpen = true
     tick().then(() => searchField?.focus())
   }
+  function openDate() {
+    const first = visibleRows.find(row => {
+      const anchor = listScroller?.querySelector(`[data-row-key="${CSS.escape(row.RootID)}"]`)
+      return anchor && anchor.getBoundingClientRect().bottom > listScroller.getBoundingClientRect().top + 92
+    })
+    const now = new Date()
+    const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part, i) => i ? String(part).padStart(2, '0') : part).join('-')
+    jumpDate = date || first?.Day || today
+    dateDialog.showModal()
+  }
   function jump(event) {
     event.preventDefault()
+    if ((!pageThrough || jumpDate >= pageThrough) && (!date || jumpDate <= date)) {
+      const row = visibleRows.find(row => row.Day <= jumpDate)
+      const anchor = row && listScroller?.querySelector(`[data-row-key="${CSS.escape(row.RootID)}"]`)
+      if (anchor) {
+        dateDialog.close()
+        const top = listScroller.scrollTop + anchor.getBoundingClientRect().top - listScroller.getBoundingClientRect().top - 100
+        const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+        listScroller.scrollTo({top, behavior: reduced ? 'instant' : 'smooth'})
+        if (!reduced) anchor.animate([{backgroundColor: 'rgb(99 102 241 / .35)'}, {}], {duration: 650})
+        return
+      }
+    }
     const params = new URLSearchParams({f: scopeValue || 'u', date: jumpDate})
     if (explicitFilter !== null) params.set('filter', filter)
     dateDialog.close()
@@ -615,7 +697,8 @@
     if (event.key === 'Escape') {
       if (contextMenu) contextMenu = null
       else if (sidebar) closeSidebar()
-      else if (selection.size) selection = new Map()
+      else if (selection.size || selectionMode) clearSelection()
+      else if (target?.closest?.('details[open]')) { const details = target.closest('details'); details.open = false; details.querySelector('summary')?.focus() }
       else if (readerPath) back()
       else return
       event.preventDefault()
@@ -650,8 +733,11 @@
     else if (key === 'toggle_selection' && selected && !inReader && canSelect()) select(selected.key, selected.row)
     else if (['mark_read', 'mark_unread', 'star', 'archive', 'delete', 'delete_alt', 'spam'].includes(key)) {
       const kind = ({mark_read: 'read', mark_unread: 'unread', delete_alt: 'delete'})[key] || key
-      if (selection.size && kind !== 'star') { if (!event.repeat) void bulk(kind) }
-      else if (inReader && readerMsg) void action(kind, readerMsg, !!readView.Thread, {allStarred: readView.Thread?.AllStarred ?? readerMsg.IsStarred})
+      const held = event.code || event.key
+      if (!event.repeat) bulkKeys.delete(held)
+      if (event.repeat && bulkKeys.has(held)) { event.preventDefault(); return }
+      if (selection.size && kind !== 'star') { if (!event.repeat) { bulkKeys.add(held); void bulk(kind) } }
+      else if (inReader && readerMsg) void action(kind, readerMsg, !!readView.Thread, {allStarred: readView.Thread?.AllStarred ?? readerMsg.IsStarred, reader: true})
       else if (selected) void action(kind, selected.row.LatestMessage, selected.row.Count > 1, {seed: selected.row.RootID, allStarred: selected.row.AllStarred})
       else return
     } else return
@@ -695,8 +781,9 @@
   {const key = $derived(parent ? `sub:${row.RootID}` : row.RootID)}
   {const item = $derived({row, parent, key})}
   {const href = $derived(readerLink(row, !!parent))}
-  <MailRow {row} {prefs} {href} unified={!!list?.Unified} active={focused === key || (parent ? messageID : threadID || messageID) === row.RootID} editing={href.startsWith('/compose')} terms={searching ? list?.Terms : []} sub={!!parent} selected={selection.has(key)} selecting={selection.size > 0} selectable={canSelect()}
-    expanded={disclosure[row.RootID]?.open} open={() => openRow(row, !!parent)} focus={() => focused = key} toggle={() => toggleThread(row.RootID)} select={() => select(key, row)} star={() => gesture('star', item)} menu={event => showMenu(event, item)} gesture={kind => gesture(kind, item)} {prefetch}/>
+  {const checked = $derived(selectedState([row], selection))}
+  <MailRow {row} {prefs} {href} unified={!!list?.Unified} active={focused === key || (parent ? messageID : threadID || messageID) === row.RootID} editing={href.startsWith('/compose')} terms={searching ? list?.Terms : []} sub={!!parent} selected={checked.checked} mixed={checked.mixed} selecting={selection.size > 0 || selectionMode} selectable={canSelect()}
+    expanded={disclosure[row.RootID]?.open} open={() => openRow(row, !!parent)} focus={() => focused = key} toggle={() => toggleThread(row.RootID)} select={event => select(key, row, event)} star={() => gesture('star', item)} menu={event => showMenu(event, item)} gesture={kind => gesture(kind, item)} {prefetch}/>
 {/snippet}
 
 <div class="relative flex min-w-0 flex-1">
@@ -713,16 +800,17 @@
           <h1 class="min-w-0 flex-1 truncate text-sm font-medium text-zinc-100">{listTitle}</h1>
           {#if searching && list}<span class="text-xs text-zinc-500">{list.Count} local {list.Count === 1 ? 'result' : 'results'}</span>{/if}
           {#if !firstVisible}<button aria-label="Show search" title="Show search" class="rounded p-1 text-zinc-400 hover:bg-zinc-800" onclick={searchFocus}><Icon name="magnifying-glass" class="size-4"/></button><button aria-label="Go to top" title="Go to top" class="rounded p-1 text-zinc-400 hover:bg-zinc-800" onclick={() => listScroller.scrollTo({top: 0, behavior: 'smooth'})}><Icon name="arrow-up" class="size-4"/></button>{/if}
-          {#if !searching}<button aria-label="Jump to date" title="Jump to date" class="rounded p-1 text-zinc-400 hover:bg-zinc-800" onclick={() => {jumpDate = date; dateDialog.showModal()}}><Icon name="calendar-days" class="size-4"/></button>{/if}
+          {#if !searching && visibleRows.length}<button aria-pressed={selectionMode || selection.size > 0} title="Select messages" aria-label="Select messages" class="rounded p-1 text-zinc-400 hover:bg-zinc-800 aria-pressed:text-indigo-300" onclick={() => {if (selectionMode || selection.size) clearSelection(); else selectionMode = true}}><Icon name="check-circle" class="size-4"/></button>{/if}
+          {#if !searching}<button aria-label="Jump to date" title="Jump to date" class="rounded p-1 text-zinc-400 hover:bg-zinc-800" onclick={openDate}><Icon name="calendar-days" class="size-4"/></button>{/if}
         </div>
-        {#if selection.size}
+        {#if selection.size || selectionMode}
           <div class="flex flex-wrap items-center gap-1 border-b border-indigo-500/25 bg-indigo-500/10 px-2 py-1.5 text-xs text-zinc-300" aria-label="Bulk actions">
             <span class="mr-auto px-1 text-indigo-300">{selection.size} selected</span>
             {#each [['read', 'Mark read', 'envelope-open'], ['unread', 'Mark unread', 'envelope'], ['archive', 'Archive', 'archive-box'], ['spam', 'Spam', 'exclamation-circle'], ['delete', 'Delete', 'trash']] as [kind, label, icon]}
-              <button disabled={bulkBusy} aria-label={label} title={label} class="rounded p-1 hover:bg-zinc-800 disabled:opacity-40" onclick={() => bulk(kind)}><Icon name={icon} class="size-4"/></button>
+              <button disabled={bulkBusy || !selection.size} aria-label={label} title={label} class="rounded p-1 hover:bg-zinc-800 disabled:opacity-40" onclick={() => bulk(kind)}><Icon name={icon} class="size-4"/></button>
             {/each}
             <button disabled={bulkBusy || selectedAccounts.size !== 1} aria-label="Move selected" title="Move selected" class="rounded p-1 hover:bg-zinc-800 disabled:opacity-40" onclick={moveSelection}><Icon name="folder" class="size-4"/></button>
-            <button aria-label="Clear selection" class="rounded p-1 hover:bg-zinc-800" onclick={() => selection = new Map()}><Icon name="x-mark" class="size-4"/></button>
+            <button aria-label="Clear selection" class="rounded p-1 hover:bg-zinc-800" onclick={clearSelection}><Icon name="x-mark" class="size-4"/></button>
           </div>
         {/if}
         {#if date && !searching}
@@ -755,7 +843,7 @@
             {#if group.label}
               {const state = $derived(selectedState(group.rows, selection))}
               <div class="flex items-center gap-2 border-b border-zinc-800/60 px-3 py-1.5 text-[11px] font-medium text-zinc-500">
-                {#if !searching}<input type="checkbox" aria-label={`Select all shown conversations from ${group.label}`} checked={state.checked} indeterminate={state.mixed} onchange={() => selectGroup(group.rows)} class="cursor-pointer accent-indigo-500">{/if}
+                {#if !searching && (selectionMode || selection.size)}<input type="checkbox" aria-label={`Select all shown conversations from ${group.label}`} checked={state.checked} indeterminate={state.mixed} onchange={() => selectGroup(group.rows)} class="cursor-pointer accent-indigo-500">{/if}
                 <span>{group.label}</span>{#if searching}<span class="ml-auto">{group.rows.length}</span>{/if}
               </div>
             {/if}
@@ -816,6 +904,7 @@
     {#if contextMenu.data}
       {const {data, row, thread} = $derived(contextMenu)}
       <Actions message={data.Msg} menu={data.QAMenu} folders={data.Folders} {thread} unread={row.Unread} starred={row.Starred} allStarred={row.AllStarred} contextual run={kind => {contextMenu = null; void action(kind === 'unread' && row.Unread ? 'read' : kind, data.Msg, thread, {seed: row.RootID, allStarred: row.AllStarred})}} choose={folder => {contextMenu = null; void action('move', data.Msg, false, {folder})}}/>
+      <div class="border-t border-zinc-800 px-1.5 py-1"><MessageLabels message={data.Msg} known={data.Known} changed={value => { onLabels(value); contextMenu = null }}/></div>
     {:else}<p class="p-2 text-xs text-zinc-500" role="status">Loading actions…</p>{/if}
   </div>
 {/if}

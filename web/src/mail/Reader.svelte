@@ -49,7 +49,7 @@
     }
     const unread = whole ? view.Ordered.some(m => !m.IsRead) : !message.IsRead
     const allStarred = whole ? view.Thread.AllStarred : message.IsStarred
-    onaction(action === 'unread' && unread ? 'read' : action, message, whole, {allStarred})
+    onaction(action === 'unread' && unread ? 'read' : action, message, whole, {allStarred, reader: true})
   }
 </script>
 

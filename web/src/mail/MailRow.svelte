@@ -5,7 +5,7 @@
   import {actionIcons, actionLabels, fullTime, relativeTime, sender, subject} from './state.js'
 
   let {row, prefs, unified = false, href, active = false, editing = false, terms = [], sub = false,
-    selected = false, selecting = false, selectable = true, expanded = false, open, focus, toggle, select, star,
+    selected = false, mixed = false, selecting = false, selectable = true, expanded = false, open, focus, toggle, select, star,
     menu, gesture, prefetch} = $props()
   let msg = $derived(row.LatestMessage)
   let swiping = $state(0)
@@ -14,15 +14,21 @@
   let suppressClick = false
   let tapTimer
   let tapTime = 0
-  let anchor
+  let anchor = $state()
   $effect(() => () => clearTimeout(tapTimer))
 
   function click(event) {
-    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.button) return
+    if (event.altKey || event.button) return
+    if (selectable && (event.ctrlKey || event.metaKey || event.shiftKey)) {
+      event.preventDefault()
+      select(event)
+      focus()
+      return
+    }
+    if (event.ctrlKey || event.metaKey || event.shiftKey) return
     event.preventDefault()
     if (suppressClick) { suppressClick = false; return }
     focus()
-    if (selecting) { select(); return }
     if (editing || !prefs.RowDoubleAction || prefs.RowDoubleAction === 'none' || event.detail === 0) { open(); return }
     const now = performance.now()
     if (now - tapTime < 270 && tapTimer) {
@@ -73,14 +79,14 @@
     {/if}
     {#if selectable}
       <label class={["group relative mt-0.5 grid shrink-0 cursor-pointer place-items-center rounded text-zinc-500 hover:text-zinc-100", {"select-box": selecting || selected || prefs.ShowAvatar === false}]}>
-        <input type="checkbox" aria-label={`Select ${subject(row)}`} checked={selected} onchange={select} class="row-check cursor-pointer accent-indigo-500">
-        {#if prefs.ShowAvatar !== false}<span class="row-avatar pointer-events-none {prefs.HideAvatarMobile ? 'max-md:hidden' : ''}"><Avatar message={msg} {prefs}/></span>{/if}
+        <input type="checkbox" aria-label={`Select ${subject(row)}`} checked={selected} indeterminate={mixed} onchange={() => select()} onclick={event => { if (event.shiftKey && event.detail) {event.preventDefault(); select(event)} }} onkeydown={event => { if (event.key === ' ' && event.shiftKey) {event.preventDefault(); if (!event.repeat) select(event)} }} class="row-check cursor-pointer accent-indigo-500">
+        {#if prefs.ShowAvatar !== false}<span class="row-avatar pointer-events-none {prefs.HideAvatarMobile ? 'mobile-avatar-hidden' : ''}"><Avatar message={msg} {prefs}/></span>{/if}
       </label>
     {:else if prefs.ShowAvatar !== false}
       <span class={prefs.HideAvatarMobile ? 'max-md:hidden' : ''}><Avatar message={msg} {prefs}/></span>
     {/if}
     <a bind:this={anchor} data-message-link data-row-key={sub ? `sub:${row.RootID}` : row.RootID} {href} tabindex={active ? 0 : -1} aria-current={active ? 'true' : undefined}
-      onclick={click} onfocus={focus} onpointerenter={() => prefetch?.(msg.ID)} onpointerdown={down} onpointermove={move} onpointerup={end} onpointercancel={end}
+      onclick={click} onfocus={focus} onpointerenter={() => prefetch?.(msg.ID)} onpointerleave={() => prefetch?.('')} onpointerdown={down} onpointermove={move} onpointerup={end} onpointercancel={end}
       oncontextmenu={event => { if (!selecting) {event.preventDefault(); menu(event)} }}
       class="min-w-0 flex-1 touch-pan-y rounded outline-none focus-visible:ring-1 focus-visible:ring-indigo-400">
       <div class="flex items-center gap-1.5">
@@ -113,6 +119,6 @@
   label:hover .row-avatar, label:focus-within .row-avatar, .select-box .row-avatar { opacity: .14 }
   label:not(:has(.row-avatar)) { min-width: 1.5rem; min-height: 1.5rem }
   label:not(:has(.row-avatar)) .row-check { opacity: 1 }
-  @media (max-width: 47.999rem) { .snippet.hide-mobile { display: none } .row-check { opacity: 1; position: relative; margin-inline: .25rem } .row-avatar { display: none } label { display: flex } }
+  @media (max-width: 47.999rem) { .mobile-avatar-hidden { display: none } label:has(.mobile-avatar-hidden):not(.select-box) { display: none } .snippet.hide-mobile { display: none } .row-check { position: absolute; } .select-box .row-avatar { opacity: .14 } }
   @media (min-width: 48rem) { .snippet { -webkit-line-clamp: var(--desktop-lines); line-clamp: var(--desktop-lines) } .snippet.hide-desktop { display: none } }
 </style>

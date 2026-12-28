@@ -24,8 +24,8 @@
     fit = Math.min(1, frame.clientWidth / doc.documentElement.scrollWidth)
     if (fit < 1) zoom(fit)
   }
-  function loaded() {
-    const doc = frame.contentDocument
+  function loaded(event) {
+    const doc = event.currentTarget.contentDocument
     if (!doc || doc.URL === 'about:blank') return
     documentInFrame = doc
     pending = false

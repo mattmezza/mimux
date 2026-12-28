@@ -1,7 +1,7 @@
 <script>
   import {onMount, untrack} from 'svelte'
   import {api, post, toast} from '../api.js'
-  import {getLocal, saveLocal} from './state.js'
+  import {getLocal, priorMessageTheme, saveLocal} from './state.js'
   import BodyFrame from './BodyFrame.svelte'
   import Attachments from './Attachments.svelte'
   import Summary from './Summary.svelte'
@@ -18,7 +18,7 @@
   let sourceLanguage = $state('')
   let targetLanguage = $state(untrack(() => view.TranslateTarget || 'en'))
   let currentURL = $state(untrack(() => `/messages/${message.ID}/body`))
-  let dark = $state(untrack(() => view.RememberTheme ? getLocal(`message-theme:${message.ID}`, view.DarkDefault) : view.DarkDefault))
+  let dark = $state(untrack(() => view.RememberTheme ? getLocal(`message-theme:${message.ID}`, priorMessageTheme(message.ID, view.DarkDefault)) : view.DarkDefault))
   let confirmUnsubscribe = $state()
   let invitation = $state(null)
   let seenDarkSignal = untrack(() => darkSignal)

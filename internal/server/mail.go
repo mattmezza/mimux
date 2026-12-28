@@ -813,7 +813,12 @@ func (s *Server) handleMarkRead(read bool) http.HandlerFunc {
 		// shows the thread partially unread. The per-message toggle inside a
 		// thread omits the header and marks only that one message.
 		msgs := []store.Message{*msg}
-		if r.Header.Get("X-Mimux-Thread") == "1" {
+		switch r.Header.Get("X-Mimux-Thread") {
+		case "all":
+			if thread := s.conversationOf(msg.ID); thread != nil {
+				msgs = thread.Messages
+			}
+		case "1":
 			if thread := s.threadFor(msg); len(thread) != 0 {
 				msgs = thread
 			}
@@ -821,6 +826,10 @@ func (s *Server) handleMarkRead(read bool) http.HandlerFunc {
 		locations := make([]store.MessageLocation, 0, len(msgs))
 		for _, m := range msgs {
 			locations = append(locations, store.MessageLocation{ID: m.ID, FolderID: m.FolderID, InstanceKey: m.InstanceKey})
+		}
+		if r.FormValue("undo") == "1" {
+			s.markBulkRead(w, locations, read)
+			return
 		}
 		changes, err := s.store.MarkMessagesRead(locations, read)
 		if err != nil {

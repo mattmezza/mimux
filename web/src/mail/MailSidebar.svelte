@@ -3,11 +3,11 @@
   import Icon from '../Icon.svelte'
   import {compose, post, toast} from '../api.js'
   import FolderTree from './FolderTree.svelte'
-  import {getLocal, saveLocal, searchURL} from './state.js'
+  import {getLocal, priorMailUI, saveLocal, searchURL} from './state.js'
   let {app, accounts, saved, statuses, unread, current, filter, setFilter, updateSaved, refresh, open, close} = $props()
-  let closed = $state(getLocal('closed-folders', {}))
+  let closed = $state(getLocal('closed-folders', priorMailUI().accts || {}))
   let touchStart = 0
-  let collapsed = $state(getLocal('mail-sidebar-collapsed', false))
+  let collapsed = $state(getLocal('mail-sidebar-collapsed', !!priorMailUI().collapsed))
   function toggle() {
     collapsed = !collapsed
     saveLocal('mail-sidebar-collapsed', collapsed)
