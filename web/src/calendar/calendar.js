@@ -55,6 +55,25 @@ export const statusIcons = {
 };
 
 export function modal(dialog) {
+  function outside(event) {
+    if (event.target !== dialog) return false;
+    const rect = dialog.getBoundingClientRect();
+    return event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom;
+  }
+  let pressedOutside = false;
+  function press(event) {
+    pressedOutside = outside(event);
+  }
+  function click(event) {
+    if (pressedOutside && outside(event)) dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+    pressedOutside = false;
+  }
+  dialog.addEventListener("pointerdown", press);
+  dialog.addEventListener("click", click);
   dialog.showModal();
-  return () => dialog.close();
+  return () => {
+    dialog.removeEventListener("pointerdown", press);
+    dialog.removeEventListener("click", click);
+    dialog.close();
+  };
 }

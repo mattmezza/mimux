@@ -25,6 +25,8 @@
   let generation = $state(0);
   let viewport = $state(matchMedia(viewportQuery).matches ? "mobile" : "desktop");
   let toolbarHidden = $state(false);
+  let scrollReset = $state(0);
+  let selectedSources = $state(null);
   let desktopSidebar = $state(readSidebar());
   let mobileSidebar = $state(false);
   let pinOverride = $state(null);
@@ -99,6 +101,11 @@
     const controller = new AbortController();
     const open = isOverlay(path);
     const previous = untrack(() => visible);
+    if (path === "/calendar/events/new" && previous?.NewURL && !previous.Invitations) {
+      // The global New Event shortcut inherits the visible date, view and source filters.
+      navigate(previous.NewURL, true);
+      return;
+    }
     const lightweight = open && previous?.Query.Viewport === profile && scheduleKey(path) === scheduleKey(previous.BackURL);
     pending = true;
     error = "";
@@ -113,6 +120,7 @@
         base = result;
         pinOverride = null;
         densityOverride = null;
+        selectedSources = null;
       }
       overlay = open ? result : null;
       if (result.Calendar?.Notice && noticeKey !== path + result.Calendar.Notice) {
@@ -206,10 +214,11 @@
   }
 
   function filter(source, event) {
-    const selected = new Set((visible.Sources ?? []).filter((item) => item.Checked).map((item) => item.id));
+    const selected = new Set(selectedSources ?? (visible.Sources ?? []).filter((item) => item.Checked).map((item) => item.id));
     if (event.currentTarget.checked) selected.add(source.id);
     else selected.delete(source.id);
-    navigate(calendarPath(visible.BackURL, { filter: "1", source: [...selected].sort((a, b) => a - b).join(",") || null, page: null }));
+    selectedSources = [...selected].sort((a, b) => a - b);
+    navigate(calendarPath(visible.BackURL, { filter: "1", source: selectedSources.join(",") || null, page: null }));
   }
 
   async function invitationUpdated(value) {
@@ -254,7 +263,7 @@
               {#if group.Detail}<p class="calendar-source-group-detail">{group.Detail}</p>{/if}
               {#each group.Sources ?? [] as source (source.id)}
                 <label class="calendar-source">
-                  <input type="checkbox" name="source" value={source.id} checked={source.Checked} onchange={(event) => filter(source, event)} />
+                  <input type="checkbox" name="source" value={source.id} checked={selectedSources?.includes(source.id) ?? source.Checked} onchange={(event) => filter(source, event)} />
                   <span class="calendar-source-dot" data-calendar-color={source.Color}></span>
                   <span class="min-w-0 wrap-anywhere">
                     {source.name}
@@ -276,7 +285,7 @@
           <Invitations view={visible} {busy} {submit} {toggleSidebar} />
         {:else}
           <h1 class="sr-only">Calendar</h1>
-          <div class="calendar-toolbar-container" data-calendar-toolbar-hidden={toolbarHidden ? "" : undefined}><Toolbar view={visible} {busy} {submit} {toggleSidebar} /></div>
+          <div class="calendar-toolbar-container" data-calendar-toolbar-hidden={toolbarHidden ? "" : undefined}><Toolbar view={visible} {busy} {submit} {toggleSidebar} resetScroll={() => scrollReset++} /></div>
           <div class="calendar-invitation-banner" data-calendar-invitation-attention={visible.PendingInvitationCount ? "" : undefined}>
             <span class="calendar-invitation-banner-title"><Icon name="envelope" class="size-4 shrink-0" /> <span>Invitations</span>
               {#if visible.PendingInvitationCount}<span class="calendar-count">{visible.PendingInvitationCount}<span class="sr-only"> to respond to</span></span>{/if}
@@ -287,7 +296,7 @@
             <div class="calendar-feedback flex flex-wrap items-center gap-x-3"><span>Connect a writable calendar to add events.</span><a href="/settings/calendar?connect=1" class="calendar-control calendar-primary">Connect calendar</a></div>
           {/if}
           {#if schedule}
-            <Schedule view={schedule} {busy} {submit} {saveDensity} {toggleZones}
+            <Schedule view={schedule} {busy} {submit} {saveDensity} {toggleZones} {scrollReset}
               pinned={pinOverride ?? visible.Query.SecondaryZonesPinned} setToolbarHidden={(hidden) => toolbarHidden = hidden} />
           {/if}
         {/if}

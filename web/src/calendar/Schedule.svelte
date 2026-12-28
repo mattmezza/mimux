@@ -10,7 +10,7 @@
   import { calendarGrid } from "./grid.js";
   import { calendarGestures } from "./gestures.js";
 
-  let { view, busy, submit, pinned, toggleZones, saveDensity, setToolbarHidden } = $props();
+  let { view, busy, submit, pinned, toggleZones, saveDensity, setToolbarHidden, scrollReset } = $props();
   let area = $state(null);
   let edge = $state(null);
   let zoom = $state("");
@@ -39,6 +39,7 @@
 
   $effect(() => {
     const currentRange = range;
+    const reset = scrollReset;
     const scroller = area;
     if (!scroller) return;
     let active = true;
@@ -60,7 +61,7 @@
             const corner = timeline.querySelector(".calendar-corner");
             if (heading) scroller.scrollLeft = heading.offsetLeft - corner.offsetWidth;
           }
-        } else if (!first) {
+        } else if (!first || reset) {
           scroller.scrollTop = 0;
         }
       }
@@ -188,7 +189,7 @@
         <div class="calendar-empty">
           <div class="calendar-empty-icon"><Icon name="calendar-days" class="size-6" /></div>
           <h2>{view.EmptyMessage}</h2>
-          {#if view.WeekNumber}<p class="calendar-week-number">Week {view.WeekNumber}{view.WeekNumber === view.EndWeekNumber ? "" : "–" + view.EndWeekNumber}</p>{/if}
+          {#if view.WeekNumber}<p class="calendar-week-number">{view.WeekNumber === view.EndWeekNumber ? `Week ${view.WeekNumber}` : `Weeks ${view.WeekNumber}–${view.EndWeekNumber}`}</p>{/if}
           {#if view.CanCreate}<a class="calendar-control calendar-new" href={view.NewURL}>New event</a>{/if}
         </div>
       {:else}

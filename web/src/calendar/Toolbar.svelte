@@ -5,7 +5,7 @@
   import SuggestField from "./SuggestField.svelte";
   import { calendarPath, dateKey, formValues } from "./calendar.js";
 
-  let { view, busy, submit, toggleSidebar } = $props();
+  let { view, busy, submit, toggleSidebar, resetScroll } = $props();
   let panel = $state("");
   let primary = $state("");
   let zones = $state([]);
@@ -48,7 +48,7 @@
       <a class="calendar-control calendar-icon workspace-field" href={view.NextURL} aria-label={view.NextLabel} aria-keyshortcuts="ArrowRight" title={view.NextLabel}><Icon name="chevron-right" class="size-4" /></a>
     </div>
   </div>
-  <a class="calendar-control calendar-today workspace-field" href={view.TodayURL}>Today</a>
+  <a class="calendar-control calendar-today workspace-field" href={view.TodayURL} onclick={resetScroll}>Today</a>
   <div class="calendar-tools">
     <details class="calendar-popover" bind:this={viewsMenu}>
       <summary class="calendar-control workspace-field" aria-label="Calendar view">{view.ViewOptions?.find((option) => option.Selected)?.Label} <Icon name="chevron-down" class="size-3" /></summary>
