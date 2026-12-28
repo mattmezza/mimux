@@ -26,6 +26,7 @@
   let sidebar = $state(false), overlay = $state(''), InfoDialog = $state.raw(null)
   let editor = $state(), loadingEditor = $state(false), syncing = $state(false)
   let notices = $state([]), nextID = 0, update = $state(false)
+  let workspaceSyncTarget = $state()
   let statuses = $state([]), unread = $state(0), serial = 0
   let releaseURL = $derived(`${repository}/releases/tag/${app?.ReleaseTag}`)
   const path = () => location.pathname + location.search
@@ -213,28 +214,36 @@
 {#if authPage}
   <Auth {url}/>
 {:else}
-  <div class="flex h-dvh flex-col">
+  <div class="app-shell flex h-dvh flex-col">
     {#if app}
       <a href="#main-content" class="skip-link">Skip to content</a>
-      <header class="flex h-12 shrink-0 items-center gap-1 border-b border-zinc-800 px-2 md:gap-3 md:px-4">
-        {#if workspace === 'Mail'}
-          <button class="tool md:hidden" aria-label="Show mail navigation" onclick={() => sidebar = true}><Icon name="bars-3" class="size-5"/></button>
-          <button class="tool max-md:hidden" title="Toggle sidebar" aria-label="Toggle sidebar" onclick={() => emit('toggle-sidebar')}><Icon name="sidebar" class="size-5"/></button>
-        {/if}
-        <a href="/" class="mr-3 flex items-center gap-1.5 text-base font-semibold tracking-tight text-zinc-100 max-md:hidden"><img src={app.IconURL} alt="" class="size-7">mimux</a>
-        <nav class="flex h-full flex-1 items-stretch gap-1" aria-label="Workspaces">
+      <header class="contents md:grid md:h-12 md:shrink-0 md:grid-cols-[1fr_auto_1fr] md:items-center md:border-b md:border-zinc-800 md:px-4">
+        <div class="flex h-12 shrink-0 items-center justify-between border-b border-zinc-800 px-2 md:contents">
+          <div class="flex items-center gap-2 md:gap-3">
+            {#if workspace === 'Mail'}
+              <button class="tool md:hidden" aria-label="Show mail navigation" onclick={() => sidebar = true}><Icon name="bars-3" class="size-5"/></button>
+              <button class="tool max-md:hidden" title="Toggle sidebar" aria-label="Toggle sidebar" onclick={() => emit('toggle-sidebar')}><Icon name="sidebar" class="size-5"/></button>
+            {/if}
+            <a href="/" class="flex items-center gap-1.5 text-base font-semibold tracking-tight text-zinc-100"><img src={app.IconURL} alt="" class="size-7">mimux</a>
+          </div>
+          <div class="flex items-center gap-1 md:col-start-3 md:row-start-1 md:justify-self-end md:gap-2">
+            {#if loadingEditor || syncing}
+              <Icon name="loader" class="size-4 animate-spin text-indigo-400"/>
+            {/if}
+            <button class="tool max-md:hidden" title="Keyboard shortcuts" aria-label="Keyboard shortcuts" onclick={() => show('Keyboard shortcuts')}><Icon name="question-mark-circle" class="size-5"/></button>
+            <a class="tool" href="/settings/appearance" title="Settings" aria-label="Settings"><Icon name="cog-6-tooth" class="size-5"/></a>
+            <button class="tool max-sm:hidden" title="Sign out" aria-label="Sign out" onclick={logout}><Icon name="arrow-right-start-on-rectangle" class="size-5"/></button>
+          </div>
+        </div>
+        <nav class="tabs order-last flex shrink-0 items-stretch gap-1 md:col-start-2 md:row-start-1 md:h-full" aria-label="Workspaces">
           {#each tabs as [name,icon,href]}
             <a {href} aria-current={workspace === name ? 'page' : undefined}
-              class="flex items-center gap-1.5 border-b-2 border-transparent px-2 text-xs font-medium text-zinc-400 hover:text-zinc-100 aria-[current=page]:border-indigo-400 aria-[current=page]:text-indigo-300 md:px-3 md:text-sm">
-              <Icon name={icon} class="hidden size-4 sm:block"/>{name}
-              {#if name === 'Mail' && unread}<span class="hidden rounded bg-indigo-500/15 px-1 text-[11px] text-indigo-300 sm:block">{unread}</span>{/if}
+              class="flex items-center justify-center font-medium text-zinc-400 hover:text-zinc-100 aria-[current=page]:text-indigo-300 md:gap-1.5 md:border-b-2 md:border-transparent md:px-3 md:aria-[current=page]:border-indigo-400">
+              <Icon name={icon} class="size-5 md:size-4"/>{name}
+              {#if name === 'Mail' && unread}<span class="badge rounded bg-indigo-500/15 px-1 text-[11px] text-indigo-300">{unread}</span>{/if}
             </a>
           {/each}
         </nav>
-        {#if syncing || loadingEditor}<Icon name="loader" class="size-4 animate-spin text-indigo-400"/>{/if}
-        <button class="tool max-md:hidden" title="Keyboard shortcuts" aria-label="Keyboard shortcuts" onclick={() => show('Keyboard shortcuts')}><Icon name="question-mark-circle" class="size-5"/></button>
-        <a class="tool" href="/settings/appearance" title="Settings" aria-label="Settings"><Icon name="cog-6-tooth" class="size-5"/></a>
-        <button class="tool max-sm:hidden" title="Sign out" aria-label="Sign out" onclick={logout}><Icon name="arrow-right-start-on-rectangle" class="size-5"/></button>
       </header>
     {/if}
     {#if offline}<p class="bg-amber-500/10 py-1 text-center text-xs text-amber-300" role="status">Offline. Reconnect to load or save changes.</p>{/if}
@@ -243,27 +252,31 @@
       {#if problem}
         <div class="m-auto max-w-md space-y-3 p-6 text-center"><p role="alert">{problem}</p><button class="rounded-md bg-indigo-600 px-4 py-2 text-white" onclick={() => location.reload()}>Retry</button></div>
       {:else if app && Page}
-        <Page {app} {url} {sidebar} closeSidebar={() => sidebar = false}/>
+        <Page {app} {url} {sidebar} {syncing} {workspaceSyncTarget} closeSidebar={() => sidebar = false}/>
       {:else}
         <div class="m-auto flex items-center gap-2 text-zinc-400" role="status"><Icon name="loader" class="size-5 animate-spin"/>Connecting…</div>
       {/if}
     </main>
     {#if app}
       <footer class="hidden h-7 shrink-0 items-center justify-between gap-3 border-t border-zinc-800 px-4 text-xs text-zinc-400 md:flex">
-        <div class="flex min-w-0 items-center gap-2 overflow-x-auto [scrollbar-width:none]">
-          {#each statuses as status (status.Account)}
-            {const label = $derived(accountLabel(status.Account))}
-            {const detail = $derived(status.State === 'syncing' ? 'syncing…' : status.State === 'error' ? 'error' : hasSyncTime(status.LastSync) ? `(${syncAge(status.LastSync)})` : '')}
-            <button type="button" class="footer-link flex shrink-0 items-center gap-1.5" onclick={() => show('Accounts')}
-              title={status.Message || (hasSyncTime(status.LastSync) ? fullTime(status.LastSync) : status.State)}
-              aria-label={`Account details for ${label}${detail ? ' ' + detail : ''}`}>
-              <span class="size-1.5 rounded-full {statusColors[status.State] || 'bg-zinc-500'}" aria-hidden="true"></span>
-              {label} {detail}
-            </button>
-          {:else}
-            <button type="button" class="footer-link" onclick={() => show('Accounts')} title="Account status and storage">Accounts</button>
-          {/each}
-        </div>
+        {#if workspace === 'Calendar' || workspace === 'People'}
+          <div bind:this={workspaceSyncTarget} class="min-w-0 flex-1" id="workspace-sync"></div>
+        {:else}
+          <div class="flex min-w-0 items-center gap-2 overflow-x-auto [scrollbar-width:none]">
+            {#each statuses as status (status.Account)}
+              {const label = $derived(accountLabel(status.Account))}
+              {const detail = $derived(status.State === 'syncing' ? 'syncing…' : status.State === 'error' ? 'error' : hasSyncTime(status.LastSync) ? `(${syncAge(status.LastSync)})` : '')}
+              <button type="button" class="footer-link flex shrink-0 items-center gap-1.5" onclick={() => show('Accounts')}
+                title={status.Message || (hasSyncTime(status.LastSync) ? fullTime(status.LastSync) : status.State)}
+                aria-label={`Account details for ${label}${detail ? ' ' + detail : ''}`}>
+                <span class="size-1.5 rounded-full {statusColors[status.State] || 'bg-zinc-500'}" aria-hidden="true"></span>
+                {label} {detail}
+              </button>
+            {:else}
+              <button type="button" class="footer-link" onclick={() => show('Accounts')} title="Account status and storage">Accounts</button>
+            {/each}
+          </div>
+        {/if}
         <div class="flex shrink-0 items-center gap-1">
           <a class="footer-link" href={releaseURL} target="_blank" rel="noopener noreferrer" title="Open release notes">{app.Version}</a>
           <button type="button" class="footer-link" onclick={() => show('About mimux')}>About</button>
@@ -277,7 +290,7 @@
   {/if}
   {#if Editor && editor}<Editor initial={editor} close={() => editor = null}/>{/if}
 {/if}
-<div aria-live="polite" class="pointer-events-none fixed right-3 bottom-10 z-[100] flex max-w-[90vw] flex-col items-end gap-2">
+<div aria-live="polite" class="notices pointer-events-none fixed right-3 bottom-10 z-[100] flex max-w-[90vw] flex-col items-end gap-2">
   {#each notices as notice (notice.id)}
     <div class="pointer-events-auto flex items-center gap-3 rounded-lg border border-zinc-600 bg-zinc-800 px-4 py-3 text-zinc-100 shadow-xl">
       {notice.message}
@@ -287,6 +300,26 @@
   {/each}
 </div>
 <style>
+  .app-shell {
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  }
+  @media (width < 48rem) {
+    .tabs {
+      border-top: 1px solid var(--color-zinc-800);
+      padding: .375rem 1.25rem max(.625rem, env(safe-area-inset-bottom));
+    }
+    .tabs a {
+      position: relative; flex: 1; flex-direction: column; min-height: 3rem;
+      gap: .125rem; border-radius: .75rem; font-size: .75rem;
+    }
+    .tabs a[aria-current] { background: color-mix(in srgb, var(--color-indigo-500) 12%, transparent) }
+    .badge {
+      position: absolute; top: .125rem; left: calc(50% + .5rem);
+      line-height: 1rem; border-radius: 1rem; background: var(--color-indigo-600); color: white;
+      font-variant-numeric: tabular-nums; box-shadow: 0 0 0 1.5px var(--color-zinc-900);
+    }
+    .notices { bottom: calc(4rem + max(.625rem, env(safe-area-inset-bottom))) }
+  }
   .tool { padding:.45rem; color:var(--color-zinc-400); border-radius:.4rem }
   .tool:hover {background:var(--color-zinc-800); color:var(--color-zinc-100)}
   .footer-link { padding:.17rem .35rem; border-radius:.25rem }
