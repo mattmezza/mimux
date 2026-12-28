@@ -14,6 +14,23 @@
   let recording = $state('')
   let firstKey = $state('')
   let keyHelp = $state('')
+  let handlerStatus = $state('')
+  const canRegisterHandler = typeof navigator.registerProtocolHandler === 'function'
+  const canUnregisterHandler = typeof navigator.unregisterProtocolHandler === 'function'
+
+  function changeEmailHandler(remove) {
+    try {
+      if (remove) {
+        navigator.unregisterProtocolHandler('mailto', '/compose?mailto=%s')
+        handlerStatus = 'Asked the browser to stop opening email links in mimux.'
+      } else {
+        navigator.registerProtocolHandler('mailto', '/compose?mailto=%s')
+        handlerStatus = 'Asked the browser to open email links in mimux. Confirm the request if prompted.'
+      }
+    } catch (error) {
+      handlerStatus = error.message
+    }
+  }
   let placements = options([['bar', 'Action bar'], ['menu', 'More menu'], ['hidden', 'Hidden']])
   let layouts = options([['fullscreen', 'Full screen'], ['popup', 'Popup'], ['modal', 'Modal']])
   let syncFields = [
@@ -144,6 +161,22 @@
   </div>
   <Field label="Undo send delay" name="undo_send_delay" value={p.UndoSendDelay} options={options([[3, '3 seconds'], [5, '5 seconds'], [10, '10 seconds']])} />
   <Field type="checkbox" label="Autosave drafts" name="compose_autosave" value={p.ComposeAutosave} />
+  {#if canRegisterHandler}
+    <section class={card}>
+      <h3 class="font-medium">Email links</h3>
+      <p class="text-sm text-zinc-400">Open email links from other sites in mimux with the recipient, subject, and body filled in.</p>
+      <div class="flex flex-wrap gap-2">
+        <button type="button" class={button} onclick={() => changeEmailHandler(false)}>Use mimux for email links</button>
+        {#if canUnregisterHandler}
+          <button type="button" class={button} onclick={() => changeEmailHandler(true)}>Stop using mimux</button>
+        {/if}
+      </div>
+      {#if !canUnregisterHandler}
+        <p class="text-sm text-zinc-400">To remove mimux, use this browser’s application or link handler settings.</p>
+      {/if}
+      {#if handlerStatus}<p role="status" class="text-sm text-zinc-300">{handlerStatus}</p>{/if}
+    </section>
+  {/if}
 {:else if data.Section === 'search'}
   <Field label="Default search scope" name="search_scope" value={data.SearchScope}
     options={options([['all', 'All mail'], ['account', 'Current account'], ['folder', 'Current folder']])} />

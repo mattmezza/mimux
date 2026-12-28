@@ -1,5 +1,5 @@
 <script>
-  import { post, toast } from '../api.js'
+  import { api, post, toast } from '../api.js'
   import Field from './Field.svelte'
   import { button, card, dateLabel, errorClass, link, row } from './ui.js'
 
@@ -8,6 +8,9 @@
   let devices = $state([])
   let working = $state(false)
   let error = $state('')
+  const secure = window.isSecureContext
+  const iOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1
+  const installed = navigator.standalone || matchMedia('(display-mode: standalone)').matches
   let supported = typeof PushManager !== 'undefined' && 'serviceWorker' in navigator && typeof Notification !== 'undefined'
 
   $effect(() => {
@@ -43,7 +46,6 @@
           const { endpoint, keys } = subscription.toJSON()
           await post('/push/subscribe', { endpoint, ...keys })
           active = true
-          const { api } = await import('../api.js')
           devices = (await api('/push/devices')).Devices ?? []
         } catch (e) {
           if (!active) await subscription.unsubscribe()
@@ -95,11 +97,19 @@
 <div class={card}>
   <div class="flex items-center justify-between gap-2">
     <h3 class="font-medium">Web Push</h3>
-    {#if supported}
+    {#if supported && secure && (!iOS || installed) && (active || Notification.permission !== 'denied')}
       <button type="button" class={button} disabled={working || !data.VAPIDKey} onclick={toggleDevice}>{active ? 'Disable this device' : 'Enable this device'}</button>
     {/if}
   </div>
-  {#if !supported}<p class="text-sm text-zinc-400">This browser does not support Web Push. On iOS, open the app from your Home Screen.</p>{/if}
+  {#if !secure}
+    <p class="text-sm text-zinc-400">Open mimux over HTTPS to enable Web Push.</p>
+  {:else if iOS && !installed}
+    <p class="text-sm text-zinc-400">On iPhone or iPad, add mimux to your Home Screen, then open it from there to enable notifications.</p>
+  {:else if !supported}
+    <p class="text-sm text-zinc-400">This browser does not support Web Push.</p>
+  {:else if Notification.permission === 'denied'}
+    <p class="text-sm text-zinc-400">Allow notifications for this site in your browser settings, then reopen this page.</p>
+  {/if}
   {#each devices as device (device.ID)}
     <div class={row}>
       <div>

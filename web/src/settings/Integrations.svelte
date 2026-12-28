@@ -46,7 +46,14 @@
       if (checks[id]?.token !== token) return
       if (!result.found) checks[id] = { note: 'Reasoning support is unavailable for this model.' }
       else if (!result.supports_reasoning) checks[id] = { disabled: true, note: 'This model does not offer reasoning settings.' }
-      else checks[id] = { allowed: result.supported_efforts, mandatory: result.mandatory, note: 'Showing the reasoning options supported by this model.' }
+      else {
+        const defaultEffort = result.default_enabled ? result.default_effort || 'on' : 'off'
+        checks[id] = {
+          allowed: result.supported_efforts,
+          mandatory: result.mandatory,
+          note: 'Model default: ' + defaultEffort + (result.mandatory ? ' · Always reasons' : ''),
+        }
+      }
     } catch (error) {
       if (checks[id]?.token === token) checks[id] = { note: error.message }
     }
