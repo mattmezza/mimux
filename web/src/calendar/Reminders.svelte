@@ -4,7 +4,8 @@
   import Icon from "../Icon.svelte";
   import { viewportHeaders } from "./calendar.js";
 
-  let { reminder, csrf, revision, editor = false } = $props();
+  let { reminder, csrf, revision, editor = false, onbusy = () => {} } = $props();
+  const privateForm = $props.id() + "-reminders";
   let model = $state(null);
   let rows = $state([]);
   let inherited = $state(false);
@@ -36,8 +37,10 @@
   let count = $derived(model?.Action ? model.SavedCount : rows.filter(valid).length);
 
   async function save(remove = false) {
+    await tick();
     if (!model?.Action || saving || (!remove && !inherited && !rows.every(valid))) return;
     saving = true;
+    onbusy(true);
     problem = "";
     const data = new URLSearchParams({ csrf_token: csrf, revision: String(revision), reminder_action: remove ? "remove" : "save" });
     if (editor) data.set("reminder_editor", "1");
@@ -61,6 +64,7 @@
       problem = error.data?.Error || error.message;
     } finally {
       saving = false;
+      onbusy(false);
     }
   }
 
@@ -116,7 +120,7 @@
                   <div class="calendar-reminder-row">
                     <label class="calendar-reminder-lead">
                       <span class="sr-only">Days before event</span>
-                      <input class="workspace-field" type="number" name={model.Action ? undefined : "reminder_days"} inputmode="numeric" min="1" max={model.MaxDays} value={row.Days} required
+                      <input class="workspace-field" type="number" name={model.Action ? undefined : "reminder_days"} form={model.Action ? privateForm : undefined} inputmode="numeric" min="1" max={model.MaxDays} value={row.Days} required
                         oninput={(event) => row.Days = event.currentTarget.value} onchange={() => save()} />
                       <span>{Number(row.Days) === 1 ? "day before" : "days before"}</span>
                     </label>
@@ -128,7 +132,7 @@
                     {#if !model.Action}<input type="hidden" name="reminder_channels" value={channel(row)} />{/if}
                     <label class="calendar-reminder-address">
                       <span class="sr-only">Send reminder to</span>
-                      <select class="workspace-field" name={model.Action ? undefined : "reminder_account"} bind:value={row.Account} required={row.Email} onchange={() => save()}>
+                      <select class="workspace-field" name={model.Action ? undefined : "reminder_account"} form={model.Action ? privateForm : undefined} bind:value={row.Account} required={row.Email} onchange={() => save()}>
                         <option value="">{row.Unavailable ? row.Address + " (unavailable)" : "Choose an address"}</option>
                         {#each model.Mailboxes ?? [] as mailbox}<option value={mailbox.Account}>{mailbox.Address}</option>{/each}
                       </select>

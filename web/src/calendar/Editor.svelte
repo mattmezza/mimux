@@ -15,6 +15,7 @@
   let zone = $state("");
   let attendees = $state("");
   let dirty = $state(false);
+  let savingReminders = $state(false);
   let canNotify = $derived((identities.length || editor.ProviderSchedules) && (attendees.trim() || editor.HasExistingGuests));
 
   $effect(() => {
@@ -88,7 +89,7 @@
           <summary><span class="calendar-text-action">{editor.Location ? "Location or link" : "Add a location or link"}</span></summary>
           <label class="calendar-field"><span class="sr-only">Location or link</span><input class="workspace-field" name="location" value={editor.Location} placeholder="Add a place or meeting link" /></label>
         </details>
-        {#if editor.Reminder?.Available}<Reminders reminder={editor.Reminder} {csrf} revision={editor.Revision} editor />{/if}
+        {#if editor.Reminder?.Available}<Reminders reminder={editor.Reminder} {csrf} revision={editor.Revision} editor onbusy={(saving) => savingReminders = saving} />{/if}
         <SuggestField name="attendees" label="Invitees" bind:value={attendees} placeholder="Add names or email addresses" addresses />
         <p class="text-xs text-zinc-500">Separate email addresses with commas.</p>
         {#if editor.IdentityLocked}
@@ -105,7 +106,7 @@
       </div>
       <footer class="calendar-dialog-footer calendar-editor-footer">
         {#if !(editor.ProviderSchedules && editor.HasExistingGuests)}
-          <button type="submit" name="notify" value="0" disabled={busy} class={["calendar-control", !canNotify && "calendar-primary"]}>
+          <button type="submit" name="notify" value="0" disabled={busy || savingReminders} class={["calendar-control", !canNotify && "calendar-primary"]}>
             <Icon name="check" class="size-4 shrink-0" /> {canNotify ? "Save draft" : "Save event"}
           </button>
         {/if}
@@ -115,7 +116,7 @@
           </button>
         {/if}
         {#if canNotify}
-          <button type="submit" name="notify" value="1" class="calendar-control calendar-primary" disabled={busy}>
+          <button type="submit" name="notify" value="1" class="calendar-control calendar-primary" disabled={busy || savingReminders}>
             <Icon name="paper-airplane" class="size-4 shrink-0" /> {editor.HasExistingGuests ? "Save and notify invitees" : "Save and send invitations"}
           </button>
         {/if}

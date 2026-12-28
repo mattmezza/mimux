@@ -1,4 +1,35 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+const minutesPerDay = 1440;
+const slotSelector = "[data-calendar-slot]";
+const slotDate = (slot) => Date.parse(slot.dataset.calendarSlotDate + "T00:00Z") / 60000;
+const wallMinute = (value) => Date.parse(value + "Z") / 60000;
+const wallTime = (minute) => new Date(minute * 60000).toISOString().slice(0, 16);
+const clockTime = (minute) => wallTime(minute).slice(11);
+const floorDay = (minute) => Math.floor(minute / minutesPerDay) * minutesPerDay;
+
+export function gridRange(gesture, position) {
+  const { card, step, kind, origin, start, end, operation } = gesture;
+  if (!card) {
+    const slotStart = (value) => Math.floor(value / step) * step;
+    return { start: slotStart(Math.min(origin, position)), end: slotStart(Math.max(origin, position)) + step };
+  }
+  const offset = position - origin;
+  if (operation === "move") {
+    const shift = Math.round(offset / step) * step;
+    if (!shift) return null;
+    const dayOnly = kind === "day";
+    const previewStart = dayOnly ? floorDay(start) : start;
+    const previewEnd = dayOnly ? floorDay(end - 1) + minutesPerDay : end;
+    return { start: previewStart + shift, end: previewEnd + shift, value: String(shift) };
+  }
+  const edge = operation === "start" ? start : end;
+  const target = kind === "time" ? Math.round((edge + offset) / step) * step : edge + offset;
+  const newStart = operation === "start" ? target : start;
+  const newEnd = operation === "end" ? target : end;
+  if (newEnd <= newStart || target === edge) return null;
+  return { start: newStart, end: newEnd, value: wallTime(target) };
+}
+
 export function calendarGrid(root, options) {
   const events = new AbortController();
   const listen = (target, type, listener, options = {}) => {
@@ -6,19 +37,12 @@ export function calendarGrid(root, options) {
   };
   let saving = false;
 
-  const minutesPerDay = 1440;
-  const slotSelector = "[data-calendar-slot]";
-  const slotDate = (slot) => Date.parse(slot.dataset.calendarSlotDate + "T00:00Z") / 60000;
-  const wallMinute = (value) => Date.parse(value + "Z") / 60000;
-  const wallTime = (minute) => new Date(minute * 60000).toISOString().slice(0, 16);
-  const clockTime = (minute) => wallTime(minute).slice(11);
-  const floorDay = (minute) => Math.floor(minute / minutesPerDay) * minutesPerDay;
   let drag;
   let droppedCard;
 
   function updateClock() {
-    const now = new Date();
-    const nowMillis = now.getTime();
+    const nowMillis = Date.now();
+    const now = new Date(nowMillis);
     for (const card of root.querySelectorAll("[data-calendar-ends-at]")) {
       card.toggleAttribute("data-calendar-past", Number(card.dataset.calendarEndsAt) <= nowMillis);
     }
@@ -110,34 +134,12 @@ export function calendarGrid(root, options) {
     }
   }
 
-  function rangeAt(gesture, position) {
-    const { card, step, kind, origin, start, end, operation } = gesture;
-    if (!card) {
-      const slotStart = (value) => Math.floor(value / step) * step;
-      return { start: slotStart(Math.min(origin, position)), end: slotStart(Math.max(origin, position)) + step };
-    }
-    const offset = position - origin;
-    if (operation === "move") {
-      const shift = Math.round(offset / step) * step;
-      if (!shift) return null;
-      const dayOnly = kind === "day";
-      const previewStart = dayOnly ? floorDay(start) : start;
-      const previewEnd = dayOnly ? floorDay(end - 1) + minutesPerDay : end;
-      return { start: previewStart + shift, end: previewEnd + shift, value: String(shift) };
-    }
-    const edge = operation === "start" ? start : end;
-    const target = kind === "time" ? Math.round((edge + offset) / step) * step : edge + offset;
-    const newStart = operation === "start" ? target : start;
-    const newEnd = operation === "end" ? target : end;
-    if (newEnd <= newStart || target === edge) return null;
-    return { start: newStart, end: newEnd, value: wallTime(target) };
-  }
 
   function updateDrag(gesture) {
     const slot = document.elementFromPoint(gesture.x, gesture.y)?.closest(slotSelector);
     gesture.overSlot = slot?.dataset.calendarSlot === gesture.kind && gesture.area.contains(slot);
     if (!gesture.overSlot) return;
-    const change = rangeAt(gesture, gridPoint(slot, gesture.y));
+    const change = gridRange(gesture, gridPoint(slot, gesture.y));
     if (gesture.change?.start === change?.start && gesture.change?.end === change?.end) return;
     gesture.change = change;
     if (change) paint(gesture, change);
@@ -230,7 +232,7 @@ export function calendarGrid(root, options) {
     drag = gesture;
     if (!touch && !card) {
       event.preventDefault();
-      gesture.change = rangeAt(gesture, origin);
+      gesture.change = gridRange(gesture, origin);
       paint(gesture, gesture.change);
     }
     if (touch) gesture.hold = setTimeout(() => {
@@ -287,7 +289,7 @@ export function calendarGrid(root, options) {
       if (gesture.overSlot && gesture.change) confirmChange(gesture, gesture.change);
       return;
     }
-    if (gesture.overSlot) openSelection(gesture, gesture.change || rangeAt(gesture, gesture.origin));
+    if (gesture.overSlot) openSelection(gesture, gesture.change || gridRange(gesture, gesture.origin));
   });
   listen(document, "pointercancel", (event) => { if (drag?.id === event.pointerId) stopDrag(); });
   listen(document, "keydown", (event) => { if (event.key === "Escape") stopDrag(); });
