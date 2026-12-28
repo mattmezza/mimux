@@ -4,8 +4,8 @@ package server
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -29,24 +29,26 @@ func TestLabelAddRemove(t *testing.T) {
 	})
 	r := chi.NewRouter()
 	r.Post("/messages/{id}/label", s.handleLabel)
-	post := func(query string) string {
+	type labelResult struct {
+		M     messageView
+		Known []string
+	}
+	post := func(query string) labelResult {
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, httptest.NewRequest(http.MethodPost,
 			"/messages/"+strconv.FormatInt(id, 10)+"/label"+query, nil))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("POST %s = %d", query, rec.Code)
 		}
-		return rec.Body.String()
+		return mailResponse[labelResult](t, rec)
 	}
 
 	body := post("?label=Project+X")
 	if m, _ := s.store.MessageByID(id); m.Labels != "Project_X" {
 		t.Fatalf("stored labels = %q, want %q", m.Labels, "Project_X")
 	}
-	for _, want := range []string{">Project X<", "q=label:Project_X", "labels-" + strconv.FormatInt(id, 10)} {
-		if !strings.Contains(body, want) {
-			t.Errorf("pill row missing %q; got:\n%s", want, body)
-		}
+	if !slices.Equal(body.M.Labels, []string{"Project X"}) || !slices.Equal(body.Known, []string{"Project X"}) {
+		t.Fatalf("label result = %+v", body)
 	}
 
 	// The row context menu offers the same add, with the label now in use
@@ -54,8 +56,8 @@ func TestLabelAddRemove(t *testing.T) {
 	r.Get("/rowmenu/{id}", s.handleRowMenu)
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/rowmenu/"+strconv.FormatInt(id, 10), nil))
-	if menu := rec.Body.String(); !strings.Contains(menu, "Add label") || !strings.Contains(menu, "label?label=Project_X") {
-		t.Errorf("row menu missing the add-label section; got:\n%s", menu)
+	if menu := mailResponse[labelResult](t, rec); !slices.Equal(menu.Known, []string{"Project X"}) {
+		t.Fatalf("row menu label suggestions = %+v", menu.Known)
 	}
 
 	post("?remove=1&label=Project+X") // removable by the displayed form

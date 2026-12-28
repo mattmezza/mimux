@@ -14,7 +14,6 @@ import (
 
 	"github.com/mattmezza/mimux/internal/config"
 	"github.com/mattmezza/mimux/internal/store"
-	appweb "github.com/mattmezza/mimux/web"
 )
 
 // TestThreadSummaryContextFeedsWholeThread reproduces the bug this change
@@ -77,30 +76,22 @@ func TestThreadSummaryContextFeedsWholeThread(t *testing.T) {
 	}
 }
 
-func TestSummaryTemplateCopyAndRequestIsolation(t *testing.T) {
-	b, err := appweb.FS.ReadFile("templates/partials/summary_bar.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := string(b)
-	for _, want := range []string{`source: bar`, `data-summary-text`, `smSummaryCopy`, `navigator.clipboard.writeText`, `document.execCommand('copy')`, `aria-live="polite"`} {
+func TestSummaryCopyAndRequestIsolation(t *testing.T) {
+	src := mailSource(t, "src/mail/Summary.svelte")
+	for _, want := range []string{"navigator.clipboard.writeText(result.Summary)", "new AbortController()", "signal: ctrl.signal", "ctrl.abort()", `role="status"`} {
 		if !strings.Contains(src, want) {
-			t.Errorf("summary template missing %q", want)
+			t.Errorf("summary is missing %q", want)
 		}
 	}
 }
 
 func TestThreadSummaryHasThreadLevelTarget(t *testing.T) {
-	b, err := appweb.FS.ReadFile("templates/partials/thread_detail.html")
-	if err != nil {
-		t.Fatal(err)
+	src := mailSource(t, "src/mail/Reader.svelte")
+	target := `<Summary id={view.ThreadSeedID} thread`
+	if !strings.Contains(src, "action === 'summarize' && whole") {
+		t.Fatal("thread summary action does not toggle the thread summary")
 	}
-	src := string(b)
-	target := `<section data-thread-summary`
-	if !strings.Contains(src, `smSummarize(document.querySelector('#message-detail [data-thread-summary] [data-summary-bar]')`) {
-		t.Fatal("thread action does not target the thread summary section")
-	}
-	if i, j := strings.Index(src, target), strings.Index(src, `{{range .Ordered}}`); i < 0 || j < 0 || i > j {
+	if i, j := strings.Index(src, target), strings.Index(src, `{#each view.Ordered`); i < 0 || j < 0 || i > j {
 		t.Fatal("thread summary section must precede the message list")
 	}
 }
@@ -142,8 +133,7 @@ func TestHandleThreadSummaryRoute(t *testing.T) {
 	}
 	r := chi.NewRouter()
 	r.Get("/t/{id}/summary", s.handleThreadSummary)
-	// An uncached response with no AI key must be an error fragment that htmx
-	// can display, rather than an empty success that leaves loading in place.
+	// An uncached response with no AI key surfaces an explicit error.
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/t/"+strconv.FormatInt(latestID, 10)+"/summary?level=brief", nil))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "AI is off") {

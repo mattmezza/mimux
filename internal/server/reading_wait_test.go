@@ -30,34 +30,17 @@ func TestBodyFetchNoticeNamesTheBusyAccount(t *testing.T) {
 	}
 }
 
-// TestReadingPaneSaysWhenItIsWaiting: the pane cannot show an unbounded skeleton
-// while a sync holds the connection — it has to say what it is waiting for, and
-// offer a real message plus a retry when the fetch gives up. Both live in the
-// markup and in the glue that reveals them, so both are asserted here.
 func TestReadingPaneSaysWhenItIsWaiting(t *testing.T) {
-	skeleton := assetText(t, "templates/pages/inbox.html")
-	if !strings.Contains(skeleton, "data-reading-waiting") {
-		t.Error("the reading skeleton has nowhere to say it is waiting for a sync")
+	skeleton := mailSource(t, "src/mail/Mail.svelte")
+	for _, want := range []string{"data-reading-waiting", "Waiting for this account to finish syncing", "setTimeout(() => readWaiting = true"} {
+		if !strings.Contains(skeleton, want) {
+			t.Errorf("reading skeleton missing %q", want)
+		}
 	}
-	if !strings.Contains(skeleton, "Waiting for this account to finish syncing") {
-		t.Error("the skeleton's waiting hint is missing its wording")
-	}
-
-	detail := assetText(t, "templates/partials/message_detail.html")
-	if !strings.Contains(detail, "{{if .Busy}}") {
-		t.Error("the reading pane has no busy branch: a timed-out fetch would load an iframe that hits the same queue")
-	}
-	if !strings.Contains(detail, "This account is busy syncing") {
-		t.Error("the busy branch does not say why the message is missing")
-	}
-	if !strings.Contains(detail, `hx-get="/messages/{{$m.ID}}" hx-target="#reading-pane"`) {
-		t.Error("the busy branch has no retry that re-runs the pane")
-	}
-
-	app := assetText(t, "static/js/app.js")
-	for _, want := range []string{"armReadingWait", "clearReadingWait", "[data-reading-waiting]"} {
-		if !strings.Contains(app, want) {
-			t.Errorf("app.js is missing %s: nothing reveals the waiting hint", want)
+	detail := mailSource(t, "src/mail/MessageBody.svelte")
+	for _, want := range []string{"info?.Busy", "This account is busy syncing", "onclick={loadInfo}", "Try again"} {
+		if !strings.Contains(detail, want) {
+			t.Errorf("reading retry missing %q", want)
 		}
 	}
 }

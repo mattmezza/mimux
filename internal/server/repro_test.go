@@ -5,8 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
-	"strings"
-
 	"testing"
 
 	"github.com/go-chi/chi/v5"
@@ -60,14 +58,7 @@ func TestReproDeleteLatestFromThread(t *testing.T) {
 	// it should drop to the empty reading pane instead.
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/t/"+strconv.FormatInt(cID, 10)+"?src=u", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("thread status = %d", rec.Code)
-	}
-	body := rec.Body.String()
-	if strings.Contains(body, `id="message-detail"`) {
-		t.Errorf("stale thread row rendered the deleted message; body:\n%s", body)
-	}
-	if !strings.Contains(body, "reading-pane-empty") {
-		t.Errorf("stale thread row did not render the empty reading pane; body:\n%s", body)
+	if rec.Code != http.StatusNoContent || rec.Body.Len() != 0 {
+		t.Fatalf("stale thread request = %d: %s", rec.Code, rec.Body.String())
 	}
 }

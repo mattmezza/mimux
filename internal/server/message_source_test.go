@@ -5,31 +5,27 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 )
 
 func TestMessageHeadersModalUX(t *testing.T) {
-	s := serverWith(t, nil, nil)
-	w := httptest.NewRecorder()
-	s.renderPartial(w, "message_headers", map[string]any{"Raw": "Received: one\r\nSubject: hello\r\n\r\n"})
-	body := w.Body.String()
-	for _, want := range []string{`role="dialog"`, `aria-modal="true"`, `data-message-headers`, `copyMessageHeaders()`, `closeSourceModal()`, "Received: one"} {
+	body := mailSource(t, "src/mail/MessageSource.svelte")
+	for _, want := range []string{"<dialog", "Message headers", "/headers", "dialog.showModal()", "navigator.clipboard.writeText(raw)"} {
 		if !strings.Contains(body, want) {
-			t.Errorf("modal missing %q\n%s", want, body)
+			t.Errorf("modal missing %q", want)
 		}
 	}
 }
 
 func TestSourceQuickActionsRender(t *testing.T) {
 	s := serverWith(t, nil, nil)
+	_, menu := s.quickActionLists(s.store.GetPrefs().QuickActions, nil)
 	for _, id := range []string{"headers", "download-eml", "forward-eml"} {
-		w := httptest.NewRecorder()
-		s.renderPartial(w, "qa_source", map[string]any{"ID": id, "M": map[string]any{"ID": int64(9)}, "Btn": "button", "Icon": "icon", "Menu": true})
-		if strings.TrimSpace(w.Body.String()) == "" {
-			t.Errorf("%s rendered empty", id)
+		if !slices.Contains(menu, id) {
+			t.Errorf("source action %q is missing", id)
 		}
 	}
 }
@@ -42,24 +38,16 @@ func TestForwardEMLOpenIsNonMutating(t *testing.T) {
 	if drafts, err := s.store.ListDrafts(); err != nil || len(drafts) != 0 {
 		t.Fatalf("opening forward-eml created drafts: len=%d err=%v", len(drafts), err)
 	}
-	body := w.Body.String()
-	for _, want := range []string{`name="forward_eml_id"`, `data-pending-forward-eml`, `Attached on save or send`} {
-		if !strings.Contains(body, want) {
-			t.Errorf("transient forward compose missing %q", want)
-		}
+	data := mailResponse[composeView](t, w)
+	if data.ForwardEMLID != id || data.ForwardEMLName == "" {
+		t.Errorf("transient forward compose fields = %+v", data)
 	}
 }
 
 func TestSourceModalManagesKeyboardFocus(t *testing.T) {
-	b, err := os.ReadFile("../../web/static/js/app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	app := string(b)
-	for _, want := range []string{"sourceModalReturnFocus", `e.key !== "Tab"`, `sourceModalReturnFocus.focus()`, `data-source-modal] button`} {
-		if !strings.Contains(app, want) {
-			t.Errorf("source modal focus lifecycle missing %q", want)
-		}
+	app := mailSource(t, "src/mail/MessageSource.svelte")
+	if !strings.Contains(app, "dialog.showModal()") || !strings.Contains(app, "onclose={close}") {
+		t.Fatal("message source must use a modal dialog with native focus handling")
 	}
 }
 
@@ -78,7 +66,7 @@ func TestFailedForwardEMLSaveKeepsUploadsAndSource(t *testing.T) {
 	}
 	rec = httptest.NewRecorder()
 	s.handleComposeNew(rec, httptest.NewRequest("GET", "/compose?draft="+strconv.FormatInt(drafts[0].ID, 10), nil))
-	if !strings.Contains(rec.Body.String(), `name="forward_eml_id" value="999999"`) {
+	if data := mailResponse[composeView](t, rec); data.ForwardEMLID != 999999 {
 		t.Fatal("reopen dropped pending EML source")
 	}
 }

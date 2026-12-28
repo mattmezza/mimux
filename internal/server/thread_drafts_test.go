@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -88,12 +87,9 @@ func TestThreadDetailMarksBuriedForeignDraft(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("/f status = %d", rec.Code)
 	}
-	listBody := rec.Body.String()
-	if !strings.Contains(listBody, "hx-get=\"/t/"+strconv.FormatInt(rootID, 10)) {
-		t.Errorf("the list row for the non-draft root message must still open the thread pane:\n%s", listBody)
-	}
-	if strings.Contains(listBody, ">Draft<") {
-		t.Errorf("the list row's own message is not a draft, no badge expected:\n%s", listBody)
+	list := mailResponse[struct{ Threads []threadListView }](t, rec)
+	if len(list.Threads) != 1 || list.Threads[0].RootID != rootID || list.Threads[0].DraftLink != "" {
+		t.Fatalf("inbox row should open the thread: %+v", list.Threads)
 	}
 
 	// The thread pane pulls in the draft across folders and must mark it.
@@ -102,16 +98,13 @@ func TestThreadDetailMarksBuriedForeignDraft(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("/t status = %d", rec.Code)
 	}
-	body := rec.Body.String()
-	if !strings.Contains(body, ">Draft<") {
-		t.Errorf("thread detail does not badge the buried draft:\n%s", body)
-	}
-	adopt := `hx-get="/compose?adopt=` + strconv.FormatInt(draftMsg.ID, 10) + `"`
-	if !strings.Contains(body, adopt) {
-		t.Errorf("thread detail's Edit action does not adopt the foreign draft (want %q):\n%s", adopt, body)
-	}
-	if !strings.Contains(body, "Edit draft") {
-		t.Errorf("thread detail has no Edit draft action:\n%s", body)
+	body := mailResponse[struct {
+		Ordered    []messageView
+		DraftLinks map[int64]string
+	}](t, rec)
+	adopt := "/compose?adopt=" + strconv.FormatInt(draftMsg.ID, 10)
+	if len(body.Ordered) != 2 || body.DraftLinks[draftMsg.ID] != adopt || body.DraftLinks[rootID] != "" {
+		t.Fatalf("thread draft links = %+v, want %q for the draft", body.DraftLinks, adopt)
 	}
 
 	// The inline sub-row disclosure (list-side expand) must badge it too.
@@ -120,9 +113,12 @@ func TestThreadDetailMarksBuriedForeignDraft(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("/t/.../rows status = %d", rec.Code)
 	}
-	rowsBody := rec.Body.String()
-	if !strings.Contains(rowsBody, ">Draft<") || !strings.Contains(rowsBody, adopt) {
-		t.Errorf("expanded thread sub-rows do not mark/adopt the draft:\n%s", rowsBody)
+	rows := mailResponse[struct {
+		Msgs       []messageView
+		DraftLinks map[int64]string
+	}](t, rec)
+	if len(rows.Msgs) != 2 || rows.DraftLinks[draftMsg.ID] != adopt || rows.DraftLinks[rootID] != "" {
+		t.Fatalf("expanded rows draft links = %+v, want %q for the draft", rows.DraftLinks, adopt)
 	}
 }
 
@@ -148,13 +144,10 @@ func TestThreadDetailOpensLocalDraftDirectly(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("/t status = %d", rec.Code)
 	}
-	body := rec.Body.String()
-	want := `hx-get="/compose?draft=` + strconv.FormatInt(d.ID, 10) + `"`
-	if !strings.Contains(body, want) {
-		t.Errorf("thread detail does not open the local draft directly (want %q):\n%s", want, body)
-	}
-	if strings.Contains(body, "/compose?adopt="+strconv.FormatInt(draftMsg.ID, 10)) {
-		t.Errorf("thread detail still offers to adopt a draft that already has a local row:\n%s", body)
+	body := mailResponse[struct{ DraftLinks map[int64]string }](t, rec)
+	want := "/compose?draft=" + strconv.FormatInt(d.ID, 10)
+	if body.DraftLinks[draftMsg.ID] != want {
+		t.Fatalf("draft link = %q, want %q", body.DraftLinks[draftMsg.ID], want)
 	}
 }
 
@@ -184,15 +177,9 @@ func TestDraftsFolderListRowOpensCompose(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("/f status = %d", rec.Code)
 	}
-	body := rec.Body.String()
-	if !strings.Contains(body, ">Draft<") {
-		t.Errorf("Drafts folder row carries no Draft badge:\n%s", body)
-	}
-	adopt := `hx-get="/compose?adopt=` + strconv.FormatInt(msgs[0].ID, 10) + `" hx-target="#compose-root"`
-	if !strings.Contains(body, adopt) {
-		t.Errorf("Drafts folder row does not open compose (want %q):\n%s", adopt, body)
-	}
-	if strings.Contains(body, "hx-get=\"/t/") {
-		t.Errorf("a draft row must not open the reading pane:\n%s", body)
+	body := mailResponse[struct{ Threads []threadListView }](t, rec)
+	adopt := "/compose?adopt=" + strconv.FormatInt(msgs[0].ID, 10)
+	if len(body.Threads) != 1 || body.Threads[0].DraftLink != adopt {
+		t.Fatalf("drafts folder row should open %q: %+v", adopt, body.Threads)
 	}
 }

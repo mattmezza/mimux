@@ -2,6 +2,7 @@
 package server
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"path/filepath"
@@ -9,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+
+	"github.com/mattmezza/mimux/internal/mail"
 )
 
 // attachmentView is one row in the reading-pane attachments strip.
@@ -19,7 +22,7 @@ type attachmentView struct {
 	Kind string // image | pdf | text | other (drives inline preview)
 }
 
-// handleAttachments lazy-loads a message's attachment strip (hx-get on open).
+// handleAttachments lists the available attachments for a message.
 func (s *Server) handleAttachments(w http.ResponseWriter, r *http.Request) {
 	msg := s.messageFromReq(w, r)
 	if msg == nil {
@@ -28,7 +31,7 @@ func (s *Server) handleAttachments(w http.ResponseWriter, r *http.Request) {
 	atts, err := s.mail.Attachments(r.Context(), msg)
 	if err != nil {
 		// Render nothing rather than an error banner — attachments are secondary.
-		s.renderPartial(w, "attachments", map[string]any{"MsgID": msg.ID, "Attachments": nil})
+		writeJSON(w, map[string]any{"MsgID": msg.ID, "Attachments": nil})
 		return
 	}
 	views := make([]attachmentView, 0, len(atts))
@@ -40,13 +43,10 @@ func (s *Server) handleAttachments(w http.ResponseWriter, r *http.Request) {
 			Kind: attachmentKind(a.MediaType, a.Filename),
 		})
 	}
-	s.renderPartial(w, "attachments", map[string]any{"MsgID": msg.ID, "Attachments": views})
+	writeJSON(w, map[string]any{"MsgID": msg.ID, "Attachments": views})
 }
 
-// handleExtBanner lazy-loads the "external images blocked" banner for one
-// message inside a thread (hx-get on reveal, mirroring the attachments strip).
-// The single-message view renders this banner eagerly instead (see
-// handleMessage) since there's only ever one message to check there.
+// handleExtBanner gives an expanded thread message its body-level actions.
 func (s *Server) handleExtBanner(w http.ResponseWriter, r *http.Request) {
 	msg := s.messageFromReq(w, r)
 	if msg == nil {
@@ -57,13 +57,12 @@ func (s *Server) handleExtBanner(w http.ResponseWriter, r *http.Request) {
 		allow, _ = s.store.SenderAllowsExternal(msg.FromAddress)
 	}
 	_, blocked, err := s.mail.Body(r.Context(), msg, allow, false)
-	if err != nil || allow || !blocked {
-		// Leaves the placeholder div in place (harmless, empty) — htmx does not
-		// swap on 204, matching the "nothing to show" case elsewhere (attachments).
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-	s.renderPartial(w, "ext_banner", map[string]any{"ID": msg.ID, "Scope": "[data-thread-body]"})
+	unsub, _ := s.mail.UnsubscribeInfo(r.Context(), msg)
+	writeJSON(w, map[string]any{
+		"Blocked": blocked && !allow,
+		"Busy":    errors.Is(err, mail.ErrBusy),
+		"Unsub":   unsubscribeView(unsub),
+	})
 }
 
 // handleAttachment streams one attachment part. Inline by default (for preview);

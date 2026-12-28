@@ -21,14 +21,6 @@ type bulkTarget struct {
 	Key      string `json:"key"`
 }
 
-func bulkTargets(msgs []store.Message) string {
-	targets := make([]bulkTarget, 0, len(msgs))
-	for _, msg := range msgs {
-		targets = append(targets, bulkTarget{ID: msg.ID, FolderID: msg.FolderID, Account: msg.Account, Key: msg.InstanceKey})
-	}
-	return toJSON(targets)
-}
-
 func (s *Server) handleBulkMail(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 256<<10)
 	if err := r.ParseForm(); err != nil {
