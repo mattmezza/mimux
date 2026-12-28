@@ -120,7 +120,7 @@ func CSRF(next http.Handler) http.Handler {
 		c, err := r.Cookie(CSRFCookie)
 		token := r.PostFormValue(CSRFField)
 		if token == "" {
-			token = r.Header.Get("X-CSRF-Token") // htmx requests
+			token = r.Header.Get("X-CSRF-Token") // fetch requests
 		}
 		if err != nil || c.Value == "" || subtle.ConstantTimeCompare([]byte(c.Value), []byte(token)) != 1 {
 			http.Error(w, "invalid CSRF token", http.StatusForbidden)

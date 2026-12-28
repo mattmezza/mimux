@@ -2,6 +2,7 @@
 package server
 
 import (
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -52,6 +53,26 @@ func (s *Server) outgoing(csrf string) outgoingData {
 		}
 	}
 	return d
+}
+
+// Limit outbox polling to list metadata. Attachments and entire message
+// bodies can otherwise dominate every poll.
+type outgoingRow struct {
+	ID                                         int64
+	Account, From, To, Subject, Snippet, Error string
+	SendAt                                     time.Time
+	Attachments                                int
+}
+
+func outgoingRows(rows []store.Outbox) []outgoingRow {
+	out := make([]outgoingRow, 0, len(rows))
+	for _, o := range rows {
+		out = append(out, outgoingRow{o.ID, o.Account, o.From, o.To, o.Subject, outSnippet(o.Body), o.Error, o.SendAt, len(o.Attachments)})
+	}
+	return out
+}
+func (d outgoingData) MarshalJSON() ([]byte, error) {
+	return json.Marshal(map[string]any{"Soon": outgoingRows(d.Soon), "Scheduled": outgoingRows(d.Scheduled), "Failed": outgoingRows(d.Failed), "Sent": outgoingRows(d.Sent), "Colors": d.Colors})
 }
 
 func (s *Server) handleOutgoingPage(w http.ResponseWriter, r *http.Request) {

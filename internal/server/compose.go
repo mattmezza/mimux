@@ -60,13 +60,40 @@ func (s *Server) accountForAddress(addr string) (config.Account, bool) {
 	return config.AccountForAddress(s.cfg.Accounts, addr)
 }
 
-// composeView is the compose partial's template data.
+// composeView holds server-side compose state. MarshalJSON sends only public
+// identity fields and attachment metadata to the editor.
+type draftFile struct {
+	ID                    int64
+	Filename, ContentType string
+	Size                  int64
+}
+
+func fileMetadata(atts []store.DraftAttachment) []draftFile {
+	files := make([]draftFile, 0, len(atts))
+	for _, a := range atts {
+		files = append(files, draftFile{a.ID, a.Filename, a.ContentType, a.Size()})
+	}
+	return files
+}
+
+func (v composeView) MarshalJSON() ([]byte, error) {
+	type fields composeView
+	if v.Mode == "html" {
+		v.Body = mail.SanitizeComposeHTML(v.Body)
+	}
+	return json.Marshal(struct {
+		fields
+		Identities  []Identity
+		Attachments []draftFile
+	}{fields(v), identities(v.Accounts), fileMetadata(v.Attachments)})
+}
+
 type composeView struct {
 	CSRF           string
 	DraftID        int64
-	ForwardEMLID   int64  // source message attached only when the user saves/sends
-	ForwardEMLName string // display-only name for the pending attachment
-	Accounts       []config.Account
+	ForwardEMLID   int64            // source message attached only when the user saves/sends
+	ForwardEMLName string           // display-only name for the pending attachment
+	Accounts       []config.Account `json:"-"`
 	Account        string
 	From           string // selected send-as address (primary or alias)
 	To, Cc, Bcc    string
@@ -97,7 +124,7 @@ type composeView struct {
 	// Attachments are the files already kept with the saved draft (as opposed to
 	// the ones sitting unsaved in the file input, which the client owns). Empty
 	// until the draft has been saved at least once.
-	Attachments                   []store.DraftAttachment
+	Attachments                   []store.DraftAttachment `json:"-"`
 	ForwardSourceID               int64
 	ForwardAttachments            []store.ForwardAttachment
 	ForwardAttachmentsInitialized bool
@@ -138,7 +165,6 @@ func layoutForKind(p store.Prefs, kind string) string {
 // by the first explicit "Save draft" (handleComposeDraftSave), so merely
 // opening and closing compose leaves nothing behind.
 func (s *Server) handleComposeNew(w http.ResponseWriter, r *http.Request) {
-	w.Header().Add("Vary", "HX-Request, HX-History-Restore-Request")
 	prefs := s.store.GetPrefs()
 	view := composeView{
 		CSRF:          auth.EnsureCSRF(w, r, s.secure),
@@ -186,11 +212,8 @@ func (s *Server) handleComposeNew(w http.ResponseWriter, r *http.Request) {
 	view.Layout = layoutForKind(prefs, view.Kind)
 	// Fresh open (new/reply/forward): the client auto-inserts the linked signature.
 	view.AutoSignature = true
-	if mailto != "" && (r.Header.Get("HX-Request") == "" || r.Header.Get("HX-History-Restore-Request") != "") {
-		// Registered protocol handlers navigate to this URL as a full page.
-		view = s.composeData(view)
-		s.renderInbox(w, r, &view)
-		return
+	if mailto == "" && view.Kind == "new" {
+		view.To = r.URL.Query().Get("to")
 	}
 	s.renderCompose(w, view)
 }
@@ -556,17 +579,8 @@ func (s *Server) handleComposeDraftSave(w http.ResponseWriter, r *http.Request) 
 		s.mail.Toast(attErr)
 	}
 	s.publishDraft(d)
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if id == 0 && d.ID != 0 {
-		// First save: tell the open form its new draft id via OOB swap so later
-		// saves target this row instead of creating more.
-		_, _ = fmt.Fprintf(w, `<input type="hidden" id="compose-draft-id" name="draft_id" value="%d" hx-swap-oob="true">`, d.ID)
-	}
-	if forwardKept {
-		_, _ = fmt.Fprint(w, `<input type="hidden" id="compose-forward-eml-id" name="forward_eml_id" value="" hx-swap-oob="true">`)
-		_, _ = fmt.Fprint(w, `<div id="compose-pending-forward-eml" hx-swap-oob="delete"></div>`)
-	}
-	s.renderDraftAttachments(w, d.ID)
+	kept, _ := s.store.DraftAttachments(d.ID)
+	writeJSON(w, map[string]any{"DraftID": d.ID, "Attachments": fileMetadata(kept), "ForwardKept": forwardKept, "Error": attErr})
 }
 
 // keepDraftAttachments stores the freshly uploaded files against a draft,
@@ -599,16 +613,13 @@ func (s *Server) keepDraftAttachments(draftID int64, atts []mail.OutAttachment) 
 	return ""
 }
 
-// renderDraftAttachments writes the draft's file chips as an out-of-band swap,
-// so every save and every removal leaves the open compose window showing
-// exactly what the draft holds.
 func (s *Server) renderDraftAttachments(w http.ResponseWriter, draftID int64) {
 	atts, err := s.store.DraftAttachments(draftID)
 	if err != nil {
 		slog.Error("compose: draft attachments", "draft", draftID, "err", err)
 	}
 	s.renderPartial(w, "compose_attachments", map[string]any{
-		"DraftID": draftID, "Attachments": atts, "OOB": true,
+		"DraftID": draftID, "Attachments": fileMetadata(atts),
 	})
 }
 
@@ -635,7 +646,6 @@ func (s *Server) handleDraftAttachmentDelete(w http.ResponseWriter, r *http.Requ
 		slog.Error("compose: draft re-save", "draft", draftID, "err", err)
 	}
 	s.publishDraft(d)
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	s.renderDraftAttachments(w, draftID)
 }
 
@@ -721,18 +731,7 @@ func (s *Server) dropDraft(id int64) {
 	})
 }
 
-// handleComposePreview serves POST /compose/preview in two shapes:
-//
-//   - plain: render markdown source (POST body field) to the same sanitized
-//     HTML used at send time, for the markdown editor's Preview tab.
-//   - ?convert=1: the per-message format switcher. Converts the posted body
-//     from mode_from to the newly picked mode and re-renders just the editor
-//     block (#compose-body-wrap), so the attachment selection and every other
-//     field survive the switch.
-//
-// NOTE: the switcher rides this route instead of getting its own
-// /compose/mode, because the route table in server.go is owned by another
-// in-flight change. Give it a route of its own once that lands.
+// handleComposePreview converts between editor formats or previews Markdown.
 func (s *Server) handleComposePreview(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "bad form", http.StatusBadRequest)
@@ -746,10 +745,7 @@ func (s *Server) handleComposePreview(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	// #nosec G705 -- RenderMarkdown escapes raw HTML (goldmark default) and runs
-	// the bluemonday emailPolicy on its output; the fragment is sanitized.
-	_, _ = io.WriteString(w, mail.RenderMarkdown(r.PostFormValue("body")))
+	writeJSON(w, map[string]string{"HTML": mail.RenderMarkdown(r.PostFormValue("body"))})
 }
 
 // addrSuggestLimit is how many typeahead rows the dropdown shows.
@@ -979,6 +975,10 @@ func (s *Server) handleComposeSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.dropDraft(draftID)
+	if acceptsJSON(r) {
+		writeJSON(w, map[string]any{"OutboxID": o.ID, "Scheduled": scheduled, "SendAt": sendAt.UTC()})
+		return
+	}
 	if scheduled {
 		w.Header().Set("Mimux-Scheduled", sendAt.UTC().Format(time.RFC3339))
 	} else {
@@ -1267,7 +1267,7 @@ func (s *Server) handleDraftsPage(w http.ResponseWriter, r *http.Request) {
 		"CSRF":      auth.EnsureCSRF(w, r, s.secure),
 		"Sidebar":   s.sidebarData(),
 		"Drafts":    drafts,
-		"Scheduled": scheduled,
+		"Scheduled": outgoingRows(scheduled),
 		"Account":   account,
 		// The account chip belongs on the merged list only — in one account's
 		// own view every row would carry the same one, as in the message list.
@@ -1321,6 +1321,10 @@ func (s *Server) handleForeignDraftDelete(w http.ResponseWriter, r *http.Request
 // redirectToDrafts sends the browser back to the drafts view it deleted from,
 // so a per-account view does not bounce to the merged one.
 func (s *Server) redirectToDrafts(w http.ResponseWriter, r *http.Request) {
+	if acceptsJSON(r) {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	to := "/drafts"
 	if ac := r.PostFormValue("account"); ac != "" {
 		if _, ok := s.accountByName(ac); ok {
