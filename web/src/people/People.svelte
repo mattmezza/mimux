@@ -234,7 +234,7 @@
     <aside class={['people-sidebar', { 'people-sidebar-open': sidebar }]} aria-label="Address books">
       <div class="flex items-center justify-between gap-2">
         <h2 class="font-semibold">Address books</h2>
-        <a class={button} href="/settings/people" aria-label="Manage address books" title="Manage address books"><Icon name="cog-6-tooth" /></a>
+        <a class="workspace-sidebar-settings" href="/settings/people" aria-label="Manage address books" title="Manage address books"><Icon name="cog-6-tooth" class="size-5" /></a>
       </div>
       {#if directory.WritableBooks?.length}
         <a class={primary + ' w-full'} href={current?.NewURL || directory.NewURL} onclick={() => sidebar = false}><Icon name="plus" /> New contact</a>

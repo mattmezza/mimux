@@ -92,6 +92,22 @@ dialog::backdrop { background: rgb(9 9 11 / .55); }
 ::-webkit-scrollbar-thumb:hover { background: #52525b; }
 ::-webkit-scrollbar-corner { background: transparent; }
 
+.workspace-sidebar-settings {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  margin-inline-end: -.375rem;
+  border-radius: .375rem;
+  color: var(--color-zinc-400);
+}
+.workspace-sidebar-settings:hover {
+  background: var(--color-zinc-800);
+  color: var(--color-zinc-100);
+}
+.workspace-sidebar-settings:focus-visible { outline-color: var(--color-indigo-400); }
+
 .workspace-search-field, .workspace-field {
   border: 1px solid transparent;
   border-radius: .375rem;
