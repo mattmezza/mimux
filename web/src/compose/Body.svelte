@@ -66,6 +66,6 @@
     <div class="compose-wysiwyg min-h-32 flex-1 overflow-auto p-4">{@html preview}</div>
   {:else}
     <textarea name="body" aria-label="Message body" placeholder="Write your message…" data-md-write={view.Mode==='markdown'?true:undefined}
-      class="min-h-32 flex-1 resize-none bg-zinc-950 p-4 text-zinc-100" bind:value={view.Body} onpaste={pasteLink}></textarea>
+      class={['min-h-32 flex-1 resize-none bg-zinc-950 p-4 text-zinc-100', {'font-mono':view.Mode==='markdown'}]} bind:value={view.Body} onpaste={pasteLink}></textarea>
   {/if}
 {/if}

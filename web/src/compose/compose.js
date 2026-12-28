@@ -74,3 +74,56 @@ export function pasteLink(e) {
     editor.dispatchEvent(new Event("input", { bubbles: true }));
   }
 }
+
+export function composeIsModal(layout, narrow, coveringDialog) {
+  return layout !== 'popup' || narrow || coveringDialog
+}
+
+export function composeShortcut(event, inBody) {
+  if (!(event.metaKey || event.ctrlKey) || event.altKey || event.repeat || event.isComposing) return ''
+  if (event.key === 'Enter' && inBody) return 'send'
+  if (event.key.toLowerCase() === 's') return 'save'
+  return ''
+}
+
+export function attachmentName(value, original) {
+  return value.trim() || original
+}
+
+export function finishFilename(event) {
+  if (event.key !== 'Enter' || event.isComposing) return
+  event.preventDefault()
+  event.stopPropagation()
+  event.currentTarget.blur()
+}
+
+export function formatAttachmentSize(bytes) {
+  const units = ['B', 'KB', 'MB', 'GB']
+  let unit = 0
+  while (bytes >= 1024 && unit < units.length - 1) {bytes /= 1024;unit++}
+  return `${unit ? bytes.toFixed(1) : bytes} ${units[unit]}`
+}
+
+export function signatureBlock(mode, text) {
+  if (!text) return ''
+  return mode === 'html' ? `<div data-compose-signature>${text}</div>` : `\n\n-- \n${text}`
+}
+
+export function withoutTextSignature(body, block) {
+  if (!block) return body
+  const position = body.lastIndexOf(block)
+  if (position === -1) return body
+  return body.slice(0,position) + body.slice(position+block.length)
+}
+
+export function attachmentPreviewType(mime, name) {
+  const type = mime.toLowerCase()
+  if (type.startsWith('image/')) return 'image'
+  if (type.startsWith('application/pdf')) return 'pdf'
+  if (type.startsWith('text/')) return 'text'
+  const extension = name.split('.').at(-1)?.toLowerCase()
+  if (['png','jpg','jpeg','gif','webp','svg'].includes(extension)) return 'image'
+  if (extension === 'pdf') return 'pdf'
+  if (['txt','log','csv','md'].includes(extension)) return 'text'
+  return ''
+}

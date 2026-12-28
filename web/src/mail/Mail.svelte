@@ -693,7 +693,7 @@
   function keyboard(event, body = false) {
     if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || contextMenu && event.key !== 'Escape') return
     const target = event.target
-    if (target?.closest?.('input,textarea,select,[contenteditable=true],dialog') || (!body && document.querySelector('dialog[open]'))) return
+    if (target?.closest?.('input,textarea,select,[contenteditable=true],dialog') || (!body && document.querySelector('dialog:modal'))) return
     if (event.key === 'Escape') {
       if (contextMenu) contextMenu = null
       else if (sidebar) closeSidebar()

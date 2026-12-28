@@ -64,7 +64,7 @@
         {#if data[key]?.length}
           <h2 class="font-semibold">{title} · {data[key].length}</h2>
           {#each data[key] as item}
-            
+
             <article class="flex flex-wrap items-center gap-3 rounded-lg border border-zinc-700 p-3">
               <div class="min-w-48 flex-1 space-y-1">
                 <p class="truncate font-medium text-zinc-100">{item.Subject || '(no subject)'} {item.Attachments?' · '+item.Attachments+' attached':''}</p>
