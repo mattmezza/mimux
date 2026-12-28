@@ -3,6 +3,7 @@
 const CACHE = 'mimux-__VERSION__'
 const STARTUP = __PRECACHE__
 const ASSETS = new Set(__ASSETS__)
+self.addEventListener('message', event => { if (event.data === 'activate') event.waitUntil(self.skipWaiting()) })
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(STARTUP.map(url => new Request(url, {cache:'reload'})))))
 })
