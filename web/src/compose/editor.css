@@ -1,0 +1,122 @@
+/* Light writing surface, theme-independent. */
+.compose-wysiwyg {
+  background: #ffffff;
+  color: #1a1a1a;
+  font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  word-wrap: break-word;
+}
+.compose-wysiwyg:empty::before {
+  content: "Write your message…";
+  color: #9ca3af;
+}
+.compose-wysiwyg a { color: #2563eb; text-decoration: underline; }
+.compose-wysiwyg blockquote {
+  margin: 0.5em 0;
+  padding-left: 0.8em;
+  border-left: 3px solid #d1d5db;
+  color: #4b5563;
+}
+.compose-wysiwyg ul { list-style: disc; padding-left: 1.5em; }
+.compose-wysiwyg ol { list-style: decimal; padding-left: 1.5em; }
+.compose-wysiwyg p { margin: 0 0 0.5em; }
+.compose-wysiwyg h1, .compose-wysiwyg h2, .compose-wysiwyg h3 { font-weight: 600; margin: 0.4em 0; }
+.compose-wysiwyg pre { background: #f3f4f6; padding: 0.6em; border-radius: 4px; overflow-x: auto; }
+.compose-wysiwyg code { background: #f3f4f6; padding: 0.1em 0.3em; border-radius: 3px; font-size: 0.9em; }
+.compose-wysiwyg table { border-collapse: collapse; }
+.compose-wysiwyg td, .compose-wysiwyg th { border: 1px solid #d1d5db; padding: 0.3em 0.5em; }
+
+/* Toolbar buttons: compact, wrap/scroll on mobile (parent has overflow-x-auto). */
+.ct-btn {
+  min-width: 1.75rem;
+  height: 1.75rem;
+  padding: 0 0.35rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.25rem;
+  color: var(--color-zinc-300, #d4d4d8);
+  font-size: 0.8rem;
+  line-height: 1;
+  flex-shrink: 0;
+  transition: background-color 150ms, color 150ms;
+}
+.ct-btn:hover { background: var(--color-zinc-700, #3f3f46); color: var(--color-zinc-100, #f4f4f5); }
+.ct-select {
+  height: 1.75rem;
+  border-radius: 0.25rem;
+  background: var(--color-zinc-900, #18181b);
+  color: var(--color-zinc-300, #d4d4d8);
+  border: 1px solid var(--color-zinc-700, #3f3f46);
+  font-size: 0.75rem;
+  padding: 0 0.25rem;
+  flex-shrink: 0;
+}
+.ct-sep {
+  width: 1px;
+  height: 1.25rem;
+  background: var(--color-zinc-700, #3f3f46);
+  margin: 0 0.25rem;
+  flex-shrink: 0;
+}
+
+/* Compose toolbar controls: Attach (a <label>), Format and Template (<select>s)
+   and Draft with AI (a <button>). One class so all four render at the same
+   height, padding, radius and text size — they used to drift apart because a
+   select brings its own metrics. */
+.compose-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  height: 2rem;
+  padding: 0 0.75rem;
+  border: 1px solid transparent;
+  border-radius: 0.375rem;
+  background: var(--color-zinc-800, #27272a);
+  color: var(--color-zinc-200, #e4e4e7);
+  font-size: 0.875rem;
+  line-height: 1;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color 150ms, border-color 150ms;
+}
+.compose-tool:hover { background: var(--color-zinc-700, #3f3f46); }
+.compose-tool:focus-visible,
+.compose-tool:focus { outline: none; border-color: var(--color-indigo-500, #6366f1); }
+select.compose-tool { padding-right: 0.5rem; }
+@media (max-width: 767px) {
+  .compose-ai-tool { width: 2.5rem; justify-content: center; padding-inline: 0; }
+}
+
+/* Inline-editable attachment filename. field-sizing shrink-wraps the input to
+   its text natively; the size="" attribute on the element is the fallback for
+   browsers that don't have it yet (it over-reserves a little, no worse than
+   before). */
+.attach-name {
+  field-sizing: content;
+  min-width: 4rem;
+  max-width: 16rem;
+}
+
+/* Markdown Write/Preview tabs. */
+.md-tab {
+  color: var(--color-zinc-400, #a1a1aa);
+  border: 1px solid transparent;
+  border-bottom: none;
+  transition: color 150ms, background-color 150ms;
+}
+.md-tab:hover { color: var(--color-zinc-100, #f4f4f5); }
+.md-tab-active {
+  color: var(--color-zinc-100, #f4f4f5);
+  background: var(--color-zinc-800, #27272a);
+  border-color: var(--color-zinc-700, #3f3f46);
+}
+textarea.workspace-field[data-md-write] { border-start-start-radius: 0; }
+
+/* --- send-later split button dropdown (opus: send-later feature) --- */
+.send-more > summary { list-style: none; }
+.send-more > summary::-webkit-details-marker { display: none; }
+
+/* No clipboard API (insecure context): header addresses keep their text but
+   drop the copy affordance, so nothing looks clickable-but-dead. */
