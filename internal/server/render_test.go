@@ -263,7 +263,7 @@ func TestHealthResource(t *testing.T) {
 	}
 }
 
-func TestPreviewPrefsRenderVars(t *testing.T) {
+func TestPreviewPreferencesBootstrap(t *testing.T) {
 	s := serverWith(t, nil, func(st *store.Store) {
 		p := st.GetPrefs()
 		p.PreviewDesktop = true
@@ -275,18 +275,18 @@ func TestPreviewPrefsRenderVars(t *testing.T) {
 		}
 	})
 	rec := httptest.NewRecorder()
-	s.handleInbox(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	s.handleApp(rec, httptest.NewRequest(http.MethodGet, "/app", nil))
 	if rec.Code != http.StatusOK {
-		t.Fatalf("/ status = %d", rec.Code)
+		t.Fatalf("/app status = %d", rec.Code)
 	}
 	body := rec.Body.String()
 	for _, want := range []string{`"PreviewDesktopLines":3`, `"PreviewMobileLines":2`, `"PreviewMobile":false`} {
 		if !strings.Contains(body, want) {
-			t.Errorf("inbox root missing %q; body:\n%s", want, body)
+			t.Errorf("bootstrap missing %q; body:\n%s", want, body)
 		}
 	}
 	if !strings.Contains(body, `"PreviewDesktop":true`) {
-		t.Errorf("desktop preview is enabled, must not carry preview-hide-desktop")
+		t.Errorf("bootstrap must enable the desktop preview")
 	}
 }
 

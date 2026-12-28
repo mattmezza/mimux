@@ -4,7 +4,7 @@
   import Auth from './Auth.svelte'
   import Icon from './Icon.svelte'
   import {shortcutHandler} from './keys.js'
-  import {fullTime, relativeTime} from './mail/state.js'
+  import {fullTime, relativeTime} from './time.js'
 
   const routes = {
     Mail: () => import('./mail/Mail.svelte'),

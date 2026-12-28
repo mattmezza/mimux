@@ -142,7 +142,7 @@
     const data = await api(path, {signal})
     if (request !== pageEpoch || signal?.aborted || listRequest !== currentRequest || moved !== moveVersion) return
     if (data.Sidebar) {
-      meta = data
+      meta = {Sidebar: data.Sidebar}
       saved = data.Saved || []
       statuses = data.Statuses || []
     }
@@ -610,7 +610,7 @@
   async function refreshSidebar(folders = false) {
     try {
       if (folders) {
-        const data = await api('/')
+        const data = await api('/mail/sidebar')
         if (data.Sidebar) meta = {...meta, Sidebar: data.Sidebar}
         saved = data.Saved || []
         statuses = data.Statuses || []

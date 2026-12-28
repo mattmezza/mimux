@@ -199,6 +199,7 @@ func (s *Server) Handler() http.Handler {
 		s.mountWorkspaceSync(r)
 		r.Get("/", s.handleInbox)
 		r.Get("/app", s.handleApp)
+		r.Get("/mail/sidebar", s.handleMailSidebar)
 		r.Get("/events", s.handleEvents)
 		r.Get("/search", s.handleSearch)
 		r.Get("/search/suggest", s.handleSearchSuggest)
@@ -455,19 +456,22 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
-func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) {
-	prefs := s.store.GetPrefs()
-	prefs.NtfyURL = ""
-	totalUnread, _ := s.store.TotalInboxUnread()
-	data := map[string]any{
-		"Sidebar":       s.sidebarData(),
-		"Statuses":      s.mail.Status(),
-		"Unified":       len(s.cfg.Accounts) > 1,
-		"Saved":         s.savedSearches(),
-		"Prefs":         prefs,
-		"AccountColors": prefs.AccountColors,
-		"TotalUnread":   totalUnread,
+func (s *Server) mailNavigation() map[string]any {
+	return map[string]any{
+		"Sidebar":  s.sidebarData(),
+		"Statuses": s.mail.Status(),
+		"Saved":    s.savedSearches(),
 	}
+}
+
+// A search or folder refresh only needs navigation data. Avoid building a
+// second page of inbox threads and conversation summaries for the sidebar.
+func (s *Server) handleMailSidebar(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, s.mailNavigation())
+}
+
+func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) {
+	data := s.mailNavigation()
 	// Deep links include a folder or a bookmarked thread's list scope.
 	fid := r.URL.Query().Get("f")
 	day, _ := time.ParseInLocation(time.DateOnly, r.URL.Query().Get("date"), time.Local)
@@ -476,21 +480,17 @@ func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) {
 			fid = src
 		}
 	}
-	if fid != "" {
-		if id, err := strconv.ParseInt(fid, 10, 64); err == nil {
-			if f, _ := s.store.FolderByID(id); f != nil {
-				_ = s.fillList(data, f, false, "", day)
-				writeJSON(w, data)
-				return
-			}
-		}
+	var folder *store.Folder
+	if id, err := strconv.ParseInt(fid, 10, 64); err == nil {
+		folder, _ = s.store.FolderByID(id)
 	}
-	// Default landing view: unified inbox when more than one account, the
-	// single account's inbox otherwise.
-	if fid == "u" || len(s.cfg.Accounts) > 1 {
-		_ = s.fillList(data, nil, true, "", day)
-	} else if current, _ := s.store.FirstInbox(); current != nil {
-		_ = s.fillList(data, current, false, "", day)
+	unified := folder == nil && (fid == "u" || len(s.cfg.Accounts) > 1)
+	if folder == nil && !unified {
+		folder, _ = s.store.FirstInbox()
+	}
+	if err := s.fillList(data, folder, unified, "", day); err != nil {
+		http.Error(w, "Couldn't load the inbox.", http.StatusInternalServerError)
+		return
 	}
 	writeJSON(w, data)
 }

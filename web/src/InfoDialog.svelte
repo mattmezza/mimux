@@ -1,7 +1,7 @@
 <script>
   import {api, post} from './api.js'
   import Icon from './Icon.svelte'
-  import {fullTime} from './mail/state.js'
+  import {fullTime} from './time.js'
 
   let {overlay, app, statuses, repository, releaseURL, statusColors, hasSyncTime, syncAge, close} = $props()
   let stats = $state(), dialog = $state()

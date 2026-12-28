@@ -158,7 +158,7 @@ func (s *Server) sidebarData() []sidebarAccount {
 	return out
 }
 
-// fillList populates a template data map with one page of the threaded message
+// fillList populates the response with one page of the threaded message
 // list. folder is nil for the unified view. before is the previous page's
 // cursor, and day optionally caps the window at the end of that local date.
 func (s *Server) fillList(data map[string]any, folder *store.Folder, unified bool, before string, day time.Time) error {
@@ -291,7 +291,7 @@ func (s *Server) handleFolder(w http.ResponseWriter, r *http.Request) {
 	s.renderMessageList(w, r, f, false)
 }
 
-// handleUnified renders the "All inboxes" threaded list partial.
+// handleUnified returns threaded messages for all inboxes.
 func (s *Server) handleUnified(w http.ResponseWriter, r *http.Request) {
 	s.renderMessageList(w, r, nil, true)
 }

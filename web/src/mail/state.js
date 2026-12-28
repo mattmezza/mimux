@@ -13,16 +13,7 @@ export const moveLabels = {archive: 'Archived', delete: 'Deleted', spam: 'Marked
 export const folderIcon = role => ({inbox: 'inbox', sent: 'paper-airplane', drafts: 'pencil', archive: 'archive-box', spam: 'exclamation-circle', trash: 'trash'}[role] || 'folder')
 export const sender = m => m.FromName || m.FromAddress || 'Unknown sender'
 export const subject = m => m.Subject || '(no subject)'
-export const fullTime = value => new Date(value).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'})
-export function relativeTime(value) {
-  const date = new Date(value)
-  const minutes = Math.floor((Date.now() - date) / 60000)
-  if (minutes < 1) return 'now'
-  if (minutes < 60) return `${minutes}m`
-  if (minutes < 1440) return `${Math.floor(minutes / 60)}h`
-  if (minutes < 7 * 1440) return `${Math.floor(minutes / 1440)}d`
-  return date.toLocaleDateString(undefined, {month: 'short', day: 'numeric', ...(date.getFullYear() !== new Date().getFullYear() && {year: 'numeric'})})
-}
+export {fullTime, relativeTime} from '../time.js'
 export function searchURL(query, scope = 'all', folder = '', account = '') {
   const params = new URLSearchParams({q: query, scope})
   if (folder) params.set('folder', folder)
