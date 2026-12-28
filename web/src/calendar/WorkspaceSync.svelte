@@ -2,43 +2,74 @@
   import "../../static/css/calendar.css";
   import { api, post, toast } from "../api.js";
   import Icon from "../Icon.svelte";
+  import { fullTime, relativeTime } from "../time.js";
   import Modal from "./Modal.svelte";
 
-  let { area, csrf, active = true, onrefresh = () => {} } = $props();
-  let status = $state(null);
-  let account = $state(null);
-  let detail = $state(null);
-  let current = $derived(detail?.Account || account);
+  let { area, csrf, desktopTarget, mobileTarget, onrefresh = () => {} } = $props();
+  let status = $state.raw(null);
+  let account = $state.raw(null);
+  let detail = $state.raw(null);
+  let current = $derived(status?.Accounts?.find((entry) => entry.URL === account?.URL) ?? account);
   let problem = $state("");
   let syncing = $state(false);
   let detailRequest;
+  let statusRequest;
+  let mounted = false;
   const labels = { syncing: "Syncing…", waiting: "First sync pending", error: "Sync issue", ok: "Up to date" };
-  const time = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const colors = { syncing: "animate-pulse bg-amber-400", waiting: "bg-zinc-500", error: "bg-red-400", ok: "bg-green-500" };
 
-  async function loadStatus(workspace, signal) {
+  async function loadStatus(workspace) {
+    statusRequest?.abort();
+    const request = new AbortController();
+    statusRequest = request;
     try {
-      const result = await api(`/${workspace}/sync/status`, { signal });
-      if (!signal?.aborted) status = result;
+      const result = await api(`/${workspace}/sync/status`, { signal: request.signal });
+      if (!request.signal.aborted) status = result;
     } catch (error) {
-      if (!signal?.aborted) status = { Error: error.message };
+      if (!request.signal.aborted) status = { Error: error.message };
     }
   }
 
   $effect(() => {
     const workspace = area;
-    if (!active) return;
-    const controller = new AbortController();
-    const update = () => { if (!document.hidden) void loadStatus(workspace, controller.signal); };
-    update();
+    mounted = true;
+    let updateTimer;
+    function update() {
+      if (document.hidden) return;
+      clearTimeout(updateTimer);
+      updateTimer = setTimeout(() => loadStatus(workspace), 120);
+    }
+    if (!document.hidden) void loadStatus(workspace);
     const timer = setInterval(update, 30000);
-    window.addEventListener("mimux:sync-status", update);
+    const events = ["mimux:sync-status", "mimux:workspace-sync", "mimux:reconnect"];
+    for (const event of events) window.addEventListener(event, update);
+    document.addEventListener("visibilitychange", update);
     return () => {
-      controller.abort();
+      mounted = false;
+      statusRequest?.abort();
       detailRequest?.abort();
       clearInterval(timer);
-      window.removeEventListener("mimux:sync-status", update);
+      clearTimeout(updateTimer);
+      for (const event of events) window.removeEventListener(event, update);
+      document.removeEventListener("visibilitychange", update);
     };
   });
+
+  function placeIn(target) {
+    return (node) => {
+      target.append(node);
+      return () => node.remove();
+    };
+  }
+
+  function setDetail(result) {
+    detail = result;
+    if (!result.Account) return;
+    account = result.Account;
+    if (status?.Accounts) {
+      status = { ...status, Accounts: status.Accounts.map((entry) => entry.URL === account.URL ? account : entry) };
+    }
+  }
 
   async function open(entry) {
     detailRequest?.abort();
@@ -49,25 +80,28 @@
     problem = "";
     try {
       const result = await api(entry.URL, { signal: controller.signal });
-      if (!controller.signal.aborted) detail = result;
+      if (!controller.signal.aborted) setDetail(result);
     } catch (error) {
       if (!controller.signal.aborted) problem = error.message;
     }
   }
 
   async function sync() {
-    if (syncing) return;
+    if (syncing || current.State === "syncing" || !current.Collections?.length) return;
     const url = account.URL;
+    detailRequest?.abort();
     syncing = true;
     problem = "";
     try {
       const result = await post(url, { csrf_token: detail?.CSRF || csrf });
-      if (account?.URL === url) detail = result;
-      if (result?.Notice) toast(result.Notice);
+      if (mounted && account?.URL === url) setDetail(result);
+      else if (result?.Feedback || result?.Notice) toast(result.Feedback || result.Notice);
+      if (!mounted) return;
       await loadStatus(area);
-      await onrefresh();
+      if (mounted) await onrefresh();
     } catch (error) {
-      if (account?.URL === url) problem = error.message;
+      if (mounted && account?.URL === url) problem = error.message;
+      else toast(error.message);
     } finally {
       syncing = false;
     }
@@ -79,20 +113,49 @@
   }
 
   function timestamp(value) {
-    return value && !value.startsWith("0001-") ? time.format(new Date(value)) : "";
+    return value && !value.startsWith("0001-") ? fullTime(value) : "";
+  }
+
+  function summary(entry) {
+    if (entry.State !== "ok" || !timestamp(entry.LastSynced)) return labels[entry.State];
+    const age = relativeTime(entry.LastSynced);
+    if (age === "now") return "Synced just now";
+    return Date.now() - Date.parse(entry.LastSynced) < 7 * 86_400_000 ? `Synced ${age} ago` : `Synced ${age}`;
   }
 </script>
 
-{#if status?.Error || status?.Accounts?.length}
-  <section class="calendar-sync-list" aria-label="Sync status">
-    {#if status.Error}<p class="text-xs text-zinc-400">{status.Error}</p>{/if}
-    {#each status.Accounts ?? [] as entry (entry.ID)}
-      <button type="button" class="calendar-sync-account" aria-haspopup="dialog" aria-label={"Sync details for " + entry.Name} title={timestamp(entry.LastSynced)} onclick={() => open(entry)}>
-        <span class="calendar-sync-dot" data-state={entry.State}></span>
-        <span class="min-w-0 flex-1 truncate">{entry.Name}</span><span class="shrink-0 text-zinc-500">{labels[entry.State]}</span>
-      </button>
-    {/each}
-  </section>
+{#snippet entries(mobile)}
+  {#if status?.Error}<p class="truncate text-xs text-zinc-400" role="status">{status.Error}</p>{/if}
+  {#each status?.Accounts ?? [] as entry (entry.URL)}
+    <button type="button" class={['flex min-w-0 items-center gap-1.5 rounded text-left text-xs hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-indigo-400', mobile ? 'min-h-11 w-full px-2' : 'max-w-64 shrink-0 px-1.5 py-0.5']}
+      aria-haspopup="dialog" aria-label={`Sync details for ${entry.Name}, ${summary(entry)}`}
+      title={[entry.Name, timestamp(entry.LastSynced)].filter(Boolean).join(" · ")} onclick={() => open(entry)}>
+      <span class={['size-1.5 shrink-0 rounded-full', colors[entry.State] || 'bg-zinc-500']} aria-hidden="true"></span>
+      <span class="min-w-0 truncate">{entry.Name}</span>
+      <span class={['shrink-0 text-zinc-400', mobile && 'ml-auto']}>{mobile ? labels[entry.State] : summary(entry)}</span>
+    </button>
+  {/each}
+{/snippet}
+
+{#if desktopTarget}
+  <div hidden>
+    <section {@attach placeIn(desktopTarget)} class="flex min-w-0 items-center gap-2 overflow-x-auto [scrollbar-width:none]" aria-label={area === "calendar" ? "Calendar sync status" : "People sync status"}>
+      {#if status?.Error || status?.Accounts?.length}
+        {@render entries(false)}
+      {:else}
+        <p class="px-1.5 text-xs text-zinc-400">{status ? "No connected sync accounts" : "Loading sync status…"}</p>
+      {/if}
+    </section>
+  </div>
+{/if}
+
+{#if mobileTarget && (status?.Error || status?.Accounts?.length)}
+  <div hidden>
+    <section {@attach placeIn(mobileTarget)} class="mt-3 border-t border-zinc-800 pt-2" aria-label="Sync status">
+      <h3 class="px-2 pt-1 text-xs font-medium text-zinc-400">Sync status</h3>
+      {@render entries(true)}
+    </section>
+  </div>
 {/if}
 
 {#if account}
@@ -114,6 +177,7 @@
         {/each}
       </ul>
       {#if problem || detail?.Feedback}<p class="text-sm text-red-400" role="alert">{problem || detail.Feedback}</p>{/if}
+      {#if detail?.Notice}<p class="text-sm text-emerald-300" role="status">{detail.Notice}</p>{/if}
     </div>
     {#snippet footer()}
       <footer class="calendar-dialog-footer">

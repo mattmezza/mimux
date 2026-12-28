@@ -1,12 +1,13 @@
 <script>
   import { tick, untrack } from "svelte";
+  import EmptyState from "../EmptyState.svelte";
   import Icon from "../Icon.svelte";
   import { navigate } from "../api.js";
   import Card from "./Card.svelte";
   import Location from "./Location.svelte";
   import Modal from "./Modal.svelte";
   import Status from "./Status.svelte";
-  import { dateKey } from "./calendar.js";
+  import { calendarPath, dateKey } from "./calendar.js";
   import { calendarGrid } from "./grid.js";
   import { calendarGestures } from "./gestures.js";
 
@@ -186,11 +187,12 @@
   {:else}
     <div class="calendar-scroll calendar-agenda" bind:this={area} onscroll={scrolled} data-calendar-scroll>
       {#if !view.HasEvents}
-        <div class="calendar-empty">
-          <div class="calendar-empty-icon"><Icon name="calendar-days" class="size-6" /></div>
-          <h2>{view.EmptyMessage}</h2>
-          {#if view.WeekNumber}<p class="calendar-week-number">{view.WeekNumber === view.EndWeekNumber ? `Week ${view.WeekNumber}` : `Weeks ${view.WeekNumber}–${view.EndWeekNumber}`}</p>{/if}
-          {#if view.CanCreate}<a class="calendar-control calendar-new" href={view.NewURL}>New event</a>{/if}
+        <div class="flex min-h-full">
+          <EmptyState icon="calendar-days" title={view.EmptyMessage}
+            description={view.WeekNumber ? (view.WeekNumber === view.EndWeekNumber ? `Week ${view.WeekNumber}` : `Weeks ${view.WeekNumber}–${view.EndWeekNumber}`) : undefined}>
+            {#if view.Query.Filtered}<a class="calendar-control" href={calendarPath(view.BackURL, { filter: null, source: null })}>Show all calendars</a>{/if}
+            {#if view.CanCreate}<a class="calendar-control calendar-primary calendar-new" href={view.NewURL}>New event</a>{/if}
+          </EmptyState>
         </div>
       {:else}
         {#each days.filter((day) => day.Agenda?.length) as day (day.DateKey)}

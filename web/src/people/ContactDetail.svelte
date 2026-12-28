@@ -52,7 +52,7 @@
                 compose('/compose?mailto=' + encodeURIComponent('mailto:' + address))
               }
             }}>{address}</a>
-            <button type="button" class={button} aria-label={'Copy ' + address} onclick={() => copy(address)}><Icon name="clipboard-document" /></button>
+            <button type="button" class={button} aria-label={'Copy ' + address} title="Copy email address" onclick={() => copy(address)}><Icon name="document-duplicate" /></button>
           </dd>
         {/each}
       </div>
@@ -63,7 +63,7 @@
         {#each contact.phones as phone}
           <dd class="flex items-center justify-between gap-2 border-b border-zinc-800 py-1">
             <a class={link} href={'tel:' + phone}>{phone}</a>
-            <button type="button" class={button} aria-label={'Copy ' + phone} onclick={() => copy(phone)}><Icon name="clipboard-document" /></button>
+            <button type="button" class={button} aria-label={'Copy ' + phone} title="Copy phone number" onclick={() => copy(phone)}><Icon name="document-duplicate" /></button>
           </dd>
         {/each}
       </div>

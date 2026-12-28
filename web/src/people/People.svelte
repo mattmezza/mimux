@@ -2,6 +2,7 @@
   import { tick, untrack } from 'svelte'
   import { api, navigate } from '../api.js'
   import Icon from '../Icon.svelte'
+  import EmptyState from '../EmptyState.svelte'
   import WorkspaceSync from '../calendar/WorkspaceSync.svelte'
   import { button, errorClass, field, link, primary } from '../settings/ui.js'
   import Avatar from './Avatar.svelte'
@@ -9,7 +10,7 @@
   import ContactEditor from './ContactEditor.svelte'
   import '../../static/css/contacts.css'
 
-  let { url, app } = $props()
+  let { url, app, workspaceSyncTarget } = $props()
   let directory = $state(null)
   let current = $state(null)
   let pages = $state([])
@@ -22,6 +23,7 @@
   let searchTimer
   let reload = $state(0)
   let sidebar = $state(false)
+  let mobileSyncTarget = $state()
   let menu = $state(0)
   let searchField = $state()
   let results = $state()
@@ -142,6 +144,11 @@
     navigate('/people' + (search.trim() ? '?' + new URLSearchParams({ q: search.trim() }) : ''))
   }
 
+  function clearSearch() {
+    search = ''
+    runSearch(false)
+  }
+
   function refresh() {
     staleDirectory = true
     reload++
@@ -251,9 +258,10 @@
             {/each}
           </fieldset>
         {/each}
+        <div class="md:hidden" bind:this={mobileSyncTarget}></div>
       </div>
-      <WorkspaceSync area="people" csrf={app?.CSRF || directory.CSRF} active={true} onrefresh={refresh} />
     </aside>
+    <WorkspaceSync area="people" csrf={app?.CSRF || directory.CSRF} desktopTarget={workspaceSyncTarget} mobileTarget={mobileSyncTarget} onrefresh={refresh} />
     {#if sidebar}
       <button type="button" class="absolute inset-0 z-10 bg-black/50 md:hidden" aria-label="Close address books" onclick={() => sidebar = false}></button>
     {/if}
@@ -316,7 +324,24 @@
             </section>
           {:else}
             {#if !loading && !problem}
-              <p class="p-3 text-sm text-zinc-400">{search ? 'No matching contacts.' : directory.BooksFiltered ? 'No contacts in the selected address books.' : 'No contacts yet.'}</p>
+              {#if directory.Query}
+                <EmptyState icon="magnifying-glass" title="No matching contacts" description="Try another name, email address, or phone number.">
+                  <button type="button" class={button} onclick={clearSearch}>Clear search</button>
+                </EmptyState>
+              {:else if directory.BooksFiltered}
+                <EmptyState icon="address-book" title="No contacts in these address books">
+                  <button type="button" class={button} onclick={clearBooks}>Show all address books</button>
+                </EmptyState>
+              {:else}
+                <EmptyState icon="address-book" title="No contacts yet" description={directory.WritableBooks?.length ? 'Create a contact or import contacts from a vCard file.' : 'Connect an address book to see its contacts here.'}>
+                  {#if directory.WritableBooks?.length}
+                    <a class={primary} href={current?.NewURL || directory.NewURL}>New contact</a>
+                    <a class={button} href={current?.ImportURL || directory.ImportURL}>Import contacts</a>
+                  {:else}
+                    <a class={primary} href="/settings/people?connect=1">Connect address books</a>
+                  {/if}
+                </EmptyState>
+              {/if}
             {/if}
           {/each}
           {#if pageProblem}<p class={'m-2 ' + errorClass} role="alert">{pageProblem}</p>{/if}
@@ -356,8 +381,8 @@
         <a class={button} href={directory?.DirectoryURL || '/people'}>Back to People</a>
         <p class={errorClass} role="alert">{problem}</p>
       </div>
-    {:else}
-      <p class="p-4 text-sm text-zinc-400">Select a contact</p>
+    {:else if sections.length}
+      <div class="flex min-h-full"><EmptyState icon="address-book" title="Select a contact" /></div>
     {/if}
   </section>
 </div>

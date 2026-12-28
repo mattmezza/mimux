@@ -1,5 +1,7 @@
 <script>
   import Icon from "../Icon.svelte";
+  import EmptyState from "../EmptyState.svelte";
+  import { calendarPath } from "./calendar.js";
   import Status from "./Status.svelte";
   let { view, submit, busy, toggleSidebar } = $props();
   let invitations = $derived(view.Invitations);
@@ -20,7 +22,7 @@
 </div>
 <div class="calendar-invitations-content">
   <div class="calendar-invitations-scroll">
-    <section aria-label={invitations.ActiveLabel} class="calendar-invitation-group">
+    <section aria-label={invitations.ActiveLabel} class={['calendar-invitation-group', !invitations.Rows?.length && 'flex min-h-full']}>
       {#if invitations.Rows?.length}
         <ul class="calendar-invitation-rows">
           {#each invitations.Rows as row}
@@ -58,12 +60,17 @@
           {/each}
         </ul>
       {:else if !view.Error}
-        <p class="calendar-invitations-empty">
-          {#if view.Query.Filtered}No invitations here for the selected calendars.
-          {:else if view.Query.InvitationTab === "ignored"}No ignored invitations.
-          {:else if view.Query.InvitationTab === "responded"}No responses yet.
-          {:else}<Icon name="check" class="calendar-status-icon" /> You’re all caught up.{/if}
-        </p>
+        {#if view.Query.Filtered}
+          <EmptyState icon="funnel" title="No invitations for these calendars" description="Try including invitations from your other calendars.">
+            <a class="calendar-control" href={calendarPath(view.BackURL, { filter: null, source: null, page: null })}>Show all calendars</a>
+          </EmptyState>
+        {:else if view.Query.InvitationTab === "ignored"}
+          <EmptyState icon="archive-box" title="No ignored invitations" description="You can restore an ignored invitation from this tab." />
+        {:else if view.Query.InvitationTab === "responded"}
+          <EmptyState icon="arrow-uturn-left" title="No responses yet" description="Invitations you’ve accepted, tentatively accepted, or declined appear here." />
+        {:else}
+          <EmptyState icon="check-circle" title="You’re all caught up" description="Invitations that need your response will appear here." />
+        {/if}
       {/if}
     </section>
   </div>

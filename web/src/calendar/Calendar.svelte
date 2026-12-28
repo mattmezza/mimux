@@ -15,7 +15,7 @@
   import WorkspaceSync from "./WorkspaceSync.svelte";
   import { asPath, calendarPath, viewportHeaders, viewportQuery } from "./calendar.js";
 
-  let { url, app } = $props();
+  let { url, app, workspaceSyncTarget } = $props();
   let base = $state.raw(null);
   let overlay = $state.raw(null);
   let removal = $state.raw(null);
@@ -29,6 +29,7 @@
   let selectedSources = $state(null);
   let desktopSidebar = $state(readSidebar());
   let mobileSidebar = $state(false);
+  let mobileSyncTarget = $state();
   let pinOverride = $state(null);
   let densityOverride = $state.raw(null);
   let replacedRoute = "";
@@ -275,7 +276,7 @@
             </fieldset>
           {/each}
         </div>
-        <WorkspaceSync area="calendar" {csrf} active={isMobile ? mobileSidebar : desktopSidebar} onrefresh={() => generation++} />
+        <div class="md:hidden" bind:this={mobileSyncTarget}></div>
       </aside>
       {#if mobileSidebar}<button type="button" class="calendar-sidebar-backdrop" aria-label="Close calendar list" onclick={() => mobileSidebar = false}></button>{/if}
       <div class="calendar-main">
@@ -303,6 +304,7 @@
       </div>
       {#if visible.CanCreate && !visible.Invitations}<a class="workspace-fab calendar-fab" href={visible.NewURL} aria-label="New event" title="New event"><Icon name="plus" class="size-6" /></a>{/if}
     </div>
+    <WorkspaceSync area="calendar" {csrf} desktopTarget={workspaceSyncTarget} mobileTarget={mobileSyncTarget} onrefresh={() => generation++} />
   {:else}
     <p class="calendar-feedback" role={error ? "alert" : "status"}>{error || "Loading calendar…"}</p>
   {/if}
