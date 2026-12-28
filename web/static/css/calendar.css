@@ -990,6 +990,7 @@
 .calendar-display-zone-row { position: relative; }
 .calendar-display-dialog .calendar-display-zone-row .workspace-field {
   padding-inline-end: calc(var(--calendar-display-field-height) + .25rem);
+  text-overflow: ellipsis;
 }
 .calendar-display-dialog .calendar-display-primary-zone .workspace-field { padding-inline-end: 4.75rem; }
 .calendar-display-primary-tag {
@@ -1044,6 +1045,9 @@
 }
 .calendar-display-footer .calendar-control.calendar-primary:hover:not(:disabled) { background: var(--color-indigo-500); }
 
+@media (max-width: 767px) {
+  .calendar-display-dialog .calendar-display-scroll .workspace-field { font-size: 1rem; }
+}
 @media (max-width: 470px) {
   .calendar-dialog.calendar-display-dialog { --calendar-display-field-height: 2.75rem; }
   .calendar-display-dialog .calendar-dialog-header, .calendar-display-dialog .calendar-display-footer, .calendar-display-scroll { padding-inline: .875rem; }

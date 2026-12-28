@@ -121,7 +121,8 @@
           <SuggestField fieldId={zoneId(zone.id)} name="secondary_timezone" label="Additional time zone" bind:value={zone.value}
             placeholder="Search time zones" compact />
           <button type="button" class="calendar-display-remove" id={zoneId(zone.id) + "-remove"}
-            aria-label="Remove time zone" title="Remove time zone" onclick={() => removeZone(index)}><Icon name="x-mark" class="size-4" /></button>
+            aria-label={zone.value ? "Remove time zone " + zone.value : "Remove time zone"}
+            title={zone.value ? "Remove " + zone.value : "Remove time zone"} onclick={() => removeZone(index)}><Icon name="x-mark" class="size-4" /></button>
         </div>
       {/each}
     </section>

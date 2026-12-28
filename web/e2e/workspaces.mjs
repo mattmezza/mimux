@@ -11,7 +11,7 @@ async function testCalendarDisplay(page, launch) {
   const primary = choice('Primary time zone')
   const additional = choice('Additional time zone')
   const add = button('Add time zone')
-  const remove = button('Remove time zone')
+  const remove = dialog.getByRole('button', { name: /^Remove time zone\b/ })
   const apply = button('Apply display')
   const cancel = button('Cancel')
 
@@ -74,7 +74,7 @@ async function testCalendarDisplay(page, launch) {
   await expectSavedDisplay()
 
   await weekStart.selectOption('monday')
-  await remove.click()
+  await button('Remove time zone America/New_York').click()
   await cancel.click()
   await expect(dialog).toHaveCount(0)
   await launch.click()
