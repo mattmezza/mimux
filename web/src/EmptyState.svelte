@@ -4,7 +4,7 @@
   let { icon, title, description, compact = false, children } = $props()
 </script>
 
-<div class="empty-state" class:compact>
+<div class={['empty-state', { compact }]}>
   {#if icon}
     <div class="empty-illustration" aria-hidden="true">
       <span class="empty-icon"><Icon name={icon} class="size-full" /></span>

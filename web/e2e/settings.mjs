@@ -1,6 +1,75 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { expect } from '@playwright/test'
 
+async function testPresentation(page, { button, delay, save }) {
+  const viewport = page.viewportSize()
+  const themeBefore = await page.evaluate(() => localStorage.getItem('mimux.theme'))
+  const canvasColors = new Set()
+  const about = page.getByRole('dialog', { name: 'About mimux', exact: true })
+  const saveFooter = page.locator('footer').filter({ has: button('Save settings') })
+
+  try {
+    for (const [theme, value] of [['dark', '6'], ['light', '7']]) {
+      await page.setViewportSize(viewport)
+      await page.evaluate(theme => window.setTheme(theme), theme)
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+      await button('About').click()
+      await expect(about).toBeVisible()
+
+      await page.setViewportSize({ width: 320, height: 680 })
+      await expect(about).toBeInViewport({ ratio: 1 })
+      const { scrollWidth, clientWidth } = await about.evaluate(node => ({
+        scrollWidth: node.scrollWidth, clientWidth: node.clientWidth,
+      }))
+      expect(scrollWidth).toBeLessThanOrEqual(clientWidth)
+      await expect(about.locator('header img')).toBeVisible()
+      await expect(about.getByText('Matteo Merola', { exact: true })).toBeVisible()
+      await expect(about.getByTitle('Release notes')).toHaveAttribute('href', /\/releases\/tag\/.+/)
+      await expect(about.getByRole('heading', { name: 'Licence', exact: true })).toBeVisible()
+      for (const [name, href] of [
+        ['github.com/mattmezza/mimux', 'https://github.com/mattmezza/mimux'],
+        ['AGPL-3.0', 'https://github.com/mattmezza/mimux/blob/main/LICENSE'],
+        ['mimux Pro', 'https://mimux.dev/pricing/'],
+        ['Licensing details', 'https://github.com/mattmezza/mimux/blob/main/LICENSING.md'],
+        ['mimux.dev', 'https://mimux.dev'],
+        ['Docs', 'https://docs.mimux.dev'],
+        ['Legal', 'https://mimux.dev/legal/'],
+        ['Privacy', 'https://mimux.dev/privacy/'],
+      ]) {
+        await expect(about.getByRole('link', { name, exact: true })).toHaveAttribute('href', href)
+      }
+      await about.getByRole('button', { name: 'Close', exact: true }).click()
+      await expect(about).toHaveCount(0)
+
+      await expect(saveFooter).toBeInViewport({ ratio: 1 })
+      const colors = await saveFooter.evaluate(footer => {
+        let surface = footer
+        while (surface && getComputedStyle(surface).backgroundColor === 'rgba(0, 0, 0, 0)') {
+          surface = surface.parentElement
+        }
+        return {
+          footer: surface ? getComputedStyle(surface).backgroundColor : 'transparent',
+          canvas: getComputedStyle(document.body).backgroundColor,
+        }
+      })
+      expect(colors.footer).toBe(colors.canvas)
+      canvasColors.add(colors.canvas)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+      await delay.fill(value)
+      await save()
+      await page.reload()
+      await expect(delay).toHaveValue(value)
+    }
+    expect(canvasColors.size).toBe(2)
+  } finally {
+    await page.setViewportSize(viewport)
+    await page.evaluate(theme => {
+      if (theme === null) localStorage.removeItem('mimux.theme')
+      window.setTheme(theme)
+    }, themeBefore)
+  }
+}
+
 export async function testSettings(page) {
   const section = (name) => page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name, exact: true })
   const button = (name) => page.getByRole('button', { name, exact: true })
@@ -17,10 +86,8 @@ export async function testSettings(page) {
 
   await page.goto('/settings/reading')
   const delay = page.getByLabel('Mark as read after (seconds)', { exact: true })
-  await delay.fill('7')
-  await save()
-  await page.reload()
-  await expect(delay).toHaveValue('7')
+  await expect(delay).toBeVisible()
+  await testPresentation(page, { button, delay, save })
 
   await section('Composing').click()
   const formatting = choice('Editor format')
