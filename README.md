@@ -114,8 +114,7 @@ supported by the connector. See the [workspace and provider guide](https://docs.
 ## Development
 
 ```sh
-make setup   # air, golangci-lint, npm deps
-make frontend  # production assets for Go builds and tests
+make setup   # air, golangci-lint, npm dependencies and production assets
 make dev     # hot-reloading server
 make help    # everything else
 ```
@@ -144,6 +143,11 @@ The Go binary embeds a Svelte single-page application. Vite compiles the
 components and Tailwind CSS in `web/src` into hashed assets in `web/dist`.
 With Node 22.12 or later, run `npm ci && npm run build` before using the Go
 toolchain directly. `make build` runs the frontend build automatically.
+
+Run `npm run check` and `make test-js` for component and JavaScript checks.
+For a browser test, run `npx playwright install chromium --only-shell`,
+`npm run build` and `npm run test:browser`. The test uses a disposable SQLite
+database and loopback DAV servers. It leaves mail delivery disabled.
 
 The browser requests JSON from chi handlers in `internal/server` with
 `Accept: application/json`. Browser navigations to the same URLs load the

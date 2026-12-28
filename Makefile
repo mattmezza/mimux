@@ -66,7 +66,7 @@ frontend: ## Build the production Svelte SPA, CSS and service worker
 
 ##@ Testing
 .PHONY: test
-test: ## Run tests
+test: frontend ## Run tests
 	go test -race -cover ./...
 
 .PHONY: test-js
@@ -74,11 +74,11 @@ test-js: ## Run browser-logic regression tests (Node.js)
 	npm run test:js
 
 .PHONY: lint
-lint: ## Run linter
+lint: frontend ## Run linter
 	golangci-lint run
 
 .PHONY: test-pro
-test-pro: ## Run tests including the pro layer
+test-pro: frontend ## Run tests including the pro layer
 	go test -race -cover -tags pro ./...
 
 .PHONY: check
@@ -203,7 +203,8 @@ release-account: ## Tag the account service (usage: make release-account name=ac
 setup: ## Install development dependencies
 	go install github.com/air-verse/air@latest
 	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
-	npm install
+	npm ci
+	npm run build
 	@echo "Done. Run 'make dev' — mimux boots with zero config; add accounts from Settings → Accounts."
 
 .PHONY: help
