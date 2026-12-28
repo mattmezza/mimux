@@ -2,10 +2,8 @@
 package server
 
 import (
-	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -14,7 +12,6 @@ import (
 )
 
 func TestCalendarRendersPastEvents(t *testing.T) {
-	s := serverWith(t, nil, nil)
 	// It is 23:30 in Zurich, just before the end of the DST transition day.
 	now := time.Date(2026, time.March, 29, 21, 30, 0, 0, time.UTC)
 	civil := calendarCivil(now)
@@ -29,16 +26,11 @@ func TestCalendarRendersPastEvents(t *testing.T) {
 		{ID: 4, CalendarID: 1, Title: "Still going", Start: now.Add(-time.Hour), End: ongoingEnd},
 		{ID: 5, CalendarID: 1, Title: "Upcoming", Start: now.Add(time.Hour), End: upcomingEnd},
 	}
-	for _, tt := range []struct{ layout, fragment string }{
-		{"3-day", "calendar_timeline"},
-		{"month", "calendar_months"},
-		{"agenda", "calendar_agenda"},
-		{"year", "calendar_months"},
-	} {
-		t.Run(tt.layout, func(t *testing.T) {
+	for _, layoutID := range []string{"3-day", "month", "agenda", "year"} {
+		t.Run(layoutID, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				time.Sleep(time.Until(now))
-				r := httptest.NewRequest(http.MethodGet, "/calendar?date=2026-03-28&timezone=Europe%2FZurich&view="+tt.layout, nil)
+				r := httptest.NewRequest(http.MethodGet, "/calendar?date=2026-03-28&timezone=Europe%2FZurich&view="+layoutID, nil)
 				q := calendarQueryFor(r, calendarDisplayPreferences{})
 				_, byID := calendarSources([]calendar.Calendar{{ID: 1, Name: "Work"}}, q)
 				layout := calendarLayoutFor(q.Layout)
@@ -47,25 +39,46 @@ func TestCalendarRendersPastEvents(t *testing.T) {
 				q.applyView(&view, layout, visible)
 				view.Days, view.HasEvents, view.HasAllDay = calendarDays(events, q, visible, byID, 0)
 				view.Months = calendarMonthViews(view.Days, q, layout)
-				var html strings.Builder
-				if err := s.tmpl["calendar"].ExecuteTemplate(&html, tt.fragment, map[string]any{"Calendar": view}); err != nil {
-					t.Fatal(err)
+				rec := httptest.NewRecorder()
+				renderCalendarResponse(rec, r, http.StatusOK, view, "")
+				view = calendarTestPayload[calendarWorkspaceResponse](t, rec).Calendar
+				markers := make(map[int64]bool)
+				add := func(ending calendarEventEndView) {
+					if !ending.At.IsZero() {
+						markers[ending.At.Unix()] = ending.Past
+					}
 				}
-				body := html.String()
+				for _, day := range view.Days {
+					for _, cards := range [][]calendarCard{day.Agenda, day.AllDay, day.Timed} {
+						for _, card := range cards {
+							add(card.EndTiming)
+						}
+					}
+				}
+				for _, month := range view.Months {
+					for _, week := range month.Weeks {
+						for _, day := range week {
+							if view.YearGrid && !day.OutsideMonth {
+								add(day.LatestEnd)
+							}
+							for _, card := range day.Preview {
+								add(card.EndTiming)
+							}
+						}
+					}
+				}
 				past, current := []time.Time{yesterdayEnd, now}, []time.Time{spanEnd, ongoingEnd, upcomingEnd}
-				if tt.layout == "year" {
+				if layoutID == "year" {
 					// A day marker stays at full strength until its last visible event ends.
 					past, current = []time.Time{yesterdayEnd}, []time.Time{spanEnd}
 				}
 				for _, end := range past {
-					marker := fmt.Sprintf(`data-calendar-ends-at="%d" data-calendar-past`, end.UnixMilli())
-					if !strings.Contains(body, marker) {
+					if !markers[end.Unix()] {
 						t.Errorf("event ending at %s was not marked as past", end)
 					}
 				}
 				for _, end := range current {
-					marker := fmt.Sprintf(`data-calendar-ends-at="%d"`, end.UnixMilli())
-					if !strings.Contains(body, marker) || strings.Contains(body, marker+" data-calendar-past") {
+					if isPast, found := markers[end.Unix()]; !found || isPast {
 						t.Errorf("event ending at %s was not shown as current", end)
 					}
 				}

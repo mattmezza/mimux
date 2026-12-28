@@ -4,7 +4,7 @@ package server
 import (
 	"net/http"
 	"net/http/httptest"
-	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -40,40 +40,45 @@ func TestCalendarSidebarGroupsAllSourcesWhileFiltering(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, fragment := range []bool{false, true} {
-		req := httptest.NewRequest(http.MethodGet, "/calendar?date=2026-11-29&view=month&filter=1&source=3&source=6", nil)
-		if fragment {
-			req.Header.Set("HX-Request", "true")
-			req.Header.Set("HX-Target", "calendar-body")
-		}
-		res := httptest.NewRecorder()
-		s.handleCalendarPage(res, req)
-		if res.Code != http.StatusOK {
-			t.Fatalf("Calendar (fragment = %t) returned %d", fragment, res.Code)
-		}
-		body := res.Body.String()
-		groups := regexp.MustCompile(`(?s)<fieldset class="calendar-source-group">(.*?)</fieldset>`).FindAllStringSubmatch(body, -1)
-		want := [][]string{
-			{`title="Work"`, `background-color:#22c55e`, `id="calendar-source-2"`, `id="calendar-source-3" name="source" value="3" checked`, "Read-only", "Sync unavailable", "Last synced", `id="calendar-source-9"`},
-			{`title="Home"`, `background-color:#6366f1`, `id="calendar-source-4"`},
-			{`>dav.example.test</legend>`, `id="calendar-source-6" name="source" value="6" checked`, `id="calendar-source-7"`},
-			{`>dav.example.test</legend>`, `>partner@example.test</p>`, `id="calendar-source-8"`},
-			{`>Subscriptions</legend>`, `id="calendar-source-5"`, "Read-only"},
-		}
-		if len(groups) != len(want) {
-			t.Fatalf("Calendar (fragment = %t) got %d groups, want %d", fragment, len(groups), len(want))
-		}
-		for i, snippets := range want {
-			for _, snippet := range snippets {
-				if !strings.Contains(groups[i][1], snippet) {
-					t.Errorf("group %d missing %q (fragment = %t)", i, snippet, fragment)
-				}
+	req := httptest.NewRequest(http.MethodGet, "/calendar?date=2026-11-29&view=month&filter=1&source=3&source=6", nil)
+	res := httptest.NewRecorder()
+	s.handleCalendarPage(res, req)
+	if res.Code != http.StatusOK {
+		t.Fatalf("calendar returned %d", res.Code)
+	}
+	view := calendarTestPayload[calendarWorkspaceResponse](t, res).Calendar
+	want := []struct {
+		label, detail, color string
+		sources              []int64
+	}{
+		{"Work", "", "#22c55e", []int64{2, 3, 9}},
+		{"Home", "", "#6366f1", []int64{4}},
+		{"dav.example.test", "", "", []int64{6, 7}},
+		{"dav.example.test", "partner@example.test", "", []int64{8}},
+		{"Subscriptions", "", "", []int64{5}},
+	}
+	if len(view.SourceGroups) != len(want) {
+		t.Fatalf("calendar got %d groups, want %d", len(view.SourceGroups), len(want))
+	}
+	for i, expected := range want {
+		group := view.SourceGroups[i]
+		var sources []int64
+		for _, source := range group.Sources {
+			sources = append(sources, source.ID)
+			if source.Checked != (source.ID == 3 || source.ID == 6) {
+				t.Errorf("source %d checked = %t", source.ID, source.Checked)
+			}
+			if source.ID == 3 && (source.Writable || source.SyncError == "" || source.LastSynced.IsZero()) || source.ID == 5 && source.Writable {
+				t.Errorf("source status lost: %+v", source)
 			}
 		}
-		for _, hidden := range []string{"empty-account", "never-display-this", "opaque-api-user"} {
-			if strings.Contains(body, hidden) {
-				t.Errorf("Calendar unexpectedly exposed %q", hidden)
-			}
+		if group.Label != expected.label || group.Detail != expected.detail || group.Origin.Color != expected.color || !slices.Equal(sources, expected.sources) {
+			t.Errorf("group %d = %+v", i, group)
+		}
+	}
+	for _, hidden := range []string{"empty-account", "never-display-this", "opaque-api-user"} {
+		if strings.Contains(res.Body.String(), hidden) {
+			t.Errorf("calendar unexpectedly exposed %q", hidden)
 		}
 	}
 }

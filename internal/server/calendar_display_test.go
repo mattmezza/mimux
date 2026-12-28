@@ -33,16 +33,15 @@ func TestCalendarDisplayPreferencesRoundTrip(t *testing.T) {
 	}
 	handler := s.Handler()
 	const query = "?date=2026-11-27&filter=1&source=1&view=workweek"
-	post := func(path string, form url.Values, token string, ajax bool) *httptest.ResponseRecorder {
+	post := func(path string, form url.Values, token string, json bool) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		if token != "" {
 			r.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: token})
 		}
-		if ajax {
-			r.Header.Set("HX-Request", "true")
-			r.Header.Set("HX-Target", "calendar-body")
+		if json {
+			r.Header.Set("Accept", "application/json")
 		}
 		if token == mobileSession {
 			r.Header.Set("X-Mimux-Calendar-Viewport", "mobile")
@@ -74,14 +73,15 @@ func TestCalendarDisplayPreferencesRoundTrip(t *testing.T) {
 	}
 	layout.Set(auth.CSRFField, csrf)
 	if w := post(layoutPath, layout, session, true); w.Code != http.StatusOK ||
-		w.Header().Get("HX-Replace-Url") != "/calendar?date=2026-11-27&filter=1&source=1&view=day" {
+		calendarTestPayload[map[string]string](t, w)["URL"] != "/calendar?date=2026-11-27&filter=1&source=1&view=day" {
 		t.Fatalf("layout save returned %d and %v", w.Code, w.Header())
 	}
 	other := httptest.NewRequest(http.MethodGet, "/calendar", nil)
+	other.Header.Set("Accept", "application/json")
 	other.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: otherSession})
 	page := httptest.NewRecorder()
 	handler.ServeHTTP(page, other)
-	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `data-calendar-view="day"`) {
+	if page.Code != http.StatusOK || calendarTestPayload[calendarWorkspaceResponse](t, page).Calendar.Query.Layout != "day" {
 		t.Fatalf("separate session did not load preferred day view (status %d)", page.Code)
 	}
 	q := s.calendarQueryFor(httptest.NewRequest(http.MethodGet, "/calendar?date=2026-11-27&view=week", nil))
@@ -89,13 +89,12 @@ func TestCalendarDisplayPreferencesRoundTrip(t *testing.T) {
 		t.Fatalf("explicit week link = %+v", q)
 	}
 	saved := post(displayPath, form, session, true)
-	if saved.Code != http.StatusOK || saved.Header().Get("HX-Retarget") != "#calendar-body" ||
-		saved.Header().Get("HX-Replace-Url") != "/calendar"+query || !strings.Contains(saved.Body.String(), `data-action-toast="Display settings saved."`) {
-		t.Fatalf("display save returned %d, %v", saved.Code, saved.Header())
+	update := calendarTestPayload[map[string]string](t, saved)
+	if saved.Code != http.StatusOK || update["URL"] != "/calendar"+query || update["Notice"] != "Display settings saved." {
+		t.Fatalf("display save returned %d, %+v", saved.Code, update)
 	}
 	density := url.Values{"density": {"10"}, auth.CSRFField: {csrf}}
-	if w := post(calendarDensityPath+query, density, otherSession, true); w.Code != http.StatusOK ||
-		!strings.Contains(w.Body.String(), `data-calendar-density="10"`) {
+	if w := post(calendarDensityPath+query, density, otherSession, true); w.Code != http.StatusNoContent {
 		t.Fatalf("density gesture save returned %d, %v", w.Code, w.Header())
 	}
 	density.Set("density", "16")
@@ -125,9 +124,10 @@ func TestCalendarDisplayPreferencesRoundTrip(t *testing.T) {
 	}
 	form.Set("density", "16")
 	form.Set("timezone", "Europe/London")
-	if invalid := post(displayPath, form, session, true); invalid.Code != http.StatusUnprocessableEntity || invalid.Header().Get("X-Workspace-Swap") != "true" ||
-		!strings.Contains(invalid.Body.String(), `name="timezone" value="Europe/London"`) || !strings.Contains(invalid.Body.String(), "data-calendar-display-error") {
-		t.Fatalf("invalid display save returned %d and %v", invalid.Code, invalid.Header())
+	invalid := post(displayPath, form, session, true)
+	view := calendarTestPayload[calendarWorkspaceResponse](t, invalid).Calendar
+	if invalid.Code != http.StatusUnprocessableEntity || view.Display.TimeZone != "Europe/London" || !view.DisplayError {
+		t.Fatalf("invalid display save returned %d and %+v", invalid.Code, view.Display)
 	}
 	wantZones := []string{"Europe/Zurich", "America/Argentina/Buenos_Aires"}
 	assertPreferences := func(s *Server) {
@@ -153,7 +153,7 @@ func TestCalendarDisplayPreferencesRoundTrip(t *testing.T) {
 		t.Fatalf("mobile should inherit the existing display and layout: %+v", inherited)
 	}
 	density.Set("density", "5")
-	if w := post(calendarDensityPath+query, density, mobileSession, true); w.Code != http.StatusOK {
+	if w := post(calendarDensityPath+query, density, mobileSession, true); w.Code != http.StatusNoContent {
 		t.Fatalf("mobile density save returned %d", w.Code)
 	}
 	if inherited := s.calendarQueryFor(mobileRequest); inherited.Density != 5 || inherited.TimeZone != "America/New_York" ||

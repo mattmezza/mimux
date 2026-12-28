@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -42,7 +43,7 @@ func TestCalendarWebCreateEditRemove(t *testing.T) {
 	const date = "2026-11-27"
 	const query = "?date=" + date + "&view=agenda"
 	request(http.MethodGet, "/calendar"+query, nil, http.StatusOK, "No events in this range.")
-	request(http.MethodGet, "/calendar/events/new"+query, nil, http.StatusOK, `name="start_date" value="`+date+`"`)
+	request(http.MethodGet, "/calendar/events/new"+query, nil, http.StatusOK, `"StartDate":"`+date+`"`)
 	form := url.Values{
 		"calendar":   {strconv.FormatInt(calendar.LocalID, 10)},
 		"title":      {"Release planning"},
@@ -53,9 +54,9 @@ func TestCalendarWebCreateEditRemove(t *testing.T) {
 	}
 	created := request(http.MethodPost, "/calendar/events"+query, form, http.StatusSeeOther)
 	detail := created.Header().Get("Location")
-	request(http.MethodGet, detail, nil, http.StatusOK, "Release planning", "Event saved.", "calendar-detail-manage")
-	request(http.MethodGet, "/calendar"+query, nil, http.StatusOK, `class="calendar-agenda-event"`, "Release planning")
-	request(http.MethodGet, "/calendar?date="+date, nil, http.StatusOK, `class="calendar-time-event"`, "--event-top:", "Release planning")
+	request(http.MethodGet, detail, nil, http.StatusOK, "Release planning", "Event saved.")
+	request(http.MethodGet, "/calendar"+query, nil, http.StatusOK, `"AgendaView":true`, "Release planning")
+	request(http.MethodGet, "/calendar?date="+date, nil, http.StatusOK, `"TimedGrid":true`, "--event-top:", "Release planning")
 	detailURL, err := url.Parse(detail)
 	if err != nil {
 		t.Fatal(err)
@@ -69,8 +70,8 @@ func TestCalendarWebCreateEditRemove(t *testing.T) {
 		t.Fatal(err)
 	}
 	form.Set("revision", strconv.FormatInt(event.Revision, 10))
-	editor := request(http.MethodGet, detailURL.Path+"/edit"+query, nil, http.StatusOK, `name="title" value="Release planning"`)
-	if strings.Contains(editor.Body.String(), "calendar-detail-manage") {
+	editor := calendarTestPayload[calendarWorkspaceResponse](t, request(http.MethodGet, detailURL.Path+"/edit"+query, nil, http.StatusOK, `"Title":"Release planning"`)).Calendar
+	if editor.Editor == nil || (editor.Event != nil && editor.Event.Actions) {
 		t.Error("the event editor included the detail actions")
 	}
 	form.Set("title", "Updated release planning")
@@ -83,7 +84,7 @@ func TestCalendarWebCreateEditRemove(t *testing.T) {
 		t.Fatal(err)
 	}
 	form.Set("revision", strconv.FormatInt(event.Revision, 10))
-	request(http.MethodGet, detailURL.Path+"/remove"+query, nil, http.StatusOK, "Remove event")
+	request(http.MethodGet, detailURL.Path+"/remove"+query, nil, http.StatusOK, `"ConfirmRemove":true`)
 	removed := request(http.MethodPost, detailURL.Path+"/remove"+query, form, http.StatusSeeOther)
 	request(http.MethodGet, removed.Header().Get("Location"), nil, http.StatusOK, "Event removed.", "No events in this range.")
 }
@@ -124,14 +125,14 @@ func TestCalendarEventDefaultsUseAvailableCalendarAndIdentity(t *testing.T) {
 	router := chi.NewRouter()
 	s.mountCalendarRoutes(router)
 	s.mountCalendarSettings(router)
-	checkNew := func(cal, color, sender string) {
+	checkNew := func(cal int64, color int, sender string) {
 		t.Helper()
 		result := httptest.NewRecorder()
 		router.ServeHTTP(result, httptest.NewRequest(http.MethodGet, "/calendar/events/new", nil))
-		for _, selection := range []string{`value="` + cal + `" data-calendar-color="` + color + `" selected`, `value="` + sender + `" selected`} {
-			if !strings.Contains(result.Body.String(), selection) {
-				t.Fatalf("New event omitted default %q", selection)
-			}
+		view := calendarTestPayload[calendarWorkspaceResponse](t, result).Calendar
+		if view.Editor == nil || view.Editor.CalendarID != cal || view.Editor.Identity != sender ||
+			!slices.ContainsFunc(view.Sources, func(source calendarSourceView) bool { return source.ID == cal && source.Color == color }) {
+			t.Fatalf("new event omitted default calendar or identity: %+v", view.Editor)
 		}
 	}
 	post := func(cal, sender, want string) {
@@ -146,17 +147,17 @@ func TestCalendarEventDefaultsUseAvailableCalendarAndIdentity(t *testing.T) {
 		}
 	}
 	first := s.calendarIdentities()[0].Address
-	checkNew("2", "0", first)
+	checkNew(2, 0, first)
 	post("1", "work@example.com", "error")
 	post("2", "work@example.com", "saved")
-	checkNew("2", "0", "work@example.com")
+	checkNew(2, 0, "work@example.com")
 	post("2", "other@example.org", "error")
 	if _, err := s.store.DB.Exec("DELETE FROM calendar_sources WHERE id = 2"); err != nil {
 		t.Fatal(err)
 	}
 	result := httptest.NewRecorder()
 	router.ServeHTTP(result, httptest.NewRequest(http.MethodGet, "/calendar/events/new", nil))
-	if body := result.Body.String(); !strings.Contains(body, "Connect a writable calendar") || strings.Contains(body, "data-calendar-editor") {
+	if view := calendarTestPayload[calendarWorkspaceResponse](t, result).Calendar; view.CanCreate || view.Editor == nil {
 		t.Fatal("new event should open the connection prompt after disconnecting")
 	}
 }
