@@ -160,12 +160,15 @@ func (s *Service) googleAccessToken(ctx context.Context, subject string) (string
 	cfg := GoogleOAuthConfig(account.ClientID, account.ClientSecret, "")
 	ctx = context.WithValue(ctx, oauth2.HTTPClient, auth.GoogleOAuthClient())
 	token, err := cfg.TokenSource(ctx, &oauth2.Token{RefreshToken: account.Token.Refresh}).Token()
+	// Once Google responds, persist any token rotation even if the caller disconnects.
+	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
 	if err != nil {
 		var provider *oauth2.RetrieveError
 		if errors.As(err, &provider) {
 			switch provider.ErrorCode {
 			case "invalid_grant":
-				_, _ = s.db.ExecContext(ctx, "UPDATE google_contact_accounts SET access_token='',refresh_token='',expiry=0 WHERE subject=?", subject)
+				_, _ = s.db.ExecContext(saveCtx, "UPDATE google_contact_accounts SET access_token='',refresh_token='',expiry=0 WHERE subject=?", subject)
 				return "", ErrGoogleReauthorize
 			case "invalid_client", "unauthorized_client":
 				return "", ErrGoogleReauthorize
@@ -177,7 +180,7 @@ func (s *Service) googleAccessToken(ctx context.Context, subject string) (string
 		return "", errors.New("invalid Google Contacts token")
 	}
 	saved := storedGoogleToken(token)
-	_, err = s.db.ExecContext(ctx, "UPDATE google_contact_accounts SET access_token=?,refresh_token=?,expiry=? WHERE subject=?",
+	_, err = s.db.ExecContext(saveCtx, "UPDATE google_contact_accounts SET access_token=?,refresh_token=?,expiry=? WHERE subject=?",
 		saved.Access, saved.Refresh, saved.Expiry.Unix(), subject)
 	if err != nil {
 		return "", errors.New("could not save Google Contacts authorization")

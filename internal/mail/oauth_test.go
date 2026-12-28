@@ -2,13 +2,16 @@
 package mail
 
 import (
+	"errors"
+	"io"
 	"net/http"
-	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
-	"golang.org/x/oauth2"
-
+	"github.com/mattmezza/mimux/internal/config"
 	"github.com/mattmezza/mimux/internal/store"
 )
 
@@ -32,44 +35,92 @@ func TestXOAUTH2InitialResponse(t *testing.T) {
 	}
 }
 
-// TestPersistTokenSourceRefresh verifies that an expired token is refreshed
-// against the (fake) token endpoint and the refreshed token is written back to
-// the store.
-func TestPersistTokenSourceRefresh(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = r.ParseForm()
-		if r.FormValue("grant_type") != "refresh_token" || r.FormValue("refresh_token") != "r1" {
-			http.Error(w, "bad refresh", http.StatusBadRequest)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"access_token":"newAT","refresh_token":"r2","token_type":"Bearer","expires_in":3600}`))
-	}))
-	defer srv.Close()
+type mailOAuthTransport func(*http.Request) (*http.Response, error)
 
+func (f mailOAuthTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func testMailOAuth(t *testing.T, reply func() (int, string)) *Manager {
+	t.Helper()
 	st := testStore(t)
-	oc := &oauth2.Config{Endpoint: oauth2.Endpoint{TokenURL: srv.URL}}
-	expired := &oauth2.Token{AccessToken: "oldAT", RefreshToken: "r1", Expiry: time.Now().Add(-time.Hour)}
-	src := &persistTokenSource{
-		base:    oauth2.ReuseTokenSource(expired, oc.TokenSource(t.Context(), expired)),
-		st:      st,
-		account: "acc",
-		lastAcc: "oldAT",
+	if err := st.SaveToken("acc", store.StoredToken{Access: "access", Refresh: "r1", Expiry: time.Now().Add(-time.Hour)}); err != nil {
+		t.Fatal(err)
 	}
+	m := NewManager(&config.Config{}, st)
+	m.accounts["acc"] = &account{m: m, cfg: config.Account{Name: "acc", Provider: "gmail", Auth: "oauth2"}}
+	transport := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = transport })
+	http.DefaultTransport = mailOAuthTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.String() != "https://oauth2.googleapis.com/token" ||
+			r.FormValue("grant_type") != "refresh_token" || r.FormValue("refresh_token") != "r1" {
+			return nil, errors.New("unexpected OAuth refresh request")
+		}
+		status, body := reply()
+		return &http.Response{
+			StatusCode: status,
+			Header:     http.Header{"Content-Type": {"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(body)),
+		}, nil
+	})
+	return m
+}
 
-	tok, err := src.Token()
-	if err != nil {
-		t.Fatalf("Token: %v", err)
+func TestMailOAuthConcurrentRefreshSavesRotation(t *testing.T) {
+	var calls atomic.Int32
+	m := testMailOAuth(t, func() (int, string) {
+		calls.Add(1)
+		return http.StatusOK, `{"access_token":"access","refresh_token":"r2","token_type":"Bearer","expires_in":3600}`
+	})
+	var requests sync.WaitGroup
+	for range 8 {
+		requests.Go(func() {
+			token, err := m.accessToken(t.Context(), "acc")
+			if err != nil || token != "access" {
+				t.Errorf("accessToken returned %q, %v", token, err)
+			}
+		})
 	}
-	if tok.AccessToken != "newAT" {
-		t.Errorf("access token = %q, want newAT", tok.AccessToken)
+	requests.Wait()
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("provider received %d refresh requests, want 1", got)
 	}
-	stored, err := st.GetToken("acc")
-	if err != nil || stored == nil {
-		t.Fatalf("GetToken: %v (stored=%v)", err, stored)
+	stored, err := m.st.GetToken("acc")
+	if err != nil || stored == nil || stored.Refresh != "r2" || stored.Expiry.Before(time.Now()) {
+		t.Fatalf("rotated refresh token or new expiry was not saved: %v", err)
 	}
-	if stored.Access != "newAT" || stored.Refresh != "r2" {
-		t.Errorf("persisted token = %+v, want access newAT / refresh r2", stored)
+}
+
+func TestMailOAuthClearsOnlyRejectedRefreshToken(t *testing.T) {
+	status := http.StatusServiceUnavailable
+	m := testMailOAuth(t, func() (int, string) {
+		return status, `{"error":"invalid_grant"}`
+	})
+	if _, err := m.accessToken(t.Context(), "acc"); err == nil || errors.Is(err, ErrNoToken) {
+		t.Fatalf("temporary refresh error = %v", err)
+	}
+	stored, err := m.st.GetToken("acc")
+	if err != nil || stored == nil || stored.Refresh != "r1" {
+		t.Fatalf("temporary failure lost the refresh token: %v", err)
+	}
+	status = http.StatusBadRequest
+	if _, err := m.accessToken(t.Context(), "acc"); !errors.Is(err, ErrNoToken) {
+		t.Fatalf("revoked refresh error = %v, want ErrNoToken", err)
+	}
+	stored, err = m.st.GetToken("acc")
+	if err != nil || stored == nil || stored.Access != "" || stored.Refresh != "" {
+		t.Fatalf("rejected token was not cleared: %v", err)
+	}
+}
+
+func TestMailOAuthRefreshDoesNotOverwriteReconnect(t *testing.T) {
+	var m *Manager
+	m = testMailOAuth(t, func() (int, string) {
+		if err := m.st.SaveToken("acc", store.StoredToken{Access: "reconnected", Refresh: "new-grant", Expiry: time.Now().Add(time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+		return http.StatusBadRequest, `{"error":"invalid_grant"}`
+	})
+	if token, err := m.accessToken(t.Context(), "acc"); err != nil || token != "reconnected" {
+		t.Fatalf("accessToken returned %q, %v after reconnect", token, err)
 	}
 }
 

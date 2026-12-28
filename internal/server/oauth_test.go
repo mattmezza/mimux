@@ -2,6 +2,8 @@
 package server
 
 import (
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -114,5 +116,47 @@ func TestOAuthCallbackRejectsBadState(t *testing.T) {
 	oauthRouter(s).ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("status = %d, want 400", rec.Code)
+	}
+}
+
+func TestGmailOAuthCallbackRequiresFreshRefreshToken(t *testing.T) {
+	s := testServer(t)
+	if err := s.store.SaveToken("Personal", store.StoredToken{Refresh: "old-refresh"}); err != nil {
+		t.Fatal(err)
+	}
+	refresh := ""
+	transport := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = transport })
+	http.DefaultTransport = googleCalendarTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.String() != "https://oauth2.googleapis.com/token" || r.FormValue("code") != "fixture-code" {
+			return nil, fmt.Errorf("unexpected Gmail token request")
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": {"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(fmt.Sprintf(`{"access_token":"access","refresh_token":%q,"expires_in":3600}`, refresh))),
+		}, nil
+	})
+	callback := func() *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/oauth/callback?state=Personal:nonce&code=fixture-code", nil)
+		req.AddCookie(&http.Cookie{Name: oauthStateCookie, Value: "nonce"})
+		oauthRouter(s).ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := callback(); rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "offline access") {
+		t.Fatalf("missing offline grant: got HTTP %d: %s", rec.Code, rec.Body.String())
+	}
+	token, err := s.store.GetToken("Personal")
+	if err != nil || token == nil || token.Refresh != "old-refresh" {
+		t.Fatalf("the existing grant was discarded: %v", err)
+	}
+	refresh = "new-refresh"
+	if rec := callback(); rec.Code != http.StatusSeeOther {
+		t.Fatalf("fresh offline grant: got HTTP %d: %s", rec.Code, rec.Body.String())
+	}
+	token, err = s.store.GetToken("Personal")
+	if err != nil || token == nil || token.Refresh != refresh {
+		t.Fatalf("the new grant was not saved: %v", err)
 	}
 }

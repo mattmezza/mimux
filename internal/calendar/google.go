@@ -142,13 +142,16 @@ func (s *Service) googleAccessToken(ctx context.Context, subject string) (string
 	current := &oauth2.Token{AccessToken: account.Token.Access, RefreshToken: account.Token.Refresh, Expiry: account.Token.Expiry}
 	ctx = context.WithValue(ctx, oauth2.HTTPClient, auth.GoogleOAuthClient())
 	fresh, err := oauth2.ReuseTokenSourceWithExpiry(current, cfg.TokenSource(ctx, &oauth2.Token{RefreshToken: current.RefreshToken}), time.Minute).Token()
+	// Once Google responds, persist any token rotation even if the caller disconnects.
+	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
 	if err != nil {
 		var provider *oauth2.RetrieveError
 		if errors.As(err, &provider) {
 			switch provider.ErrorCode {
 			case "invalid_grant":
 				// A later consent response cannot reuse a revoked refresh token.
-				_, _ = s.store.UpdateGoogleCalendarToken(ctx, account, store.StoredToken{})
+				_, _ = s.store.UpdateGoogleCalendarToken(saveCtx, account, store.StoredToken{})
 				return "", ErrGoogleReauthorize
 			case "invalid_client", "unauthorized_client":
 				return "", ErrGoogleReauthorize
@@ -162,7 +165,7 @@ func (s *Service) googleAccessToken(ctx context.Context, subject string) (string
 	if fresh.AccessToken == "" || fresh.RefreshToken == "" || fresh.Expiry.IsZero() {
 		return "", errors.New("invalid Google Calendar token")
 	}
-	updated, err := s.store.UpdateGoogleCalendarToken(ctx, account, storedGoogleToken(fresh))
+	updated, err := s.store.UpdateGoogleCalendarToken(saveCtx, account, storedGoogleToken(fresh))
 	if err != nil {
 		return "", errors.New("could not save Google Calendar authorization")
 	}

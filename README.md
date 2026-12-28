@@ -212,6 +212,11 @@ For accounts using OAuth2 (choose **OAuth2** in the account editor):
    authorized — click it to grant consent. Tokens are stored in the DB and
    refreshed automatically; the sync worker (re)starts on callback.
 
+For Gmail, Calendar, and People, Google refresh tokens for External apps in
+Testing expire after seven days. Set the app to **In production** in Google
+Auth Platform → Audience, then reconnect each affected service in mimux.
+[Google OAuth setup and reconnect instructions](https://docs.mimux.dev/install/#google-oauth-expiration)
+
 ## Notifications
 
 Off until you turn them on, in **Settings → Notifications**. Pick *when* first:
