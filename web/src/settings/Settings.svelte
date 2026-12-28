@@ -26,7 +26,9 @@
   let requested = $derived(url === '/settings' ? '/settings/appearance' : url)
   let current = $derived(requested.split(/[/?]/)[2])
   let pro = $derived(data?.Pro || app?.Pro)
-  const preferenceSections = ['reading', 'composing', 'keybindings', 'quick-actions', 'syncing', 'search']
+  const sectionsWithSave = new Set(['appearance', 'reading', 'composing', 'keybindings', 'quick-actions', 'notifications', 'syncing', 'search', 'integrations'])
+  const settingsFormID = $props.id()
+  const showSave = $derived(loadedURL === requested && sectionsWithSave.has(data?.Section))
 
   $effect(() => {
     const target = requested
@@ -119,86 +121,92 @@
     </ul>
   </nav>
 
-  <div class="min-h-0 min-w-0 flex-1 overflow-y-auto" bind:this={panel}>
-    <div class="mx-auto max-w-3xl space-y-4 p-4 sm:p-6">
-      {#if error}<p class={errorClass} role="alert">{error}</p>{/if}
-      {#if feedback}<p class="rounded-md border border-emerald-500/20 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-300" role="status">{feedback}</p>{/if}
-      {#if !data || loadedURL !== requested}
-        {#if !error || loadedURL !== requested}<p class="text-sm text-zinc-400" role="status">Loading settings…</p>{/if}
-      {:else}
-        <h1 class="text-xl font-semibold text-zinc-100">{data.Endpoint ? 'Webhook deliveries' : data.Page.Label}</h1>
-        {#if data.Page.Pro && !pro?.Active}
-          <div class="rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
-            <p>{data.Section === 'webhooks' ? 'Webhook configuration is saved. Delivery requires mimux Pro.'
-              : data.Section === 'licence' ? 'A saved licence takes effect when you switch to a Pro build, such as ghcr.io/mattmezza/mimux:pro.'
-              : 'API tokens are used by the mimux Pro API, MCP server, and terminal client.'}</p>
-            <a class="underline" href={pro?.BuyURL} target="_blank" rel="noopener noreferrer">Get mimux Pro</a>
-            <a class="ml-3 underline" href={'mailto:' + pro?.Contact}>Contact support</a>
-          </div>
-        {/if}
-
-        {#key current}
-          {#if data.Section === 'appearance' || preferenceSections.includes(data.Section) || ['notifications', 'integrations'].includes(data.Section)}
-            <form class="space-y-4" onsubmit={(e) => submit(e, '/settings')}>
-              <input type="hidden" name="section" value={data.Section} />
-              {#if data.Section === 'appearance'}<Appearance {data} />
-              {:else if data.Section === 'notifications'}<Notifications {data} />
-              {:else if data.Section === 'integrations'}<Integrations {data} />
-              {:else}<Preferences {data} />{/if}
-              <footer class="sticky bottom-0 z-10 -mx-4 -mb-4 flex justify-end border-t border-zinc-800 bg-zinc-950 px-4 py-3 sm:-mx-6 sm:-mb-6 sm:px-6">
-                <button class={primary} type="submit" disabled={pending}>{pending ? 'Saving…' : 'Save settings'}</button>
-              </footer>
-            </form>
-          {:else if data.Section === 'accounts'}
-            <Accounts {data} {run} {pending} />
-          {:else if data.Section === 'calendar'}
-            <CalendarSettings {data} {run} {pending} />
-          {:else if data.Section === 'people'}
-            <PeopleSettings {data} {run} {pending} />
-          {:else if data.Section === 'signatures' || data.Section === 'templates'}
-            <Snippets {data} {run} {pending} />
-          {:else if data.Section === 'api' || data.Section === 'webhooks'}
-            <Automation {data} {run} {pending} {secret} />
-          {:else if data.Section === 'backup'}
-            <section class={card}>
-              <h2 class="font-medium">Export configuration</h2>
-              <p class="text-sm text-zinc-400">Export accounts, settings, filters, signatures, templates, and supported calendar and address book data. The JSON file contains credentials. Keep it private.</p>
-              <a class={button} download href="/settings/export">Download configuration</a>
-            </section>
-            <form class={card} onsubmit={(e) => submit(e, '/settings/import')}>
-              <h2 class="font-medium">Restore configuration</h2>
-              <p class="text-sm text-zinc-400">Import a mimux configuration export to restore its accounts and settings.</p>
-              <Field label="Configuration file" type="file" name="file" required placeholder=".json,application/json" />
-              <button type="submit" class={primary} disabled={pending}>{pending ? 'Importing…' : 'Import configuration'}</button>
-            </form>
-          {:else if data.Section === 'licence'}
-            <section class={card}>
-              {#if data.Licence.FromEnv}
-                <p class="text-sm">The active key is configured through <code>MIMUX_LICENCE_KEY</code>.</p>
-              {:else if data.Licence.Key}
-                <p class="break-words text-sm">Saved key <code>{data.Licence.Key}</code></p>
-              {:else}
-                <p class="text-sm text-zinc-400">No licence key is saved.</p>
-              {/if}
-              {#if data.Licence.Status}<p class="text-sm">{data.Licence.Status}</p>
-              {:else if data.Licence.Key && pro?.Active}<p class="text-sm text-zinc-400">Validation can take up to a minute.</p>{/if}
-              <div class="flex flex-wrap gap-3">
-                <a class={link} href={pro?.BuyURL} target="_blank" rel="noopener noreferrer">Buy a licence</a>
-                <a class={link} href={'mailto:' + pro?.Contact}>Contact support</a>
-              </div>
-            </section>
-            <form class={card} onsubmit={(e) => submit(e, '/settings/licence')}>
-              <Field label="Licence key" name="licence_key" type="password" required autocomplete="off" />
-              <div class="flex flex-wrap gap-2">
-                <button class={primary} type="submit" disabled={pending}>Save licence key</button>
-                {#if data.Licence.Key}
-                  <button class={button} type="button" disabled={pending} onclick={() => confirm('Remove the saved licence key?') && run('/settings/licence/remove', {})}>Remove key</button>
-                {/if}
-              </div>
-            </form>
+  <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div class="min-h-0 flex-1 overflow-y-auto" bind:this={panel}>
+      <div class="mx-auto max-w-3xl space-y-4 p-4 sm:p-6">
+        {#if error}<p class={errorClass} role="alert">{error}</p>{/if}
+        {#if feedback}<p class="rounded-md border border-emerald-500/20 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-300" role="status">{feedback}</p>{/if}
+        {#if !data || loadedURL !== requested}
+          {#if !error || loadedURL !== requested}<p class="text-sm text-zinc-400" role="status">Loading settings…</p>{/if}
+        {:else}
+          <h1 class="text-xl font-semibold text-zinc-100">{data.Endpoint ? 'Webhook deliveries' : data.Page.Label}</h1>
+          {#if data.Page.Pro && !pro?.Active}
+            <div class="rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
+              <p>{data.Section === 'webhooks' ? 'Webhook configuration is saved. Delivery requires mimux Pro.'
+                : data.Section === 'licence' ? 'A saved licence takes effect when you switch to a Pro build, such as ghcr.io/mattmezza/mimux:pro.'
+                : 'API tokens are used by the mimux Pro API, MCP server, and terminal client.'}</p>
+              <a class="underline" href={pro?.BuyURL} target="_blank" rel="noopener noreferrer">Get mimux Pro</a>
+              <a class="ml-3 underline" href={'mailto:' + pro?.Contact}>Contact support</a>
+            </div>
           {/if}
-        {/key}
-      {/if}
+
+          {#key current}
+            {#if showSave}
+              <form id={settingsFormID} class="space-y-4" onsubmit={(e) => submit(e, '/settings')}>
+                <input type="hidden" name="section" value={data.Section} />
+                {#if data.Section === 'appearance'}<Appearance {data} />
+                {:else if data.Section === 'notifications'}<Notifications {data} />
+                {:else if data.Section === 'integrations'}<Integrations {data} />
+                {:else}<Preferences {data} />{/if}
+              </form>
+            {:else if data.Section === 'accounts'}
+              <Accounts {data} {run} {pending} />
+            {:else if data.Section === 'calendar'}
+              <CalendarSettings {data} {run} {pending} />
+            {:else if data.Section === 'people'}
+              <PeopleSettings {data} {run} {pending} />
+            {:else if data.Section === 'signatures' || data.Section === 'templates'}
+              <Snippets {data} {run} {pending} />
+            {:else if data.Section === 'api' || data.Section === 'webhooks'}
+              <Automation {data} {run} {pending} {secret} />
+            {:else if data.Section === 'backup'}
+              <section class={card}>
+                <h2 class="font-medium">Export configuration</h2>
+                <p class="text-sm text-zinc-400">Export accounts, settings, filters, signatures, templates, and supported calendar and address book data. The JSON file contains credentials. Keep it private.</p>
+                <a class={button} download href="/settings/export">Download configuration</a>
+              </section>
+              <form class={card} onsubmit={(e) => submit(e, '/settings/import')}>
+                <h2 class="font-medium">Restore configuration</h2>
+                <p class="text-sm text-zinc-400">Import a mimux configuration export to restore its accounts and settings.</p>
+                <Field label="Configuration file" type="file" name="file" required placeholder=".json,application/json" />
+                <button type="submit" class={primary} disabled={pending}>{pending ? 'Importing…' : 'Import configuration'}</button>
+              </form>
+            {:else if data.Section === 'licence'}
+              <section class={card}>
+                {#if data.Licence.FromEnv}
+                  <p class="text-sm">The active key is configured through <code>MIMUX_LICENCE_KEY</code>.</p>
+                {:else if data.Licence.Key}
+                  <p class="break-words text-sm">Saved key <code>{data.Licence.Key}</code></p>
+                {:else}
+                  <p class="text-sm text-zinc-400">No licence key is saved.</p>
+                {/if}
+                {#if data.Licence.Status}<p class="text-sm">{data.Licence.Status}</p>
+                {:else if data.Licence.Key && pro?.Active}<p class="text-sm text-zinc-400">Validation can take up to a minute.</p>{/if}
+                <div class="flex flex-wrap gap-3">
+                  <a class={link} href={pro?.BuyURL} target="_blank" rel="noopener noreferrer">Buy a licence</a>
+                  <a class={link} href={'mailto:' + pro?.Contact}>Contact support</a>
+                </div>
+              </section>
+              <form class={card} onsubmit={(e) => submit(e, '/settings/licence')}>
+                <Field label="Licence key" name="licence_key" type="password" required autocomplete="off" />
+                <div class="flex flex-wrap gap-2">
+                  <button class={primary} type="submit" disabled={pending}>Save licence key</button>
+                  {#if data.Licence.Key}
+                    <button class={button} type="button" disabled={pending} onclick={() => confirm('Remove the saved licence key?') && run('/settings/licence/remove', {})}>Remove key</button>
+                  {/if}
+                </div>
+              </form>
+            {/if}
+          {/key}
+        {/if}
+      </div>
     </div>
+    {#if showSave}
+      <footer class="shrink-0 border-t border-zinc-800">
+        <div class="mx-auto flex max-w-3xl justify-end px-4 py-3 sm:px-6">
+          <button class={primary} type="submit" form={settingsFormID} disabled={pending}>{pending ? 'Saving…' : 'Save settings'}</button>
+        </div>
+      </footer>
+    {/if}
   </div>
 </div>
