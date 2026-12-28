@@ -862,7 +862,7 @@
       {#key readerPath}<Reader view={readView} {prefs} {back} onaction={action} onexpanded={scheduleRead} onlabels={onLabels} onbodykey={e => keyboard(e, true)} bind:focus={readerFocus}/>{/key}
     {:else}
       <div class="flex h-full overflow-auto">
-        <EmptyState icon="envelope-open" title="Select a message" description="Choose a conversation from the list to read it here."/>
+        <EmptyState icon="envelope-open" title="Select a message" description="Open a conversation to read it here."/>
       </div>
     {/if}
   </div>

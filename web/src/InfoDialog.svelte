@@ -248,6 +248,7 @@
   .about-repository { grid-column: 1 / -1; }
 
   .about-licence { color: var(--color-zinc-400); line-height: 1.6; }
+  .about-licence p a { white-space: nowrap; }
   .about-licence h3 { margin-block-end: .2rem; color: var(--color-zinc-100); font-weight: 600; }
   .about-licence > a { display: inline-block; margin-block-start: .4rem; font-size: .8125rem; }
   .about-dialog a { color: var(--color-indigo-300); text-underline-offset: .2em; }
@@ -268,7 +269,7 @@
   .about-resources a { display: inline-flex; min-block-size: 2.25rem; align-items: center; gap: .25rem; }
 
   @media (min-width: 34rem) {
-    .about-metadata { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 2.25fr); }
+    .about-metadata { grid-template-columns: minmax(0, 1fr) max-content max-content; }
     .about-repository { grid-column: auto; }
   }
 </style>

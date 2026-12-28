@@ -75,7 +75,7 @@
     <div class="mt-2 flex items-start gap-3">
       {#if !isThread && prefs.ShowAvatar !== false}<span class={prefs.HideAvatarMobile ? 'max-md:hidden' : ''}><Avatar message={latest} {prefs} reader/></span>{/if}
       <div class="min-w-0 flex-1">
-        <h1 class="text-base font-semibold wrap-anywhere text-zinc-100">{subject(view.Thread || latest)}</h1>
+        <h1 class="max-h-[min(6rem,15dvh)] overflow-y-auto text-base font-semibold wrap-anywhere text-zinc-100">{subject(view.Thread || latest)}</h1>
         {#if isThread}<p class="mt-1 truncate text-xs text-zinc-500">{view.Thread.Count} messages · {view.Thread.Participants?.join(', ')}</p>
         {:else}<div class="mt-1">{@render addresses(latest, unsubscribe[latest.ID] ?? view.Unsub)}</div>{/if}
       </div>

@@ -101,6 +101,7 @@
 
   .empty-description {
     max-inline-size: 34ch;
+    text-wrap: balance;
     margin: .375rem auto 0;
     color: var(--color-zinc-400);
     font-size: .875rem;

@@ -28,7 +28,7 @@
   let notices = $state([]), nextID = 0, update = $state(false)
   let workspaceSyncTarget = $state()
   let statuses = $state([]), unread = $state(0), serial = 0
-  let releaseURL = $derived(`${repository}/releases/tag/${app?.ReleaseTag}`)
+  let releaseURL = $derived(app?.ReleaseTag === 'dev' ? `${repository}/releases` : `${repository}/releases/tag/${app?.ReleaseTag}`)
   const path = () => location.pathname + location.search
   const keys = shortcutHandler(() => app, () => show('Keyboard shortcuts'))
 
@@ -227,10 +227,11 @@
             <a href="/" class="flex items-center gap-1.5 text-base font-semibold tracking-tight text-zinc-100"><img src={app.IconURL} alt="" class="size-7">mimux</a>
           </div>
           <div class="flex items-center gap-1 md:col-start-3 md:row-start-1 md:justify-self-end md:gap-2">
-            {#if loadingEditor || syncing}
+            {#if loadingEditor || syncing && workspace === 'Mail'}
               <Icon name="loader" class="size-4 animate-spin text-indigo-400"/>
             {/if}
             <button class="tool max-md:hidden" title="Keyboard shortcuts" aria-label="Keyboard shortcuts" onclick={() => show('Keyboard shortcuts')}><Icon name="question-mark-circle" class="size-5"/></button>
+            <button class="tool md:hidden" aria-label="About mimux" onclick={() => show('About mimux')}><Icon name="information-circle" class="size-5"/></button>
             <a class="tool" href="/settings/appearance" title="Settings" aria-label="Settings"><Icon name="cog-6-tooth" class="size-5"/></a>
             <button class="tool max-sm:hidden" title="Sign out" aria-label="Sign out" onclick={logout}><Icon name="arrow-right-start-on-rectangle" class="size-5"/></button>
           </div>
@@ -321,6 +322,7 @@
     .notices { bottom: calc(4rem + max(.625rem, env(safe-area-inset-bottom))) }
   }
   .tool { padding:.45rem; color:var(--color-zinc-400); border-radius:.4rem }
+  @media (width < 48rem) { .tool { padding: .75rem } }
   .tool:hover {background:var(--color-zinc-800); color:var(--color-zinc-100)}
   .footer-link { padding:.17rem .35rem; border-radius:.25rem }
   .footer-link:hover {background:var(--color-zinc-800); color:var(--color-zinc-100)}

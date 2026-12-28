@@ -134,7 +134,11 @@ try {
     expect(link.right).toBeLessThanOrEqual(390 - 18)
     expect(link.bottom).toBeLessThanOrEqual(844 - 8)
   }
-  expect((await page.locator('main').boundingBox()).height).toBeLessThanOrEqual(mobile.y)
+  const main = await page.locator('main').boundingBox()
+  expect(main.y + main.height).toBeLessThanOrEqual(mobile.y)
+  await button('About mimux').click()
+  await expect(page.getByRole('dialog',{name:'About mimux'})).toBeVisible()
+  await page.keyboard.press('Escape')
   await page.waitForFunction(() => !!navigator.serviceWorker.controller)
   const paths = await page.evaluate(async () => {
     const paths = []

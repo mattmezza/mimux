@@ -269,7 +269,6 @@
                   <span class="min-w-0 wrap-anywhere">
                     {source.name}
                     {#if !source.writable}<span class="block text-xs text-zinc-500">Read-only</span>{/if}
-                    {#if source.sync_error}<span class="block text-xs text-amber-300">Sync unavailable</span>{/if}
                   </span>
                 </label>
               {/each}
