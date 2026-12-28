@@ -83,7 +83,7 @@ func (s *Server) handleSettingsSection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := s.settingsData(w, r, sec)
-	s.renderRequest(w, r, "settings", data)
+	writeJSON(w, data)
 }
 
 func (s *Server) settingsHeader(w http.ResponseWriter, r *http.Request, sec *settingsPage) map[string]any {

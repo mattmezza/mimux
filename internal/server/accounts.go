@@ -227,7 +227,7 @@ func (s *Server) accountManagerItems() []accountManagerItem {
 }
 
 func (s *Server) renderAccountsManager(w http.ResponseWriter, r *http.Request) {
-	s.renderPartial(w, "accounts_manager", map[string]any{
+	writeJSON(w, map[string]any{
 		"CSRF":     auth.EnsureCSRF(w, r, s.secure),
 		"Accounts": s.accountManagerItems(),
 		"Presets":  account.PresetNames(),

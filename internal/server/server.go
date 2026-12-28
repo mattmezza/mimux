@@ -371,7 +371,7 @@ func (s *Server) handleSetupForm(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
-	s.renderRequest(w, r, "setup", map[string]any{"CSRF": auth.EnsureCSRF(w, r, s.secure)})
+	writeJSON(w, map[string]any{"CSRF": auth.EnsureCSRF(w, r, s.secure)})
 }
 
 func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
@@ -381,7 +381,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	}
 	username, password := r.PostFormValue("username"), r.PostFormValue("password")
 	if username == "" || len(password) < 8 {
-		s.renderRequest(w, r, "setup", map[string]any{"CSRF": auth.EnsureCSRF(w, r, s.secure), "Error": "Username required; password must be at least 8 characters."})
+		writeJSON(w, map[string]any{"CSRF": auth.EnsureCSRF(w, r, s.secure), "Error": "Username required; password must be at least 8 characters."})
 		return
 	}
 	hash, err := auth.HashPassword(password)
@@ -401,7 +401,7 @@ func (s *Server) handleLoginForm(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/setup", http.StatusSeeOther)
 		return
 	}
-	s.renderRequest(w, r, "login", map[string]any{
+	writeJSON(w, map[string]any{
 		"CSRF": auth.EnsureCSRF(w, r, s.secure),
 		"Next": safeNext(r.URL.Query().Get("next")),
 	})
@@ -416,7 +416,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if u == nil || !auth.VerifyPassword(password, u.PasswordHash) {
-		s.renderRequest(w, r, "login", map[string]any{
+		writeJSON(w, map[string]any{
 			"CSRF":  auth.EnsureCSRF(w, r, s.secure),
 			"Next":  next,
 			"Error": "Wrong username or password.",

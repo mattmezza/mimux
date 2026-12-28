@@ -49,7 +49,7 @@ func maskLicenceKey(key string) string {
 }
 
 func (s *Server) renderLicence(w http.ResponseWriter, r *http.Request) {
-	s.renderPartial(w, "licence", map[string]any{
+	writeJSON(w, map[string]any{
 		"CSRF":    auth.EnsureCSRF(w, r, s.secure),
 		"Licence": s.licenceView(),
 	})

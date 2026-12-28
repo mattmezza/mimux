@@ -20,7 +20,7 @@ func (s *Server) renderTemplatesManager(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "Couldn't load templates.", http.StatusInternalServerError)
 		return
 	}
-	s.renderPartial(w, "templates_manager", map[string]any{
+	writeJSON(w, map[string]any{
 		"CSRF":      auth.EnsureCSRF(w, r, s.secure),
 		"Templates": tpls,
 	})

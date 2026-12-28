@@ -724,7 +724,7 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 		writeJSONStatus(w, screen.status, data)
 		return
 	}
-	s.renderRequest(w, r, "people", data)
+	writeJSON(w, data)
 }
 
 func contactsImportNotice(count, skipped int) string {

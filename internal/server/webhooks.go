@@ -63,7 +63,7 @@ func (s *Server) renderWebhooks(w http.ResponseWriter, r *http.Request, secret s
 		http.Error(w, "Couldn't load webhooks.", http.StatusInternalServerError)
 		return
 	}
-	s.renderPartial(w, "webhooks", map[string]any{
+	writeJSON(w, map[string]any{
 		"CSRF":      auth.EnsureCSRF(w, r, s.secure),
 		"Webhooks":  views,
 		"Events":    store.WebhookEvents,
@@ -253,7 +253,7 @@ func (s *Server) handleWebhookDeliveries(w http.ResponseWriter, r *http.Request)
 	if page < pages {
 		data["NextURL"] = deliveriesURL(ep.ID, f, page+1)
 	}
-	s.renderRequest(w, r, "deliveries", data)
+	writeJSON(w, data)
 }
 
 // deliveriesURL rebuilds this screen's own URL with one page number changed —

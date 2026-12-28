@@ -24,7 +24,7 @@ func (s *Server) renderAPITokens(w http.ResponseWriter, r *http.Request, secret 
 		http.Error(w, "Couldn't load API tokens.", http.StatusInternalServerError)
 		return
 	}
-	s.renderPartial(w, "api_tokens", map[string]any{
+	writeJSON(w, map[string]any{
 		"CSRF":      auth.EnsureCSRF(w, r, s.secure),
 		"Tokens":    toks,
 		"Scopes":    store.APIScopes,

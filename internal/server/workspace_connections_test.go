@@ -44,10 +44,10 @@ func TestWorkspaceCreationRequiresWritableConnections(t *testing.T) {
 	}
 	contact := url.Values{"book_id": {"0"}, "name": {"Local contact"}}
 
-	check(request(http.MethodGet, "/calendar", nil, 200), "Connect a writable calendar", `id="calendar-source-1"`)
-	check(request(http.MethodGet, "/people", nil, 200), "Connect a writable CardDAV", `id="contacts-book-1"`)
-	check(request(http.MethodGet, "/calendar/events/new", nil, 200), "Connect a writable calendar", "data-calendar-editor ")
-	check(request(http.MethodGet, "/people/import", nil, 200), "Connect a writable CardDAV", `name="vcard"`)
+	check(request(http.MethodGet, "/calendar", nil, 200), `"CanCreate":false`, `"CanCreate":true`)
+	check(request(http.MethodGet, "/people", nil, 200), `"WritableBooks":null`, `"WritableBooks":[{`)
+	check(request(http.MethodGet, "/calendar/events/new", nil, 200), `"CanCreate":false`, `"CanCreate":true`)
+	check(request(http.MethodGet, "/people/import", nil, 200), `"WritableBooks":null`, `"WritableBooks":[{`)
 
 	davtest.Calendar(t, s.store.DB, 2)
 	davtest.AddressBook(t, s.store.DB, 2)
@@ -76,9 +76,9 @@ func TestWorkspaceCreationRequiresWritableConnections(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(request(http.MethodGet, "/calendar?date=2027-01-05&view=day", nil, 200), "Legacy series", "Connect a writable calendar to add events.")
-	check(request(http.MethodGet, "/calendar/events/new", nil, 200), `value="2" data-calendar-color="1" selected`, `option value="1" data-calendar-color`)
+	check(request(http.MethodGet, "/calendar/events/new", nil, 200), `"CalendarID":2`, `"CalendarID":1,`)
 	check(request(http.MethodGet, "/people", nil, 200), "Legacy contact", "Connect a writable CardDAV address book to add contacts.")
-	check(request(http.MethodGet, "/people/import", nil, 200), `<option value="2" `, `<option value="1" `)
+	check(request(http.MethodGet, "/people/import", nil, 200), `"WritableBooks":[{"id":2`, `"WritableBooks":[{"id":1`)
 	check(request(http.MethodGet, "/settings/calendar/1/export", nil, 200), "RRULE:FREQ=WEEKLY;COUNT=3", "Test calendar")
 	check(request(http.MethodGet, "/settings/people/books/1/export", nil, 200), "FN:Legacy contact", "Test address book")
 }

@@ -186,12 +186,12 @@ func TestReplyAttributionFromSettings(t *testing.T) {
 	}
 
 	save("plain", "fr", "", "", http.StatusSeeOther)
-	if body := openReply(t, s, id); !strings.Contains(body, "Le 20/07/2026 à 10:30, Alice &lt;alice@example.com> a écrit :") {
+	if body := openReply(t, s, id); !strings.Contains(body, "Le 20/07/2026 à 10:30, Alice <alice@example.com> a écrit :") {
 		t.Fatal("plain reply is missing French attribution")
 	}
 	rec := httptest.NewRecorder()
 	settingsRouter(s).ServeHTTP(rec, httptest.NewRequest("GET", "/settings/composing", nil))
-	if !strings.Contains(rec.Body.String(), "ReplyLanguages") || !strings.Contains(rec.Body.String(), `"Language":"fr"`) {
+	if !strings.Contains(rec.Body.String(), "ReplyLanguages") || !strings.Contains(rec.Body.String(), `"language":"fr"`) {
 		t.Fatal("composing settings missing reply attribution language")
 	}
 

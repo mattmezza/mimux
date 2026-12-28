@@ -3,11 +3,11 @@ package server
 
 import (
 	"bytes"
+	"encoding/json"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +20,15 @@ import (
 	"github.com/mattmezza/mimux/internal/dav/davtest"
 	"github.com/mattmezza/mimux/internal/store"
 )
+
+func decodePeople(t *testing.T, rec *httptest.ResponseRecorder) contactsPageView {
+	t.Helper()
+	var result struct{ Contacts contactsPageView }
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+		t.Fatalf("invalid contacts response: %v", err)
+	}
+	return result.Contacts
+}
 
 func TestPeopleSidebarGroupsAddressBooksAndKeepsSearch(t *testing.T) {
 	s := serverWith(t, nil, func(st *store.Store) {
@@ -52,40 +61,36 @@ func TestPeopleSidebarGroupsAddressBooksAndKeepsSearch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, fragment := range []bool{false, true} {
-		req := httptest.NewRequest(http.MethodGet, "/people?book=3&q=Bo%2BYang", nil)
-		if fragment {
-			req.Header.Set("HX-Request", "true")
-			req.Header.Set("HX-Target", "contacts-workspace")
-			req.Header.Set("X-Mimux-Contacts-Search", "book")
-		}
-		rec := httptest.NewRecorder()
-		s.handleContactsPage(rec, req)
-		if rec.Code != http.StatusOK || (fragment && rec.Header().Get("HX-Push-Url") != "/people?book=3&q=Bo%2BYang") {
-			t.Fatalf("People (fragment %t) returned %d, HX-Push-Url %q", fragment, rec.Code, rec.Header().Get("HX-Push-Url"))
-		}
-		body := rec.Body.String()
-		sidebar := regexp.MustCompile(`(?s)<form id="contacts-book-filter".*?</form>`).FindString(body)
-		for _, want := range []string{
-			`hx-trigger="submit, change"`, `hx-headers='{"X-Mimux-Contacts-Search":"book"}'`,
-			`title="Work Mail"`, `background-color:#22c55e`, "Coworkers", `id="contacts-book-3" name="book" value="3" checked`,
-			"Directory", "Read-only", "Sync issue", `>Family provider</legend>`, "Relatives",
-			`id="contacts-book-4" name="book" value="4"`,
-		} {
-			if !strings.Contains(sidebar, want) {
-				t.Errorf("sidebar missing %q (fragment %t)", want, fragment)
+	req := httptest.NewRequest(http.MethodGet, "/people?book=3&q=Bo%2BYang", nil)
+	rec := httptest.NewRecorder()
+	s.handleContactsPage(rec, req)
+	view := decodePeople(t, rec)
+	if view.Query != "Bo+Yang" || view.BookID != 3 || view.DirectoryURL != "/people?book=3&q=Bo%2BYang" {
+		t.Fatal("book filter or search lost")
+	}
+	var work, checked int
+	for _, group := range view.BookGroups {
+		if group.Origin.Label == "Work Mail" {
+			work++
+			if group.Origin.Color != "#22c55e" || len(group.Books) != 2 {
+				t.Errorf("work books = %+v", group)
 			}
 		}
-		if strings.Count(sidebar, `title="Work Mail"`) != 1 || strings.Count(sidebar, ` checked`) != 1 {
-			t.Errorf("sidebar should group linked collections together and check one address book (fragment %t)", fragment)
-		}
-		if !strings.Contains(body, `name="book" value="3"`) || !strings.Contains(body, `id="workspace-sync-mobile"`) {
-			t.Errorf("People should keep the search scope and mobile sync controls (fragment %t)", fragment)
-		}
-		for _, hidden := range []string{"Former Work label", "Work shared link", "empty-account", "Family provider · ", "private-token", "api-admin", "private-secret"} {
-			if strings.Contains(sidebar, hidden) {
-				t.Errorf("sidebar exposed %q (fragment %t)", hidden, fragment)
+		for _, book := range group.Books {
+			if book.Checked {
+				checked++
+				if book.ID != 3 {
+					t.Error("wrong book selected")
+				}
 			}
+		}
+	}
+	if work != 1 || checked != 1 {
+		t.Errorf("account grouping or selection: %+v", view.BookGroups)
+	}
+	for _, secret := range []string{"private-token", "private-secret"} {
+		if strings.Contains(rec.Body.String(), secret) {
+			t.Error("credential leaked")
 		}
 	}
 }
@@ -100,57 +105,28 @@ func TestPeopleReadingPaneNavigation(t *testing.T) {
 	s.mountContactRoutes(routes)
 
 	for _, tc := range []struct {
-		name, path      string
-		target, history string
-		status          int
-		want, absent    []string
+		path      string
+		status    int
+		selected  int64
+		directory bool
 	}{
-		{
-			name: "switch contact", path: "/people/1?book=1&page=2&q=mira", target: "contacts-reading-pane", status: http.StatusOK,
-			want: []string{`data-selected-contact="1"`, "mira@example.test",
-				`href="/people?book=1&amp;page=2&amp;q=mira"`, `data-contact-new-url="/people/new?book=1&amp;page=2&amp;q=mira&amp;from=1"`},
-			absent: []string{`id="contacts-results"`, "<!DOCTYPE html>"},
-		},
-		{
-			name: "mobile back", path: "/people?book=1&q=mira", target: "contacts-reading-pane", status: http.StatusOK,
-			want:   []string{`data-selected-contact="0"`, "Select a contact", `data-contact-import-url="/people/import?book=1&amp;q=mira"`},
-			absent: []string{`id="contacts-results"`, "<!DOCTYPE html>"},
-		},
-		{
-			name: "history restore", path: "/people/1", target: "contacts-reading-pane", history: "true", status: http.StatusOK,
-			want: []string{"<title>People — mimux</title>", `id="contacts-results"`, `id="contact-row-1" href="/people/1" aria-current="page"`, "mira@example.test"},
-		},
-		{
-			name: "missing contact", path: "/people/1000", target: "contacts-reading-pane", status: http.StatusNotFound,
-			want: []string{"This contact is no longer available."}, absent: []string{`id="contacts-reading-pane"`, `id="contacts-results"`},
-		},
+		{"/people/1?book=1&page=2&q=mira&view=selection", 200, 1, false},
+		{"/people?book=1&q=mira&view=selection", 200, 0, false},
+		{"/people/1", 200, 1, true},
+		{"/people/1000?view=selection", 404, 0, false},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodGet, tc.path, nil)
-			req.Header.Set("HX-Request", "true")
-			req.Header.Set("HX-Target", tc.target)
-			req.Header.Set("HX-History-Restore-Request", tc.history)
-			rec := httptest.NewRecorder()
-			routes.ServeHTTP(rec, req)
-			if rec.Code != tc.status {
-				t.Fatalf("status = %d, want %d", rec.Code, tc.status)
-			}
-			wantFragment := tc.history == "" && tc.status == http.StatusOK
-			if (rec.Header().Get("X-Mimux-Contacts-Fragment") == "true") != wantFragment {
-				t.Errorf("fragment header = %q, want fragment %t", rec.Header().Get("X-Mimux-Contacts-Fragment"), wantFragment)
-			}
-			body := rec.Body.String()
-			for _, want := range tc.want {
-				if !strings.Contains(body, want) {
-					t.Errorf("response is missing %q", want)
-				}
-			}
-			for _, absent := range tc.absent {
-				if strings.Contains(body, absent) {
-					t.Errorf("response includes %q", absent)
-				}
-			}
-		})
+		rec := httptest.NewRecorder()
+		routes.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
+		v := decodePeople(t, rec)
+		if rec.Code != tc.status || v.SelectedID != tc.selected || (tc.status == 200 && (len(v.Sections) > 0) != tc.directory) {
+			t.Errorf("%s status=%d selected=%d sections=%d", tc.path, rec.Code, v.SelectedID, len(v.Sections))
+		}
+		if tc.selected > 0 && v.DisplayName != "Mira Person" {
+			t.Errorf("missing contact: %s", v.DisplayName)
+		}
+		if tc.status == 404 && v.Error == "" {
+			t.Error("missing error")
+		}
 	}
 }
 
@@ -170,19 +146,16 @@ func TestPeopleAddressBookFilterCombinesSelectionWithSearch(t *testing.T) {
 		want, absent       []string
 	}{
 		{"?q=ann", "/people?q=ann", []string{"Ann Local", "Ann Work", "Ann Friends"}, []string{"Bob Friends"}},
-		{"?filter=1&book=3&book=1&book=3&q=ann", "/people?book=1&book=3&q=ann", []string{"Ann Local", "Ann Friends", `name="book" value="1" checked`, `name="book" value="3" checked`}, []string{"Ann Work", "Bob Friends", `name="book" value="2" checked`}},
-		{"?filter=1&q=ann", "/people?filter=1&q=ann", []string{"No address books selected"}, []string{"Ann Local", "Ann Work", "Ann Friends"}},
+		{"?filter=1&book=3&book=1&book=3&q=ann", "/people?book=1&book=3&q=ann", []string{"Ann Local", "Ann Friends"}, []string{"Ann Work", "Bob Friends"}},
+		{"?filter=1&q=ann", "/people?filter=1&q=ann", []string{`"BooksFiltered":true`}, []string{"Ann Local", "Ann Work", "Ann Friends"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.query, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/people"+tt.query, nil)
-			req.Header.Set("HX-Request", "true")
-			req.Header.Set("HX-Target", "contacts-workspace")
-			req.Header.Set("X-Mimux-Contacts-Search", "book")
 			rec := httptest.NewRecorder()
 			s.handleContactsPage(rec, req)
-			if rec.Code != http.StatusOK || rec.Header().Get("HX-Push-Url") != tt.expectedURL {
-				t.Fatalf("People returned status %d, HX-Push-Url = %q", rec.Code, rec.Header().Get("HX-Push-Url"))
+			if rec.Code != 200 || decodePeople(t, rec).DirectoryURL != tt.expectedURL {
+				t.Fatalf("filter URL = %q, want %q", decodePeople(t, rec).DirectoryURL, tt.expectedURL)
 			}
 			body := rec.Body.String()
 			for _, want := range tt.want {
@@ -215,18 +188,16 @@ func TestPeopleRowMenuUsesScopedActionsAndBookPermissions(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/people?q=mira", nil)
 	rec := httptest.NewRecorder()
 	s.handleContactsPage(rec, req)
-	body := rec.Body.String()
-	links := regexp.MustCompile(`(?s)<a id="contact-row-[12]"[^>]*>`).FindAllString(body, -1)
-	if rec.Code != http.StatusOK || len(links) != 2 || strings.Count(body, `id="contacts-row-menu"`) != 1 {
-		t.Fatalf("People should render one menu shared by its two rows, got status %d and %d rows", rec.Code, len(links))
+	v := decodePeople(t, rec)
+	var rows []contactRow
+	for _, section := range v.Sections {
+		rows = append(rows, section.Rows...)
 	}
-	for _, want := range []string{`data-contacts-export-url="/people/1/export"`, `data-contacts-edit-url="/people/1/edit?q=mira"`, `data-contacts-delete-url="/people/1/delete?q=mira"`} {
-		if !strings.Contains(links[0], want) {
-			t.Errorf("writable row lacks %s", want)
-		}
+	if len(rows) != 2 || rows[0].ExportURL != "/people/1/export" || rows[0].EditURL != "/people/1/edit?q=mira" || rows[0].DeleteURL != "/people/1/delete?q=mira" {
+		t.Fatalf("unexpected writable row: %+v", rows)
 	}
-	if !strings.Contains(links[1], `data-contacts-export-url="/people/2/export"`) || strings.Contains(links[1], `data-contacts-edit-url`) || strings.Contains(links[1], `data-contacts-delete-url`) {
-		t.Error("read-only row should only offer export")
+	if rows[1].ExportURL != "/people/2/export" || rows[1].EditURL != "" || rows[1].DeleteURL != "" {
+		t.Fatal("read-only row should only offer export")
 	}
 }
 
@@ -249,50 +220,47 @@ func TestPeopleDirectoryChunksKeepFiltersAndLetterStarts(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	request := func(path string, chunk bool) string {
+	request := func(path string, chunk bool) contactsPageView {
 		t.Helper()
-		req := httptest.NewRequest(http.MethodGet, path, nil)
 		if chunk {
-			req.Header.Set("X-Mimux-Contacts-Chunk", "true")
+			path += "&view=chunk"
 		}
 		rec := httptest.NewRecorder()
-		s.handleContactsPage(rec, req)
-		if rec.Code != http.StatusOK || (rec.Header().Get("X-Mimux-Contacts-Chunk") == "true") != chunk ||
-			!strings.Contains(rec.Header().Get("Vary"), "X-Mimux-Contacts-Chunk") || rec.Header().Get("Cache-Control") != "private, no-store" {
-			t.Fatalf("People %s returned status %d, headers %v", path, rec.Code, rec.Header())
+		s.handleContactsPage(rec, httptest.NewRequest("GET", path, nil))
+		if rec.Code != 200 || rec.Header().Get("Cache-Control") != "private, no-store" {
+			t.Fatal("bad chunk headers")
 		}
-		return rec.Body.String()
+		if !chunk {
+			return decodePeople(t, rec)
+		}
+		var page contactsPageView
+		if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
+			t.Fatal(err)
+		}
+		return page
 	}
 	const scope = "/people?book=1&book=2"
 	first := request(scope+"&q=fixture", false)
 	second := request(scope+"&page=2&q=fixture", true)
 	last := request(scope+"&letter=Z&page=3&q=fixture", false)
-	revision := regexp.MustCompile(`data-directory-version="[0-9a-f]+"`)
-	version := revision.FindString(first)
-	if version == "" || version != revision.FindString(second) || version != revision.FindString(last) {
-		t.Fatal("directory pages should share a snapshot identity")
+	version := first.DirectoryVersion
+	if version == "" || version != second.DirectoryVersion || version != last.DirectoryVersion {
+		t.Fatal("pages should share a snapshot")
 	}
-	if strings.Contains(first, "Contact pages") || !strings.Contains(first, `href="/people?book=1&amp;book=2&amp;page=2&amp;q=fixture" hx-boost="false" data-contacts-load>Load more contacts`) ||
-		!strings.Contains(first, `href="/people?book=1&amp;book=2&amp;letter=Z&amp;page=3&amp;q=fixture#contact-letter-Z"`) ||
-		strings.Contains(first, "Alice 251") || strings.Contains(first, "Aaron") || strings.Contains(first, "Alfie") {
-		t.Fatal("People should load the first matching chunk with a fallback link and a direct rail jump")
+	if first.NextURL != scope+"&page=2&q=fixture" || len(first.Sections) != 1 || len(first.Sections[0].Rows) != 250 {
+		t.Fatal("first page or filters lost")
 	}
-	if !strings.Contains(second, `data-contacts-chunk="2"`) || strings.Contains(second, `id="contacts-workspace"`) ||
-		!strings.Contains(second, "Alice 251") || !strings.Contains(second, "Bob 500") ||
-		strings.Contains(second, `data-contact-section="A" data-contacts-letter-start`) ||
-		!strings.Contains(second, `data-contact-section="B" data-contacts-letter-start`) ||
-		!strings.Contains(second, `href="/people/251?book=1&amp;book=2&amp;page=2&amp;q=fixture"`) {
-		t.Fatal("People chunks should keep filtered row URLs and distinguish continued letters")
+	if second.Page != 2 || len(second.Sections) != 2 || second.Sections[0].Start || !second.Sections[1].Start || second.Sections[0].Rows[0].URL != "/people/251?book=1&book=2&page=2&q=fixture" {
+		t.Fatal("bad continuation or filtered URL")
 	}
-	if !strings.Contains(last, `data-jump-letter="Z"`) || !strings.Contains(last, "Zebra") ||
-		!strings.Contains(last, "Load earlier contacts") || strings.Contains(last, "Load more contacts") {
-		t.Fatal("legacy People links should land directly at the requested letter")
+	if last.JumpLetter != "Z" || len(last.Sections) != 1 || last.PrevURL == "" || last.NextURL != "" {
+		t.Fatal("bad last page")
 	}
 	if _, err := s.store.DB.Exec(`UPDATE contacts SET revision=revision+1 WHERE uid='fixture-251'`); err != nil {
 		t.Fatal(err)
 	}
-	if version == revision.FindString(request(scope+"&page=2&q=fixture", true)) {
-		t.Fatal("the snapshot identity should change after a contact update")
+	if version == request(scope+"&page=2&q=fixture", true).DirectoryVersion {
+		t.Fatal("stale directory version")
 	}
 }
 
@@ -377,8 +345,7 @@ func TestContactsEditorPreservesSearchAndProvidesAddressSuggestions(t *testing.T
 
 	formPage := httptest.NewRecorder()
 	routes.ServeHTTP(formPage, httptest.NewRequest(http.MethodGet, "/people/new?q=zoe", nil))
-	if formPage.Code != http.StatusOK || !strings.Contains(formPage.Body.String(), "Save contact") ||
-		!strings.Contains(formPage.Body.String(), "<title>People — mimux</title>") {
+	if formPage.Code != 200 || decodePeople(t, formPage).Mode != "new" {
 		t.Fatalf("editor response = %d, %s", formPage.Code, formPage.Body.String())
 	}
 	var cookie *http.Cookie
@@ -405,17 +372,14 @@ func TestContactsEditorPreservesSearchAndProvidesAddressSuggestions(t *testing.T
 	}
 	detail := httptest.NewRecorder()
 	routes.ServeHTTP(detail, httptest.NewRequest(http.MethodGet, location, nil))
-	if !strings.Contains(detail.Body.String(), "second@example.net") || !strings.Contains(detail.Body.String(), "Back to People") {
-		t.Fatalf("contact detail missing saved fields or back link: %s", detail.Body.String())
+	v := decodePeople(t, detail)
+	if !strings.Contains(detail.Body.String(), "second@example.net") || v.ListURL != "/people?q=zoe" || v.Notice != "Contact saved." {
+		t.Fatalf("saved contact missing fields or back link: %s %s", v.ListURL, v.Notice)
 	}
-	if !strings.Contains(detail.Body.String(), `<noscript data-contacts-notice="Contact saved.">`) {
-		t.Fatal("redirected save should include the success toast message and no-script fallback")
+	const primaryAvatar = "https://gravatar.com/avatar/e81c76cb385b65d78536b57bfb3fe908d7c0634c40ca36ed78396905f71d5dc8?s=96&d=blank"
+	if v.AvatarURL != primaryAvatar || len(v.Sections) != 1 || v.Sections[0].Rows[0].AvatarURL != primaryAvatar {
+		t.Error("contact list and detail should use the normalized primary avatar")
 	}
-	const primaryAvatar = `src="https://gravatar.com/avatar/e81c76cb385b65d78536b57bfb3fe908d7c0634c40ca36ed78396905f71d5dc8?s=96&amp;d=blank"`
-	if strings.Count(detail.Body.String(), primaryAvatar) != 2 || strings.Count(detail.Body.String(), `src="https://gravatar.com/avatar/`) != 2 {
-		t.Fatalf("contact list and detail should use the same normalized primary email avatar")
-	}
-
 	export := httptest.NewRecorder()
 	routes.ServeHTTP(export, httptest.NewRequest(http.MethodGet, strings.SplitN(location, "?", 2)[0]+"/export", nil))
 	if export.Code != http.StatusOK || export.Header().Get("Content-Type") != "text/vcard; charset=utf-8" ||
@@ -474,8 +438,7 @@ func TestContactsDisplayPreferencesAndLetterLinks(t *testing.T) {
 	}
 	settings := httptest.NewRecorder()
 	routes.ServeHTTP(settings, httptest.NewRequest(http.MethodGet, "/settings/people", nil))
-	if settings.Code != http.StatusOK || !strings.Contains(settings.Body.String(), `value="saved" selected`) ||
-		!strings.Contains(settings.Body.String(), "<title>People · Settings — mimux</title>") {
+	if settings.Code != 200 || !strings.Contains(settings.Body.String(), `"NameFormat":"saved"`) {
 		t.Fatalf("settings didn't default to display names as saved, status = %d", settings.Code)
 	}
 	cookies := settings.Result().Cookies()
@@ -496,20 +459,20 @@ func TestContactsDisplayPreferencesAndLetterLinks(t *testing.T) {
 	routes.ServeHTTP(list, httptest.NewRequest(http.MethodGet, "/people?letter=Z", nil))
 	body := list.Body.String()
 	first, last := strings.Index(body, "Álvarez, Zoe"), strings.Index(body, "Ziemer, Abigail")
-	if list.Code != http.StatusOK || first < 0 || last < first || !strings.Contains(body, `data-jump-letter="Z"`) ||
-		!strings.Contains(body, `href="#contact-letter-A">A</a>`) || !strings.Contains(body, `href="#contact-letter-Z">Z</a>`) {
+	if list.Code != http.StatusOK || first < 0 || last < first || !strings.Contains(body, `"JumpLetter":"Z"`) ||
+		!strings.Contains(body, "#contact-letter-A") || !strings.Contains(body, "#contact-letter-Z") {
 		t.Fatalf("directory names, order or jump links missing from list, status = %d", list.Code)
 	}
 }
 
-func TestContactsHTMXReturnsRoutableScreensAndKeepsRejectedInput(t *testing.T) {
+func TestContactAPIKeepsRejectedInputAndRevision(t *testing.T) {
 	s := serverWith(t, nil, nil)
 	davtest.AddressBook(t, s.store.DB, 1)
 	routes := chi.NewRouter()
 	routes.Use(limitContactImport, auth.CSRF)
 	s.mountContactRoutes(routes)
 
-	request := func(method, path string, form url.Values, cookie *http.Cookie, fragment bool) *httptest.ResponseRecorder {
+	request := func(method, path string, form url.Values, cookie *http.Cookie) *httptest.ResponseRecorder {
 		t.Helper()
 		req := httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
 		if form != nil {
@@ -518,76 +481,38 @@ func TestContactsHTMXReturnsRoutableScreensAndKeepsRejectedInput(t *testing.T) {
 		if cookie != nil {
 			req.AddCookie(cookie)
 		}
-		if fragment {
-			req.Header.Set("HX-Request", "true")
-			req.Header.Set("HX-Target", "contacts-workspace")
-		}
+		req.Header.Set("Accept", "application/json")
 		rec := httptest.NewRecorder()
 		routes.ServeHTTP(rec, req)
 		return rec
 	}
-	editor := request(http.MethodGet, "/people/new?q=mira", nil, nil, true)
-	if editor.Code != http.StatusOK || editor.Header().Get("X-Mimux-Contacts-Fragment") != "true" ||
-		strings.Contains(editor.Body.String(), "<!DOCTYPE") || !strings.Contains(editor.Body.String(), `id="contacts-dialog"`) {
-		t.Fatalf("HTMX editor response = %d, %s", editor.Code, editor.Body.String())
+	editor := request("GET", "/people/new?q=mira", nil, nil)
+	if editor.Code != 200 || decodePeople(t, editor).Mode != "new" {
+		t.Fatal("missing contact editor")
 	}
-	markup := editor.Body.String()
-	moreFields := strings.Index(markup, "More fields")
-	if moreFields < 0 || strings.Index(markup, `name="name"`) < moreFields ||
-		!strings.Contains(markup, `data-contacts-discard-dialog`) || !strings.Contains(markup, `name="given_name" value="" maxlength="240" data-contacts-editor-focus`) {
-		t.Fatalf("contact editor should prioritize first name and offer a discard prompt")
-	}
-	cookies := editor.Result().Cookies()
-	if len(cookies) == 0 || cookies[0].Name != auth.CSRFCookie {
-		t.Fatal("editor did not obtain CSRF token")
-	}
-	form := url.Values{"csrf_token": {cookies[0].Value}, "book_id": {"1"}, "name": {"Mira Example"}, "emails": {"bad-email"}}
-	rejected := request(http.MethodPost, "/people?q=mira", form, cookies[0], true)
-	if rejected.Code != http.StatusBadRequest || rejected.Header().Get("X-Mimux-Contacts-Fragment") != "true" ||
-		rejected.Header().Get("HX-Replace-Url") != "" ||
-		!strings.Contains(rejected.Body.String(), "bad-email") || !strings.Contains(rejected.Body.String(), "Mira Example") {
-		t.Fatalf("rejected HTMX save = %d, %s", rejected.Code, rejected.Body.String())
+	cookie := editor.Result().Cookies()[0]
+	form := url.Values{"csrf_token": {cookie.Value}, "book_id": {"1"}, "name": {"Mira Example"}, "emails": {"bad-email"}}
+	rejected := request("POST", "/people?q=mira", form, cookie)
+	input := decodePeople(t, rejected)
+	if rejected.Code != 400 || input.Contact.Name != "Mira Example" || !strings.Contains(rejected.Body.String(), "bad-email") {
+		t.Fatalf("invalid form lost: %s", rejected.Body)
 	}
 	form.Set("emails", "mira@example.net")
-	saved := request(http.MethodPost, "/people?q=mira", form, cookies[0], true)
-	path := saved.Header().Get("HX-Replace-Url")
-	if saved.Code != http.StatusOK || !strings.HasPrefix(path, "/people/") || !strings.HasSuffix(path, "?q=mira") ||
-		!strings.Contains(saved.Body.String(), `<noscript data-contacts-notice="Contact saved.">`) || !strings.Contains(saved.Body.String(), "mira@example.net") {
-		t.Fatalf("HTMX save did not return a routable contact: %d %q, %s", saved.Code, path, saved.Body.String())
+	saved := request("POST", "/people?q=mira", form, cookie)
+	var result workspaceSettingsFeedback
+	if err := json.Unmarshal(saved.Body.Bytes(), &result); err != nil || saved.Code != 200 || result.URL != "/people/1?q=mira" || result.Notice != "Contact saved." {
+		t.Fatalf("save failed: %s", saved.Body)
 	}
-	id := strings.TrimPrefix(strings.SplitN(path, "?", 2)[0], "/people/")
-	fromDetail := request(http.MethodGet, "/people/new?q=mira&from="+id, nil, cookies[0], true)
-	if fromDetail.Code != http.StatusOK || !strings.Contains(fromDetail.Body.String(), "Mira Example") ||
-		!strings.Contains(fromDetail.Body.String(), `href="/people/`+id+`?q=mira"`) ||
-		!strings.Contains(fromDetail.Body.String(), `action="/people?q=mira&amp;from=`+id+`"`) {
-		t.Fatalf("new contact editor lost its previous contact: %d, %s", fromDetail.Code, fromDetail.Body.String())
+	fromDetail := decodePeople(t, request("GET", "/people/new?q=mira&from=1", nil, cookie))
+	if fromDetail.Backdrop == nil || fromDetail.ListURL != result.URL || fromDetail.SaveURL != "/people?q=mira&from=1" {
+		t.Fatalf("lost previous contact: %s %s", fromDetail.ListURL, fromDetail.SaveURL)
 	}
-	remove := url.Values{"csrf_token": {cookies[0].Value}, "revision": {"999"}}
-	stale := request(http.MethodPost, "/people/"+id+"/delete", remove, cookies[0], true)
-	if stale.Code != http.StatusConflict || !strings.Contains(stale.Body.String(), `name="revision" value="999"`) ||
-		stale.Header().Get("HX-Replace-Url") != "" {
-		t.Fatalf("stale deletion discarded the revision guard: %d, %s", stale.Code, stale.Body.String())
+	stale := request("POST", "/people/1/delete", url.Values{"csrf_token": {cookie.Value}, "revision": {"999"}}, cookie)
+	if stale.Code != 409 || decodePeople(t, stale).Contact.Revision != 999 {
+		t.Errorf("stale revision accepted or lost: %s", stale.Body)
 	}
-
-	live := httptest.NewRequest(http.MethodGet, "/people?q=mir&book=0", nil)
-	live.Header.Set("HX-Request", "true")
-	live.Header.Set("HX-Target", "contacts-workspace")
-	live.Header.Set("X-Mimux-Contacts-Search", "replace")
-	results := httptest.NewRecorder()
-	routes.ServeHTTP(results, live)
-	if results.Code != http.StatusOK || results.Header().Get("HX-Replace-Url") != "/people?q=mir" ||
-		!strings.Contains(results.Body.String(), "Mira Example") {
-		t.Fatalf("live search did not replace the in-progress search URL: %d, %s", results.Code, results.Body.String())
-	}
-
-	restore := httptest.NewRequest(http.MethodGet, path, nil)
-	restore.Header.Set("HX-Request", "true")
-	restore.Header.Set("HX-Target", "contacts-workspace")
-	restore.Header.Set("HX-History-Restore-Request", "true")
-	restored := httptest.NewRecorder()
-	routes.ServeHTTP(restored, restore)
-	if restored.Code != http.StatusOK || restored.Header().Get("X-Mimux-Contacts-Fragment") != "" ||
-		!strings.Contains(restored.Body.String(), "<!DOCTYPE html>") || !strings.Contains(restored.Body.String(), "mira@example.net") {
-		t.Fatalf("history miss did not return the requested full page: %d, %s", restored.Code, restored.Body.String())
+	live := decodePeople(t, request("GET", "/people?q=mir&book=0", nil, cookie))
+	if live.DirectoryURL != "/people?q=mir" || len(live.Sections) == 0 {
+		t.Fatal("invalid live search")
 	}
 }

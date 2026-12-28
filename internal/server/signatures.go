@@ -67,7 +67,7 @@ func (s *Server) composeData(view composeView) composeView {
 }
 
 func (s *Server) renderCompose(w http.ResponseWriter, view composeView) {
-	s.renderPartial(w, "compose", s.composeData(view))
+	writeJSON(w, s.composeData(view))
 }
 
 // identityLink pairs a selectable send-as identity with its currently linked
@@ -93,7 +93,7 @@ func (s *Server) renderSignaturesManager(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "Couldn't load signatures.", http.StatusInternalServerError)
 		return
 	}
-	s.renderPartial(w, "signatures_manager", map[string]any{
+	writeJSON(w, map[string]any{
 		"CSRF":       auth.EnsureCSRF(w, r, s.secure),
 		"Signatures": sigs,
 		"Identities": s.identityLinks(),

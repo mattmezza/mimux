@@ -344,7 +344,7 @@ func (s *Server) renderCalendarDiscoveryError(w http.ResponseWriter, r *http.Req
 	view.Connect = true
 	data := s.settingsData(w, r, settingsSection("calendar"))
 	data["CalendarSettings"] = view
-	s.renderRequest(w, r, "settings", data)
+	writeJSON(w, data)
 }
 
 func (s *Server) finishCalendarSettings(w http.ResponseWriter, r *http.Request, state url.Values, result string, feedbackOnly bool) {

@@ -35,11 +35,6 @@ func writeJSONStatus(w http.ResponseWriter, status int, data any) {
 	}
 }
 
-func (s *Server) renderPartial(w http.ResponseWriter, _ string, data any) { writeJSON(w, data) }
-func (s *Server) renderRequest(w http.ResponseWriter, _ *http.Request, _ string, data map[string]any) {
-	writeJSON(w, data)
-}
-
 // Browser navigations and application fetches share resource URLs. Match only
 // UI routes so downloads, provider callbacks and message frames stay native.
 var pagePath = regexp.MustCompile(`^/(login|setup|u|f/[0-9]+|t/[0-9]+|messages/[0-9]+|cli/auth|compose|search|drafts|outgoing|filters/?|settings/([a-z-]+|webhooks/[0-9]+/deliveries)|calendar(/invitations|/events/(new|[0-9]+(/(edit|actions|remove))?))?|messages/[0-9]+/invite/activity|people(/(new|import|[0-9]+(/(edit|delete))?))?)?$`)
@@ -111,7 +106,12 @@ func serveAsset(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	w.Header().Set("Content-Type", mime.TypeByExtension(path.Ext(name)))
+	ext := path.Ext(name)
+	if ext == ".mjs" || ext == ".js" {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	} else {
+		w.Header().Set("Content-Type", mime.TypeByExtension(ext))
+	}
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
 }

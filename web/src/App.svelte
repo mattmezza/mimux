@@ -34,7 +34,7 @@
     const dest = path()
     const root = location.pathname.split('/')[1]
     let name = root.charAt(0).toUpperCase()+root.slice(1)
-    if (root === 'messages') name = ['calendar','calendar-invitations'].includes(new URLSearchParams(location.search).get('from')) ? 'Calendar' : 'Invitation'
+    if (root === 'messages' && location.pathname.endsWith('/invite/activity')) name = ['calendar','calendar-invitations'].includes(new URLSearchParams(location.search).get('from')) ? 'Calendar' : 'Invitation'
     if (!Object.hasOwn(routes,name)) name = 'Mail'
     if (workspace === name && Page) {url = dest; return}
     workspace = name

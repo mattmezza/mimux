@@ -72,7 +72,7 @@ func (s *Server) handlePushDevices(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Couldn't read the device list.", http.StatusInternalServerError)
 		return
 	}
-	s.renderPartial(w, "push_devices", map[string]any{"Devices": devices})
+	writeJSON(w, map[string]any{"Devices": devices})
 }
 
 type pushDevice struct {

@@ -618,7 +618,7 @@ func (s *Server) renderDraftAttachments(w http.ResponseWriter, draftID int64) {
 	if err != nil {
 		slog.Error("compose: draft attachments", "draft", draftID, "err", err)
 	}
-	s.renderPartial(w, "compose_attachments", map[string]any{
+	writeJSON(w, map[string]any{
 		"DraftID": draftID, "Attachments": fileMetadata(atts),
 	})
 }
@@ -739,7 +739,7 @@ func (s *Server) handleComposePreview(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Query().Get("convert") != "" {
 		mode := validMode(r.PostFormValue("mode"))
-		s.renderPartial(w, "compose_body", composeView{
+		writeJSON(w, composeView{
 			Mode: mode,
 			Body: mail.ConvertBody(r.PostFormValue("body"), validMode(r.PostFormValue("mode_from")), mode),
 		})
@@ -786,7 +786,7 @@ func (s *Server) handleAddressSuggest(w http.ResponseWriter, r *http.Request) {
 		slog.Error("address suggest", "err", err)
 	}
 	sug = s.contactSuggestions(r.Context(), frag, own, sug)
-	s.renderPartial(w, "address_suggest", map[string]any{"Suggestions": sug})
+	writeJSON(w, map[string]any{"Suggestions": sug})
 }
 
 // maxAttachTotal caps the combined size of all attachments on one message —
@@ -1263,7 +1263,7 @@ func (s *Server) handleDraftsPage(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Error("drafts: scheduled", "err", err)
 	}
-	s.renderRequest(w, r, "drafts", map[string]any{
+	writeJSON(w, map[string]any{
 		"CSRF":      auth.EnsureCSRF(w, r, s.secure),
 		"Sidebar":   s.sidebarData(),
 		"Drafts":    drafts,

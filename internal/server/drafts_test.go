@@ -373,7 +373,7 @@ func TestForeignDraftFallsBackWhenItCannotBeAdopted(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	s.handleComposeNew(rec, httptest.NewRequest("GET",
-		`"Message":`+strconv.FormatInt(msg.ID, 10), nil))
+		"/compose?adopt="+strconv.FormatInt(msg.ID, 10), nil))
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("status = %d, want 204 and no compose window: %s", rec.Code, rec.Body.String())
 	}

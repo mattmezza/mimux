@@ -77,7 +77,7 @@ func (d outgoingData) MarshalJSON() ([]byte, error) {
 
 func (s *Server) handleOutgoingPage(w http.ResponseWriter, r *http.Request) {
 	csrf := auth.EnsureCSRF(w, r, s.secure)
-	s.renderRequest(w, r, "outgoing", map[string]any{
+	writeJSON(w, map[string]any{
 		"CSRF":          csrf,
 		"Sidebar":       s.sidebarData(),
 		"AccountColors": s.store.GetPrefs().AccountColors,
@@ -88,7 +88,7 @@ func (s *Server) handleOutgoingPage(w http.ResponseWriter, r *http.Request) {
 // handleOutgoingList renders just the grouped list — polled every ~10s so the
 // page stays truthful as rows fire and move between groups.
 func (s *Server) handleOutgoingList(w http.ResponseWriter, r *http.Request) {
-	s.renderPartial(w, "outgoing_list", s.outgoing(auth.EnsureCSRF(w, r, s.secure)))
+	writeJSON(w, s.outgoing(auth.EnsureCSRF(w, r, s.secure)))
 }
 
 // handleOutboxCancel cancels a queued message (Cancel button). Handles the race
@@ -111,7 +111,7 @@ func (s *Server) handleOutboxCancel(w http.ResponseWriter, r *http.Request) {
 	} else {
 		s.mail.Toast("Already sent — too late to cancel.")
 	}
-	s.renderPartial(w, "outgoing_list", s.outgoing(auth.EnsureCSRF(w, r, s.secure)))
+	writeJSON(w, s.outgoing(auth.EnsureCSRF(w, r, s.secure)))
 }
 
 // handleOutboxRetry re-queues a failed row for immediate send.
@@ -126,7 +126,7 @@ func (s *Server) handleOutboxRetry(w http.ResponseWriter, r *http.Request) {
 	} else if ok {
 		s.mail.Toast("Re-queued — sending now.")
 	}
-	s.renderPartial(w, "outgoing_list", s.outgoing(auth.EnsureCSRF(w, r, s.secure)))
+	writeJSON(w, s.outgoing(auth.EnsureCSRF(w, r, s.secure)))
 }
 
 // handleOutboxDelete removes an outbox row (Failed-section Delete).
@@ -140,5 +140,5 @@ func (s *Server) handleOutboxDelete(w http.ResponseWriter, r *http.Request) {
 		slog.Error("outbox: delete", "err", err)
 	}
 	s.mail.Toast("Deleted.")
-	s.renderPartial(w, "outgoing_list", s.outgoing(auth.EnsureCSRF(w, r, s.secure)))
+	writeJSON(w, s.outgoing(auth.EnsureCSRF(w, r, s.secure)))
 }
