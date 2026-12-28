@@ -282,8 +282,8 @@
               <h2 id={'people-letter-' + section.Letter.ID} tabindex="-1" class="people-letter-heading">{section.Letter.Label}</h2>
               <ul>
                 {#each section.Rows as person (person.id)}
-                  {@let active = $derived(current?.SelectedID === person.id)}
-                  {@let badge = $derived(directory.BookLabels?.[person.book_id])}
+                  {let active = $derived(current?.SelectedID === person.id)}
+                  {let badge = $derived(directory.BookLabels?.[person.book_id])}
                   <li class={'relative flex items-center border-b border-zinc-800 ' + (active ? 'bg-indigo-500/10' : '')}>
                     <a href={person.URL} aria-current={active ? 'page' : undefined}
                       aria-keyshortcuts="Shift+F10 ContextMenu"

@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
@@ -66,19 +65,20 @@ func TestSettingsReasoningEffortsSaveAndRender(t *testing.T) {
 		}
 	}
 
-	// One selector per task plus the global one, each with its check action,
-	// and the full scale including Off.
-	body := renderSection(t, s, "integrations")
-	for _, want := range []string{
-		`name="ai_reasoning"`, `name="ai_compose_reasoning"`, `name="ai_options_reasoning"`,
-		`name="ai_refine_reasoning"`, `name="ai_summarize_reasoning"`,
-		`name="ai_thread_summary_reasoning"`, `data-effort-check`, `value="none"`,
-		`/ai/model-reasoning`,
-		// The stored value is what the selector shows as selected.
-		`value="medium" selected`, `value="high" selected`,
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("integrations page missing %q", want)
+	data := readSettingsResource[struct {
+		AppConfig store.AppConfig
+		Efforts   []struct{ ID, Label string }
+	}](t, s, "integrations")
+	if data.AppConfig.AIReasoningEffort != "medium" || data.AppConfig.AIThreadSummarizeReasoningEffort != "high" {
+		t.Fatalf("reasoning settings were not included in the integrations resource: %+v", data.AppConfig)
+	}
+	for _, want := range []string{"none", "low", "medium", "high"} {
+		found := false
+		for _, option := range data.Efforts {
+			found = found || option.ID == want
+		}
+		if !found {
+			t.Errorf("missing reasoning choice %q", want)
 		}
 	}
 }

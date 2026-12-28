@@ -68,32 +68,24 @@ func TestLicenceSaveRemove(t *testing.T) {
 	if v, _ := s.store.Setting(store.SettingLicenceKey); v != "" {
 		t.Errorf("key survived remove: %q", v)
 	}
-	if !strings.Contains(rec.Body.String(), "No licence key") {
+	if result := decodeResponse[struct{ Licence licenceView }](t, rec); result.Licence.Key != "" || result.Licence.Status != "" {
 		t.Error("the empty state is not rendered after remove")
 	}
 }
 
-// TestLicenceSavedInAFreeBuildSaysSo: storing a key in a build with no pro
-// layer is accepted, and the block that comes back says the key does nothing
-// here and names the image that would read it.
-func TestLicenceSavedInAFreeBuildSaysSo(t *testing.T) {
+func TestLicenceReportsBuildCapabilities(t *testing.T) {
 	s := serverWith(t, nil, nil)
-	body := postAPIToken(t, licenceRouter(s), "/settings/licence", url.Values{"licence_key": {testLicenceKey}}).Body.String()
-	for _, want := range []string{
-		"this build has no pro layer", "ghcr.io/mattmezza/mimux:pro", proPricingURL, proContactMail,
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("the saved-in-a-free-build note is missing %q: %s", want, body)
-		}
+	rec := postAPIToken(t, licenceRouter(s), "/settings/licence", url.Values{"licence_key": {testLicenceKey}})
+	free := decodeResponse[struct{ Licence licenceView }](t, rec).Licence
+	if free.Pro.Active || free.Pro.BuyURL != proPricingURL || free.Pro.Contact != proContactMail || free.Key == "" {
+		t.Fatalf("wrong licence capabilities for a free build: %+v", free.Pro)
 	}
-
-	// A pro build stores the same key and says nothing: the licence line it
-	// writes within the minute is the verdict there.
 	s.pro = true
-	rec := httptest.NewRecorder()
+	rec = httptest.NewRecorder()
 	licenceRouter(s).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/settings/licence", nil))
-	if strings.Contains(rec.Body.String(), "no pro layer") {
-		t.Error("a pro build tells itself it has no pro layer")
+	pro := decodeResponse[struct{ Licence licenceView }](t, rec).Licence
+	if !pro.Pro.Active || pro.Key != free.Key {
+		t.Fatalf("wrong licence capabilities for a Pro build: %+v", pro.Pro)
 	}
 }
 
@@ -115,22 +107,18 @@ func TestLicenceEnvWins(t *testing.T) {
 	s.cfg.LicenceKey = testLicenceKey
 	rec := httptest.NewRecorder()
 	licenceRouter(s).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/settings/licence", nil))
-	if !strings.Contains(rec.Body.String(), "MIMUX_LICENCE_KEY") {
+	if got := decodeResponse[struct{ Licence licenceView }](t, rec); !got.Licence.FromEnv {
 		t.Errorf("env precedence is not surfaced: %s", rec.Body.String())
 	}
 }
 
-// TestSettingsPageHasLicenceBlock: the block is on the settings page itself,
-// with the honest note that this build may not be the one enforcing it.
-func TestSettingsPageHasLicenceBlock(t *testing.T) {
+func TestLicenceSettingsIncludesStatusAndNavigation(t *testing.T) {
 	s := serverWith(t, nil, nil)
-	body := renderSection(t, s, "licence")
-	for _, want := range []string{
-		`id="licence"`, `name="licence_key"`, `hx-post="/settings/licence"`,
-		"is part of mimux pro", "No status yet",
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("settings page missing %q", want)
-		}
+	data := readSettingsResource[struct {
+		Page    settingsPage
+		Licence licenceView
+	}](t, s, "licence")
+	if data.Page.ID != "licence" || !data.Page.Pro || data.Licence.Status != "" || data.Licence.Key != "" {
+		t.Fatalf("unexpected initial licence settings: %+v", data)
 	}
 }

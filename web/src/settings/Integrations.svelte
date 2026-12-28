@@ -79,7 +79,7 @@
   </div>
 </section>
 {#each features as [id, label]}
-  {@let check = $derived(checks[id])}
+  {let check = $derived(checks[id])}
   <section class={card}>
     <h3 class="font-medium">{label}</h3>
     {#if id === 'thread_summary_'}

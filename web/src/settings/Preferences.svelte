@@ -214,7 +214,7 @@
       {@render workspaceFields(data.WorkspaceSyncSettings.accounts?.[account.Name], ':' + account.Name, 'Use default interval')}
       <h4 class="text-sm font-medium">Folders synced continuously</h4>
       {#each data.AccountFolders[account.Name] || [] as folder}
-        {@let inbox = $derived(folder.Name.toLowerCase() === 'inbox')}
+        {let inbox = $derived(folder.Name.toLowerCase() === 'inbox')}
         {#if inbox}<input type="hidden" name={'sync_folder:' + account.Name} value={folder.ID} />{/if}
         <label class="flex items-center gap-2 text-sm">
           <input type="checkbox" name={'sync_folder:' + account.Name} value={folder.ID}

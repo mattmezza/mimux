@@ -27,7 +27,14 @@ const deliveryPageSize = 25
 type webhookView struct {
 	webhookEndpointItem
 	Stats      store.WebhookStats
-	Deliveries []store.WebhookDelivery
+	Deliveries []webhookDeliveryItem
+}
+
+type webhookDeliveryItem struct {
+	ID                                       int64
+	EventType, DeliveryID, Status, LastError string
+	Attempts, LastStatusCode, DurationMS     int
+	CreatedAt, NextAttemptAt                 time.Time
 }
 
 type webhookEndpointItem struct {
@@ -79,7 +86,15 @@ func (s *Server) webhookViews() ([]webhookView, error) {
 		if err != nil {
 			return nil, err
 		}
-		views = append(views, webhookView{webhookEndpointItem: publicWebhookEndpoint(ep), Stats: st, Deliveries: del})
+		view := webhookView{webhookEndpointItem: publicWebhookEndpoint(ep), Stats: st}
+		for _, d := range del {
+			view.Deliveries = append(view.Deliveries, webhookDeliveryItem{
+				ID: d.ID, EventType: d.EventType, DeliveryID: d.DeliveryID, Status: d.Status, LastError: d.LastError,
+				Attempts: d.Attempts, LastStatusCode: d.LastStatusCode, DurationMS: d.DurationMS,
+				CreatedAt: d.CreatedAt, NextAttemptAt: d.NextAttemptAt,
+			})
+		}
+		views = append(views, view)
 	}
 	return views, nil
 }
@@ -221,11 +236,8 @@ func (s *Server) handleWebhookDeliveries(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	pages := (total + deliveryPageSize - 1) / deliveryPageSize
-	data := s.settingsData(w, r, settingsSection("webhooks"))
-	// The nav highlights Webhooks: this screen is a room inside that section,
-	// not a fifteenth section of its own.
-	data["Section"] = "webhooks"
-	data["Page"] = *settingsSection("webhooks")
+	data := s.settingsHeader(w, r, settingsSection("webhooks"))
+	data["WebhookEvents"] = store.WebhookEvents
 	data["Endpoint"] = publicWebhookEndpoint(*ep)
 	data["Stats"] = stats
 	data["Deliveries"] = deliveries

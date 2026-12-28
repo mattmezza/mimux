@@ -173,9 +173,7 @@ func TestGoogleCalendarOAuthConnectSyncAndReconnect(t *testing.T) {
 	t.Cleanup(func() { http.DefaultTransport = transport })
 	ctx := context.Background()
 	router := chi.NewRouter()
-	router.Get(calendarSettingsPath, func(w http.ResponseWriter, r *http.Request) {
-		s.renderCalendarSettings(w, r, s.calendarSettings(r))
-	})
+	router.Get("/settings/{section}", s.handleSettingsSection)
 	s.mountCalendarSettings(router)
 
 	request := func(method, path string, form url.Values, session string) *httptest.ResponseRecorder {
@@ -204,11 +202,11 @@ func TestGoogleCalendarOAuthConnectSyncAndReconnect(t *testing.T) {
 		return googleCalendarOAuthCallback + "?code=fixture-code&state=" + url.QueryEscape(query.Get("state"))
 	}
 
-	panel := request(http.MethodGet, calendarSettingsPath+"?connect=1", nil, "test-session").Body.String()
-	for _, want := range []string{"Continue with Google", "OAuth client ID", "OAuth client secret", "http://localhost" + googleCalendarOAuthCallback} {
-		if !strings.Contains(panel, want) {
-			t.Fatalf("Google setup panel missing %q", want)
-		}
+	panel := request(http.MethodGet, calendarSettingsPath+"?connect=1&google=1", nil, "test-session")
+	setup := decodeResponse[struct{ CalendarSettings calendarSettingsView }](t, panel).CalendarSettings
+	if panel.Code != http.StatusOK || !setup.Connect || !setup.GoogleConnect ||
+		setup.GoogleRedirectURL != "http://localhost"+googleCalendarOAuthCallback {
+		t.Fatalf("wrong Google setup state: %+v", setup)
 	}
 	form := url.Values{"client_id": {"fixture-client"}, "client_secret": {"fixture-secret"}}
 	callback := start(form)
@@ -225,10 +223,16 @@ func TestGoogleCalendarOAuthConnectSyncAndReconnect(t *testing.T) {
 	if !strings.Contains(replayed.Header().Get("Location"), "google-expired") {
 		t.Fatal("OAuth state could be replayed")
 	}
-	picker := request(http.MethodGet, pickerURL.String(), nil, "test-session").Body.String()
-	if !strings.Contains(picker, "Google Primary") || !strings.Contains(picker, "Holidays") || !strings.Contains(picker, "Read-only") ||
-		strings.Contains(picker, "Invalid collection") || strings.Contains(picker, "fixture-secret") || strings.Contains(picker, "fixture-access") {
-		t.Fatal("calendar picker did not render the safe, authorized selection")
+	picker := request(http.MethodGet, pickerURL.String(), nil, "test-session")
+	selection := decodeResponse[struct{ CalendarSettings calendarSettingsView }](t, picker).CalendarSettings
+	choices := make(map[string]bool)
+	for _, item := range selection.Candidates {
+		choices[item.Name] = item.Writable
+	}
+	holidayWritable, hasHolidays := choices["Holidays"]
+	if len(choices) != 2 || !choices["Google Primary"] || !hasHolidays || holidayWritable ||
+		strings.Contains(picker.Body.String(), "fixture-secret") || strings.Contains(picker.Body.String(), "fixture-access") {
+		t.Fatalf("wrong Google Calendar discovery choices: %+v", selection.Candidates)
 	}
 	w := request(http.MethodPost, calendarSettingsPath+"/connect", url.Values{"setup": {pickerURL.Query().Get("setup")}, "calendar": {googleTestPath}}, "test-session")
 	if !strings.Contains(w.Header().Get("Location"), "result=connected") {
@@ -240,11 +244,11 @@ func TestGoogleCalendarOAuthConnectSyncAndReconnect(t *testing.T) {
 	}
 	sourceID := sources[0].ID
 	manageURL := calendarSettingsPath + "?manage=" + strconv.FormatInt(sourceID, 10)
-	settings := request(http.MethodGet, manageURL, nil, "test-session").Body.String()
-	for _, want := range []string{`aria-label="Google Calendar"`, googleTestEmail, "Reconnect Google Calendar"} {
-		if !strings.Contains(settings, want) {
-			t.Fatalf("Google calendar settings is missing %q", want)
-		}
+	settings := request(http.MethodGet, manageURL, nil, "test-session")
+	management := decodeResponse[struct{ CalendarSettings calendarSettingsView }](t, settings).CalendarSettings
+	if !management.SelectedGoogle || management.Management.Selected == nil ||
+		management.Management.Selected.ID != sourceID || !strings.Contains(settings.Body.String(), googleTestEmail) {
+		t.Fatal("Google calendar management did not include the connected identity and its reconnect state")
 	}
 	g.redirectDAV = true
 	if err := s.calendar.Sync(ctx, sourceID); err == nil {

@@ -4,7 +4,6 @@ package server
 import (
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
@@ -13,8 +12,8 @@ import (
 	"github.com/mattmezza/mimux/internal/store"
 )
 
-// TestComposeEmbedsSignature verifies the compose partial embeds the linked
-// signature for the From identity (auto flag set) and, for a first-message-only
+// TestComposeEmbedsSignature verifies the compose resource carries the linked
+// signature for the From identity (automatic insertion enabled) and, for a first-message-only
 // signature, that the apply mode rides along so the client can skip it on
 // replies.
 func TestComposeEmbedsSignature(t *testing.T) {
@@ -38,22 +37,13 @@ func TestComposeEmbedsSignature(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("/compose status = %d", rec.Code)
 	}
-	body := rec.Body.String()
-	if !strings.Contains(body, "PLAINSIG") {
-		t.Errorf("compose did not embed the signature variant; body:\n%s", body)
-	}
-	if !strings.Contains(body, `data-auto="1"`) {
-		t.Errorf("fresh compose should set data-auto")
-	}
-	if !strings.Contains(body, "me@work.com") {
-		t.Errorf("compose sig map missing identity address")
-	}
-	if !strings.Contains(body, "first") {
-		t.Errorf("compose sig map missing apply mode")
+	data := decodeResponse[composeView](t, rec)
+	if variant := data.Signatures["me@work.com"]; variant.Plain != "PLAINSIG" || variant.Apply != "first" || !data.AutoSignature {
+		t.Fatalf("compose signature does not match the linked identity: %+v", variant)
 	}
 }
 
-// TestSignaturesManagerRenders exercises the settings signatures partial: the
+// TestSignaturesManagerRenders exercises the settings signatures resource: the
 // CRUD list and the per-identity picker with the linked option selected.
 func TestSignaturesManagerRenders(t *testing.T) {
 	s := serverWith(t, nil, func(st *store.Store) {
@@ -71,10 +61,13 @@ func TestSignaturesManagerRenders(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
 	}
-	body := rec.Body.String()
-	for _, want := range []string{"MySig", "me@work.com", `hx-post="/settings/signatures/link"`} {
-		if !strings.Contains(body, want) {
-			t.Errorf("signatures manager missing %q", want)
-		}
+	data := decodeResponse[struct {
+		Signatures []store.Signature
+		Identities []identityLink
+	}](t, rec)
+	if len(data.Signatures) != 1 || len(data.Identities) != 1 ||
+		data.Signatures[0].Name != "MySig" || data.Identities[0].Address != "me@work.com" ||
+		data.Identities[0].SignatureID != data.Signatures[0].ID {
+		t.Fatalf("signature and identity link must both be available: %+v", data)
 	}
 }

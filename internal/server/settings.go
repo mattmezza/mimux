@@ -86,12 +86,18 @@ func (s *Server) handleSettingsSection(w http.ResponseWriter, r *http.Request) {
 	s.renderRequest(w, r, "settings", data)
 }
 
-func (s *Server) settingsData(w http.ResponseWriter, r *http.Request, sec *settingsPage) map[string]any {
-	data := map[string]any{
+func (s *Server) settingsHeader(w http.ResponseWriter, r *http.Request, sec *settingsPage) map[string]any {
+	return map[string]any{
 		"CSRF": auth.EnsureCSRF(w, r, s.secure), "Section": sec.ID, "Page": *sec,
 		"Sections": settingsSections, "Pro": s.proView(),
 	}
+}
+
+func (s *Server) settingsData(w http.ResponseWriter, r *http.Request, sec *settingsPage) map[string]any {
+	data := s.settingsHeader(w, r, sec)
 	prefs := s.store.GetPrefs()
+	dataPrefs := prefs
+	dataPrefs.NtfyURL = ""
 	switch sec.ID {
 	case "appearance":
 		cfg := s.store.GetAppConfig()
@@ -101,11 +107,11 @@ func (s *Server) settingsData(w http.ResponseWriter, r *http.Request, sec *setti
 		}
 		data["Accents"], data["IconShapes"] = store.AllAccents, iconShapes
 	case "reading":
-		data["Prefs"], data["AvatarShapes"], data["RowActions"] = prefs, avatarShapes, store.AllRowActions
+		data["Prefs"], data["AvatarShapes"], data["RowActions"] = dataPrefs, avatarShapes, store.AllRowActions
 	case "keybindings":
 		data["Keybindings"], data["KeybindingActions"] = prefs.Keybindings, store.AllKeybindings
 	case "composing":
-		data["Prefs"], data["ReplyQuotes"] = prefs, store.AllReplyQuotes
+		data["Prefs"], data["ReplyQuotes"] = dataPrefs, store.AllReplyQuotes
 		data["ReplyLanguages"], data["ReplyDates"] = replyattribution.LanguageOptions(), replyattribution.DateOptions()
 		data["ReplySender"], data["ReplyTemplateMax"] = replyattribution.ExampleSender, replyattribution.MaxTemplateSize
 	case "quick-actions":
@@ -115,9 +121,9 @@ func (s *Server) settingsData(w http.ResponseWriter, r *http.Request, sec *setti
 		data["PushDevices"], _ = s.pushDevices()
 		data["VAPIDKey"] = s.mail.VAPIDPublicKey()
 	case "syncing":
-		data["Prefs"], data["Accounts"] = prefs, s.accountChoices()
+		data["Prefs"], data["Accounts"] = dataPrefs, s.accountChoices()
 		data["WorkspaceSyncSettings"] = s.store.WorkspaceSyncSettings()
-		data["DBSize"], data["MessageCount"] = s.dbSizeHuman(), 0
+		data["DBSize"] = s.dbSizeHuman()
 		data["MessageCount"], _ = s.store.MessageCount()
 		folders := make(map[string][]store.Folder)
 		for _, a := range s.accounts() {

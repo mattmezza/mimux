@@ -42,6 +42,7 @@
 {#snippet stats(item)}
   <p class="text-sm text-zinc-400">
     {item.OK} delivered · {item.Pending} pending · {item.Retrying} retrying · {item.Dead} failed
+    {#if item.OK + item.Dead} · {Math.floor(item.OK * 100 / (item.OK + item.Dead))}% delivered{/if}
   </p>
 {/snippet}
 
@@ -129,7 +130,7 @@
   </nav>
 {:else}
   {#each data.Webhooks || [] as endpoint (endpoint.ID)}
-    {@let path = $derived(base + '/' + endpoint.ID)}
+    {let path = $derived(base + '/' + endpoint.ID)}
     <section class={card}>
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="min-w-0 flex-1">

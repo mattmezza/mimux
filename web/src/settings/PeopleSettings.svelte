@@ -48,8 +48,8 @@
     <a class={primary} href={base + '?connect=1'}>Connect address books</a>
   </div>
   {#each view.Connections || [] as connection (connection.ID)}
-    {@let open = $derived(connection.ID === view.ManageConnection)}
-    {@let path = $derived(base + '/connections/' + connection.ID)}
+    {let open = $derived(connection.ID === view.ManageConnection)}
+    {let path = $derived(base + '/connections/' + connection.ID)}
     <div class={row}>
       <div class="min-w-0 flex-1">
         <p class="break-words text-sm font-medium">{connection.Name}</p>

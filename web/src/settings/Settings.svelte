@@ -129,9 +129,10 @@
         {#if data.Page.Pro && !pro?.Active}
           <div class="rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
             <p>{data.Section === 'webhooks' ? 'Webhook configuration is saved. Delivery requires mimux Pro.'
-              : data.Section === 'licence' ? 'This build has no Pro layer. A saved licence takes effect when you switch to a Pro build.'
+              : data.Section === 'licence' ? 'A saved licence takes effect when you switch to a Pro build, such as ghcr.io/mattmezza/mimux:pro.'
               : 'API tokens are used by the mimux Pro API, MCP server, and terminal client.'}</p>
             <a class="underline" href={pro?.BuyURL} target="_blank" rel="noopener noreferrer">Get mimux Pro</a>
+            <a class="ml-3 underline" href={'mailto:' + pro?.Contact}>Contact support</a>
           </div>
         {/if}
 

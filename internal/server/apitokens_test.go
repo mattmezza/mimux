@@ -47,16 +47,14 @@ func TestAPITokenCreateShowsSecretOnce(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("create = %d: %s", rec.Code, rec.Body.String())
 	}
-	body := rec.Body.String()
-	if !strings.Contains(body, "shown only once") {
-		t.Error("create response does not warn that the token is shown once")
+	resource := decodeResponse[struct {
+		NewSecret string
+		Tokens    []apiTokenItem
+	}](t, rec)
+	secret := resource.NewSecret
+	if !strings.HasPrefix(secret, auth.APITokenPrefix) || len(resource.Tokens) != 1 {
+		t.Fatalf("create did not return the newly minted token and its public metadata")
 	}
-	i := strings.Index(body, auth.APITokenPrefix)
-	if i < 0 {
-		t.Fatalf("create response does not contain the token: %s", body)
-	}
-	secret := body[i:]
-	secret = secret[:strings.IndexAny(secret, "<\" ")]
 
 	toks, err := s.store.ListAPITokens()
 	if err != nil || len(toks) != 1 {
@@ -78,8 +76,8 @@ func TestAPITokenCreateShowsSecretOnce(t *testing.T) {
 	// Re-rendering the manager must not show it again.
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/settings/api", nil))
-	if strings.Contains(rec.Body.String(), secret) {
-		t.Error("the token is shown again on a plain manager render")
+	if strings.Contains(rec.Body.String(), secret) || strings.Contains(rec.Body.String(), toks[0].Hash) {
+		t.Error("the token listing exposes the secret or its hash")
 	}
 
 	// Revoke: the row survives, marked, and loses its Revoke button.
@@ -87,7 +85,8 @@ func TestAPITokenCreateShowsSecretOnce(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("revoke = %d: %s", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "revoked") {
+	revoked := decodeResponse[struct{ Tokens []apiTokenItem }](t, rec)
+	if len(revoked.Tokens) != 1 || revoked.Tokens[0].Live || revoked.Tokens[0].RevokedAt.IsZero() {
 		t.Error("revoked token is not marked as such")
 	}
 	got, _ := s.store.APITokenByID(toks[0].ID)
@@ -125,20 +124,18 @@ func TestAPITokenCreateRejectsBadInput(t *testing.T) {
 	}
 }
 
-// TestSettingsPageHasAPITab checks the API tab is wired into the settings page
-// itself (nav entry + the manager partial with its data), not only reachable at
-// its own endpoint.
-func TestSettingsPageHasAPITab(t *testing.T) {
+func TestAPISettingsIncludesAvailableScopes(t *testing.T) {
 	s := serverWith(t, nil, nil)
 	s.pro = true
-	body := renderSection(t, s, "api")
-	for _, want := range []string{
-		`href="/settings/api"`, `id="api-tokens"`, `name="label"`,
-		`name="scopes" value="mail:read"`, `name="expires"`, `hx-post="/settings/api"`,
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("settings page missing %q", want)
-		}
+	data := readSettingsResource[struct {
+		Section   string
+		Page      settingsPage
+		Pro       proInfo
+		APIScopes []struct{ ID, Label string }
+	}](t, s, "api")
+	if data.Section != "api" || !data.Page.Pro || !data.Pro.Active ||
+		len(data.APIScopes) == 0 || data.APIScopes[0].ID != "mail:read" {
+		t.Fatalf("unexpected API configuration: %+v", data)
 	}
 }
 
@@ -171,13 +168,8 @@ func TestAPITokenCreateRefusedInFreeBuild(t *testing.T) {
 		t.Errorf("a free build minted %d tokens", len(toks))
 	}
 
-	body := renderSection(t, s, "api")
-	if strings.Contains(body, `hx-post="/settings/api"`) {
-		t.Error("the create form is still rendered in a free build")
-	}
-	for _, want := range []string{"mimux.dev/pricing", "support@mimux.dev"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("settings page missing the pro notice %q", want)
-		}
+	data := readSettingsResource[struct{ Pro proInfo }](t, s, "api")
+	if data.Pro.Active || data.Pro.BuyURL != proPricingURL || data.Pro.Contact != proContactMail {
+		t.Fatalf("wrong API capabilities for a free build: %+v", data.Pro)
 	}
 }

@@ -42,7 +42,7 @@
     <button type="button" class={button} onclick={() => edit(null)}>Add account</button>
   </div>
   {#each data.AccountViews || [] as account (account.Editable.name)}
-    {@let item = $derived(account.Editable)}
+    {let item = $derived(account.Editable)}
     <div class={row}>
       <div class="min-w-0 flex-1">
         <p class="truncate text-sm font-medium">{account.Label}</p>
@@ -84,6 +84,7 @@
         <Field label="OAuth2 client ID" name="oauth2_client_id" value={draft.oauth2_client_id} autocomplete="off" />
         <Field label="OAuth2 client secret" name="oauth2_client_secret" type={reveal ? 'text' : 'password'}
           autocomplete="new-password" placeholder={draft.has_secret ? 'Leave blank to keep current secret' : ''} />
+        <p class="text-xs text-zinc-400">Save the account, then use Connect or Reconnect to authorize.</p>
         {#if draft.provider === 'gmail'}<GoogleExpiry />{/if}
       {:else}
         <Field label="Password" name="password" type={reveal ? 'text' : 'password'} autocomplete="new-password"
@@ -100,12 +101,12 @@
         <legend class="pr-3 text-sm font-medium">Aliases</legend>
         {#each draft.aliases as alias, index (alias)}
           <div class="grid grid-cols-[1fr_1fr_auto] items-end gap-2">
-            <Field label="Alias name" name="alias_name" value={alias.Name} oninput={(e) => alias.Name = e.currentTarget.value} />
-            <Field label="Alias email" name="alias_email" type="email" value={alias.Email} oninput={(e) => alias.Email = e.currentTarget.value} />
+            <Field label="Alias name" name="alias_name" value={alias.name} oninput={(e) => alias.name = e.currentTarget.value} />
+            <Field label="Alias email" name="alias_email" type="email" value={alias.email} oninput={(e) => alias.email = e.currentTarget.value} />
             <button type="button" class={button} aria-label={'Remove alias ' + (index + 1)} onclick={() => draft.aliases.splice(index, 1)}>×</button>
           </div>
         {/each}
-        <button type="button" class={button} onclick={() => draft.aliases.push({ Name: '', Email: '' })}>Add alias</button>
+        <button type="button" class={button} onclick={() => draft.aliases.push({ name: '', email: '' })}>Add alias</button>
       </fieldset>
       <div class="flex gap-2">
         <button class={primary} type="submit" disabled={pending}>Save account</button>
