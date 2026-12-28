@@ -65,8 +65,6 @@
   height: 1rem;
   animation: mail-invite-spin .7s linear infinite;
 }
-.mail-invite-preview-link.htmx-request .mail-invite-preview-cta svg { display: none; }
-.mail-invite-preview-link.htmx-request .mail-invite-spinner { display: block; }
 @keyframes mail-invite-spin { to { transform: rotate(1turn); } }
 .mail-invite-preview-error { margin: .25rem .625rem 0; color: var(--color-red-400); font-size: .75rem; }
 
@@ -91,9 +89,8 @@ dialog.mail-invite-dialog {
   box-shadow: 0 16px 65px #0006;
 }
 dialog.mail-invite-dialog[open] { display: flex; }
-dialog.mail-invite-dialog[data-calendar-invite-initial][open]:not(:modal) { z-index: 60; box-shadow: 0 0 0 100vmax #09090b99; }
 dialog.mail-invite-dialog::backdrop { background: #09090b99; backdrop-filter: blur(5px); }
-.mail-invite-page { height: 100dvh; overflow: hidden; }
+.mail-invite-page { overflow: hidden; }
 .mail-invite-page > .mail-invite-surface {
   display: flex;
   height: 100%;
@@ -275,11 +272,7 @@ dialog.mail-invite-dialog::backdrop { background: #09090b99; backdrop-filter: bl
 .mail-invite-reply-state time { display: inline-block; margin-inline-start: .375rem; color: var(--color-zinc-400); }
 .mail-invite-reply-state:is([data-mail-invite-reply-state="failed"], [data-mail-invite-reply-state="uncertain"]) > svg { color: #fcd34d; }
 :root[data-theme="light"] .mail-invite-reply-state:is([data-mail-invite-reply-state="failed"], [data-mail-invite-reply-state="uncertain"]) > svg { color: #805009; }
-[data-mail-invite-rsvp-progress],
-.htmx-request .mail-invite-reply-live [data-mail-invite-reply-state],
-.calendar-event-detail:has(.calendar-rsvp[aria-busy="true"]) .calendar-reply-live { display: none; }
-.htmx-request .mail-invite-reply-live [data-mail-invite-rsvp-progress] { display: flex; }
-.mail-invite-activity .htmx-request [data-invite-progress] { display: block; }
+.mail-invite-reply-state .mail-invite-spinner { display: inline-block; }
 .mail-invite-links { display: flex; flex-wrap: wrap; align-items: center; gap: .125rem .875rem; }
 .mail-invite-link {
   display: inline-flex;
