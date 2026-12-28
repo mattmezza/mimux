@@ -4,7 +4,7 @@
   import {sender, subject, searchURL} from './state.js'
   import Highlight from './Highlight.svelte'
 
-  let {current, date, results, prefs, hidden = false, reveal = $bindable(false), field = $bindable(), pick} = $props()
+  let {current, results, prefs, field = $bindable()} = $props()
   let query = $state('')
   let scope = $state('all')
   let focused = $state(false)
@@ -51,7 +51,7 @@
     try { await post('/search/history/clear', {}); suggestion = null } catch (error) { toast(error.message) }
   }
 </script>
-<div class={["relative border-b border-zinc-800 bg-zinc-900 px-2.5 py-2", {hidden: hidden && !reveal}]}>
+<div class="relative z-10 border-b border-zinc-800 bg-zinc-900 px-2.5 py-2">
   <form role="search" class="flex min-w-0 gap-1.5" onsubmit={event => { event.preventDefault(); if (selected >= 0 && entries[selected]) choose(entries[selected]); else submit() }}>
     <div class="relative min-w-0 flex-1">
       <Icon name="magnifying-glass" class="pointer-events-none absolute top-2.5 left-2.5 size-4 text-zinc-500"/>

@@ -4,7 +4,7 @@
   import {compose, post, toast} from '../api.js'
   import FolderTree from './FolderTree.svelte'
   import {getLocal, priorMailUI, saveLocal, searchURL} from './state.js'
-  let {app, accounts, saved, statuses, unread, current, filter, setFilter, updateSaved, refresh, open, close} = $props()
+  let {app, accounts, saved, statuses, unread, current, filter, setFilter, updateSaved, refresh, syncing = false, open, close} = $props()
   let closed = $state(getLocal('closed-folders', priorMailUI().accts || {}))
   let touchStart = 0
   let collapsed = $state(getLocal('mail-sidebar-collapsed', !!priorMailUI().collapsed))
@@ -32,7 +32,7 @@
   <nav aria-label="Mail folders and tools" class="flex-1 space-y-4 p-3">
     <div class="flex items-center gap-2">
       <button onclick={() => {close(); compose()}} class="flex flex-1 items-center justify-center gap-2 rounded-md bg-indigo-500 py-2 text-sm font-medium text-white hover:bg-indigo-400"><Icon name="pencil-square" class="size-4"/>Compose</button>
-      <button aria-label="Refresh now" title="Refresh all accounts now" onclick={refresh} class="rounded-md border border-zinc-700 p-2 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"><Icon name="arrow-path" class="size-4"/></button>
+      <button aria-label="Refresh now" aria-busy={syncing} title={syncing ? 'Syncing all accounts…' : 'Refresh all accounts now'} onclick={refresh} class="rounded-md border border-zinc-700 p-2 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"><Icon name="arrow-path" class={`size-4 ${syncing ? 'motion-safe:animate-spin' : ''}`}/></button>
     </div>
     <div class="flex gap-1" role="group" aria-label="Quick filters">
       {#each ['', 'unread', 'starred'] as value}

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {highlight, mailGesture, mailReaderPath, messageRow, readTracker, searchURL, selectedState, updateRead, updateRowRead} from '../src/mail/state.js'
+import {highlight, mailGesture, mailRange, mailReaderPath, messageRow, readTracker, searchURL, selectedState, updateRead, updateRowRead} from '../src/mail/state.js'
 
 const message = (ID, IsRead = false, InstanceKey = `key-${ID}`, ReadRevision = 0) => ({
   ID, IsRead, InstanceKey, ReadRevision, Account: 'mail', FolderID: '4', Subject: 'Planning',
@@ -80,6 +80,18 @@ test('bulk selection reflects each represented message and folder', () => {
   assert.deepEqual(selectedState([row], selected), {checked: true, mixed: false})
   const moved = messageRow({...last, FolderID: '5'})
   assert.deepEqual(selectedState([moved], selected), {checked: false, mixed: false})
+})
+
+test('shift selection includes both endpoints in either direction and follows expanded rows', () => {
+  const targets = ['10', 'sub:11', 'sub:12', '13', '14'].map(key => ({key}))
+  assert.deepEqual(mailRange(targets, 'sub:11', '13'), targets.slice(1, 4))
+  assert.deepEqual(mailRange(targets, '13', 'sub:11'), targets.slice(1, 4))
+})
+
+test('shift selection starts at the clicked row when the anchor is unavailable', () => {
+  const targets = [{key: '10'}, {key: '12'}]
+  assert.deepEqual(mailRange(targets, '', '12'), [targets[1]])
+  assert.deepEqual(mailRange(targets, '11', '10'), [targets[0]])
 })
 
 test('gestures on expanded messages use a single-message action', () => {

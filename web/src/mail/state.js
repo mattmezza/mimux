@@ -54,6 +54,13 @@ export function selectedState(rows, selected) {
   }).length
   return {checked: count > 0 && count === members.length, mixed: count > 0 && count < members.length}
 }
+export function mailRange(targets, anchor, key) {
+  const end = targets.findIndex(target => target.key === key)
+  if (end < 0) return []
+  const start = targets.findIndex(target => target.key === anchor)
+  if (start < 0) return [targets[end]]
+  return targets.slice(Math.min(start, end), Math.max(start, end) + 1)
+}
 export function priorMailUI() {
   try { return JSON.parse(localStorage.getItem('mimux.ui')) || {} } catch { return {} }
 }
