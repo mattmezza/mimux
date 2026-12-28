@@ -1,5 +1,5 @@
 <script>
-  let {url, dark = false, inline = false, onscroll = () => {}, onbodykey = () => {}, translated = () => {}} = $props()
+  let {url, dark = false, inline = false, onbodykey = () => {}, translated = () => {}} = $props()
   let frame = $state()
   let pending = $state(true)
   let documentInFrame = $state.raw(null)
@@ -37,7 +37,6 @@
     const midpoint = touches => ({x: (touches[0].clientX + touches[1].clientX) / 2, y: (touches[0].clientY + touches[1].clientY) / 2})
     const clamp = value => Math.min(4, Math.max(fit, value))
     doc.addEventListener('keydown', onbodykey)
-    doc.addEventListener('scroll', () => onscroll(doc.scrollingElement?.scrollTop || 0), {passive: true})
     doc.addEventListener('wheel', event => {
       if (!event.ctrlKey) return
       event.preventDefault()

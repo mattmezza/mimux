@@ -8,6 +8,8 @@
     selected = false, mixed = false, selecting = false, selectable = true, expanded = false, open, focus, toggle, select, star,
     menu, gesture, prefetch} = $props()
   let msg = $derived(row.LatestMessage)
+  let avatars = $derived(prefs.ShowAvatar !== false)
+  let showCheckbox = $derived(selecting || selected || mixed || !avatars)
   let swiping = $state(0)
   let ghost = $state('')
   let tracking
@@ -40,6 +42,13 @@
       tapTime = now
       tapTimer = setTimeout(() => { tapTimer = null; open() }, 245)
     }
+  }
+  function selectKey(event) {
+    if (event.key !== ' ' && event.key !== 'Enter') return
+    event.stopPropagation()
+    if (!event.shiftKey) return
+    event.preventDefault()
+    if (!event.repeat) select(event)
   }
   function down(event) {
     if (event.button !== 0 || !event.target.closest('a[data-message-link]') || selecting) return
@@ -78,10 +87,13 @@
       <button onclick={toggle} aria-expanded={expanded} aria-label={`${expanded ? 'Hide' : 'Show'} the ${row.Count} messages in this thread`} class="mt-0.5 shrink-0 rounded p-1 text-zinc-500 hover:bg-zinc-700 hover:text-zinc-100"><Icon name="chevron-right" class={`size-3 ${expanded ? 'rotate-90' : ''}`}/></button>
     {/if}
     {#if selectable}
-      <label class={["group relative mt-0.5 grid shrink-0 cursor-pointer place-items-center rounded text-zinc-500 hover:text-zinc-100", {"select-box": selecting || selected || prefs.ShowAvatar === false}]}>
-        <input type="checkbox" aria-label={`Select ${subject(row)}`} checked={selected} indeterminate={mixed} onchange={() => select()} onclick={event => { if (event.shiftKey && event.detail) {event.preventDefault(); select(event)} }} onkeydown={event => { if (event.key === ' ' && event.shiftKey) {event.preventDefault(); if (!event.repeat) select(event)} }} class="row-check cursor-pointer accent-indigo-500">
-        {#if prefs.ShowAvatar !== false}<span class="row-avatar pointer-events-none {prefs.HideAvatarMobile ? 'mobile-avatar-hidden' : ''}"><Avatar message={msg} {prefs}/></span>{/if}
-      </label>
+      <button type="button" role="checkbox" aria-label={`Select ${subject(row)}`} aria-checked={mixed ? 'mixed' : selected} onclick={select} onkeydown={selectKey}
+        class={["row-select relative mt-0.5 grid shrink-0 cursor-pointer place-items-center rounded outline-none focus-visible:ring-2 focus-visible:ring-indigo-400", avatars ? 'size-8' : 'size-6', {"show-check": showCheckbox, "max-md:hidden": !showCheckbox && prefs.HideAvatarMobile}]}>
+        {#if !showCheckbox}<span class="row-avatar pointer-events-none"><Avatar message={msg} {prefs}/></span>{/if}
+        <span aria-hidden="true" class={["row-check pointer-events-none absolute grid size-4 place-items-center rounded border", selected || mixed ? 'border-indigo-500 bg-indigo-500 text-white' : 'border-zinc-500 bg-zinc-900']}>
+          {#if selected}<Icon name="check" class="size-3"/>{:else if mixed}<span class="h-px w-2.5 bg-current"></span>{/if}
+        </span>
+      </button>
     {:else if prefs.ShowAvatar !== false}
       <span class={prefs.HideAvatarMobile ? 'max-md:hidden' : ''}><Avatar message={msg} {prefs}/></span>
     {/if}
@@ -112,13 +124,9 @@
 
 <style>
   .snippet { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--mobile-lines); line-clamp: var(--mobile-lines); overflow: hidden }
-  .row-check { position: absolute; z-index: 1; width: 1rem; height: 1rem; opacity: 0 }
-  .row-avatar { display: block }
-  label:has(.row-avatar) { min-width: 2rem; min-height: 2rem }
-  label:hover .row-check, .row-check:focus-visible, .select-box .row-check { opacity: 1 }
-  label:hover .row-avatar, label:focus-within .row-avatar, .select-box .row-avatar { opacity: .14 }
-  label:not(:has(.row-avatar)) { min-width: 1.5rem; min-height: 1.5rem }
-  label:not(:has(.row-avatar)) .row-check { opacity: 1 }
-  @media (max-width: 47.999rem) { .mobile-avatar-hidden { display: none } label:has(.mobile-avatar-hidden):not(.select-box) { display: none } .snippet.hide-mobile { display: none } .row-check { position: absolute; } .select-box .row-avatar { opacity: .14 } }
+  .row-check { visibility: hidden }
+  .row-select.show-check .row-check, .row-select:hover .row-check, .row-select:focus-visible .row-check { visibility: visible }
+  .row-select:hover .row-avatar, .row-select:focus-visible .row-avatar { visibility: hidden }
+  @media (max-width: 47.999rem) { .snippet.hide-mobile { display: none } }
   @media (min-width: 48rem) { .snippet { -webkit-line-clamp: var(--desktop-lines); line-clamp: var(--desktop-lines) } .snippet.hide-desktop { display: none } }
 </style>

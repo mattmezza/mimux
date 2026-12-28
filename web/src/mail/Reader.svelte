@@ -7,6 +7,7 @@
   import MessageLabels from './MessageLabels.svelte'
   import MessageSource from './MessageSource.svelte'
   import Summary from './Summary.svelte'
+  import Unsubscribe from './Unsubscribe.svelte'
   import {fullTime, sender, subject} from './state.js'
 
   let {view, prefs, back, onaction, onexpanded, onbodykey, onlabels, focus = $bindable()} = $props()
@@ -17,20 +18,13 @@
   let source = $state('')
   let command = $state(null)
   let theme = $state(0)
-  let headerHidden = $state(false)
-  let scroller = $state()
-  let lastScroll = 0
+  let unsubscribe = $state({})
 
   function expanded(message) { return open[message.ID] ?? message.ID === latest.ID }
   function toggle(message) {
     const opening = !expanded(message)
     open = {...open, [message.ID]: opening}
     onexpanded(message, opening)
-  }
-  function scroll(top) {
-    if (top < 12 || top < lastScroll - 3) headerHidden = false
-    if (top > 72 && top > lastScroll + 3 && !focus?.querySelector('details[open]')) headerHidden = true
-    lastScroll = top
   }
   async function copy(address) {
     try { await navigator.clipboard.writeText(address); toast('Address copied') } catch { toast('Could not copy address') }
@@ -53,9 +47,12 @@
   }
 </script>
 
-{#snippet addresses(message)}
+{#snippet addresses(message, unsub)}
   <div class="min-w-0 space-y-0.5 text-xs text-zinc-400">
-    <div class="truncate" title={`${message.FromName} ${message.FromAddress}`}><span class="text-zinc-500">From</span> {message.FromName} <button type="button" title="Copy address" class="hover:text-indigo-300 hover:underline" onclick={() => copy(message.FromAddress)}>{message.FromAddress}</button></div>
+    <div class="flex min-w-0 items-center gap-2">
+      <div class="min-w-0 truncate" title={`${message.FromName} ${message.FromAddress}`}><span class="text-zinc-500">From</span> {message.FromName} <button type="button" title="Copy address" class="hover:text-indigo-300 hover:underline" onclick={() => copy(message.FromAddress)}>{message.FromAddress}</button></div>
+      {#if unsub?.Kind}<Unsubscribe id={message.ID} info={unsub}/>{/if}
+    </div>
     {#each [['To', message.To], ['Cc', message.Cc]] as [label, list]}
       {#if list?.length}<div class="truncate" title={list.join(', ')}><span class="text-zinc-500">{label}</span> {#each list as address, index}{index ? ', ' : ''}<button type="button" class="hover:text-indigo-300 hover:underline" title="Copy address" onclick={() => copy(address)}>{address}</button>{/each}</div>{/if}
     {/each}
@@ -67,8 +64,8 @@
   </div>
 {/snippet}
 
-<section bind:this={focus} tabindex="-1" id="message-detail" class="flex h-full w-full min-w-0 flex-col outline-none" onfocusin={() => {headerHidden = false}}>
-  <header class={["relative shrink-0 border-b border-zinc-800 bg-zinc-900/90 px-4 py-3", {"header-hidden": headerHidden}]}>
+<section bind:this={focus} tabindex="-1" id="message-detail" class="flex h-full w-full min-w-0 flex-col outline-none">
+  <header class="relative z-20 shrink-0 border-b border-zinc-800 bg-zinc-900 px-4 py-3">
     <div class="flex flex-wrap items-center gap-1">
       <button onclick={back} aria-label="Back to list" title="Back to list" class="mr-auto rounded p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 md:hidden"><Icon name="arrow-left" class="size-5"/></button>
       <span class="mr-auto hidden md:block"></span>
@@ -80,13 +77,13 @@
       <div class="min-w-0 flex-1">
         <h1 class="text-base font-semibold wrap-anywhere text-zinc-100">{subject(view.Thread || latest)}</h1>
         {#if isThread}<p class="mt-1 truncate text-xs text-zinc-500">{view.Thread.Count} messages · {view.Thread.Participants?.join(', ')}</p>
-        {:else}<div class="mt-1">{@render addresses(latest)}</div>{/if}
+        {:else}<div class="mt-1">{@render addresses(latest, unsubscribe[latest.ID] ?? view.Unsub)}</div>{/if}
       </div>
     </div>
   </header>
   {#if isThread}
     {#if threadSummary}<Summary id={view.ThreadSeedID} thread close={() => threadSummary = false}/>{/if}
-    <div bind:this={scroller} data-thread-scroll class="flex-1 divide-y divide-zinc-800 overflow-y-auto" onscroll={e => scroll(e.currentTarget.scrollTop)}>
+    <div data-thread-scroll class="min-h-0 flex-1 divide-y divide-zinc-800 overflow-y-auto">
       {#each view.Ordered as message (message.ID)}
         <article class="min-w-0" aria-label={subject(message)}>
           <button type="button" aria-expanded={expanded(message)} aria-controls={`thread-message-${message.ID}`} onclick={() => toggle(message)} class="flex w-full items-center gap-2 px-4 py-2 text-left hover:bg-zinc-800/50">
@@ -101,13 +98,13 @@
           {#if expanded(message) || open[message.ID] === false}
             <div id={`thread-message-${message.ID}`} hidden={!expanded(message)} class="px-4 pb-4">
               <div class="flex flex-wrap items-start gap-2 pb-2">
-                <div class="mr-auto min-w-0">{@render addresses(message)}</div>
+                <div class="mr-auto min-w-0">{@render addresses(message, unsubscribe[message.ID])}</div>
                 <div class="flex flex-wrap items-center gap-1">
                   {#if view.DraftLinks?.[message.ID]}<button class="rounded-md bg-amber-500/15 px-2 py-1 text-xs text-amber-300 hover:bg-amber-500/25" onclick={() => compose(view.DraftLinks[message.ID])}>Edit draft</button>{/if}
                   <Actions {message} bar={view.MsgQABar} menu={view.MsgQAMenu} folders={view.FoldersByAccount?.[message.Account]} unread={!message.IsRead} starred={message.IsStarred} allStarred={message.IsStarred} run={action => run(action, message)} choose={folder => onaction('move', message, false, {folder})}/>
                 </div>
               </div>
-              <MessageBody {message} {view} inline darkSignal={theme} {command} {onbodykey}/>
+              <MessageBody {message} {view} inline darkSignal={theme} {command} {onbodykey} onunsubscribe={info => unsubscribe[message.ID] = info}/>
             </div>
           {/if}
         </article>
@@ -115,13 +112,8 @@
     </div>
   {:else}
     <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <MessageBody message={latest} {view} {command} onscroll={scroll} {onbodykey}/>
+      <MessageBody message={latest} {view} {command} {onbodykey} onunsubscribe={info => unsubscribe[latest.ID] = info}/>
     </div>
   {/if}
 </section>
 {#if source}<MessageSource id={source} close={() => source = ''}/>{/if}
-
-<style>
-  header { z-index: 20 }
-  .header-hidden { position: absolute; transform: translateY(-100%); pointer-events: none; visibility: hidden }
-</style>

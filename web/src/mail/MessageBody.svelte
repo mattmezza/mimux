@@ -6,7 +6,7 @@
   import Attachments from './Attachments.svelte'
   import Summary from './Summary.svelte'
   import Icon from '../Icon.svelte'
-  let {message, view, inline = false, darkSignal = 0, command, onscroll, onbodykey} = $props()
+  let {message, view, inline = false, darkSignal = 0, command, onbodykey, onunsubscribe} = $props()
   let info = $state(null)
   let metaError = $state('')
   let loading = $state(false)
@@ -19,7 +19,6 @@
   let targetLanguage = $state(untrack(() => view.TranslateTarget || 'en'))
   let currentURL = $state(untrack(() => `/messages/${message.ID}/body`))
   let dark = $state(untrack(() => view.RememberTheme ? getLocal(`message-theme:${message.ID}`, priorMessageTheme(message.ID, view.DarkDefault)) : view.DarkDefault))
-  let confirmUnsubscribe = $state()
   let Invitation = $state.raw(null)
   let invitationPreview = $state.raw(null)
   let seenDarkSignal = untrack(() => darkSignal)
@@ -34,7 +33,12 @@
     controller = ctrl
     loading = true
     metaError = ''
-    try { info = await api(`/messages/${message.ID}/ext-banner`, {signal: ctrl.signal}) }
+    try {
+      const metadata = await api(`/messages/${message.ID}/ext-banner`, {signal: ctrl.signal})
+      if (ctrl.signal.aborted) return
+      info = metadata
+      onunsubscribe?.(metadata?.Unsub)
+    }
     catch (error) { if (!ctrl.signal.aborted) metaError = error.message }
     finally { if (!ctrl.signal.aborted) loading = false }
   }
@@ -111,13 +115,6 @@
       setURL()
     } catch (error) { toast(error.message) }
   }
-  async function unsubscribe() {
-    confirmUnsubscribe.close()
-    if (info.Unsub.Kind === 'link') window.open(info.Unsub.URL, '_blank', 'noopener,noreferrer')
-    else {
-      try { await post(`/messages/${message.ID}/unsubscribe`, {}) } catch (error) { toast(error.message) }
-    }
-  }
 </script>
 {#if info?.Blocked && !external}
   <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-amber-500/20 bg-amber-500/10 px-4 py-2 text-xs text-amber-300"><span class="mr-auto">External images are blocked.</span><button class="underline" onclick={() => allow(false)}>Load once</button><button class="underline" onclick={() => allow(true)}>Always allow from this sender</button></div>
@@ -133,14 +130,6 @@
   </form>
 {/if}
 {#if summary}<Summary id={message.ID} close={() => summary = false}/>{/if}
-{#if info?.Unsub?.Kind}
-  <button type="button" class="mx-4 my-2 self-start text-xs text-zinc-500 underline decoration-dotted hover:text-red-300" onclick={() => confirmUnsubscribe.showModal()}>Unsubscribe</button>
-  <dialog bind:this={confirmUnsubscribe} aria-label="Unsubscribe from this sender" class="m-auto w-[min(90vw,24rem)] rounded-lg border border-zinc-700 bg-zinc-900 p-4 text-zinc-300 backdrop:bg-black/60">
-    <h2 class="font-semibold text-zinc-100">Unsubscribe from this sender?</h2>
-    <p class="my-2 text-sm text-zinc-400">{info.Unsub.Kind === 'one-click' ? `This sends a request to ${info.Unsub.DisplayURL}.` : info.Unsub.Kind === 'mailto' ? `This sends an unsubscribe email to ${info.Unsub.Mailto}.` : 'The sender’s unsubscribe page will open in a new tab.'}</p>
-    <div class="flex justify-end gap-2 text-sm"><button class="rounded bg-zinc-800 px-3 py-1.5" onclick={() => confirmUnsubscribe.close()}>Cancel</button><button class="rounded bg-red-700 px-3 py-1.5 text-white" onclick={unsubscribe}>Unsubscribe</button></div>
-  </dialog>
-{/if}
 {#if message.StructureUnknown}<p class="px-4 py-2 text-xs text-zinc-500">Attachment status and preview unavailable for this message.</p>
 {:else if message.HasAttachment && !info?.Busy}<Attachments id={message.ID}/>{/if}
 {#if Invitation && info && !info.Busy}
@@ -153,5 +142,5 @@
 {:else if !info && loading}
   <p role="status" class="grid min-h-40 place-content-center text-sm text-zinc-400">Loading message body…</p>
 {:else if info}
-  <BodyFrame url={currentURL} {dark} {inline} {onscroll} {onbodykey} translated={bodyLoaded}/>
+  <BodyFrame url={currentURL} {dark} {inline} {onbodykey} translated={bodyLoaded}/>
 {/if}
