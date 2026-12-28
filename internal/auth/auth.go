@@ -118,9 +118,11 @@ func CSRF(next http.Handler) http.Handler {
 			return
 		}
 		c, err := r.Cookie(CSRFCookie)
-		token := r.PostFormValue(CSRFField)
+		// Browser uploads supply a header so the handler can bound the body
+		// before multipart parsing. Native forms carry the token in a field.
+		token := r.Header.Get("X-CSRF-Token")
 		if token == "" {
-			token = r.Header.Get("X-CSRF-Token") // fetch requests
+			token = r.PostFormValue(CSRFField)
 		}
 		if err != nil || c.Value == "" || subtle.ConstantTimeCompare([]byte(c.Value), []byte(token)) != 1 {
 			http.Error(w, "invalid CSRF token", http.StatusForbidden)

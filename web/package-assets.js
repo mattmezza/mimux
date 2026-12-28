@@ -15,9 +15,17 @@ writeFileSync(new URL('sw.js', dist), worker
   .replace('__VERSION__', version)
   .replace('__PRECACHE__', JSON.stringify(['/app-shell', ...startup]))
   .replace('__ASSETS__', JSON.stringify(assets)))
+let entryBytes = 0
 for (const path of assets) {
   const file = new URL(path.slice(1), dist)
   const data = readFileSync(file)
   const compressed = gzipSync(data, { level: 9 })
-  if (compressed.length + 128 < data.length) writeFileSync(new URL(file.href + '.gz'), compressed)
+  const useGzip = compressed.length + 128 < data.length
+  if (useGzip) writeFileSync(new URL(file.href + '.gz'), compressed)
+  if (startup.includes(path) && /\.(?:js|css)$/.test(path)) {
+    entryBytes += useGzip ? compressed.length : data.length
+  }
 }
+
+console.log('SPA entry JS and CSS', entryBytes, 'bytes with gzip')
+if (entryBytes > 64 * 1024) throw new Error('Entry JS and CSS exceed the 64 KiB compressed budget')

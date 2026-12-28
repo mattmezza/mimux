@@ -107,7 +107,7 @@ func (s *Server) settingsData(w http.ResponseWriter, r *http.Request, sec *setti
 		cfg := s.store.GetAppConfig()
 		data["Appearance"] = map[string]string{
 			"Accent": cfg.Accent, "IconBG": cfg.IconBG, "IconAccent": cfg.IconAccent,
-			"IconLeaf": cfg.IconLeaf, "IconShape": cfg.IconShape, "IconMark": string(iconMark(cfg)),
+			"IconLeaf": cfg.IconLeaf, "IconShape": cfg.IconShape, "IconMark": iconMark(cfg),
 		}
 		data["Accents"], data["IconShapes"] = store.AllAccents, iconShapes
 	case "reading":

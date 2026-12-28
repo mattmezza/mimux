@@ -5,14 +5,20 @@ const STARTUP = __PRECACHE__
 const ASSETS = new Set(__ASSETS__)
 self.addEventListener('message', event => { if (event.data === 'activate') event.waitUntil(self.skipWaiting()) })
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(STARTUP.map(url => new Request(url, {cache:'reload'})))))
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE)
+    await cache.addAll(STARTUP.map(url => new Request(url, {cache:'reload'})))
+    // The pre-SPA worker could store private responses. Retire that specific
+    // worker immediately, even when a previous tab is still open.
+    if ((await caches.keys()).some(key => /^mimux-v[0-9]+$/.test(key))) await self.skipWaiting()
+  })())
 })
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
+    await self.clients.claim()
     for (const key of await caches.keys()) {
       if (key.startsWith('mimux-') && key !== CACHE) await caches.delete(key)
     }
-    await self.clients.claim()
   })())
 })
 self.addEventListener('fetch', event => {
@@ -72,10 +78,6 @@ self.addEventListener("push", (e) => {
         // channel, and the app icon is an opaque plate — its silhouette is a
         // blank rounded square. /icon.svg?p=badge is the same mark in opaque
         // white on nothing, which is what that derivation needs.
-        // NOTE: the icon stays the stock-palette PNG rather than the
-        // themed /icon.svg — that URL is cached immutable and unversioned here,
-        // so it would go stale on a colour change. Wire the version in if the
-        // notification icon ever needs to follow the user's colours.
         badge: "/icon.svg?p=badge",
       });
     })()

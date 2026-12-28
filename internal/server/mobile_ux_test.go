@@ -15,7 +15,7 @@ import (
 
 func mailSource(t *testing.T, name string) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("../../web", name))
+	b, err := fs.ReadFile(os.DirFS("../../web"), name)
 	if err != nil {
 		t.Fatal(err)
 	}

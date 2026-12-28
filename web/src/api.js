@@ -53,7 +53,7 @@ export function followLink(e) {
       a.hasAttribute('download') || a.hasAttribute('data-native') || a.target || a.origin !== location.origin ||
       a.getAttribute('href').startsWith('#') || a.closest('[contenteditable]')) return
   if (!/^\/(?:u|f\/\d+|t\/\d+|messages\/\d+|compose|search|drafts|outgoing|filters\/?|settings(?:\/[a-z-]+|\/webhooks\/\d+\/deliveries)?|people(?:\/(?:new|import|\d+(?:\/(?:edit|delete))?))?|calendar(?:\/invitations|\/events\/(?:new|\d+(?:\/(?:edit|actions|remove))?))?|messages\/\d+\/invite\/activity)?$/.test(a.pathname) ||
-      a.pathname === '/settings/export') return
+      ['/settings/export','/settings/contacts'].includes(a.pathname)) return
   e.preventDefault()
   navigate(a.href)
 }

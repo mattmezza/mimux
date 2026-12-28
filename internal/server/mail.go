@@ -1088,47 +1088,6 @@ func dayLabel(t time.Time) string {
 	}
 }
 
-func relTime(t time.Time) string {
-	if t.IsZero() {
-		return ""
-	}
-	t = t.Local()
-	d := time.Since(t)
-	switch {
-	case d < time.Minute:
-		return "now"
-	case d < time.Hour:
-		return strconv.Itoa(int(d.Minutes())) + "m"
-	case d < 24*time.Hour:
-		return strconv.Itoa(int(d.Hours())) + "h"
-	case d < 7*24*time.Hour:
-		return strconv.Itoa(int(d.Hours()/24)) + "d"
-	case t.Year() == time.Now().Year():
-		return t.Format("Jan 2")
-	default:
-		return t.Format("Jan 2006")
-	}
-}
-
-// untilTime is relTime's future-facing twin: a coarse "in N …" label for a
-// scheduled send. The live per-second countdown for imminent sends is done
-// client-side (app.js); this is the human label for anything further out.
-func untilTime(t time.Time) string {
-	d := time.Until(t)
-	switch {
-	case d < 30*time.Second:
-		return "now"
-	case d < time.Hour:
-		return "in " + strconv.Itoa(int(d.Minutes())+1) + " min"
-	case d < 24*time.Hour:
-		return "in " + strconv.Itoa(int(d.Hours())) + "h"
-	case d < 48*time.Hour:
-		return "tomorrow"
-	default:
-		return "in " + strconv.Itoa(int(d.Hours()/24)) + " days"
-	}
-}
-
 var tagRe = regexp.MustCompile(`<[^>]*>`)
 
 // outSnippet renders a short plain-text preview of an outbox body (which may be

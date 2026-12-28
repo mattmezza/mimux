@@ -43,7 +43,7 @@ func (s *Server) browserPages(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "private, no-store")
-		if r.Method == http.MethodGet && r.URL.Path != "/settings/export" && pagePath.MatchString(r.URL.Path) {
+		if r.Method == http.MethodGet && r.URL.Path != "/settings/export" && r.URL.Path != legacyContactsSettingsPath && pagePath.MatchString(r.URL.Path) {
 			w.Header().Add("Vary", "Accept")
 			if strings.Contains(r.Header.Get("Accept"), "text/html") && !acceptsJSON(r) {
 				s.serveShell(w, r)
