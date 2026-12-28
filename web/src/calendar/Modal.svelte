@@ -2,7 +2,7 @@
   import Icon from "../Icon.svelte";
   import { modal } from "./calendar.js";
 
-  let { title, close, children, footer, class: className = "" } = $props();
+  let { title, close, children, footer, headingAside, closeButton = true, class: className = "" } = $props();
   const heading = $props.id();
 
   function cancel(event) {
@@ -15,7 +15,8 @@
   <div class="calendar-dialog-frame">
     <header class="calendar-dialog-header">
       <h2 id={heading}>{title}</h2>
-      <button class="calendar-dialog-back" type="button" aria-label="Close" onclick={close}><Icon name="x-mark" class="size-5" /></button>
+      {@render headingAside?.()}
+      {#if closeButton}<button class="calendar-dialog-back" type="button" aria-label="Close" onclick={close}><Icon name="x-mark" class="size-5" /></button>{/if}
     </header>
     {@render children()}
     {@render footer?.()}

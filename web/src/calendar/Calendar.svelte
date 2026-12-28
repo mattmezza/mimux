@@ -254,7 +254,7 @@
         <div class="calendar-source-list">
           <div class="calendar-source-heading">
             <h2 class="font-semibold text-zinc-100">Calendars</h2>
-            <a href="/settings/calendar" class="calendar-source-settings" aria-label="Manage calendars" title="Manage calendars"><Icon name="cog-6-tooth" class="size-5" /></a>
+            <a href="/settings/calendar" class="workspace-sidebar-settings" aria-label="Manage calendars" title="Manage calendars"><Icon name="cog-6-tooth" class="size-5" /></a>
           </div>
           {#each visible.SourceGroups ?? [] as group}
             <fieldset class="calendar-source-group">
@@ -285,7 +285,7 @@
           <Invitations view={visible} {busy} {submit} {toggleSidebar} />
         {:else}
           <h1 class="sr-only">Calendar</h1>
-          <div class="calendar-toolbar-container" data-calendar-toolbar-hidden={toolbarHidden ? "" : undefined}><Toolbar view={visible} {busy} {submit} {toggleSidebar} resetScroll={() => scrollReset++} /></div>
+          <div class="calendar-toolbar-container" data-calendar-toolbar-hidden={toolbarHidden ? "" : undefined}><Toolbar view={visible} {viewport} {busy} {submit} {toggleSidebar} resetScroll={() => scrollReset++} /></div>
           <div class="calendar-invitation-banner" data-calendar-invitation-attention={visible.PendingInvitationCount ? "" : undefined}>
             <span class="calendar-invitation-banner-title"><Icon name="envelope" class="size-4 shrink-0" /> <span>Invitations</span>
               {#if visible.PendingInvitationCount}<span class="calendar-count">{visible.PendingInvitationCount}<span class="sr-only"> to respond to</span></span>{/if}
