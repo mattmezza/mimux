@@ -1,6 +1,6 @@
 <script>
   import {onMount} from 'svelte'
-  import {api, compose, emit, followLink, navigate, post, setCSRF, toast} from './api.js'
+  import {api, compose, emit, followLink, post, setCSRF, toast} from './api.js'
   import Auth from './Auth.svelte'
   import Icon from './Icon.svelte'
   import {shortcutHandler} from './keys.js'
@@ -20,7 +20,7 @@
   let url = $state(location.pathname + location.search)
   let workspace = $state(''), Page = $state.raw(null), Editor = $state.raw(null)
   let app = $state(), problem = $state(''), offline = $state(!navigator.onLine)
-  let sidebar = $state(false), overlay = $state(''), stats = $state(), dialog
+  let sidebar = $state(false), overlay = $state(''), stats = $state(), dialog = $state()
   let editor = $state(), loadingEditor = $state(false), syncing = $state(false)
   let notices = $state([]), nextID = 0, update = $state(false)
   let statuses = $state([]), unread = $state(0), serial = 0
@@ -224,7 +224,7 @@
     {/if}
   </div>
   {#if overlay}
-    <dialog bind:this={dialog} use:modal aria-label={overlay} onclose={() => overlay = ''} class="w-xl max-w-[94vw] space-y-4 rounded-xl border border-zinc-700 bg-zinc-900 p-5 shadow-xl">
+    <dialog bind:this={dialog} {@attach modal} aria-label={overlay} onclose={() => overlay = ''} class="w-xl max-w-[94vw] space-y-4 rounded-xl border border-zinc-700 bg-zinc-900 p-5 shadow-xl">
       <header class="flex items-center justify-between"><h2 class="text-lg font-semibold text-zinc-100">{overlay}</h2><button class="tool" aria-label="Close" onclick={() => dialog.close()}><Icon name="x-mark"/></button></header>
       {#if overlay === 'Keyboard shortcuts'}
         <a class="text-indigo-400" href="/settings/keybindings">Customize shortcuts</a>

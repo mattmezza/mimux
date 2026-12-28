@@ -106,8 +106,8 @@ func TestDraftKeepsItsAttachments(t *testing.T) {
 	}
 	// The save answers with the draft's own chip row, so the window stops
 	// showing the file as still-unsaved.
-	if body := rec.Body.String(); !strings.Contains(body, "numbers.txt") || !strings.Contains(body, "hx-swap-oob") {
-		t.Errorf("save response = %q, want an out-of-band chip row", body)
+	if body := rec.Body.String(); !strings.Contains(body, "numbers.txt") || !strings.Contains(body, `"DraftID":`+strconv.FormatInt(id, 10)) || strings.Contains(body, `"Data":`) {
+		t.Errorf("save response = %q, want attachment metadata and draft ID", body)
 	}
 
 	// Reopening lists it, with a way to remove it.
@@ -118,7 +118,7 @@ func TestDraftKeepsItsAttachments(t *testing.T) {
 		t.Errorf("reopened compose does not list the attachment: %q", body)
 	}
 	del := "/compose/draft/" + strconv.FormatInt(id, 10) + "/attachment/" + strconv.FormatInt(atts[0].ID, 10) + "/delete"
-	if !strings.Contains(body, del) {
+	if !strings.Contains(body, `"ID":`+strconv.FormatInt(atts[0].ID, 10)) {
 		t.Errorf("reopened compose has no remove control for the attachment")
 	}
 
@@ -157,7 +157,7 @@ func TestForwardAttachmentSelectionPersistsAndRenders(t *testing.T) {
 	rec = httptest.NewRecorder()
 	s.handleComposeNew(rec, httptest.NewRequest("GET", "/compose?draft="+strconv.FormatInt(drafts[0].ID, 10), nil))
 	body := rec.Body.String()
-	for _, want := range []string{"From original message", "report.pdf", `name="forward_attachment"`, `checked`, `data-forward-attachment`} {
+	for _, want := range []string{`"ForwardSourceID":77`, "report.pdf", `"ForwardAttachmentsInitialized":true`, `"part":[2,1]`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("reopened forward missing %q", want)
 		}
@@ -239,7 +239,7 @@ func TestForwardAttachmentDeclaredSizePreflight(t *testing.T) {
 	}
 }
 
-func TestForwardAttachmentControlsRemainReversibleAndAnnounced(t *testing.T) {
+func TestForwardAttachmentMetadataForToggle(t *testing.T) {
 	s := testServer(t)
 	d := &store.Draft{
 		Account: "Personal", Kind: "forward", ForwardSourceID: 77, ForwardAttachmentsInitialized: true,
@@ -251,7 +251,7 @@ func TestForwardAttachmentControlsRemainReversibleAndAnnounced(t *testing.T) {
 	rec := httptest.NewRecorder()
 	s.handleComposeNew(rec, httptest.NewRequest("GET", "/compose?draft="+strconv.FormatInt(d.ID, 10), nil))
 	body := rec.Body.String()
-	for _, want := range []string{"<label", "toggleForwardAttachment(this)", "forward-attachment-status", `aria-live="polite"`, "data-forward-action"} {
+	for _, want := range []string{`"filename":"report.pdf"`, `"part":[2]`, `"size":20`, `"ForwardAttachmentsInitialized":true`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("forward controls missing %q", want)
 		}
@@ -355,10 +355,10 @@ func TestDraftsPageOffersToEditForeignDrafts(t *testing.T) {
 	rec := httptest.NewRecorder()
 	s.handleDraftsPage(rec, httptest.NewRequest("GET", "/drafts", nil))
 	body := rec.Body.String()
-	if !strings.Contains(body, "/compose?adopt="+strconv.FormatInt(msg.ID, 10)) {
+	if !strings.Contains(body, `"Message":`+strconv.FormatInt(msg.ID, 10)) {
 		t.Errorf("no Edit link for the draft from another client")
 	}
-	if !strings.Contains(body, "from another client") {
+	if !strings.Contains(body, `"Edit":0`) {
 		t.Errorf("the tag is gone before the draft was adopted")
 	}
 }
@@ -373,7 +373,7 @@ func TestForeignDraftFallsBackWhenItCannotBeAdopted(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	s.handleComposeNew(rec, httptest.NewRequest("GET",
-		"/compose?adopt="+strconv.FormatInt(msg.ID, 10), nil))
+		`"Message":`+strconv.FormatInt(msg.ID, 10), nil))
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("status = %d, want 204 and no compose window: %s", rec.Code, rec.Body.String())
 	}
@@ -509,27 +509,24 @@ func TestForeignDraftDeleteRemovesTheMailboxRow(t *testing.T) {
 	}
 }
 
-// TestDraftsPageDeletesEveryRow: both kinds of row carry a delete control, and
-// deleting confirms first — there is no undo for a draft.
-func TestDraftsPageDeletesEveryRow(t *testing.T) {
+func TestDraftsPageDeleteIDs(t *testing.T) {
 	s := testServer(t)
 	msg := seedForeignDraft(t, s, 8, "theirs@example.com", "from the phone")
 	d := &store.Draft{Account: "Personal", Subject: "written here", Kind: "new"}
 	if err := s.store.UpsertDraft(d); err != nil {
 		t.Fatal(err)
 	}
-
-	rec := httptest.NewRecorder()
-	s.handleDraftsPage(rec, httptest.NewRequest("GET", "/drafts", nil))
-	body := rec.Body.String()
-	for _, want := range []string{
-		"/drafts/" + strconv.FormatInt(d.ID, 10) + "/delete",
-		"/drafts/message/" + strconv.FormatInt(msg.ID, 10) + "/delete",
-		"confirm(",
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("the drafts page is missing %q", want)
+	for _, path := range []string{"/drafts/" + strconv.FormatInt(d.ID, 10) + "/delete", "/drafts/message/" + strconv.FormatInt(msg.ID, 10) + "/delete"} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, path, nil)
+		req.Header.Set("Accept", "application/json")
+		draftsRouter(s).ServeHTTP(rec, req)
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("%s status %d", path, rec.Code)
 		}
+	}
+	if rows, err := s.draftRows(""); err != nil || len(rows) != 0 {
+		t.Fatalf("drafts after deletion: %v %v", rows, err)
 	}
 }
 
@@ -546,18 +543,17 @@ func TestDraftsPageOpensEveryRowForEditing(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	s.handleDraftsPage(rec, httptest.NewRequest("GET", "/drafts", nil))
-	body := rec.Body.String()
-	editForeign := `hx-get="/compose?adopt=` + strconv.FormatInt(msg.ID, 10) +
-		`"` + "\n" + `               hx-target="#compose-root" hx-swap="innerHTML" class="min-w-0 flex-1"`
-	if !strings.Contains(body, editForeign) {
-		t.Errorf("the foreign draft's own row does not open the editor:\n%s", body)
+	var data struct{ Drafts []draftRow }
+	if err := json.Unmarshal(rec.Body.Bytes(), &data); err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(body, `hx-get="/compose?draft=`+strconv.FormatInt(d.ID, 10)+`"`) {
-		t.Errorf("the local draft's row does not open compose")
+	var local, foreign bool
+	for _, row := range data.Drafts {
+		local = local || row.Edit == d.ID && row.Message == 0
+		foreign = foreign || row.Edit == 0 && row.Message == msg.ID && row.FolderID == msg.FolderID
 	}
-	// The read-only view is still reachable, just not the primary action.
-	if !strings.Contains(body, "/?t="+strconv.FormatInt(msg.ID, 10)+"&src=") {
-		t.Errorf("no way left to read a draft without adopting it")
+	if !local || !foreign {
+		t.Fatal("missing local or foreign draft identifiers")
 	}
 }
 
@@ -571,7 +567,7 @@ func TestSidebarLinksEachAccountsDrafts(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	s.handleDraftsPage(rec, httptest.NewRequest("GET", "/drafts", nil))
-	if body := rec.Body.String(); !strings.Contains(body, `href="/drafts?account=Personal"`) {
+	if body := rec.Body.String(); !strings.Contains(body, `"SpecialUse":"drafts"`) {
 		t.Errorf("the sidebar does not link this account's Drafts folder:\n%s", body)
 	}
 }
@@ -592,11 +588,11 @@ func TestDraftsPageLabelsAccountsAndFilters(t *testing.T) {
 	rec := httptest.NewRecorder()
 	s.handleDraftsPage(rec, httptest.NewRequest("GET", "/drafts", nil))
 	body := rec.Body.String()
-	if !strings.Contains(body, "account-badge") {
+	if !strings.Contains(body, `"ShowAccount":true`) {
 		t.Errorf("the merged list carries no account badge")
 	}
 	for _, ac := range []string{"Personal", "Work"} {
-		if !strings.Contains(body, `title="`+ac+`"`) {
+		if !strings.Contains(body, `"Account":"`+ac+`"`) {
 			t.Errorf("no %s label on the merged list", ac)
 		}
 	}
@@ -608,7 +604,7 @@ func TestDraftsPageLabelsAccountsAndFilters(t *testing.T) {
 		t.Errorf("?account=Work shows the wrong drafts:\n%s", body)
 	}
 	// One account's own view: the badge would say the same thing on every row.
-	if strings.Contains(body, "account-badge") {
+	if strings.Contains(body, `"ShowAccount":true`) {
 		t.Errorf("the per-account view repeats the account on every row")
 	}
 }
@@ -631,7 +627,7 @@ func TestDraftAttachmentDownloads(t *testing.T) {
 	rec := httptest.NewRecorder()
 	s.handleComposeNew(rec, httptest.NewRequest("GET", "/compose?draft="+strconv.FormatInt(d.ID, 10), nil))
 	body := rec.Body.String()
-	if !strings.Contains(body, url+"?dl=1") || !strings.Contains(body, "previewAttachment(this, '"+url+"', 'image')") {
+	if !strings.Contains(body, `"ContentType":"image/png"`) || !strings.Contains(body, `"Size":8`) || strings.Contains(body, `"Data":`) {
 		t.Errorf("compose offers no preview/download for the draft's file:\n%s", body)
 	}
 

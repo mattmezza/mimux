@@ -2,11 +2,10 @@
 package server
 
 import (
-	"html"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strings"
 	"testing"
 )
 
@@ -52,43 +51,14 @@ func TestMailtoPrefill(t *testing.T) {
 	}
 }
 
-func TestMailtoComposeNavigationAndFragment(t *testing.T) {
+func TestMailtoComposeResource(t *testing.T) {
 	s := serverWith(t, nil, nil)
 	path := "/compose?mailto=" + url.QueryEscape("mailto:recipient+tag@example.test?subject=Protocol%20handler")
-	for _, tc := range []struct {
-		name     string
-		htmx     bool
-		restore  bool
-		wantFull bool
-	}{
-		{name: "browser navigation", wantFull: true},
-		{name: "in-app compose", htmx: true},
-		{name: "history restore", htmx: true, restore: true, wantFull: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodGet, path, nil)
-			if tc.htmx {
-				req.Header.Set("HX-Request", "true")
-			}
-			if tc.restore {
-				req.Header.Set("HX-History-Restore-Request", "true")
-			}
-			rec := httptest.NewRecorder()
-			s.handleComposeNew(rec, req)
-			body := html.UnescapeString(rec.Body.String())
-			if rec.Code != http.StatusOK || !strings.Contains(body, `id="compose-form"`) ||
-				!strings.Contains(body, `value="recipient+tag@example.test"`) ||
-				!strings.Contains(body, `value="Protocol handler"`) {
-				t.Fatalf("status = %d, want a compose form with the prefilled recipient and subject", rec.Code)
-			}
-			if full := strings.Contains(body, "</html>"); full != tc.wantFull {
-				t.Fatalf("full HTML document = %t, want %t", full, tc.wantFull)
-			}
-			if tc.wantFull && (!strings.Contains(body, `href="/static/css/dist.css"`) ||
-				!strings.Contains(body, `id="compose-root"`)) {
-				t.Fatal("page is missing the app stylesheet or Compose mount")
-			}
-		})
+	rec := httptest.NewRecorder()
+	s.handleComposeNew(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	var view composeView
+	if err := json.Unmarshal(rec.Body.Bytes(), &view); err != nil || view.To != "recipient+tag@example.test" || view.Subject != "Protocol handler" {
+		t.Fatalf("invalid compose response %s", rec.Body)
 	}
 }
 

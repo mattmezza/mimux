@@ -58,7 +58,7 @@ func TestIconEndpoint(t *testing.T) {
 	})
 	h := lookRouter(s)
 
-	rec, body := get(t, h, "/icon.svg")
+	rec, body := get(t, h, iconURL(s.store.GetAppConfig(), ""))
 	wellFormedXML(t, body)
 	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "image/svg+xml") {
 		t.Errorf("Content-Type = %q", ct)
@@ -183,26 +183,14 @@ func TestAccentReachesCSS(t *testing.T) {
 		}
 	})
 	rec := httptest.NewRecorder()
-	s.render(rec, "login", map[string]any{})
+	s.handleApp(rec, httptest.NewRequest("GET", "/app", nil))
 	body := rec.Body.String()
 	emerald, _ := store.AccentSteps("emerald")
-	if !strings.Contains(body, "--color-indigo-500:"+emerald[3]) {
-		t.Errorf("accent CSS missing from <head>; body:\n%s", body)
+	if !strings.Contains(body, "--color-indigo-500:"+emerald[3]) || !strings.Contains(body, `"IconURL":"/icon.svg?v=`) {
+		t.Fatalf("missing accent or versioned icon: %s", body)
 	}
-	if !strings.Contains(body, `href="/icon.svg?v=`) {
-		t.Errorf("page head doesn't link the versioned icon; body:\n%s", body)
-	}
-
-	// The Settings → Appearance controls must render too — html/template's CSS
-	// filter is happy to blank out a swatch colour it doesn't like.
-	set := renderSection(t, s, "appearance")
-	for _, want := range []string{`name="ui_accent"`, `name="icon_bg"`, `name="icon_shape"`,
-		"background-color: " + emerald[3], `:src="iconSrc"`} {
-		if !strings.Contains(set, want) {
-			t.Errorf("settings Appearance section missing %q", want)
-		}
-	}
-	if strings.Contains(set, "ZgotmplZ") {
-		t.Errorf("a value was blanked by html/template's contextual escaper")
+	unversioned, _ := get(t, lookRouter(s), "/icon.svg")
+	if strings.Contains(unversioned.Header().Get("Cache-Control"), "immutable") {
+		t.Fatal("unversioned preview must revalidate")
 	}
 }

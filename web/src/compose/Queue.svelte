@@ -44,8 +44,8 @@
     {:else if !data}<p>Loading…</p>
     {:else if drafts}
       <nav class="flex flex-wrap gap-3" aria-label="Filter drafts">
-        <a href="/drafts" class:text-indigo-400={!data.Account}>All accounts</a>
-        {#each app.Sidebar as account}<a href={'/drafts?account='+encodeURIComponent(account.Name)} class:text-indigo-400={data.Account===account.Name}>{account.Label || account.Name}</a>{/each}
+        <a href="/drafts" class={!data.Account ? 'text-indigo-400':''}>All accounts</a>
+        {#each app.Sidebar as account}<a href={'/drafts?account='+encodeURIComponent(account.Name)} class={data.Account===account.Name ? 'text-indigo-400':''}>{account.Label || account.Name}</a>{/each}
       </nav>
       {#each data.Drafts as row}
         <article class="flex items-center gap-3 border-b border-zinc-800 pb-3">
@@ -64,7 +64,7 @@
         {#if data[key]?.length}
           <h2 class="font-semibold">{title} · {data[key].length}</h2>
           {#each data[key] as item}
-            {@const base = '/outbox/'+item.ID+'/'}
+            
             <article class="flex flex-wrap items-center gap-3 rounded-lg border border-zinc-700 p-3">
               <div class="min-w-48 flex-1 space-y-1">
                 <p class="truncate font-medium text-zinc-100">{item.Subject || '(no subject)'} {item.Attachments?' · '+item.Attachments+' attached':''}</p>
@@ -74,11 +74,11 @@
                 <p class="text-xs text-zinc-400">{key==='Soon'?Math.max(0,Math.ceil((Date.parse(item.SendAt)-now)/1000))+'s':new Date(item.SendAt).toLocaleString()}</p>
               </div>
               {#if key==='Failed'}
-                <button disabled={busy} onclick={() => action(base+'retry')}>Retry</button>
-                <button disabled={busy} class="text-red-400" onclick={() => action(base+'delete','Delete this failed message?')}>Delete</button>
+                <button disabled={busy} onclick={() => action('/outbox/'+item.ID+'/'+'retry')}>Retry</button>
+                <button disabled={busy} class="text-red-400" onclick={() => action('/outbox/'+item.ID+'/'+'delete','Delete this failed message?')}>Delete</button>
               {:else if key!=='Sent'}
-                <button disabled={busy} class="text-indigo-400" onclick={() => action(base+'undo')}>Edit</button>
-                <button disabled={busy} onclick={() => action(base+'cancel','Cancel this send?')}>Cancel</button>
+                <button disabled={busy} class="text-indigo-400" onclick={() => action('/outbox/'+item.ID+'/'+'undo')}>Edit</button>
+                <button disabled={busy} onclick={() => action('/outbox/'+item.ID+'/'+'cancel','Cancel this send?')}>Cancel</button>
               {/if}
             </article>
           {/each}

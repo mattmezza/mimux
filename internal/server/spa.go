@@ -42,7 +42,7 @@ func (s *Server) renderRequest(w http.ResponseWriter, _ *http.Request, _ string,
 
 // Browser navigations and application fetches share resource URLs. Match only
 // UI routes so downloads, provider callbacks and message frames stay native.
-var pagePath = regexp.MustCompile(`^/(login|setup|cli/auth|compose|search|drafts|outgoing|filters/?|settings/([a-z-]+|webhooks/[0-9]+/deliveries)|calendar(/invitations|/events/(new|[0-9]+(/(edit|actions|remove))?))?|messages/[0-9]+/invite/activity|people(/(new|import|[0-9]+(/(edit|delete))?))?)?$`)
+var pagePath = regexp.MustCompile(`^/(login|setup|u|f/[0-9]+|t/[0-9]+|messages/[0-9]+|cli/auth|compose|search|drafts|outgoing|filters/?|settings/([a-z-]+|webhooks/[0-9]+/deliveries)|calendar(/invitations|/events/(new|[0-9]+(/(edit|actions|remove))?))?|messages/[0-9]+/invite/activity|people(/(new|import|[0-9]+(/(edit|delete))?))?)?$`)
 
 func (s *Server) browserPages(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -93,7 +93,7 @@ func TestAccountsManagerShowsReconnectWithExpiredOAuthToken(t *testing.T) {
 		t.Fatalf("status = %d, want 200", rec.Code)
 	}
 	body := rec.Body.String()
-	if !strings.Contains(body, `href="/oauth/Personal/start"`) || !strings.Contains(body, ">Reconnect</a>") {
+	if !strings.Contains(body, `"PreviouslyAuthorized":true`) || !strings.Contains(body, `"CanOAuth":true`) || strings.Contains(body, "stored-refresh-token") {
 		t.Fatal("expected a Reconnect link for the account with a stored token")
 	}
 }

@@ -58,8 +58,8 @@
 {:else}
   {#if view.Mode === 'markdown'}
     <div class="flex gap-3 p-2 text-xs">
-      <button type="button" class:text-indigo-400={preview===null} onclick={() => preview=null}>Write</button>
-      <button type="button" class:text-indigo-400={preview!==null} onclick={showPreview}>Preview</button>
+      <button type="button" class={preview===null ? 'text-indigo-400':''} onclick={() => preview=null}>Write</button>
+      <button type="button" class={preview!==null ? 'text-indigo-400':''} onclick={showPreview}>Preview</button>
     </div>
   {/if}
   {#if preview !== null && view.Mode==='markdown'}
