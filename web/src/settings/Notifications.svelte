@@ -1,0 +1,120 @@
+<script>
+  import { post, toast } from '../api.js'
+  import Field from './Field.svelte'
+  import { button, card, dateLabel, errorClass, link, row } from './ui.js'
+
+  let { data } = $props()
+  let active = $state(false)
+  let devices = $state([])
+  let working = $state(false)
+  let error = $state('')
+  let supported = typeof PushManager !== 'undefined' && 'serviceWorker' in navigator && typeof Notification !== 'undefined'
+
+  $effect(() => {
+    devices = data.PushDevices ?? []
+    if (supported) {
+      navigator.serviceWorker.getRegistration().then((reg) => reg?.pushManager.getSubscription())
+        .then((subscription) => active = !!subscription).catch(() => {})
+    }
+  })
+
+  function keyBytes(key) {
+    const padded = key.padEnd(Math.ceil(key.length / 4) * 4, '=').replaceAll('-', '+').replaceAll('_', '/')
+    return Uint8Array.from(atob(padded), (char) => char.charCodeAt(0))
+  }
+
+  async function toggleDevice() {
+    working = true
+    error = ''
+    try {
+      const registration = await navigator.serviceWorker.getRegistration()
+      if (!registration?.active) throw new Error('Push is available once the app’s service worker is active.')
+      const current = await registration.pushManager.getSubscription()
+      if (current) {
+        const result = await post('/push/unsubscribe', { endpoint: current.endpoint })
+        devices = result.Devices ?? []
+        await current.unsubscribe()
+        active = false
+      } else {
+        const permission = await Notification.requestPermission()
+        if (permission !== 'granted') throw new Error('Allow notifications in this browser to enable push.')
+        const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(data.VAPIDKey) })
+        try {
+          const { endpoint, keys } = subscription.toJSON()
+          await post('/push/subscribe', { endpoint, ...keys })
+          active = true
+          const { api } = await import('../api.js')
+          devices = (await api('/push/devices')).Devices ?? []
+        } catch (e) {
+          if (!active) await subscription.unsubscribe()
+          throw e
+        }
+      }
+    } catch (e) {
+      error = e.message
+    } finally {
+      working = false
+    }
+  }
+
+  async function removeDevice(device) {
+    working = true
+    error = ''
+    try {
+      const result = await post('/push/unsubscribe', { device_id: device.ID })
+      devices = result.Devices ?? []
+      if (supported && active) {
+        const current = await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription()
+        if (current) {
+          const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(current.endpoint)))
+          const id = Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('')
+          if (id === device.ID) {
+            await current.unsubscribe()
+            active = false
+          }
+        }
+      }
+    } catch (e) {
+      error = e.message
+    } finally {
+      working = false
+    }
+  }
+
+  async function test() {
+    try {
+      await post('/push/test', {})
+      toast('Test notification requested.')
+    } catch (e) {
+      error = e.message
+    }
+  }
+</script>
+
+<Field label="Notify me about" name="notify_scope" value={data.NotifyScope} options={data.NotifyScopes} />
+<div class={card}>
+  <div class="flex items-center justify-between gap-2">
+    <h3 class="font-medium">Web Push</h3>
+    {#if supported}
+      <button type="button" class={button} disabled={working || !data.VAPIDKey} onclick={toggleDevice}>{active ? 'Disable this device' : 'Enable this device'}</button>
+    {/if}
+  </div>
+  {#if !supported}<p class="text-sm text-zinc-400">This browser does not support Web Push. On iOS, open the app from your Home Screen.</p>{/if}
+  {#each devices as device (device.ID)}
+    <div class={row}>
+      <div>
+        <div class="text-sm">{device.Label}</div>
+        <div class="text-xs text-zinc-400">{dateLabel(device.CreatedAt)}</div>
+      </div>
+      <button type="button" class={button} disabled={working} onclick={() => removeDevice(device)}>Remove device</button>
+    </div>
+  {:else}
+    <p class="text-sm text-zinc-400">No registered devices.</p>
+  {/each}
+</div>
+<Field label="ntfy topic URL" type="url" name="ntfy_url" value={data.NtfyURL} placeholder="https://ntfy.sh/your-topic" />
+<div class="flex flex-wrap items-center gap-3">
+  <button type="button" class={button} onclick={test}>Send a test notification</button>
+  <a class={link} href="/filters">Manage notification rules</a>
+</div>
+{#if error}<p role="alert" class={errorClass}>{error}</p>{/if}

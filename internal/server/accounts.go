@@ -130,11 +130,12 @@ func (s *Server) accountError(w http.ResponseWriter, r *http.Request, msg string
 // accountView pairs an account with its live sync status for the manager list.
 type accountView struct {
 	config.Account
-	State     string
-	Message   string
-	LastSync  time.Time
-	NeedsAuth bool
-	CanOAuth  bool
+	State                string
+	Message              string
+	LastSync             time.Time
+	NeedsAuth            bool
+	PreviouslyAuthorized bool
+	CanOAuth             bool
 }
 
 // acctEditable is the non-secret account data embedded (as JSON) in each Edit
@@ -180,19 +181,55 @@ func (s *Server) accountViews() []accountView {
 			v.State, v.Message, v.LastSync = st.State, st.Message, st.LastSync
 		}
 		if a.Auth == "oauth2" {
-			if tok, _ := s.store.GetToken(a.Name); tok == nil || (tok.Access == "" && tok.Refresh == "") {
-				v.NeedsAuth = true
-			}
+			tok, _ := s.store.GetToken(a.Name)
+			v.NeedsAuth = tok == nil || tok.Refresh == ""
+			v.PreviouslyAuthorized = tok != nil
 		}
 		out = append(out, v)
 	}
 	return out
 }
 
+type accountChoice struct {
+	Name, Label                                        string
+	SyncIntervalMin, MaxPerSync, SyncMonths, BodyCache *int
+}
+
+func (s *Server) accountChoices() []accountChoice {
+	accounts := s.accounts()
+	out := make([]accountChoice, 0, len(accounts))
+	for _, a := range accounts {
+		out = append(out, accountChoice{
+			Name: a.Name, Label: a.DisplayLabel(), SyncIntervalMin: a.SyncIntervalMin,
+			MaxPerSync: a.MaxPerSync, SyncMonths: a.SyncMonths, BodyCache: a.BodyCache,
+		})
+	}
+	return out
+}
+
+type accountManagerItem struct {
+	Editable                                  acctEditable
+	Label, State, Message                     string
+	LastSync                                  time.Time
+	NeedsAuth, PreviouslyAuthorized, CanOAuth bool
+}
+
+func (s *Server) accountManagerItems() []accountManagerItem {
+	views := s.accountViews()
+	items := make([]accountManagerItem, 0, len(views))
+	for _, v := range views {
+		items = append(items, accountManagerItem{
+			Editable: v.Editable(), Label: v.DisplayLabel(), State: v.State,
+			Message: v.Message, LastSync: v.LastSync, NeedsAuth: v.NeedsAuth, PreviouslyAuthorized: v.PreviouslyAuthorized, CanOAuth: v.CanOAuth,
+		})
+	}
+	return items
+}
+
 func (s *Server) renderAccountsManager(w http.ResponseWriter, r *http.Request) {
 	s.renderPartial(w, "accounts_manager", map[string]any{
 		"CSRF":     auth.EnsureCSRF(w, r, s.secure),
-		"Accounts": s.accountViews(),
+		"Accounts": s.accountManagerItems(),
 		"Presets":  account.PresetNames(),
 	})
 }

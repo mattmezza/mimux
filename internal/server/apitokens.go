@@ -18,7 +18,7 @@ import (
 // just-created token — the only moment it exists outside the user's clipboard,
 // since only its hash is stored.
 func (s *Server) renderAPITokens(w http.ResponseWriter, r *http.Request, secret string) {
-	toks, err := s.store.ListAPITokens()
+	toks, err := s.apiTokenItems()
 	if err != nil {
 		slog.Error("api tokens: list", "err", err)
 		http.Error(w, "Couldn't load API tokens.", http.StatusInternalServerError)
@@ -33,8 +33,29 @@ func (s *Server) renderAPITokens(w http.ResponseWriter, r *http.Request, secret 
 	})
 }
 
-// handleAPITokenCreate mints a token and renders it back once. Posts via htmx
-// like the other sub-managers (the settings page is one big form).
+type apiTokenItem struct {
+	ID                                          int64
+	Label, Scopes                               string
+	CreatedAt, LastUsedAt, ExpiresAt, RevokedAt time.Time
+	Live                                        bool
+}
+
+func (s *Server) apiTokenItems() ([]apiTokenItem, error) {
+	tokens, err := s.store.ListAPITokens()
+	if err != nil {
+		return nil, err
+	}
+	items := make([]apiTokenItem, 0, len(tokens))
+	for _, t := range tokens {
+		items = append(items, apiTokenItem{
+			ID: t.ID, Label: t.Label, Scopes: t.Scopes, CreatedAt: t.CreatedAt,
+			LastUsedAt: t.LastUsedAt, ExpiresAt: t.ExpiresAt, RevokedAt: t.RevokedAt, Live: t.Live(),
+		})
+	}
+	return items, nil
+}
+
+// handleAPITokenCreate mints a token and returns its secret once.
 func (s *Server) handleAPITokenCreate(w http.ResponseWriter, r *http.Request) {
 	if !s.pro {
 		http.Error(w, proNoticeTokens, http.StatusForbidden)

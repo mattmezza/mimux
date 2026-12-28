@@ -25,9 +25,23 @@ const deliveryPageSize = 25
 
 // webhookView is one endpoint plus its numbers and its most recent deliveries.
 type webhookView struct {
-	store.WebhookEndpoint
+	webhookEndpointItem
 	Stats      store.WebhookStats
 	Deliveries []store.WebhookDelivery
+}
+
+type webhookEndpointItem struct {
+	ID                                        int64
+	URL, Events                               string
+	Active                                    bool
+	AutoDisabledAt, FailureEmailAt, CreatedAt time.Time
+}
+
+func publicWebhookEndpoint(ep store.WebhookEndpoint) webhookEndpointItem {
+	return webhookEndpointItem{
+		ID: ep.ID, URL: ep.URL, Events: ep.Events, Active: ep.Active,
+		AutoDisabledAt: ep.AutoDisabledAt, FailureEmailAt: ep.FailureEmailAt, CreatedAt: ep.CreatedAt,
+	}
 }
 
 // renderWebhooks re-renders the webhook manager. secret is a plaintext signing
@@ -65,7 +79,7 @@ func (s *Server) webhookViews() ([]webhookView, error) {
 		if err != nil {
 			return nil, err
 		}
-		views = append(views, webhookView{WebhookEndpoint: ep, Stats: st, Deliveries: del})
+		views = append(views, webhookView{webhookEndpointItem: publicWebhookEndpoint(ep), Stats: st, Deliveries: del})
 	}
 	return views, nil
 }
@@ -207,12 +221,12 @@ func (s *Server) handleWebhookDeliveries(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	pages := (total + deliveryPageSize - 1) / deliveryPageSize
-	data := s.settingsData(w, r)
+	data := s.settingsData(w, r, settingsSection("webhooks"))
 	// The nav highlights Webhooks: this screen is a room inside that section,
 	// not a fifteenth section of its own.
 	data["Section"] = "webhooks"
 	data["Page"] = *settingsSection("webhooks")
-	data["Endpoint"] = ep
+	data["Endpoint"] = publicWebhookEndpoint(*ep)
 	data["Stats"] = stats
 	data["Deliveries"] = deliveries
 	data["Filter"] = f

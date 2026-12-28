@@ -51,6 +51,7 @@ type calendarSettingsView struct {
 	ManualDiscovery       bool
 	GoogleConnect         bool
 	GoogleRedirectURL     string
+	SelectedGoogle        bool
 	Candidates            []calendar.DiscoveredCalendar
 	Ticket, Error, Notice string
 	Management            calendarManagementView
@@ -151,7 +152,9 @@ func (s *Server) calendarSettings(r *http.Request) calendarSettingsView {
 		v.Defaults = append(v.Defaults, calendarMailboxDefault{account.Name, account.Email, cal.ID})
 	}
 	v.Management = s.calendarManagement(r, v.Calendars, labels)
+	v.SelectedGoogle = v.Management.Selected != nil && v.Management.Selected.GoogleCalendar
 	v.Email = s.calendarEmailSettings(r, v.Calendars)
+	v.Email.Agenda.Calendars = nil
 	v.setResult(query.Get("result"))
 	if ticket := query.Get("setup"); ticket != "" {
 		if setup, ok := s.calendarSetup(r, ticket, false); ok {
@@ -333,37 +336,22 @@ func (s *Server) handleCalendarConnect(w http.ResponseWriter, r *http.Request) {
 	s.finishCalendarSettings(w, r, nil, "connected", false)
 }
 
-func (s *Server) renderCalendarSettings(w http.ResponseWriter, r *http.Request, view calendarSettingsView) {
-	if isWorkspaceSettingsRequest(r) {
-		s.renderWorkspaceSettings(w, r, "calendar_settings_manager", view)
+func (s *Server) renderCalendarDiscoveryError(w http.ResponseWriter, r *http.Request, view calendarSettingsView) {
+	if acceptsJSON(r) {
+		writeJSON(w, workspaceSettingsFeedback{Error: view.Error})
 		return
 	}
-	data := s.settingsData(w, r)
-	data["Section"] = "calendar"
-	data["Page"] = *settingsSection("calendar")
+	view.Connect = true
+	data := s.settingsData(w, r, settingsSection("calendar"))
 	data["CalendarSettings"] = view
 	s.renderRequest(w, r, "settings", data)
 }
 
-func (s *Server) renderCalendarDiscoveryError(w http.ResponseWriter, r *http.Request, view calendarSettingsView) {
-	if isWorkspaceSettingsRequest(r) {
-		s.renderWorkspaceSettingsFeedback(w, "", view.Error)
-		return
-	}
-	view.Connect = true
-	s.renderCalendarSettings(w, r, view)
-}
-
 func (s *Server) finishCalendarSettings(w http.ResponseWriter, r *http.Request, state url.Values, result string, feedbackOnly bool) {
-	if next := workspaceSettingsResult(w, r, calendarSettingsPath, state, result, feedbackOnly); next != nil {
-		if feedbackOnly {
-			var view calendarSettingsView
-			view.setResult(result)
-			s.renderWorkspaceSettingsFeedback(w, view.Notice, view.Error)
-			return
-		}
-		s.renderCalendarSettings(w, next, s.calendarSettings(next))
-	}
+	var view calendarSettingsView
+	view.setResult(result)
+	workspaceSettingsResult(w, r, calendarSettingsPath, state, result, feedbackOnly,
+		workspaceSettingsFeedback{Notice: view.Notice, Error: view.Error})
 }
 
 func (s *Server) handleCalendarDefaults(w http.ResponseWriter, r *http.Request) {

@@ -51,7 +51,7 @@ func (s *Server) composeSignatures() map[string]sigVar {
 }
 
 // composeData provides the same signature and template options for a compose
-// opened with HTMX or rendered inline when Mail first loads.
+// opened from the workspace.
 func (s *Server) composeData(view composeView) composeView {
 	if view.Signatures == nil {
 		view.Signatures = s.composeSignatures()
@@ -96,14 +96,12 @@ func (s *Server) renderSignaturesManager(w http.ResponseWriter, r *http.Request)
 	s.renderPartial(w, "signatures_manager", map[string]any{
 		"CSRF":       auth.EnsureCSRF(w, r, s.secure),
 		"Signatures": sigs,
-		"Accounts":   s.accounts(),
 		"Identities": s.identityLinks(),
 	})
 }
 
 // handleSignatureSave creates or updates a signature, then re-renders the
-// manager. Part of the same one-big-form settings page, so it posts via htmx
-// like accounts do (not a nested <form>).
+// manager.
 func (s *Server) handleSignatureSave(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "bad form", http.StatusBadRequest)
