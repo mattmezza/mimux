@@ -122,7 +122,9 @@
     <p class="text-sm text-zinc-400">No registered devices.</p>
   {/each}
 </div>
-<Field label="ntfy topic URL" type="url" name="ntfy_url" value={data.NtfyURL} placeholder="https://ntfy.sh/your-topic" />
+<input type="hidden" name="keep_ntfy_url" value="1" />
+<Field label="ntfy topic URL" type="url" name="ntfy_url" placeholder={data.HasNtfyURL ? 'Topic saved' : 'https://ntfy.sh/your-topic'} />
+{#if data.HasNtfyURL}<Field label="Remove the saved ntfy topic" type="checkbox" name="clear_ntfy_url" />{/if}
 <div class="flex flex-wrap items-center gap-3">
   <button type="button" class={button} onclick={test}>Send a test notification</button>
   <a class={link} href="/filters">Manage notification rules</a>

@@ -108,8 +108,8 @@ func TestConnectAddressBooksFromMailSettings(t *testing.T) {
 	page = request(http.MethodGet, peopleSettingsPath, "owner-session", nil)
 	view = decodeResponse[struct{ ContactSettings contactSettingsView }](t, page).ContactSettings
 	if page.Code != http.StatusOK || len(view.Connections) != 1 || view.Connections[0].Name != "Work Mail" ||
-		view.Connections[0].Google || len(view.Connections[0].Books) != 1 || view.Connections[0].Books[0].Name != "Work contacts" ||
+		view.Connections[0].Google || len(view.Connections[0].Books) != 1 || view.Connections[0].Books[0].Name != "Work Mail · Work contacts" ||
 		strings.Contains(page.Body.String(), account.Password) {
-		t.Fatalf("linked Mail account did not appear safely in People settings, status = %d", page.Code)
+		t.Fatalf("linked Mail account did not appear safely in People settings, status = %d, connections = %+v", page.Code, view.Connections)
 	}
 }

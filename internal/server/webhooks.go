@@ -45,8 +45,17 @@ type webhookEndpointItem struct {
 }
 
 func publicWebhookEndpoint(ep store.WebhookEndpoint) webhookEndpointItem {
+	address := ""
+	if target, err := url.Parse(ep.URL); err == nil {
+		target.User = nil
+		target.RawQuery = ""
+		target.ForceQuery = false
+		target.Fragment = ""
+		target.RawFragment = ""
+		address = target.String()
+	}
 	return webhookEndpointItem{
-		ID: ep.ID, URL: ep.URL, Events: ep.Events, Active: ep.Active,
+		ID: ep.ID, URL: address, Events: ep.Events, Active: ep.Active,
 		AutoDisabledAt: ep.AutoDisabledAt, FailureEmailAt: ep.FailureEmailAt, CreatedAt: ep.CreatedAt,
 	}
 }

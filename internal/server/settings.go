@@ -95,7 +95,11 @@ func (s *Server) settingsHeader(w http.ResponseWriter, r *http.Request, sec *set
 
 func (s *Server) settingsData(w http.ResponseWriter, r *http.Request, sec *settingsPage) map[string]any {
 	data := s.settingsHeader(w, r, sec)
-	prefs := s.store.GetPrefs()
+	var prefs store.Prefs
+	switch sec.ID {
+	case "reading", "keybindings", "composing", "quick-actions", "notifications", "syncing", "search", "accounts", "webhooks":
+		prefs = s.store.GetPrefs()
+	}
 	dataPrefs := prefs
 	dataPrefs.NtfyURL = ""
 	switch sec.ID {
@@ -117,7 +121,8 @@ func (s *Server) settingsData(w http.ResponseWriter, r *http.Request, sec *setti
 	case "quick-actions":
 		data["QAEditor"] = qaEditorRows(prefs.QuickActions)
 	case "notifications":
-		data["NotifyScope"], data["NtfyURL"], data["NotifyScopes"] = prefs.NotifyScope, prefs.NtfyURL, store.AllNotifyScopes
+		data["NotifyScope"], data["NotifyScopes"] = prefs.NotifyScope, store.AllNotifyScopes
+		data["HasNtfyURL"] = prefs.NtfyURL != ""
 		data["PushDevices"], _ = s.pushDevices()
 		data["VAPIDKey"] = s.mail.VAPIDPublicKey()
 	case "syncing":
@@ -154,7 +159,10 @@ func (s *Server) settingsData(w http.ResponseWriter, r *http.Request, sec *setti
 		cfg := s.store.GetAppConfig()
 		data["HasAIKey"], data["HasTranslateKey"] = cfg.AIKey != "", cfg.TranslateAPIKey != ""
 		cfg.AIKey, cfg.TranslateAPIKey = "", ""
-		data["AppConfig"], data["Languages"] = cfg, translate.Languages
+		data["AppConfig"], data["Languages"] = struct {
+			store.AppConfig
+			AIKey, TranslateAPIKey string `json:"-"`
+		}{AppConfig: cfg}, translate.Languages
 		data["Efforts"], data["SummaryLevels"] = store.AllReasoningEfforts, store.AllSummaryLevels
 	case "licence":
 		data["Licence"] = s.licenceView()
@@ -417,10 +425,14 @@ func applyComposing(p *store.Prefs, r *http.Request) error {
 // an absent field really does mean the user cleared it.
 func applyNotifications(p *store.Prefs, r *http.Request) {
 	p.NotifyScope = store.ValidNotifyScope(r.PostFormValue("notify_scope"), "off")
-	p.NtfyURL = strings.TrimSpace(r.PostFormValue("ntfy_url"))
+	u := strings.TrimSpace(r.PostFormValue("ntfy_url"))
+	if u == "" && r.PostFormValue("keep_ntfy_url") == "1" && r.PostFormValue("clear_ntfy_url") != "1" {
+		return
+	}
+	p.NtfyURL = u
 	// A topic URL that isn't http(s) would be posted to on every new message and
 	// fail every time; refuse it at the boundary instead.
-	if u := p.NtfyURL; u != "" && !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
+	if u != "" && !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
 		p.NtfyURL = ""
 	}
 }
