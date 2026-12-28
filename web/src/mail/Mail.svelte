@@ -1,5 +1,6 @@
 <script>
   import {onMount, tick, untrack} from 'svelte'
+  import EmptyState from '../EmptyState.svelte'
   import Icon from '../Icon.svelte'
   import {api, compose, emit, navigate, post, toast} from '../api.js'
   import Actions from './Actions.svelte'
@@ -8,7 +9,7 @@
   import MailSidebar from './MailSidebar.svelte'
   import MessageLabels from './MessageLabels.svelte'
   import Reader from './Reader.svelte'
-  import {getLocal, mailGesture, mailRange, mailReaderPath, messageRow, moveLabels, priorMailUI, priorMailWidth, readTracker, saveLocal, searchURL, selectedState, subject, updateRead, updateRowRead} from './state.js'
+  import {getLocal, mailGesture, mailRange, mailReaderPath, messageRow, moveLabels, priorMailUI, priorMailWidth, readTracker, saveLocal, selectedState, subject, updateRead, updateRowRead} from './state.js'
 
   let {url, app, syncing = false, sidebar = false, closeSidebar = () => {}} = $props()
   let page = $derived(new URL(url, location.origin))
@@ -67,15 +68,14 @@
   let bulkFolder = $state('')
   let bulkError = $state('')
   let bulkBusy = $state(false)
-  let deep = $state(null)
-  let serverReading = $state(false)
-  let searchPosting = false
+  let providerMessages = $state.raw([])
+  let providerPhase = $state('idle')
+  let providerLimit = $state(100)
   let pageEpoch = 0
   let moveVersion = 0
   let currentRequest = ''
   let pendingList = null
   let pendingReader = null
-  let requestID = ''
   let closing = false
   let eventsTimer, unreadTimer, prefetchTimer, touch
   let resizer
@@ -92,7 +92,12 @@
     return [...(list?.Threads || []), ...moreRows]
   })
   let visibleRows = $derived(rows.filter(row => !filter || (filter === 'unread' ? row.Unread : row.Starred)))
-  let deepRows = $derived((deep?.rows || []).filter(m => !rows.some(row => row.RootID === m.ID)).map(m => messageRow(m)))
+  let additional = $derived.by(() => {
+    if (!providerMessages.length) return []
+    const localIDs = new Set(rows.map(row => row.RootID))
+    return providerMessages.filter(m => !localIDs.has(m.ID))
+  })
+  let providerRows = $derived(additional.slice(0, providerLimit).map(m => messageRow(m)))
   let groups = $derived.by(() => {
     const groups = []
     for (const row of visibleRows) {
@@ -104,7 +109,7 @@
     return groups
   })
   let listTitle = $derived(searching ? 'Search' : list?.Unified ? 'All inboxes' : currentFolder?.Label || 'Inbox')
-  let visibleTargets = $derived([...visibleRows, ...deepRows].flatMap(row => {
+  let visibleTargets = $derived([...providerRows, ...visibleRows].flatMap(row => {
     const subs = disclosure[row.RootID]
     return [{row, key: row.RootID}, ...(subs?.open ? (subs.data?.Msgs || []).map(m => ({row: messageRow(m), key: `sub:${m.ID}`, parent: row.RootID})) : [])]
   }))
@@ -182,10 +187,9 @@
       disclosure = {}
       focused = ''
       contextMenu = null
-      requestID = ''
-      deep = null
-      serverReading = false
-      searchPosting = false
+      providerMessages = []
+      providerPhase = 'idle'
+      providerLimit = 100
       listScrolled = false
       listScroller?.scrollTo({top: 0})
       void loadList(path, {reset: true, signal: ctrl.signal}).catch(error => {
@@ -315,7 +319,7 @@
   }
   function patchMessages(patch) {
     if (list?.Groups) list = {...list, Groups: list.Groups.map(group => ({...group, Msgs: group.Msgs.map(patch)}))}
-    if (deep?.rows) deep = {...deep, rows: deep.rows.map(patch)}
+    if (providerMessages.length) providerMessages = providerMessages.map(patch)
     for (const [id, state] of Object.entries(disclosure)) {
       if (state.data) disclosure = {...disclosure, [id]: {...state, data: {...state.data, Msgs: state.data.Msgs.map(patch)}}}
     }
@@ -412,7 +416,7 @@
     }
     if (list?.Threads) list = {...list, Threads: list.Threads.filter(row => !removed.has(row.RootID))}
     if (list?.Groups) list = {...list, Groups: list.Groups.map(group => ({...group, Msgs: group.Msgs.filter(m => !removed.has(m.ID))}))}
-    if (deep?.rows) deep = {...deep, rows: deep.rows.filter(m => !removed.has(m.ID))}
+    if (providerMessages.length) providerMessages = providerMessages.filter(m => !removed.has(m.ID))
     moreRows = moreRows.filter(row => !removed.has(row.RootID))
     for (const [id, state] of Object.entries(disclosure)) {
       if (removed.has(id)) { delete disclosure[id]; continue }
@@ -548,47 +552,13 @@
     clearSelection()
     if (value === 'unread') clearDelayed()
   }
-  async function deepSearch() {
-    if (!list?.Q || serverReading) return
-    const id = typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`
-    requestID = id
-    deep = {rows: [], accounts: {}, cached: false, complete: false}
-    serverReading = true
-    searchPosting = true
-    try {
-      const response = await post('/search/server', {q: list.Q, scope: list.Scope, folder: list.Folder, account: list.Account, request_id: id})
-      if (requestID !== id) return
-      if (!response || response.Cached) {
-        deep = {rows: (response?.Rows || []).map(patchMessage), accounts: {}, cached: !!response?.Cached, complete: true}
-        searchPosting = false
-        serverReading = false
-        return
-      }
-      searchPosting = false
-      const found = Object.fromEntries((response.Accounts || []).map(account => [account, deep.accounts[account] || {running: true}]))
-      serverReading = Object.values(found).some(account => account.running)
-      deep = {...deep, accounts: found, complete: !serverReading}
-    } catch (error) { if (requestID === id) {searchPosting = false; serverReading = false; deep = null; toast(error.message)} }
-  }
-  function searchProgress(type, data) {
-    if (!deep || requestID !== data.request_id || !searching) return
-    if (type === 'search-results') {
-      const seen = new Set(deep.rows.map(row => row.ID))
-      deep = {...deep, rows: [...deep.rows, ...data.rows.filter(row => !seen.has(row.ID)).map(patchMessage)]}
-    } else {
-      const accounts = {...deep.accounts, [data.account]: {running: type !== 'search-done', count: data.count}}
-      serverReading = searchPosting || Object.values(accounts).some(account => account.running)
-      deep = {...deep, accounts, complete: !serverReading}
-    }
-  }
   async function saveSearch(event) {
     event.preventDefault()
     try {
       const form = event.currentTarget
       const result = await post('/search/saved', form)
       saved = result.Saved || []
-      form.reset()
-      form.closest('details').open = false
+      return true
     } catch (error) { toast(error.message) }
   }
   function queueUnread() {
@@ -760,9 +730,6 @@
         queueUnread()
       } catch { /* tolerate interrupted streams */ }
     })
-    for (const type of ['search-started', 'search-results', 'search-done']) listen(type, event => {
-      try { searchProgress(type, JSON.parse(event.detail)) } catch { /* ignore invalid event */ }
-    })
     for (const type of ['new-mail', 'reconnect']) listen(type, () => { queueRefresh(); queueUnread() })
     listen('sync-status', () => { queueUnread(); if (!accounts.length || accounts.some(account => !account.Folders?.length)) queueRefresh(); else if (sidebar) void refreshSidebar() })
     if (listPath !== '/' || searching) void refreshSidebar(true)
@@ -828,19 +795,20 @@
         <p role="alert" class="p-6 text-center text-sm text-red-300">{listError}</p>
       {:else}
         {#if searching && list}
-          <div class="space-y-2 border-b border-zinc-800 px-3 py-2 text-xs">
-            {#if list.Pills?.length}<div class="flex flex-wrap gap-1">{#each list.Pills as pill}<a class="rounded-full border border-zinc-700 bg-zinc-800 px-2 py-1 text-zinc-300 hover:text-zinc-100" title={`Remove filter ${pill.Label}`} href={searchURL(pill.Query, list.Scope, list.Folder, list.Account)}>{pill.Label} ×</a>{/each}</div>{/if}
-            <div class="flex flex-wrap items-center gap-2">
-              <button disabled={serverReading || !list.Q} class="rounded-md bg-indigo-600 px-2 py-1 text-white hover:bg-indigo-500 disabled:opacity-50" onclick={deepSearch}>Search on server</button>
-              <details class="relative"><summary class="cursor-pointer list-none rounded-md bg-zinc-800 px-2 py-1 text-zinc-300 hover:bg-zinc-700">Save search</summary><form onsubmit={saveSearch} class="absolute top-full left-0 z-20 mt-1 flex gap-1 rounded border border-zinc-700 bg-zinc-900 p-1.5 shadow-lg"><input type="hidden" name="query" value={list.Q}><input required name="name" aria-label="Search name" placeholder="Name" class="w-28 rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 text-zinc-100"><button class="rounded bg-indigo-500 px-2 text-white">Save</button></form></details>
-            </div>
-          </div>
-          {#if deep}
-            <div class="space-y-1 bg-zinc-800/60 px-3 py-1.5 text-xs text-zinc-400" role="status">
-              <div>{deep.complete ? `Server results${deep.cached ? ' (cached)' : ''} · ${deep.rows.length}` : 'Searching server…'}</div>
-              {#each Object.entries(deep.accounts) as [name, status]}<div class="flex items-center gap-2"><span class="size-2 rounded-full {status.running ? 'animate-pulse bg-indigo-400' : 'bg-green-500'}"></span><span class="flex-1">{accounts.find(a => a.Name === name)?.Label || name}</span>{status.count ?? ''}</div>{/each}
-            </div>
-            {#if deepRows.length}<ul>{#each deepRows as row (row.RootID)}{@render rowItem(row)}{/each}</ul>{/if}
+          {#await import('./ProviderSearch.svelte')}
+            <div class="min-h-12" aria-busy="true"></div>
+          {:then {default: ProviderSearch}}
+            <ProviderSearch {list} {accounts} {patchMessage} {saveSearch} additional={additional.length}
+              bind:messages={providerMessages} bind:phase={providerPhase}/>
+          {:catch}
+            <p class="p-3 text-xs text-amber-300" role="alert">Couldn’t load provider search. Reload to try again.</p>
+          {/await}
+          {#if providerRows.length}
+            <ul aria-label="Additional provider matches">{#each providerRows as row (row.RootID)}{@render rowItem(row)}{/each}</ul>
+            {#if additional.length > providerRows.length}
+              <button onclick={() => providerLimit += 100} class="w-full py-3 text-xs text-indigo-300 hover:bg-zinc-800">Show more provider matches ({additional.length - providerRows.length} remaining)</button>
+            {/if}
+            {#if groups.length}<h2 class="bg-zinc-800 px-3 py-2 text-xs font-medium text-zinc-200">Local results</h2>{/if}
           {/if}
         {/if}
         {#if groups.length}
@@ -864,8 +832,18 @@
               {/each}
             </ul>
           {/each}
-        {:else if !deepRows.length}
-          <div class="grid flex-1 place-content-center justify-items-center gap-2 p-6 text-center text-sm text-zinc-400"><Icon name={searching ? 'magnifying-glass' : 'inbox'} class="size-8 text-zinc-500"/><p>{searching ? 'No messages match your search.' : filter ? `No ${filter} messages in this view.` : 'No messages in this folder.'}</p></div>
+        {:else if !providerRows.length && !['searching', 'partial'].includes(providerPhase)}
+          {#if searching}
+            <EmptyState icon="magnifying-glass" title={list?.Q ? providerPhase === 'idle' ? 'No local matches' : 'No matches found' : 'Search your mail'}
+              description={list?.Q ? 'Try different keywords or remove a filter.' : 'Enter a name, subject or phrase to get started.'}/>
+          {:else if filter}
+            <EmptyState icon={filter === 'unread' ? 'check-circle' : 'star'} title={filter === 'unread' ? 'All caught up' : 'No starred messages'}
+              description={filter === 'unread' ? 'You’ve read every message in this view.' : 'Star a message to find it here.'}>
+              <button onclick={() => setFilter('')} class="rounded-md bg-zinc-800 px-3 py-2 text-sm text-indigo-300 hover:bg-zinc-700">Show all messages</button>
+            </EmptyState>
+          {:else}
+            <EmptyState icon="inbox" title="No messages here" description={date ? 'Try a more recent date.' : 'Messages will appear here as they arrive.'}/>
+          {/if}
         {/if}
         {#if cursor && !filter && !searching}<button bind:this={sentinel} onclick={loadMore} disabled={loadingMore} class="w-full px-3 py-3 text-xs text-zinc-500 hover:bg-zinc-800/60 hover:text-zinc-300">{loadingMore ? 'Loading older messages…' : 'Load older messages'}</button>{/if}
       {/if}
@@ -883,7 +861,9 @@
     {:else if readView}
       {#key readerPath}<Reader view={readView} {prefs} {back} onaction={action} onexpanded={scheduleRead} onlabels={onLabels} onbodykey={e => keyboard(e, true)} bind:focus={readerFocus}/>{/key}
     {:else}
-      <div class="grid h-full place-content-center justify-items-center gap-3 text-sm text-zinc-600"><Icon name="envelope-open" class="size-10"/><span>Select a message to read</span></div>
+      <div class="flex h-full overflow-auto">
+        <EmptyState icon="envelope-open" title="Select a message" description="Choose a conversation from the list to read it here."/>
+      </div>
     {/if}
   </div>
 </div>
