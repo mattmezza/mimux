@@ -4,6 +4,7 @@ import { expect } from '@playwright/test'
 export async function testSettings(page) {
   const section = (name) => page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name, exact: true })
   const button = (name) => page.getByRole('button', { name, exact: true })
+  const choice = (name) => page.getByRole('combobox', { name, exact: true })
   const field = (name) => page.locator('[name="' + name + '"]')
   const save = async () => {
     const [response] = await Promise.all([
@@ -22,7 +23,7 @@ export async function testSettings(page) {
   await expect(delay).toHaveValue('7')
 
   await section('Composing').click()
-  const formatting = page.getByLabel('Editor format', { exact: true })
+  const formatting = choice('Editor format')
   await expect(formatting).toHaveValue('html')
   await formatting.selectOption('markdown')
   await save()
@@ -42,10 +43,10 @@ export async function testSettings(page) {
   await page.goto('/filters')
   await page.getByRole('link', { name: 'New rule', exact: true }).click()
   await page.getByLabel('Rule name', { exact: true }).fill('Browser filter')
-  await page.getByLabel('Account', { exact: true }).selectOption('Personal')
-  await page.getByLabel('Field for condition 1', { exact: true }).selectOption('subject')
+  await choice('Account').selectOption('Personal')
+  await choice('Field for condition 1').selectOption('subject')
   await page.getByLabel('Value for condition 1', { exact: true }).fill('Browser test')
-  await page.getByLabel('Type for action 1', { exact: true }).selectOption('star')
+  await choice('Type for action 1').selectOption('star')
   await button('Save rule').click()
   const rule = page.locator('article').filter({ has: page.getByRole('heading', { name: 'Browser filter', exact: true }) })
   await expect(rule).toContainText('Subject contains "Browser test"')
@@ -55,6 +56,7 @@ export async function testSettings(page) {
   await expect(page.getByRole('heading', { name: 'Dry run', exact: true })).toBeVisible()
   await expect(page.getByText('1 of 1 recent inbox messages matched.', { exact: true })).toBeVisible()
   await page.getByRole('link', { name: 'Cancel', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Dry run', exact: true })).toBeHidden()
   await rule.getByRole('button', { name: 'Disable', exact: true }).click()
   await expect(rule.getByRole('button', { name: 'Enable', exact: true })).toBeVisible()
   await rule.getByRole('button', { name: 'Delete', exact: true }).click()
