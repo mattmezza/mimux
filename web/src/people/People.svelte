@@ -206,6 +206,8 @@
   }
 
   function handleKeys(event) {
+    if (event.key !== 'Escape' && event.key !== '/') return
+    if (event.defaultPrevented || event.isComposing || event.target?.closest?.('dialog') || document.querySelector('dialog:modal')) return
     if (event.key === 'Escape') {
       if (menu) menu = 0
       else if (sidebar) sidebar = false
