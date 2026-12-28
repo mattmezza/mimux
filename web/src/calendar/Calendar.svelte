@@ -234,7 +234,7 @@
 
   function keys(event) {
     if (!visible || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey
-      || overlay || document.querySelector("dialog:modal") || event.target.closest?.("input, textarea, select, [contenteditable]")) return;
+      || overlay || document.querySelector("dialog:modal") || event.target.closest?.("input, textarea, select, [contenteditable], dialog")) return;
     if (event.key === "Escape" && mobileSidebar) mobileSidebar = false;
     if (visible.Invitations) return;
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") {

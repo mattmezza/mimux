@@ -10,7 +10,7 @@ export function shortcutHandler(getApp, help) {
   let prefix = '', until = 0
   return event => {
     if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
-        event.target.closest?.('input,textarea,select,[contenteditable]') || document.querySelector('dialog[open]')) return
+        event.target.closest?.('input,textarea,select,[contenteditable],dialog') || document.querySelector('dialog:modal')) return
     const {Keybindings,Sidebar} = getApp()
     const key = event.key === ' ' ? 'Space' : event.key
     const sequence = performance.now() < until && prefix ? prefix+' '+key : key
