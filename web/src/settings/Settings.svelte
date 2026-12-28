@@ -1,5 +1,5 @@
 <script>
-  import { tick } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import { api, navigate, post, reloadApp, toast } from '../api.js'
   import Appearance from './Appearance.svelte'
   import Preferences from './Preferences.svelte'
@@ -30,14 +30,15 @@
 
   $effect(() => {
     const target = requested
-    const refresh = revision
+    revision
+    const routeChanged = untrack(() => loadedURL !== target)
     const controller = new AbortController()
     api(target, { signal: controller.signal }).then(async (result) => {
       if (controller.signal.aborted) return
       data = result
       sections = result.Sections
       loadedURL = target
-      if (!refresh && panel) {
+      if (routeChanged && panel) {
         await tick()
         panel.scrollTop = 0
       }
@@ -144,7 +145,9 @@
               {:else if data.Section === 'notifications'}<Notifications {data} />
               {:else if data.Section === 'integrations'}<Integrations {data} />
               {:else}<Preferences {data} />{/if}
-              <button class={primary} type="submit" disabled={pending}>{pending ? 'Saving…' : 'Save settings'}</button>
+              <footer class="sticky bottom-0 z-10 -mx-4 -mb-4 flex justify-end border-t border-zinc-800 bg-zinc-950 px-4 py-3 sm:-mx-6 sm:-mb-6 sm:px-6">
+                <button class={primary} type="submit" disabled={pending}>{pending ? 'Saving…' : 'Save settings'}</button>
+              </footer>
             </form>
           {:else if data.Section === 'accounts'}
             <Accounts {data} {run} {pending} />

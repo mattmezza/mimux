@@ -159,10 +159,7 @@ func (s *Server) settingsData(w http.ResponseWriter, r *http.Request, sec *setti
 		cfg := s.store.GetAppConfig()
 		data["HasAIKey"], data["HasTranslateKey"] = cfg.AIKey != "", cfg.TranslateAPIKey != ""
 		cfg.AIKey, cfg.TranslateAPIKey = "", ""
-		data["AppConfig"], data["Languages"] = struct {
-			store.AppConfig
-			AIKey, TranslateAPIKey string `json:"-"`
-		}{AppConfig: cfg}, translate.Languages
+		data["AppConfig"], data["Languages"] = cfg, translate.Languages
 		data["Efforts"], data["SummaryLevels"] = store.AllReasoningEfforts, store.AllSummaryLevels
 	case "licence":
 		data["Licence"] = s.licenceView()
