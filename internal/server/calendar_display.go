@@ -221,11 +221,6 @@ func (s *Server) handleCalendarDensity(w http.ResponseWriter, r *http.Request) {
 		s.renderCalendarPage(w, r, q, nil, nil, false, http.StatusInternalServerError, "Couldn’t save calendar density. Try again.")
 		return
 	}
-	if calendarFragment(r) == calendarBodyTemplate {
-		q.Density = density
-		s.finishCalendarPost(w, r, q, "/calendar", "")
-		return
-	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

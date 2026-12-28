@@ -51,7 +51,7 @@ func calendarReplyState(q calendarQuery, ev calendar.Event) calendarReplyDeliver
 		timestamp = ev.ScheduleSentAt
 	case ev.ScheduleStatus == "pending":
 		state.State, state.Text = "pending", "Sending response…"
-		state.PollURL = q.path(calendarEventPath(ev.ID) + "/reply-delivery")
+		state.PollURL = q.eventURL(ev.ID, "/reply-delivery", ev.Occurrence)
 	case ev.ScheduleStatus == "failed":
 		state.State, state.Text = "failed", "Couldn’t send your response."
 		if ev.CanRespond {
@@ -122,7 +122,6 @@ type inviteView struct {
 	Delivery            string
 	ReplyDelivery       calendarReplyDelivery
 	IncomingReply       invitePreviewStatus
-	InitialCalendar     bool
 	Notice              string
 	Error               string
 	Copies              []calendarSourceView
@@ -545,10 +544,15 @@ func (s *Server) handleInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	inv, err := s.mail.CalendarInvite(r.Context(), msg)
-	if err != nil || inv == nil {
+	if err != nil || inv == nil || len(inv.Events) == 0 {
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	s.renderPartial(w, "calendar_invite_preview", s.buildInviteView(r, msg, "", inv, true))
+	view := s.buildInviteView(r, msg, "", inv, true)
+	writeJSON(w, map[string]any{
+		"HasCard": view.HasCard, "Title": view.Title, "When": view.When,
+		"ActivityURL": view.ActivityURL, "Preview": view.PreviewStatus(), "Cancelled": view.Cancelled,
+	})
 }
 
 func (s *Server) handleInviteActivity(w http.ResponseWriter, r *http.Request) {
@@ -561,14 +565,12 @@ func (s *Server) handleInviteActivity(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Add("Vary", "HX-Request, HX-History-Restore-Request")
 	s.renderInvite(w, r, msg, inv, "", "")
 }
 
 func (s *Server) renderInvite(w http.ResponseWriter, r *http.Request, msg *store.Message, inv *mail.Invite, notice, problem string) {
-	hx := r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-History-Restore-Request") != "true"
 	origin := r.URL.Query().Get("from")
-	if !hx && r.Method == http.MethodPost && problem == "" {
+	if !acceptsJSON(r) && r.Method == http.MethodPost && problem == "" {
 		path := inviteScopeURL(invitationOriginPath(s.calendarQueryFor(r), origin, invitationActivityPath(msg.ID)), r.URL.Query().Get("occurrence"))
 		// #nosec G710 -- the invitation route uses a numeric message ID and all request values are query-encoded.
 		http.Redirect(w, r, path, http.StatusSeeOther)
@@ -598,24 +600,13 @@ func (s *Server) renderInvite(w http.ResponseWriter, r *http.Request, msg *store
 			}
 		}
 	}
-	switch {
-	case !hx && (origin == "calendar" || origin == calendarInvitationSource):
+	if r.Method == http.MethodGet && (origin == "calendar" || origin == calendarInvitationSource) {
 		q := s.calendarQueryFor(r)
 		q.Invitations = origin == calendarInvitationSource
-		view.InitialCalendar = true
 		s.renderCalendarWorkspace(w, r, q, nil, nil, false, http.StatusOK, "", &view)
-	case !hx:
-		s.renderRequest(w, r, "invitation", map[string]any{"CSRF": view.CSRF, "Invitation": view})
-	case r.Method == http.MethodGet:
-		w.Header().Set("HX-Push-Url", "false")
-		s.renderPartial(w, "calendar_invite_dialog", view)
-	default:
-		if notice != "" || problem == "" && strings.HasSuffix(r.URL.Path, "/rsvp") {
-			w.Header().Set("HX-Trigger-After-Swap", fmt.Sprintf("mimux:invite-%d", msg.ID))
-			w.Header().Set("X-Invite-Updated", "true")
-		}
-		s.renderPartial(w, "calendar_invite_content", view)
+		return
 	}
+	writeJSON(w, map[string]any{"Invitation": view})
 }
 
 func (s *Server) handleRSVP(w http.ResponseWriter, r *http.Request) {
@@ -688,8 +679,6 @@ func (s *Server) handleRSVP(w http.ResponseWriter, r *http.Request) {
 			query.Set("occurrence", event.Occurrence)
 		}
 		r.URL.RawQuery = query.Encode()
-		path := invitationOriginPath(s.calendarQueryFor(r), query.Get("from"), invitationActivityPath(target.ID))
-		w.Header().Set("X-Invite-Activity", inviteScopeURL(path, query.Get("occurrence")))
 	}
 	s.renderInvite(w, r, target, targetInvite, "", "")
 }
@@ -725,15 +714,11 @@ func (s *Server) handleCalendarReplyDelivery(w http.ResponseWriter, r *http.Requ
 	}
 	state := calendarReplyState(s.calendarQueryFor(r), ev)
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("HX-Push-Url", "false")
 	if state.State == "pending" {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	if ev.MessageID != 0 {
-		w.Header().Set("HX-Trigger-After-Swap", fmt.Sprintf("mimux:invite-%d", ev.MessageID))
-	}
-	s.renderPartial(w, "calendar_invite_reply_state", state)
+	writeJSON(w, state)
 }
 
 func (s *Server) handleCalendarCopy(w http.ResponseWriter, r *http.Request) {

@@ -47,6 +47,7 @@ type calendarQuery struct {
 	InvitationTab        string
 	InvitationPage       int
 	location             *time.Location
+	canonicalURL         string
 }
 
 type calendarLayout struct {

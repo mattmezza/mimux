@@ -29,7 +29,7 @@ type calendarInvitationRow struct {
 }
 
 type calendarInvitationList struct {
-	Pending, Responded, Ignored []calendarInvitationRow
+	Pending, Responded, Ignored []calendarInvitationRow `json:"-"`
 	Tabs                        []calendarInvitationTab
 	Rows                        []calendarInvitationRow
 	ActiveLabel                 string

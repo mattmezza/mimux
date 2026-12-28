@@ -23,7 +23,7 @@ var calendarZonePunctuation = strings.NewReplacer("_", " ", "/", " ")
 type calendarZoneChoice struct {
 	ID         string `json:"id"`
 	Label      string `json:"label"`
-	ShortLabel string `json:"-"`
+	ShortLabel string `json:"short_label,omitempty"`
 }
 
 func calendarLocation(id string) (*time.Location, bool) {
