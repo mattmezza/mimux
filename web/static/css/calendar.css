@@ -131,14 +131,16 @@
   background: var(--color-zinc-900);
   box-shadow: 0 8px 20px #0004;
 }
-.calendar-zone-options-inline {
-  position: static;
-  max-height: min(9.5rem, 27dvh);
+.calendar-display-scroll .calendar-zone-options {
+  max-height: min(13rem, var(--zone-room, 13rem));
   overflow-wrap: anywhere;
-  box-shadow: none;
 }
-.calendar-zone-options-inline .calendar-zone-option {
-  min-height: 2.25rem;
+.calendar-zone-options[data-above] {
+  top: auto;
+  bottom: calc(100% + .2rem);
+}
+.calendar-display-scroll .calendar-zone-option {
+  min-height: 2.5rem;
   padding: .375rem .5rem;
   align-content: center;
 }

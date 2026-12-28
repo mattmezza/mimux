@@ -113,13 +113,13 @@
         {/if}
       </div>
       <div class="calendar-display-zone-row calendar-display-primary-zone">
-        <SuggestField name="timezone" label="Primary time zone" bind:value={primary} placeholder="Server time zone" hideLabel inlineOptions />
+        <SuggestField name="timezone" label="Primary time zone" bind:value={primary} placeholder="Server time zone" compact />
         <span class="calendar-display-primary-tag" aria-hidden="true">Primary</span>
       </div>
       {#each zones as zone, index (zone.id)}
         <div class="calendar-display-zone-row">
           <SuggestField fieldId={zoneId(zone.id)} name="secondary_timezone" label="Additional time zone" bind:value={zone.value}
-            placeholder="Search time zones" hideLabel inlineOptions />
+            placeholder="Search time zones" compact />
           <button type="button" class="calendar-display-remove" id={zoneId(zone.id) + "-remove"}
             aria-label="Remove time zone" title="Remove time zone" onclick={() => removeZone(index)}><Icon name="x-mark" class="size-4" /></button>
         </div>

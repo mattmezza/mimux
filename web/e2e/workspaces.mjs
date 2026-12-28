@@ -16,9 +16,12 @@ async function testCalendarDisplay(page, launch) {
   const cancel = button('Cancel')
 
   async function chooseZone(field, label, query, id) {
+    const before = await field.boundingBox()
     await field.fill(query)
     const suggestions = dialog.getByRole('listbox', { name: label + ' suggestions', exact: true })
     await expect(suggestions.getByRole('option').first()).toHaveText(id.replaceAll('_', ' '))
+    await expect(suggestions.getByRole('option').first()).toBeInViewport({ ratio: 1 })
+    expect((await field.boundingBox()).y).toBeCloseTo(before.y, 0)
     await field.press('ArrowDown')
     await expect(suggestions.getByRole('option', { selected: true })).toHaveCount(1)
     await field.press('Enter')
@@ -39,7 +42,7 @@ async function testCalendarDisplay(page, launch) {
   await expect(density.locator('option')).toHaveText(['5 minutes', '10 minutes', '15 minutes', '30 minutes', '1 hour', '2 hours'])
   await expect(weekStart.locator('option')).toHaveText(['Monday', 'Sunday'])
   const bounds = await dialog.boundingBox()
-  const footer = await dialog.locator('footer').filter({ has: apply }).boundingBox()
+  const footer = await dialog.locator('footer').boundingBox()
   expect(Math.abs(bounds.y + bounds.height - footer.y - footer.height)).toBeLessThanOrEqual(4)
 
   await density.selectOption('15')
@@ -89,6 +92,11 @@ async function testCalendarDisplay(page, launch) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
     await add.click()
     await expect(additional.last()).toBeFocused()
+    await additional.last().fill('Tokyo')
+    const tokyo = dialog.getByRole('option', { name: 'Asia/Tokyo', exact: true })
+    await expect(tokyo).toBeInViewport({ ratio: 1 })
+    await tokyo.click()
+    await expect(additional.last()).toHaveValue('Asia/Tokyo')
     await expect(apply).toBeInViewport({ ratio: 1 })
     await expect(cancel).toBeInViewport({ ratio: 1 })
     await cancel.click()
