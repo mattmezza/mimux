@@ -49,8 +49,8 @@ description: Connect CalDAV calendars and iCalendar subscriptions in mimux, crea
 <ol>
   <li>In <a href="https://console.cloud.google.com/">Google Cloud</a>, create or
     choose a project, enable <strong>CalDAV API</strong>, and configure your
-    OAuth consent screen. If the app is in Testing, add your Google Account
-    as a test user.</li>
+    OAuth consent screen. For ongoing access with an External app, set its
+    publishing status to <strong>In production</strong> under <strong>Audience</strong>.</li>
   <li>Create a <strong>Web application</strong> OAuth client, or use an existing
     one in that project. Add <code>&lt;MIMUX_BASE_URL&gt;/settings/calendar/google/callback</code>
     as an authorized redirect URI. Use the exact URI displayed in the mimux
@@ -64,12 +64,11 @@ description: Connect CalDAV calendars and iCalendar subscriptions in mimux, crea
 </ol>
 <p>
   If authorization expires or you revoke access, manage a connected calendar
-  and choose <strong>Reconnect Google Calendar</strong>. Google refresh tokens
-  for External apps in Testing expire after seven days. Portable configuration
-  backups preserve the calendar links but require Google authorization again
-  after restoring to a new instance. For protocol and app setup details, see
+  and choose <strong>Reconnect Google Calendar</strong>. If it happens every
+  seven days, <a href="../install/#google-oauth-expiration">publish the app before reconnecting</a>.
+  Portable configuration backups preserve the calendar links and require fresh
+  Google authorization after restoring to a new instance.
   <a href="https://developers.google.com/workspace/calendar/caldav/v2/guide">Google's CalDAV guide</a>
-  and <a href="https://developers.google.com/identity/protocols/oauth2#expiration">Google's refresh token rules</a>.
 </p>
 
 <h2 id="manage-calendars">Manage calendars and sharing</h2>

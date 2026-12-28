@@ -228,8 +228,8 @@ func renderBodyDocument(fragment string, plain bool) string {
 	// Email HTML is authored for a light background (like every major webmail
 	// client renders it). Forcing the app's dark theme onto it makes messages
 	// with hardcoded black text unreadable, so we always render light here and
-	// let the reading pane offer a per-message dark toggle (see toggleBodyTheme
-	// in app.js, which flips the .mimux-dark class below).
+	// let the reading pane offer a per-message dark toggle (BodyFrame.svelte
+	// toggles the .mimux-dark class below).
 	// base target=_blank: links/buttons in email must open in a new tab, not
 	// navigate the sandboxed iframe (which just breaks). Modern browsers imply
 	// rel=noopener for target=_blank, so no reverse-tabnabbing exposure.

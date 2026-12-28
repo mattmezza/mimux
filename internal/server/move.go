@@ -63,9 +63,9 @@ func (s *Server) handleSpecialMove(target string, wholeThread bool) http.Handler
 			writeMoveError(w, err)
 			return
 		}
-		if wholeThread {
+		if wholeThread || len(moves) != 0 {
 			writeMoveResult(w, moves, undoToken)
-		} else if len(moves) == 0 {
+		} else {
 			w.WriteHeader(http.StatusNoContent)
 		}
 	}
@@ -132,7 +132,9 @@ func (s *Server) handleMoveToFolder(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.queueMoves(moves, ""); err != nil {
 		writeMoveError(w, err)
+		return
 	}
+	writeMoveResult(w, moves, "")
 }
 
 // Requests for the visible destination are idempotent, including during undo.

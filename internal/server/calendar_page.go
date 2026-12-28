@@ -77,6 +77,7 @@ func calendarEventAction(q calendarQuery, ev calendar.Event, action string) stri
 
 type calendarSourceView struct {
 	calendar.Calendar
+	CanAdd  bool
 	Checked bool
 	Color   int
 	Origin  workspaceMailOrigin
@@ -166,6 +167,7 @@ type calendarDetail struct {
 	ReplyDelivery                          calendarReplyDelivery
 	Reminder                               *calendarEventReminderView
 	ConfirmRemove                          bool
+	CanNotifyCancellation, SharedOrganizer bool
 	Actions                                bool
 	ReadOnly                               bool
 	Scope                                  calendarEventScope
@@ -286,7 +288,8 @@ func calendarSources(cals []calendar.Calendar, q calendarQuery) (views []calenda
 	}
 	byID = make(map[int64]calendarSourceView, len(cals))
 	for i, source := range cals {
-		view := calendarSourceView{Calendar: source, Color: source.ColorIndex(i), Checked: !q.Filtered || checked[source.ID]}
+		view := calendarSourceView{
+			Calendar: source, CanAdd: source.CanAddEvents(), Color: source.ColorIndex(i), Checked: !q.Filtered || checked[source.ID]}
 		views = append(views, view)
 		byID[source.ID] = view
 	}
@@ -359,8 +362,7 @@ func (s *Server) renderCalendarWorkspace(w http.ResponseWriter, r *http.Request,
 		view.Notice = calendarNotice(notice)
 	}
 	cals, calErr := s.calendar.Calendars(r.Context())
-	fragment := calendarFragment(r)
-	overlay := fragment == calendarOverlayTemplate || fragment == calendarRemovalTemplate
+	overlay := r.Header.Get("X-Mimux-Calendar-Overlay") == "1"
 	var byID map[int64]calendarSourceView
 	view.Sources, byID = calendarSources(cals, q)
 	origins := s.workspaceOrigins("calendar")
@@ -401,17 +403,10 @@ func (s *Server) renderCalendarWorkspace(w http.ResponseWriter, r *http.Request,
 	if q.Invitations {
 		view.BackURL = view.InvitationsURL
 		if status == http.StatusOK && q.InvitationPage != requestedPage {
-			// An action can empty the last page. Keep the address and the
-			// rendered page in sync while still showing the action's notice.
-			if calendarFragment(r) == calendarBodyTemplate {
-				w.Header().Set("HX-Replace-Url", view.InvitationsURL)
-			} else if r.Method == http.MethodGet && r.URL.Path == calendarInvitationsPath {
-				// #nosec G710 -- the path is a fixed same-origin route and invitationPath encodes all query values.
-				http.Redirect(w, r, q.invitationPath(calendarInvitationsPath, "notice", r.URL.Query().Get("notice")), http.StatusFound)
-				return
-			}
+			view.Query.canonicalURL = view.InvitationsURL
 		}
 	}
+
 	if editor != nil {
 		view.Identities = s.calendarIdentities()
 		if ev != nil {
@@ -443,7 +438,7 @@ func (s *Server) renderCalendarWorkspace(w http.ResponseWriter, r *http.Request,
 			action = "/actions"
 		}
 		view.Event = &calendarDetail{
-			Event: detail, CalendarName: byID[ev.CalendarID].Name, Origin: byID[ev.CalendarID].Origin, ConfirmRemove: confirmRemove,
+			Event: detail, CanNotifyCancellation: detail.CanNotifyCancellation, SharedOrganizer: detail.SharedOrganizer, CalendarName: byID[ev.CalendarID].Name, Origin: byID[ev.CalendarID].Origin, ConfirmRemove: confirmRemove,
 			OrganizerLabel: calendarOrganizerLabel(detail, byID[ev.CalendarID].Name),
 			ReadOnly:       !byID[ev.CalendarID].Writable, Color: byID[ev.CalendarID].Color,
 			Time: calendarEventTime(detail, q.displayLocation(), true), Status: calendarStatus(detail), StatusKey: calendarStatusKey(detail),
@@ -506,7 +501,7 @@ func (s *Server) renderCalendarWorkspace(w http.ResponseWriter, r *http.Request,
 	} else {
 		csrf = invitation.CSRF
 	}
-	s.renderCalendarResponse(w, r, status, view, csrf)
+	renderCalendarResponse(w, r, status, view, csrf)
 }
 
 func (s *Server) calendarEventsForRange(r *http.Request, visible calendarRange, q calendarQuery) (calendar.Schedule, error) {
@@ -593,12 +588,11 @@ func calendarError(err error, fallback string) (int, string) {
 
 func (s *Server) handleCalendarPage(w http.ResponseWriter, r *http.Request) {
 	q := s.calendarQueryFor(r)
-	if calendarFragment(r) == calendarBodyTemplate && len(r.URL.Query()["source"]) > 1 {
-		path := q.path(r.URL.Path)
+	if len(r.URL.Query()["source"]) > 1 {
+		q.canonicalURL = q.path(r.URL.Path)
 		if q.Invitations {
-			path = q.invitationPath(calendarInvitationsPath)
+			q.canonicalURL = q.invitationPath(calendarInvitationsPath)
 		}
-		w.Header().Set("HX-Replace-Url", path)
 	}
 	s.renderCalendarPage(w, r, q, nil, nil, false, http.StatusOK, "")
 }
@@ -638,9 +632,6 @@ func (s *Server) handleCalendarEvent(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCalendarActions(w http.ResponseWriter, r *http.Request) {
-	if calendarFragment(r) != "" {
-		w.Header().Set("HX-Push-Url", "false")
-	}
 	s.showCalendarEvent(w, r, false)
 }
 
@@ -1045,19 +1036,8 @@ func (s *Server) handleCalendarRespond(w http.ResponseWriter, r *http.Request) {
 		}
 		q.Occurrence = targetOccurrence
 	}
-	if calendarFragment(r) == calendarOverlayTemplate {
-		if scope != "" {
-			w.Header().Set("HX-Replace-Url", q.eventURL(saved.ID, "", q.Occurrence))
-		} else {
-			w.Header().Set("HX-Push-Url", "false")
-		}
-		if q.Invitations {
-			// Refresh the list and its badge while keeping the response in view.
-			w.Header().Set("HX-Retarget", "#calendar-body")
-			w.Header().Set("HX-Reswap", "outerHTML show:none")
-			r = r.Clone(r.Context())
-			r.Header.Set("HX-Target", "calendar-body")
-		}
+	if acceptsJSON(r) {
+		q.canonicalURL = q.eventURL(saved.ID, "", q.Occurrence)
 		s.renderCalendarPage(w, r, q, &saved, nil, false, http.StatusOK, "")
 		return
 	}

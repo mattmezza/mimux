@@ -20,15 +20,13 @@ func (s *Server) renderTemplatesManager(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "Couldn't load templates.", http.StatusInternalServerError)
 		return
 	}
-	s.renderPartial(w, "templates_manager", map[string]any{
+	writeJSON(w, map[string]any{
 		"CSRF":      auth.EnsureCSRF(w, r, s.secure),
 		"Templates": tpls,
 	})
 }
 
 // handleTemplateSave creates or updates a template, then re-renders the manager.
-// Posts via htmx like signatures do (the settings page is one big form, so this
-// can't be a nested <form>).
 func (s *Server) handleTemplateSave(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "bad form", http.StatusBadRequest)

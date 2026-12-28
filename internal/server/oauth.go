@@ -2,6 +2,7 @@
 package server
 
 import (
+	"context"
 	"log"
 	"log/slog"
 	"net/http"
@@ -20,7 +21,7 @@ const oauthStateCookie = "mimux_oauth_state"
 const mailOAuthCallback = "/oauth/callback"
 
 func isOAuthCallback(path string) bool {
-	return path == mailOAuthCallback || path == googleCalendarOAuthCallback
+	return path == mailOAuthCallback || path == googleCalendarOAuthCallback || path == googleContactsOAuthCallback
 }
 
 // handleOAuthStart redirects to the provider consent screen. The state param
@@ -52,6 +53,8 @@ func (s *Server) handleOAuthStart(w http.ResponseWriter, r *http.Request) {
 // handleOAuthCallback exchanges the authorization code for tokens, stores them
 // and wakes the account worker.
 func (s *Server) handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
 	name, nonce, ok := strings.Cut(r.URL.Query().Get("state"), ":")
 	c, err := r.Cookie(oauthStateCookie)
 	if !ok || err != nil || c.Value == "" || c.Value != nonce {
@@ -73,10 +76,18 @@ func (s *Server) handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	tok, err := oc.Exchange(r.Context(), r.URL.Query().Get("code"))
+	ctx := r.Context()
+	if ac.Provider == "gmail" {
+		ctx = context.WithValue(ctx, oauth2.HTTPClient, auth.GoogleOAuthClient())
+	}
+	tok, err := oc.Exchange(ctx, r.URL.Query().Get("code"))
 	if err != nil {
-		slog.Error("oauth exchange", "account", name, "err", err)
+		slog.Error("OAuth code exchange failed", "account", name)
 		http.Error(w, "token exchange failed", http.StatusBadGateway)
+		return
+	}
+	if ac.Provider == "gmail" && tok.RefreshToken == "" {
+		http.Error(w, "Google did not grant offline access for Gmail. Reconnect and approve access again.", http.StatusBadGateway)
 		return
 	}
 	if err := s.store.SaveToken(name, store.StoredToken{

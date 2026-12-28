@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"encoding/gob"
 	"fmt"
-	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -68,116 +67,106 @@ func TestMailInvitationPreviewAndActivity(t *testing.T) {
 	}
 	r := chi.NewRouter()
 	s.mountCalendarRoutes(r)
-	request := func(method, path string, hx bool, form url.Values) *httptest.ResponseRecorder {
+	request := func(method, path string, form url.Values, want int) *httptest.ResponseRecorder {
 		t.Helper()
 		req := httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
-		if hx {
-			req.Header.Set("HX-Request", "true")
-		}
+		req.Header.Set("Accept", "application/json")
 		if method == http.MethodPost {
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		}
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, req)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("%s %s = %d, %s", method, path, rec.Code, rec.Body)
+		if rec.Code != want {
+			t.Fatalf("%s %s = %d, want %d: %s", method, path, rec.Code, want, rec.Body)
 		}
 		return rec
 	}
-	preview := request(http.MethodGet, "/messages/1/invite", true, nil).Body.String()
-	if !strings.Contains(preview, "View invitation") || strings.Contains(preview, "<form") || strings.Contains(preview, "release schedule") ||
-		strings.Contains(preview, "data-rsvp-response") {
-		t.Fatalf("incorrect mail preview: %s", preview)
+	type previewData struct {
+		HasCard            bool
+		Title, ActivityURL string
+		Preview            invitePreviewStatus
 	}
-	modal := request(http.MethodGet, "/messages/1/invite/activity", true, nil).Body.String()
-	for _, expected := range []string{
-		"data-mail-invite-dialog", "release schedule.\nBring notes, please.", `data-mail-invite-sheet="overlaps"`,
-		"Needs response", "Weekly · 3 events", "First occurrence", "Entire series",
-		`name="reply_occurrence" value="20261127T123000Z"`, `value="accepted:occurrence"`, `value="accepted:series"`,
-		"Organized by <span", "Alex Example</span> &lt;host@example.com&gt;", `name="note_enabled"`,
-		"Overlaps with 1 other event", `data-mail-invite-overlap-detail="0" hidden`, "Discuss the roadmap.",
-		`aria-label="Back to invitation"`, `data-mail-invite-sheet="save-copy"`,
-		"Forward invite", "Show 1 more", `id="invite-guests-more-1" class="mail-invite-guests-list" hidden`,
-		`data-mail-invite-sheet="forward"`, `name="recipients" type="email" multiple required`, "Queueing forward",
-		`href="https://meet.example.com/planning" target="_blank" rel="noopener noreferrer"`,
-		"Open invitation email", `aria-label="Ignore invitation"`, fmt.Sprintf(`href="/?m=%d&amp;src=%d"`, msg.ID, msg.FolderID),
-		`name="reply_from"`, `value="me@gmail.com" data-account-color="#123456" selected`, `name="reply_calendar"`,
-		`data-calendar-color="0" selected>Personal</option>`,
-		`data-copy-addr="me@gmail.com, design@example.com, qa@example.com, ops@example.com"`,
-		`title="Copy invitee emails" aria-label="Copy invitee emails"`, `title="Reply all by email" aria-label="Reply all by email"`,
-		`title="Reply to organizer by email" aria-label="Reply to organizer by email"`,
-		`data-rsvp-response="accepted" title="Accepted"`, `data-rsvp-response="tentative" title="Maybe"`,
-		`data-rsvp-response="declined" title="Declined"`, ">No response</span>",
-	} {
-		if !strings.Contains(modal, expected) {
-			t.Errorf("activity dialog missing %q: %s", expected, modal)
-		}
+	readPreview := func() previewData {
+		t.Helper()
+		return calendarTestPayload[previewData](t, request(http.MethodGet, "/messages/1/invite", nil, http.StatusOK))
 	}
-	header, _, _ := strings.Cut(modal, "</header>")
-	if strings.Contains(modal, `aria-label="Recurring event scope"`) || strings.Contains(modal, "Your response") ||
-		strings.Index(modal, "Organized by") > strings.Index(modal, "Weekly · 3 events") ||
-		!strings.Contains(header, "Open invitation email") || strings.Count(modal, "Open invitation email") != 1 {
-		t.Fatal("the invitation should show the organizer near the time and link to the email from the header menu")
+	readInvite := func(method, path string, values url.Values, status int) inviteView {
+		t.Helper()
+		return calendarTestPayload[struct{ Invitation inviteView }](t, request(method, path, values, status)).Invitation
 	}
-	occurrence := request(http.MethodGet, "/messages/1/invite/activity?occurrence=20261127T123000Z", true, nil).Body.String()
-	if !strings.Contains(occurrence, "This occurrence") || !strings.Contains(occurrence, `value="accepted:series"`) {
-		t.Fatal("the occurrence activity should offer both response scopes")
+	preview := readPreview()
+	if !preview.HasCard || preview.Title != "Planning session" || preview.ActivityURL != "/messages/1/invite/activity" ||
+		preview.Preview.Label != "Calendar invitation" || preview.Preview.Response != "" {
+		t.Fatalf("incorrect mail preview: %+v", preview)
 	}
-	compose := request(http.MethodGet, "/messages/1/invite/email-invitees", true, nil).Body.String()
-	for _, want := range []string{"host@example.com, design@example.com, qa@example.com, ops@example.com", "Re: Planning invitation",
-		"Review the release schedule.", `name="in_reply_to" value="planning@example.com"`} {
-		if !strings.Contains(compose, want) {
-			t.Errorf("reply composer missing %q: %s", want, compose)
-		}
+	invitation := readInvite(http.MethodGet, preview.ActivityURL, nil, http.StatusOK)
+	if !invitation.ShowButtons || invitation.MyStatus != "" ||
+		invitation.Description != "Review the release schedule.\nBring notes, please." ||
+		invitation.Recurrence != "Weekly · 3 events" || invitation.ReplyOccurrence != "20261127T123000Z" || !invitation.ReplySeries ||
+		invitation.OrganizerName != "Alex Example" || invitation.OrganizerEmail != "host@example.com" ||
+		invitation.Location != "https://meet.example.com/planning" || invitation.MailURL != fmt.Sprintf("/?m=%d&src=%d", msg.ID, msg.FolderID) ||
+		len(invitation.Conflicts) != 1 || invitation.Conflicts[0].Description != "Discuss the roadmap." ||
+		len(invitation.Copies) != 1 || invitation.ForwardFrom == "" || invitation.ForwardAction == "" || invitation.IgnoreAction == "" {
+		t.Fatalf("incorrect invitation activity: %+v", invitation)
 	}
-	calendarModal := request(http.MethodGet, "/messages/1/invite/activity?from="+calendarInvitationSource, true, nil).Body.String()
-	if !strings.Contains(calendarModal, "data-mail-invite-dialog") || !strings.Contains(calendarModal, "Back to invitations") {
-		t.Fatalf("incorrect activity dialog from Calendar: %s", calendarModal)
+	if len(invitation.Attendees) != 3 || len(invitation.MoreAttendees) != 1 || invitation.AttendeeCount != 4 ||
+		invitation.Attendees[0].Response != "" || invitation.Attendees[1].Response != "accepted" ||
+		invitation.Attendees[2].Response != "tentative" || invitation.MoreAttendees[0].Response != "declined" {
+		t.Fatalf("incorrect invitee responses: %+v, %+v", invitation.Attendees, invitation.MoreAttendees)
 	}
-	page := request(http.MethodGet, "/messages/1/invite/activity", false, nil).Body.String()
-	if !strings.Contains(page, "<!DOCTYPE html>") || !strings.Contains(page, "Back to email") {
-		t.Fatalf("incorrect standalone activity: %s", page)
+	if invitation.ReplyOptions.From != "me@gmail.com" || len(invitation.ReplyOptions.Senders) != 1 ||
+		invitation.ReplyOptions.Senders[0].Color != "#123456" || len(invitation.ReplyOptions.Calendars) != 1 ||
+		invitation.ReplyOptions.Calendars[0].Name != "Personal" || invitation.ReplyOptions.CalendarID != calendar.LocalID ||
+		invitation.InviteeEmails != "me@gmail.com, design@example.com, qa@example.com, ops@example.com" ||
+		invitation.InviteeReplyURL == "" || invitation.OrganizerReplyURL == "" {
+		t.Fatalf("incorrect reply options: %+v", invitation)
+	}
+	occurrence := readInvite(http.MethodGet, "/messages/1/invite/activity?occurrence=20261127T123000Z", nil, http.StatusOK)
+	if occurrence.Scope != "This occurrence" || occurrence.ReplyOccurrence == "" || !occurrence.ReplySeries {
+		t.Fatalf("the occurrence activity should offer both response scopes: %+v", occurrence)
+	}
+	composer := calendarTestPayload[composeView](t, request(http.MethodGet, "/messages/1/invite/email-invitees", nil, http.StatusOK))
+	if composer.To != "host@example.com, design@example.com, qa@example.com, ops@example.com" || composer.Subject != "Re: Planning invitation" ||
+		!strings.Contains(composer.Body, "Review the release schedule.") || composer.InReplyTo != "planning@example.com" {
+		t.Fatalf("reply composer = %+v", composer)
+	}
+	workspace := calendarTestPayload[calendarWorkspaceResponse](t, request(http.MethodGet, "/messages/1/invite/activity?from="+calendarInvitationSource, nil, http.StatusOK)).Calendar
+	if workspace.Invitations == nil || workspace.Invitation == nil || workspace.Invitation.BackLabel != "Back to invitations" {
+		t.Fatalf("incorrect activity from Calendar: %+v", workspace)
+	}
+	if invitation.BackLabel != "Back to email" {
+		t.Fatalf("incorrect standalone activity return link: %+v", invitation)
 	}
 	const ignorePath = "/messages/1/invite/ignore"
-	ignoredResponse := request(http.MethodPost, ignorePath, true, url.Values{"ignored": {"1"}})
-	ignored := ignoredResponse.Body.String()
-	if !strings.Contains(ignored, "Restore invitation") || strings.Contains(ignored, "Needs response") {
-		t.Fatalf("ignore did not update the invitation header: %s", ignored)
+	ignored := readInvite(http.MethodPost, ignorePath, url.Values{"ignored": {"1"}}, http.StatusOK)
+	if !ignored.Ignored || ignored.Notice == "" {
+		t.Fatalf("ignore did not update the invitation: %+v", ignored)
 	}
-	if ignoredResponse.Header().Get("X-Invite-Updated") != "true" {
-		t.Fatal("ignoring an invite should refresh the calendar invitation list")
+	restored := readInvite(http.MethodPost, ignorePath, url.Values{"ignored": {"0"}}, http.StatusOK)
+	if restored.Ignored || !restored.ShowButtons || restored.MyStatus != "" {
+		t.Fatalf("restoring the invitation did not make it pending again: %+v", restored)
 	}
-	restored := request(http.MethodPost, ignorePath, true, url.Values{"ignored": {"0"}}).Body.String()
-	if !strings.Contains(restored, "Needs response") {
-		t.Fatalf("restoring the invitation did not make it pending again: %s", restored)
+	invalid := readInvite(http.MethodPost, "/messages/1/calendar-copy", url.Values{"calendar": {"invalid"}}, http.StatusOK)
+	if invalid.CopyError != "Choose a writable calendar." || len(invalid.Copies) != 1 {
+		t.Fatalf("save-copy error lost its destinations: %+v", invalid)
 	}
-	invalid := request(http.MethodPost, "/messages/1/calendar-copy", true, url.Values{"calendar": {"invalid"}}).Body.String()
-	if !strings.Contains(invalid, `data-mail-invite-sheet="save-copy" data-mail-invite-sheet-reopen`) ||
-		!strings.Contains(invalid, "Choose a writable calendar.") {
-		t.Fatalf("save-copy error did not reopen the dialog: %s", invalid)
+	copied := readInvite(http.MethodPost, "/messages/1/calendar-copy", url.Values{"calendar": {strconv.FormatInt(calendar.LocalID, 10)}}, http.StatusOK)
+	if copied.CopyURL == "" || len(copied.Conflicts) != 1 || len(copied.Copies) != 0 {
+		t.Fatalf("save-copy did not update the activity or counted itself as a conflict: %+v", copied)
 	}
-	copied := request(http.MethodPost, "/messages/1/calendar-copy", true, url.Values{"calendar": {strconv.FormatInt(calendar.LocalID, 10)}}).Body.String()
-	if !strings.Contains(copied, "Open calendar copy") || !strings.Contains(copied, "Overlaps with 1 other event") ||
-		strings.Contains(copied, `data-mail-invite-sheet="save-copy"`) {
-		t.Fatalf("save-copy did not update the activity or counted itself as a conflict: %s", copied)
-	}
-	invalidRSVP := request(http.MethodPost, "/messages/1/rsvp", true, url.Values{
+	invalidRSVP := readInvite(http.MethodPost, "/messages/1/rsvp", url.Values{
 		"response": {"accepted"}, "reply_from": {"me@gmail.com"}, "reply_calendar": {"-1"}, "note": {"Keep this note."},
-	}).Body.String()
-	for _, want := range []string{"choose an available calendar", "Keep this note.", `value="me@gmail.com" data-account-color="#123456" selected`} {
-		if !strings.Contains(invalidRSVP, want) {
-			t.Errorf("invalid RSVP response missing %q", want)
-		}
+	}, http.StatusOK)
+	if !strings.Contains(invalidRSVP.Error, "choose an available calendar") || !invalidRSVP.ResponseNoteEnabled ||
+		invalidRSVP.ResponseNote != "Keep this note." || invalidRSVP.ReplyOptions.From != "me@gmail.com" {
+		t.Fatalf("invalid RSVP lost the entered information: %+v", invalidRSVP)
 	}
-	rec := request(http.MethodPost, "/messages/1/rsvp", true, url.Values{
+	responded := readInvite(http.MethodPost, "/messages/1/rsvp", url.Values{
 		"response": {"tentative:series"}, "note": {"I will try to join."},
 		"reply_from": {"me@gmail.com"}, "reply_calendar": {strconv.FormatInt(calendar.LocalID, 10)},
-	})
-	if !strings.Contains(rec.Body.String(), `data-mail-invite-reply-state="pending"`) ||
-		!strings.Contains(rec.Body.String(), `hx-disinherit="hx-disabled-elt"`) ||
-		!strings.Contains(rec.Body.String(), "Sending response…") || strings.Contains(rec.Body.String(), "Response saved.") ||
-		strings.Contains(rec.Body.String(), "data-mail-invite-dialog") || rec.Header().Get("HX-Trigger-After-Swap") != "mimux:invite-1" {
-		t.Fatalf("incorrect activity update: %s, headers = %v", rec.Body, rec.Header())
+	}, http.StatusOK)
+	if responded.ReplyDelivery.State != "pending" || responded.ReplyDelivery.Text != "Sending response…" || responded.ReplyDelivery.PollURL == "" {
+		t.Fatalf("incorrect activity update: %+v", responded.ReplyDelivery)
 	}
 	var eventID int64
 	var replySubject, inReplyTo, references string
@@ -185,12 +174,11 @@ func TestMailInvitationPreviewAndActivity(t *testing.T) {
 		Scan(&eventID, &replySubject, &inReplyTo, &references); err != nil {
 		t.Fatal(err)
 	}
-	eventDetail := request(http.MethodGet, fmt.Sprintf("/calendar/events/%d", eventID), true, nil).Body.String()
-	for _, want := range []string{`name="reply_from"`, `data-copy-addr="me@gmail.com, design@example.com, qa@example.com, ops@example.com"`,
-		fmt.Sprintf(`/calendar/events/%d/email-invitees`, eventID)} {
-		if !strings.Contains(eventDetail, want) {
-			t.Errorf("event detail missing %q", want)
-		}
+	eventDetail := calendarTestPayload[calendarWorkspaceResponse](t, request(http.MethodGet, fmt.Sprintf("/calendar/events/%d", eventID), nil, http.StatusOK)).Calendar.Event
+	if eventDetail == nil || eventDetail.ReplyOptions.From != "me@gmail.com" ||
+		eventDetail.InviteeEmails != "me@gmail.com, design@example.com, qa@example.com, ops@example.com" ||
+		!strings.HasPrefix(eventDetail.InviteeReplyURL, fmt.Sprintf("/calendar/events/%d/email-invitees", eventID)) {
+		t.Fatalf("event invitees = %+v", eventDetail)
 	}
 	if replySubject != "Planning invitation" || inReplyTo != "planning@example.com" || references != "<previous@example.com> <planning@example.com>" {
 		t.Fatalf("reply metadata = %q, %q, %q", replySubject, inReplyTo, references)
@@ -205,25 +193,22 @@ func TestMailInvitationPreviewAndActivity(t *testing.T) {
 	if _, err := s.store.DB.Exec(`UPDATE calendar_scheduling SET state='sent', sent_at=? WHERE event_id=?`, sentAt.Unix(), eventID); err != nil {
 		t.Fatal(err)
 	}
-	delivery := request(http.MethodGet, replyPath, true, nil)
-	if body := delivery.Body.String(); !strings.Contains(body, "Tentative reply sent") ||
-		!strings.Contains(body, `datetime="2026-11-28T14:12:00Z"`) || strings.Contains(body, "hx-get") ||
-		delivery.Header().Get("HX-Trigger-After-Swap") != "mimux:invite-1" {
-		t.Fatalf("settled reply status = %s, %v", body, delivery.Header())
+	delivery := calendarTestPayload[calendarReplyDelivery](t, request(http.MethodGet, replyPath, nil, http.StatusOK))
+	if delivery.State != "sent" || delivery.Text != "Tentative reply sent" || delivery.DateTime != "2026-11-28T14:12:00Z" || delivery.PollURL != "" {
+		t.Fatalf("settled reply status = %+v", delivery)
 	}
-	preview = request(http.MethodGet, "/messages/1/invite", true, nil).Body.String()
-	if !strings.Contains(preview, `data-rsvp-response="tentative">Maybe`) {
-		t.Fatalf("settled reply preview = %s", preview)
+	preview = readPreview()
+	if preview.Preview.Label != "Maybe" || preview.Preview.Response != "tentative" {
+		t.Fatalf("settled reply preview = %+v", preview)
 	}
 
 	const forwardPath = "/messages/1/invite/forward"
-	invalidForward := request(http.MethodPost, forwardPath, true, url.Values{
+	invalidForward := readInvite(http.MethodPost, forwardPath, url.Values{
 		"recipients": {"not-an-email"}, "note": {"For your calendar."},
-	}).Body.String()
-	if !strings.Contains(invalidForward, "Enter email addresses separated by commas.") ||
-		!strings.Contains(invalidForward, "For your calendar.") ||
-		!strings.Contains(invalidForward, `value="not-an-email"`) {
-		t.Fatalf("invalid forward lost its error or entered values: %s", invalidForward)
+	}, http.StatusUnprocessableEntity)
+	if invalidForward.ForwardError != "Enter email addresses separated by commas." || invalidForward.ForwardNote != "For your calendar." ||
+		invalidForward.ForwardRecipients != "not-an-email" {
+		t.Fatalf("invalid forward lost its error or entered values: %+v", invalidForward)
 	}
 	if queued, err := s.store.ListScheduled(); err != nil || len(queued) != 0 {
 		t.Fatalf("invalid forward queued a message: %v, %v", queued, err)
@@ -233,7 +218,7 @@ func TestMailInvitationPreviewAndActivity(t *testing.T) {
 		"note":       {"For your calendar."},
 	}.Encode()))
 	forwardReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	forwardReq.Header.Set("HX-Request", "true")
+	forwardReq.Header.Set("Accept", "application/json")
 	forward := httptest.NewRecorder()
 	r.ServeHTTP(forward, forwardReq)
 	if forward.Code != http.StatusNoContent {
@@ -262,13 +247,12 @@ func TestMailInvitationPreviewAndActivity(t *testing.T) {
 		t.Fatalf("forward calendar payload is no longer readable: %+v", parsed)
 	}
 	const key = "20261127T123000Z"
-	single := request(http.MethodPost, "/messages/1/rsvp", true, url.Values{
+	single := readInvite(http.MethodPost, "/messages/1/rsvp", url.Values{
 		"response": {"accepted:occurrence"}, "reply_occurrence": {key},
 		"note_toggle": {"1"}, "note": {"Discarded note."},
-	})
-	if single.Header().Get("X-Invite-Activity") != "/messages/1/invite/activity?occurrence="+key ||
-		!strings.Contains(single.Body.String(), `id="calendar-mail-reminder"`) {
-		t.Fatalf("the occurrence reply did not update its activity URL or reminder controls: %v", single.Header())
+	}, http.StatusOK)
+	if single.ActivityURL != "/messages/1/invite/activity?occurrence="+key || single.Reminder == nil {
+		t.Fatalf("the occurrence reply did not update its activity URL or reminders: %+v", single)
 	}
 	master, err := s.calendar.Event(t.Context(), eventID)
 	if err != nil || master.Response != "tentative" {
@@ -341,11 +325,10 @@ func TestCalendarInviteeReplyWithoutInvitationEmail(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("composer = %d, %s", rec.Code, rec.Body)
 	}
-	for _, want := range []string{`data-from="me@gmail.com"`, `value="guest+tag@example.test"`, `value="Re: Planning"`,
-		`name="in_reply_to" value=""`, "Invitation: Planning", "Bring notes."} {
-		if !strings.Contains(html.UnescapeString(rec.Body.String()), want) {
-			t.Errorf("composer missing %q", want)
-		}
+	composer := calendarTestPayload[composeView](t, rec)
+	if composer.From != "me@gmail.com" || composer.To != "guest+tag@example.test" || composer.Subject != "Re: Planning" ||
+		composer.InReplyTo != "" || !strings.Contains(composer.Body, "Invitation: Planning") || !strings.Contains(composer.Body, "Bring notes.") {
+		t.Fatalf("standalone event reply composer = %+v", composer)
 	}
 	if queued, err := s.store.ListScheduled(); err != nil || len(queued) != 0 {
 		t.Fatalf("opening the composer queued mail: %+v, %v", queued, err)

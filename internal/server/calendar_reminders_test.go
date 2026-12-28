@@ -56,7 +56,7 @@ func TestCalendarEmailReminderOnReadOnlyEvent(t *testing.T) {
 	query := "?view=day&date=" + start.Format(calendarDateLayout)
 	get := httptest.NewRecorder()
 	router.ServeHTTP(get, httptest.NewRequest(http.MethodGet, path+query, nil))
-	if get.Code != http.StatusOK || !strings.Contains(get.Body.String(), "Reminders") || !strings.Contains(get.Body.String(), "me@example.com") {
+	if get.Code != http.StatusOK || !strings.Contains(get.Body.String(), `"Reminder":{`) || !strings.Contains(get.Body.String(), "me@example.com") {
 		t.Fatalf("read-only event reminder not shown, status %d", get.Code)
 	}
 
@@ -65,8 +65,7 @@ func TestCalendarEmailReminderOnReadOnlyEvent(t *testing.T) {
 		form := url.Values{"reminder_action": {action}, "reminder_days": {days}, "reminder_account": {"work"}, "revision": {strconv.FormatInt(event.Revision, 10)}}
 		req := httptest.NewRequest(http.MethodPost, path+"/reminder"+query, strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.Header.Set("HX-Request", "true")
-		req.Header.Set("HX-Target", "calendar-overlay")
+		req.Header.Set("Accept", "application/json")
 		got := httptest.NewRecorder()
 		router.ServeHTTP(got, req)
 		if got.Code != want || !strings.Contains(got.Body.String(), snippet) {
@@ -102,8 +101,8 @@ func TestCalendarEditorSavesEmailReminderWithEvent(t *testing.T) {
 	path := calendarEventPath(event.ID)
 	resp := httptest.NewRecorder()
 	router.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, path+"/edit", nil))
-	if resp.Code != http.StatusOK || !strings.Contains(resp.Body.String(), `name="reminder_account"`) ||
-		!strings.Contains(resp.Body.String(), `value="work"`) {
+	if editor := calendarTestPayload[calendarWorkspaceResponse](t, resp).Calendar.Editor; resp.Code != http.StatusOK || editor == nil ||
+		len(editor.Reminder.Mailboxes) != 1 || editor.Reminder.Mailboxes[0].Account != "work" {
 		t.Fatalf("editor reminder not shown, status %d", resp.Code)
 	}
 
@@ -182,15 +181,10 @@ func TestCalendarEditorSavesProviderMeetingRemindersPrivately(t *testing.T) {
 	path := calendarEventPath(event.ID)
 	get := httptest.NewRecorder()
 	router.ServeHTTP(get, httptest.NewRequest(http.MethodGet, path+"/edit", nil))
-	for _, snippet := range []string{
-		`form="calendar-private-reminders"`, `hx-target="#calendar-editor-reminder"`, "1 set", "Save and notify invitees",
-	} {
-		if get.Code != http.StatusOK || !strings.Contains(get.Body.String(), snippet) {
-			t.Fatalf("editor status = %d, missing %q", get.Code, snippet)
-		}
-	}
-	if strings.Contains(get.Body.String(), "Save reminders") {
-		t.Error("the autosaving editor included a separate reminder save button")
+	editor := calendarTestPayload[calendarWorkspaceResponse](t, get).Calendar.Editor
+	if get.Code != http.StatusOK || editor == nil || !editor.ProviderSchedules || !editor.HasExistingGuests ||
+		editor.Reminder.Action == "" || editor.Reminder.FormID != calendarPrivateReminderForm || editor.Reminder.SavedCount != 1 {
+		t.Fatalf("private reminder editor = %+v", editor)
 	}
 	form := url.Values{
 		"revision": {strconv.FormatInt(event.Revision, 10)}, "reminder_editor": {"1"}, "reminder_action": {"save"},
@@ -198,12 +192,10 @@ func TestCalendarEditorSavesProviderMeetingRemindersPrivately(t *testing.T) {
 	}
 	req := httptest.NewRequest(http.MethodPost, path+"/reminder", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("HX-Request", "true")
-	req.Header.Set("HX-Target", "calendar-editor-reminder")
+	req.Header.Set("Accept", "application/json")
 	res := httptest.NewRecorder()
 	router.ServeHTTP(res, req)
-	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "Reminders saved.") ||
-		strings.Contains(res.Body.String(), "Save and notify invitees") {
+	if result := calendarTestPayload[struct{ Reminder calendarEventReminderView }](t, res); res.Code != http.StatusOK || result.Reminder.Notice != "Reminders saved." || len(result.Reminder.Rows) != 2 {
 		t.Fatalf("private reminder response = %d %s", res.Code, res.Body.String())
 	}
 	got, err := s.calendar.Event(ctx, event.ID)
@@ -218,12 +210,13 @@ func TestCalendarEditorSavesProviderMeetingRemindersPrivately(t *testing.T) {
 	form = url.Values{"revision": {strconv.FormatInt(event.Revision, 10)}}
 	req = httptest.NewRequest(http.MethodPost, path, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("HX-Request", "true")
-	req.Header.Set("HX-Target", "calendar-overlay")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("X-Mimux-Calendar-Overlay", "1")
 	res = httptest.NewRecorder()
 	router.ServeHTTP(res, req)
-	if res.Code != http.StatusUnprocessableEntity ||
-		!strings.Contains(res.Body.String(), `form="calendar-private-reminders" inputmode="numeric" min="1" max="365" value="7"`) {
+	editor = calendarTestPayload[calendarWorkspaceResponse](t, res).Calendar.Editor
+	if res.Code != http.StatusUnprocessableEntity || editor == nil || editor.Reminder.FormID != calendarPrivateReminderForm ||
+		len(editor.Reminder.Rows) != 2 || editor.Reminder.Rows[0].Days != "7" {
 		t.Fatalf("validation failed to retain saved reminder rows, status %d", res.Code)
 	}
 }

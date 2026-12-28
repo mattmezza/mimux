@@ -217,6 +217,17 @@ func loadCalendarData(ctx context.Context, client *dav.Client, resource *calenda
 		return errors.New("could not read a calendar event")
 	}
 	resource.data = string(data)
+	if strings.TrimSpace(resource.data) == "" {
+		// Zoho can return HTTP 200 with an empty body for a deleted item
+		// that still appears in a report. Confirm the deletion separately.
+		const etagProps = `<D:propfind xmlns:D="DAV:"><D:prop><D:getetag/></D:prop></D:propfind>`
+		_, err := readDAVProperties(ctx, client, resource.href, "0", etagProps)
+		if errors.Is(err, ErrNotFound) {
+			resource.deleted = true
+			return nil
+		}
+		return errors.New("calendar server returned an empty event")
+	}
 	if etag := resp.Header.Get("ETag"); etag != "" {
 		resource.etag = etag
 	}

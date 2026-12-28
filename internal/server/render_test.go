@@ -3,6 +3,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -76,8 +77,8 @@ func TestOpenGraphMetadataIsStaticPrivateAndCanonical(t *testing.T) {
 		}
 	}
 
-	assertMeta("/login?t=private-thread-id&src=73", s.handleLogin)
-	assertMeta("/?t=private-thread-id&src=73", s.handleInbox)
+	assertMeta("/login?t=private-thread-id&src=73", s.serveShell)
+	assertMeta("/?t=private-thread-id&src=73", s.serveShell)
 }
 
 func TestOpenGraphMetadataHonorsConfiguredBaseURL(t *testing.T) {
@@ -86,7 +87,7 @@ func TestOpenGraphMetadataHonorsConfiguredBaseURL(t *testing.T) {
 	s.cfg.Server.BaseURLExplicit = true
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "http://internal:8080/login?t=secret", nil)
-	s.handleLogin(rec, req)
+	s.serveShell(rec, req)
 	body := rec.Body.String()
 	if !strings.Contains(body, `property="og:url" content="https://public.example.test"`) {
 		t.Fatalf("configured canonical origin missing; body:\n%s", body)
@@ -134,7 +135,7 @@ func TestMailListJumpToDate(t *testing.T) {
 			strings.Contains(body, "After boundary") || strings.Contains(body, "Old reply in newer thread") {
 			t.Fatalf("unexpected date window, status %d: %s", rec.Code, body)
 		}
-		if !strings.Contains(body, `data-list-day="2026-01-10"`) || !strings.Contains(body, `data-jump-date="2026-01-10"`) {
+		if !strings.Contains(body, `"JumpDate":"2026-01-10"`) || !strings.Contains(body, `"ListPageURL":`) {
 			t.Fatal("date window lacks navigation metadata")
 		}
 	}
@@ -145,16 +146,10 @@ func TestMailListJumpToDate(t *testing.T) {
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, scope.fragment+"?date=2026-01-10&jump=1", nil))
 		check(rec)
-		if rec.Header().Get("HX-Push-Url") != page {
-			t.Fatalf("unexpected jump URL: %s", rec.Header().Get("HX-Push-Url"))
-		}
 
 		rec = httptest.NewRecorder()
 		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, scope.fragment+"?date=2026-01-10", nil))
 		check(rec)
-		if rec.Header().Get("HX-Push-Url") != "" {
-			t.Fatal("refresh changed history")
-		}
 
 		rec = httptest.NewRecorder()
 		s.handleInbox(rec, httptest.NewRequest(http.MethodGet, page, nil))
@@ -204,14 +199,15 @@ func TestRenderThreadedViews(t *testing.T) {
 		t.Fatalf("/u status = %d", rec.Code)
 	}
 	body := rec.Body.String()
-	if !strings.Contains(body, `title="3 messages"`) {
+	if !strings.Contains(body, `"Count":3`) {
 		t.Errorf("/u missing thread count badge; body:\n%s", body)
 	}
 
 	rec = httptest.NewRecorder()
 	threadURL := "/t/" + strconv.FormatInt(latestID, 10)
 	listRouter(s).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, threadURL+"/rows", nil))
-	if rec.Code != http.StatusOK || strings.Count(rec.Body.String(), "data-mid=") != 3 {
+	var rows struct{ Msgs []messageView }
+	if json.Unmarshal(rec.Body.Bytes(), &rows) != nil || rec.Code != http.StatusOK || len(rows.Msgs) != 3 {
 		t.Fatalf("expected three expanded list rows, got %d:\n%s", rec.Code, rec.Body.String())
 	}
 
@@ -224,23 +220,21 @@ func TestRenderThreadedViews(t *testing.T) {
 		t.Fatalf("/t status = %d", rec.Code)
 	}
 	det := rec.Body.String()
-	for _, want := range []string{"a@x", "b@x", "c@x", "3 messages"} {
+	for _, want := range []string{"a@x", "b@x", "c@x", `"Count":3`} {
 		if !strings.Contains(det, want) {
 			t.Errorf("thread detail missing %q", want)
 		}
 	}
-	if strings.Count(det, `aria-expanded="true"`) != 1 || strings.Count(det, `aria-expanded="false"`) != 2 ||
-		!strings.Contains(det, `data-msg-id="`+strconv.FormatInt(latestID, 10)+`" data-thread-latest class="expanded"`) {
-		t.Fatal("the thread must only expand and anchor to its newest message, even when all three are unread")
+	var detail struct {
+		Latest  messageView
+		Ordered []messageView
 	}
-	for _, id := range messageIDs {
-		trigger := "mimux:thread-expanded"
-		if id == latestID {
-			trigger = "load, " + trigger
-		}
-		invite := `hx-get="/messages/` + strconv.FormatInt(id, 10) + `/invite" hx-trigger="` + trigger
-		if !strings.Contains(det, invite) {
-			t.Errorf("message %d must load its own invitation on expansion", id)
+	if err := json.Unmarshal(rec.Body.Bytes(), &detail); err != nil || len(detail.Ordered) != 3 || detail.Latest.ID != latestID {
+		t.Fatalf("wrong thread order or latest id: %v %+v", err, detail)
+	}
+	for _, msg := range detail.Ordered {
+		if msg.ID == 0 {
+			t.Error("missing message ID for per-message invitation")
 		}
 	}
 }
@@ -254,41 +248,22 @@ func TestRenderUnifiedEmpty(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
 	}
-	if !strings.Contains(rec.Body.String(), "caught up") {
+	if !strings.Contains(rec.Body.String(), `"HasMessages":false`) {
 		t.Errorf("empty unified list did not render the caught-up state")
 	}
 }
 
-// TestRenderHealthRows checks the drawer/sidebar health rows show a relative
-// last-sync time per account, falling back to "OK" before the first sync.
-func TestRenderHealthRows(t *testing.T) {
-	s := serverWith(t, []config.Account{{Name: "A"}}, nil)
-	statuses := []mail.AccountStatus{
-		{Account: "synced", State: "ok", LastSync: time.Now().Add(-5 * time.Minute)},
-		{Account: "fresh", State: "ok", LastSync: time.Now()},
-		{Account: "never", State: "ok"},
-		{Account: "broken", State: "error", Message: "boom"},
-	}
+func TestHealthResource(t *testing.T) {
+	s := serverWith(t, nil, nil)
 	rec := httptest.NewRecorder()
-	s.renderPartial(rec, "health_rows", statuses)
-	body := rec.Body.String()
-	for _, want := range []string{"5m ago", ">now<", ">OK<", ">error<"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("health rows missing %q; body:\n%s", want, body)
-		}
-	}
-	if strings.Contains(body, "now ago") {
-		t.Errorf("a just-synced account must not read \"now ago\"; body:\n%s", body)
+	s.handleHealth(rec, httptest.NewRequest("GET", "/health", nil))
+	var statuses []mail.AccountStatus
+	if err := json.Unmarshal(rec.Body.Bytes(), &statuses); err != nil {
+		t.Fatal(err)
 	}
 }
 
-// TestPreviewPrefsRenderVars pins the CSS mechanism the desktop/mobile
-// message-preview setting rides on: the server doesn't know which breakpoint
-// the browser is at, so the line counts and the disabled-variant flag both
-// have to reach the page as CSS custom properties / classes on the stable
-// inbox root (app.css switches which var -webkit-line-clamp reads per
-// breakpoint), not as a value baked into one rendered variant.
-func TestPreviewPrefsRenderVars(t *testing.T) {
+func TestPreviewPreferencesBootstrap(t *testing.T) {
 	s := serverWith(t, nil, func(st *store.Store) {
 		p := st.GetPrefs()
 		p.PreviewDesktop = true
@@ -300,39 +275,27 @@ func TestPreviewPrefsRenderVars(t *testing.T) {
 		}
 	})
 	rec := httptest.NewRecorder()
-	s.handleInbox(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	s.handleApp(rec, httptest.NewRequest(http.MethodGet, "/app", nil))
 	if rec.Code != http.StatusOK {
-		t.Fatalf("/ status = %d", rec.Code)
+		t.Fatalf("/app status = %d", rec.Code)
 	}
 	body := rec.Body.String()
-	for _, want := range []string{"--preview-lines-desktop:3", "--preview-lines-mobile:2", "preview-hide-mobile"} {
+	for _, want := range []string{`"PreviewDesktopLines":3`, `"PreviewMobileLines":2`, `"PreviewMobile":false`} {
 		if !strings.Contains(body, want) {
-			t.Errorf("inbox root missing %q; body:\n%s", want, body)
+			t.Errorf("bootstrap missing %q; body:\n%s", want, body)
 		}
 	}
-	if strings.Contains(body, "preview-hide-desktop") {
-		t.Errorf("desktop preview is enabled, must not carry preview-hide-desktop")
+	if !strings.Contains(body, `"PreviewDesktop":true`) {
+		t.Errorf("bootstrap must enable the desktop preview")
 	}
 }
 
-// TestSidebarFirstAccountCTALinksAccountsSection: with no accounts
-// configured, the sidebar "Add your first account" CTA must deep-link to the
-// path-based /settings/accounts section. Regression: the old /settings#accounts
-// fragment is dropped when the bare /settings route 303s to the default
-// section (appearance), so the user landed on the wrong tab.
-func TestSidebarFirstAccountCTALinksAccountsSection(t *testing.T) {
+func TestEmptySidebar(t *testing.T) {
 	s := serverWith(t, nil, nil)
 	rec := httptest.NewRecorder()
-	s.handleInbox(rec, httptest.NewRequest(http.MethodGet, "/", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d", rec.Code)
-	}
-	body := rec.Body.String()
-	if !strings.Contains(body, `href="/settings/accounts"`) {
-		t.Errorf("no-accounts sidebar CTA does not point at /settings/accounts; body:\n%s", body)
-	}
-	if strings.Contains(body, `href="/settings#accounts"`) {
-		t.Errorf("stale /settings#accounts fragment deep link still present")
+	s.handleInbox(rec, httptest.NewRequest("GET", "/", nil))
+	if !strings.Contains(rec.Body.String(), `"Sidebar":[]`) {
+		t.Fatal("first run must offer account setup")
 	}
 }
 
@@ -356,16 +319,7 @@ func TestEventsOpensWithSyncState(t *testing.T) {
 	}
 }
 
-func TestOpenGraphFiltersUseRequestOrigin(t *testing.T) {
-	s := serverWith(t, nil, nil)
-	data := map[string]any{}
-	s.filtersPageData(httptest.NewRequest(http.MethodGet, "https://mail.example.test/filters?edit=73", nil), data)
-	if data["OGOrigin"] != "https://mail.example.test" {
-		t.Fatalf("origin = %v", data["OGOrigin"])
-	}
-}
-
-func TestFiltersRendersSharedIconsThroughMountedRoute(t *testing.T) {
+func TestFiltersResource(t *testing.T) {
 	s := serverWith(t, nil, nil)
 	if err := s.store.CreateUser("filters", "unused"); err != nil {
 		t.Fatal(err)
@@ -379,18 +333,14 @@ func TestFiltersRendersSharedIconsThroughMountedRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler := s.Handler()
-	for _, tc := range []struct{ path, icon string }{
-		{"/filters", "funnel"},
-		{"/filters?new=1", "x-mark"},
-	} {
-		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+	for _, path := range []string{"/filters", "/filters?new=1"} {
+		req := httptest.NewRequest("GET", path, nil)
 		req.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: session})
+		req.Header.Set("Accept", "application/json")
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
-		body := rec.Body.String()
-		if rec.Code != http.StatusOK || !strings.Contains(body, "</html>") ||
-			!strings.Contains(body, "/static/icons/heroicons.svg#"+tc.icon) {
-			t.Errorf("%s status = %d, want a complete Filters page with the %s icon", tc.path, rec.Code, tc.icon)
+		if rec.Code != http.StatusOK || !json.Valid(rec.Body.Bytes()) {
+			t.Fatalf("%s: %d %s", path, rec.Code, rec.Body)
 		}
 	}
 }

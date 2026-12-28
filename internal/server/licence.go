@@ -39,6 +39,9 @@ func maskLicenceKey(key string) string {
 	if key == "" {
 		return ""
 	}
+	if len(key) <= 4 {
+		return "••••"
+	}
 	if len(key) <= 24 {
 		return key[:4] + "…"
 	}
@@ -46,7 +49,7 @@ func maskLicenceKey(key string) string {
 }
 
 func (s *Server) renderLicence(w http.ResponseWriter, r *http.Request) {
-	s.renderPartial(w, "licence", map[string]any{
+	writeJSON(w, map[string]any{
 		"CSRF":    auth.EnsureCSRF(w, r, s.secure),
 		"Licence": s.licenceView(),
 	})
@@ -58,7 +61,7 @@ func (s *Server) renderLicence(w http.ResponseWriter, r *http.Request) {
 //
 // A free build says that out loud instead of accepting the paste in silence:
 // the block it renders back carries the "this build has no pro layer" note (see
-// licenceView.Pro and partials/licence.html), because a key that appears to
+// licenceView.Pro), because a key that appears to
 // have been accepted and then does nothing is the worse failure of the two.
 func (s *Server) handleLicenceSave(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {

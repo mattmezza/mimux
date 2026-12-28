@@ -123,7 +123,10 @@ func (s *Server) handleIcon(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Content-Type", "image/svg+xml; charset=utf-8")
-	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	w.Header().Set("Cache-Control", "no-cache")
+	if q.Get("v") == c.IconVersion() || q.Get("p") == "badge" {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	}
 	_ = iconTmpl.Execute(w, v)
 }
 
@@ -171,6 +174,7 @@ var manifestTmpl = svgtmpl.Must(svgtmpl.New("manifest").Parse(`{
 
 func (s *Server) handleManifest(w http.ResponseWriter, r *http.Request) {
 	c := s.store.GetAppConfig()
+	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Content-Type", "application/manifest+json")
 	_ = manifestTmpl.Execute(w, map[string]string{
 		"Icon":     iconURL(c, ""),

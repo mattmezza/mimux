@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Package server: HTTP routes, middleware, template rendering.
+// Package server: HTTP routes, middleware and browser sessions.
 package server
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"html/template"
-	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -29,7 +26,6 @@ import (
 	"github.com/mattmezza/mimux/internal/filter"
 	"github.com/mattmezza/mimux/internal/mail"
 	"github.com/mattmezza/mimux/internal/store"
-	"github.com/mattmezza/mimux/web"
 )
 
 type Server struct {
@@ -38,13 +34,12 @@ type Server struct {
 	mail     *mail.Manager
 	calendar *calendar.Service
 	contacts *contacts.Service
-	tmpl     map[string]*template.Template
 	secure   bool
 	version  string
 	// pro: the pro layer is linked into this binary — nothing registers an
 	// extension in the free build. Captured once so a test can drive both
 	// sides of the gate without a build tag. Nothing flips it at runtime.
-	// Read through proView() where a template needs it.
+	// Read through proView() for the browser API.
 	pro bool
 
 	pendingMu        sync.Mutex
@@ -80,9 +75,6 @@ func New(cfg *config.Config, st *store.Store, mgr *mail.Manager, version string)
 		googleContactsOAuth: map[string]googleContactsOAuthAttempt{},
 	}
 	s.refreshAccounts()
-	if err := s.parseTemplates(); err != nil {
-		return nil, err
-	}
 	return s, nil
 }
 
@@ -108,90 +100,6 @@ func (s *Server) refreshAccounts() {
 	setAccountLabels(accts)
 }
 
-// parseTemplates builds one template set per page, each including the base
-// layout and all partials/components.
-func (s *Server) parseTemplates() error {
-	s.tmpl = map[string]*template.Template{}
-	pages, err := fs.Glob(web.FS, "templates/pages/*.html")
-	if err != nil {
-		return err
-	}
-	shared, err := fs.Glob(web.FS, "templates/layouts/*.html")
-	if err != nil {
-		return err
-	}
-	for _, pat := range []string{"templates/partials/*.html", "templates/components/*.html"} {
-		m, _ := fs.Glob(web.FS, pat)
-		shared = append(shared, m...)
-	}
-	for _, page := range pages {
-		name := strings.TrimSuffix(page[strings.LastIndex(page, "/")+1:], ".html")
-		// The page's title overrides the default title defined by the layout.
-		t, err := template.New("").Funcs(templateFuncs).ParseFS(web.FS, append(shared, page)...)
-		if err != nil {
-			return fmt.Errorf("template %s: %w", name, err)
-		}
-		s.tmpl[name] = t
-	}
-	return nil
-}
-
-// renderPartial executes a single named template (an htmx swap fragment). Every
-// page set includes all partials, so the inbox set can render any of them.
-func (s *Server) renderPartial(w http.ResponseWriter, name string, data any) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := s.tmpl["inbox"].ExecuteTemplate(w, name, data); err != nil {
-		slog.Error("render partial", "name", name, "err", err)
-	}
-}
-
-func (s *Server) render(w http.ResponseWriter, page string, data map[string]any) {
-	t, ok := s.tmpl[page]
-	if !ok {
-		http.Error(w, "template not found: "+page, http.StatusInternalServerError)
-		return
-	}
-	if data == nil {
-		data = make(map[string]any)
-	}
-	s.pageData(data)
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := t.ExecuteTemplate(w, "base", data); err != nil {
-		slog.Error("render", "page", page, "err", err)
-	}
-}
-
-// renderRequest renders a full page with request-aware public metadata. The
-// configured base URL wins behind reverse proxies; otherwise the browser-facing
-// request origin is more accurate than the localhost bootstrap default.
-func (s *Server) renderRequest(w http.ResponseWriter, r *http.Request, page string, data map[string]any) {
-	if data == nil {
-		data = make(map[string]any)
-	}
-	data["OGOrigin"] = s.publicOrigin(r)
-	s.render(w, page, data)
-}
-
-// pageData is what base.html needs from every full page, including Filters.
-func (s *Server) pageData(data map[string]any) {
-	data["Version"] = s.version
-	// The GitHub release tag has no flavour suffix: the pro build of v0.23.0
-	// reports itself as v0.23.0-pro but the tag is v0.23.0.
-	data["ReleaseTag"] = strings.TrimSuffix(s.version, "-pro")
-	// The spinner's starting state, so a cold load paints it right on first
-	// paint instead of waiting for the first SSE event.
-	data["Syncing"] = s.mail.AnySyncing()
-	prefs := s.store.GetPrefs()
-	data["Keybindings"] = prefs.Keybindings
-	data["KeybindingActions"] = store.AllKeybindings
-	bindingsJSON, _ := json.Marshal(prefs.Keybindings)
-	data["KeybindingsJSON"] = template.JS(bindingsJSON) //nolint:gosec // encoding/json escapes script-significant HTML
-	s.appearanceData(data)
-	if _, ok := data["OGOrigin"]; !ok {
-		data["OGOrigin"] = cleanOrigin(s.cfg.Server.BaseURL)
-	}
-}
-
 func (s *Server) publicOrigin(r *http.Request) string {
 	if s.cfg.Server.BaseURLExplicit {
 		return cleanOrigin(s.cfg.Server.BaseURL)
@@ -214,13 +122,9 @@ func cleanOrigin(raw string) string {
 	return u.Scheme + "://" + u.Host
 }
 
-// filtersPageData is pageData plus the vocabulary the filters form offers:
-// the accounts a rule can be scoped to and the folder/label names its actions
-// can name. internal/filter knows about neither, so it takes this callback.
-func (s *Server) filtersPageData(r *http.Request, data map[string]any) {
-	data["OGOrigin"] = s.publicOrigin(r)
-	s.pageData(data)
-	data["Accounts"] = s.accounts()
+// filtersPageData supplies suggestions shared across accounts.
+func (s *Server) filtersPageData(_ *http.Request, data map[string]any) {
+	data["Accounts"] = s.accountChoices()
 	data["Folders"] = s.allFolderNames()
 	data["Labels"] = s.knownLabels()
 }
@@ -263,14 +167,9 @@ func (s *Server) Handler() http.Handler {
 	r.Use(limitContactImport)
 	r.Use(csrfExcept(patterns))
 
-	staticFS, _ := fs.Sub(web.FS, "static")
-	r.Handle("/static/*", http.StripPrefix("/static/", http.FileServerFS(staticFS)))
-	// Service worker must be served from the root scope.
-	r.Get("/sw.js", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/javascript")
-		b, _ := fs.ReadFile(web.FS, "static/js/sw.js")
-		_, _ = w.Write(b)
-	})
+	r.Use(middleware.Compress(5, "application/json"))
+	r.Use(s.browserPages)
+	s.mountAssets(r)
 	// Manifest and icon are generated from the stored look settings (and must
 	// stay reachable pre-auth: the login and setup pages show the icon too).
 	r.Get("/manifest.json", s.handleManifest)
@@ -299,6 +198,8 @@ func (s *Server) Handler() http.Handler {
 		s.mountCalendarSettings(r)
 		s.mountWorkspaceSync(r)
 		r.Get("/", s.handleInbox)
+		r.Get("/app", s.handleApp)
+		r.Get("/mail/sidebar", s.handleMailSidebar)
 		r.Get("/events", s.handleEvents)
 		r.Get("/search", s.handleSearch)
 		r.Get("/search/suggest", s.handleSearchSuggest)
@@ -366,11 +267,8 @@ func (s *Server) Handler() http.Handler {
 		r.Post("/outbox/{id}/cancel", s.handleOutboxCancel)
 		r.Post("/outbox/{id}/retry", s.handleOutboxRetry)
 		r.Post("/outbox/{id}/delete", s.handleOutboxDelete)
-		// Settings is one page per section (GET /settings/{section}); the POSTs
-		// below are the sub-managers, which answer with their own fragment. A
-		// GET on those paths is the page, not the fragment: chi prefers the
-		// static routes here over the {section} wildcard, so /settings/export
-		// stays the export and everything else falls through to the page.
+		// GET /settings/{section} supplies each settings view. Static routes
+		// such as /settings/export take precedence over the section parameter.
 		r.Get("/settings", s.handleSettings)
 		r.Post("/settings", s.handleSettingsSave)
 		r.Post("/settings/accounts", s.handleAccountSave)
@@ -401,7 +299,7 @@ func (s *Server) Handler() http.Handler {
 		// /settings/* routes above for readability — chi's trie prefers a static
 		// segment over a wildcard whatever the registration order.
 		r.Get("/settings/{section}", s.handleSettingsSection)
-		r.Mount("/filters", filter.Routes(s.store, s.secure, s.tmpl["filters"], s.filtersPageData))
+		r.Mount("/filters", filter.Routes(s.store, s.secure, s.filtersPageData))
 		// Clients are built per request so AI keys edited in Settings take
 		// effect without a restart (translate does the same, in handleMessageBody).
 		r.Mount("/ai", ai.Routes(s.aiClient))
@@ -418,6 +316,14 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 				next.ServeHTTP(w, r)
 				return
 			}
+		}
+		if acceptsJSON(r) {
+			dest := "/login"
+			if n, _ := s.store.UserCount(); n == 0 {
+				dest = "/setup"
+			}
+			writeJSONStatus(w, http.StatusUnauthorized, map[string]string{"Redirect": dest})
+			return
 		}
 		if n, _ := s.store.UserCount(); n == 0 {
 			http.Redirect(w, r, "/setup", http.StatusSeeOther)
@@ -446,7 +352,7 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 // site collapses to "/": a login form that will redirect wherever its query
 // string says is an open redirect, and a phishing page's favourite fixture.
 func safeNext(next string) string {
-	if next == "" || !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") {
+	if next == "" || !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.Contains(next, `\`) {
 		return "/"
 	}
 	u, err := url.Parse(next)
@@ -463,7 +369,7 @@ func (s *Server) handleSetupForm(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
-	s.renderRequest(w, r, "setup", map[string]any{"CSRF": auth.EnsureCSRF(w, r, s.secure)})
+	writeJSON(w, map[string]any{"CSRF": auth.EnsureCSRF(w, r, s.secure)})
 }
 
 func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
@@ -473,7 +379,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	}
 	username, password := r.PostFormValue("username"), r.PostFormValue("password")
 	if username == "" || len(password) < 8 {
-		s.renderRequest(w, r, "setup", map[string]any{"CSRF": auth.EnsureCSRF(w, r, s.secure), "Error": "Username required; password must be at least 8 characters."})
+		writeJSON(w, map[string]any{"CSRF": auth.EnsureCSRF(w, r, s.secure), "Error": "Username required; password must be at least 8 characters."})
 		return
 	}
 	hash, err := auth.HashPassword(password)
@@ -493,7 +399,7 @@ func (s *Server) handleLoginForm(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/setup", http.StatusSeeOther)
 		return
 	}
-	s.renderRequest(w, r, "login", map[string]any{
+	writeJSON(w, map[string]any{
 		"CSRF": auth.EnsureCSRF(w, r, s.secure),
 		"Next": safeNext(r.URL.Query().Get("next")),
 	})
@@ -508,7 +414,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if u == nil || !auth.VerifyPassword(password, u.PasswordHash) {
-		s.renderRequest(w, r, "login", map[string]any{
+		writeJSON(w, map[string]any{
 			"CSRF":  auth.EnsureCSRF(w, r, s.secure),
 			"Next":  next,
 			"Error": "Wrong username or password.",
@@ -530,6 +436,10 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, username, 
 		return
 	}
 	auth.SetSessionCookie(w, token, s.secure)
+	if acceptsJSON(r) {
+		writeJSON(w, map[string]string{"Redirect": safeNext(next)})
+		return
+	}
 	// #nosec G710 -- safeNext collapses anything but a plain same-site path to "/"; gosec cannot see through the call.
 	http.Redirect(w, r, safeNext(next), http.StatusSeeOther)
 }
@@ -539,37 +449,30 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		_ = s.store.DeleteSession(c.Value)
 	}
 	auth.ClearSessionCookie(w)
+	if acceptsJSON(r) {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
-func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) {
-	s.renderInbox(w, r, nil)
+func (s *Server) mailNavigation() map[string]any {
+	return map[string]any{
+		"Sidebar":  s.sidebarData(),
+		"Statuses": s.mail.Status(),
+		"Saved":    s.savedSearches(),
+	}
 }
 
-func (s *Server) renderInbox(w http.ResponseWriter, r *http.Request, initialCompose *composeView) {
-	prefs := s.store.GetPrefs()
-	totalUnread, _ := s.store.TotalInboxUnread()
-	data := map[string]any{
-		"Accounts":      s.cfg.Accounts,
-		"Sidebar":       s.sidebarData(),
-		"Statuses":      s.mail.Status(),
-		"Unified":       len(s.cfg.Accounts) > 1,
-		"Saved":         s.savedSearches(),
-		"Prefs":         prefs,
-		"AccountColors": prefs.AccountColors,
-		"TotalUnread":   totalUnread,
-	}
-	if initialCompose != nil {
-		data["CSRF"] = initialCompose.CSRF
-		data["InitialCompose"] = initialCompose
-	} else {
-		data["CSRF"] = auth.EnsureCSRF(w, r, s.secure)
-	}
-	// Deep link to a specific folder (?f=<id>) — used by the sidebar links when
-	// navigating in from another full page (filters/drafts), where there is no
-	// #message-list to htmx-swap into. A bookmarked thread URL (?t=<id>&src=<n>)
-	// carries the list scope in src, so a numeric src selects the same folder
-	// (the client then opens the thread into the reading pane, see app.js).
+// A search or folder refresh only needs navigation data. Avoid building a
+// second page of inbox threads and conversation summaries for the sidebar.
+func (s *Server) handleMailSidebar(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, s.mailNavigation())
+}
+
+func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) {
+	data := s.mailNavigation()
+	// Deep links include a folder or a bookmarked thread's list scope.
 	fid := r.URL.Query().Get("f")
 	day, _ := time.ParseInLocation(time.DateOnly, r.URL.Query().Get("date"), time.Local)
 	if fid == "" {
@@ -577,23 +480,19 @@ func (s *Server) renderInbox(w http.ResponseWriter, r *http.Request, initialComp
 			fid = src
 		}
 	}
-	if fid != "" {
-		if id, err := strconv.ParseInt(fid, 10, 64); err == nil {
-			if f, _ := s.store.FolderByID(id); f != nil {
-				_ = s.fillList(data, f, false, "", day)
-				s.renderRequest(w, r, "inbox", data)
-				return
-			}
-		}
+	var folder *store.Folder
+	if id, err := strconv.ParseInt(fid, 10, 64); err == nil {
+		folder, _ = s.store.FolderByID(id)
 	}
-	// Default landing view: unified inbox when more than one account, the
-	// single account's inbox otherwise.
-	if fid == "u" || len(s.cfg.Accounts) > 1 {
-		_ = s.fillList(data, nil, true, "", day)
-	} else if current, _ := s.store.FirstInbox(); current != nil {
-		_ = s.fillList(data, current, false, "", day)
+	unified := folder == nil && (fid == "u" || len(s.cfg.Accounts) > 1)
+	if folder == nil && !unified {
+		folder, _ = s.store.FirstInbox()
 	}
-	s.renderRequest(w, r, "inbox", data)
+	if err := s.fillList(data, folder, unified, "", day); err != nil {
+		http.Error(w, "Couldn't load the inbox.", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, data)
 }
 
 // handleEvents is the SSE stream: it relays sync-status, new-mail, read-state and toast

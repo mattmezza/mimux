@@ -3,6 +3,7 @@ package mail
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/emersion/go-imap/v2"
@@ -72,9 +73,9 @@ func Criteria(q *search.SearchQuery) *imap.SearchCriteria {
 // UIDs. It goes through the account worker's command channel, so at most one
 // SEARCH per account runs at a time.
 func (m *Manager) SearchFolder(ctx context.Context, account string, folder *store.Folder, crit *imap.SearchCriteria) ([]uint32, error) {
-	a := m.accounts[account]
+	a := m.account(account)
 	if a == nil {
-		return nil, nil
+		return nil, errors.New("account is unavailable")
 	}
 	var uids []uint32
 	err := a.submitRO(ctx, func(c *imapclient.Client) error {
@@ -105,7 +106,7 @@ func (m *Manager) CacheEnvelopes(ctx context.Context, account string, folder *st
 		}
 	}
 	if len(missing) > 0 {
-		a := m.accounts[account]
+		a := m.account(account)
 		if a != nil {
 			err := a.submitRO(ctx, func(c *imapclient.Client) error {
 				if _, err := c.Select(folder.Name, &imap.SelectOptions{ReadOnly: true}).Wait(); err != nil {
@@ -208,4 +209,50 @@ func (m *Manager) SearchAccounts(scope search.Scope, account string, folderID in
 		out = append(out, a.Name)
 	}
 	return out
+}
+
+// ProviderResult distinguishes no matches from a partial response. Only complete
+// results may be shared across searches via the server-side ID cache.
+type ProviderResult struct {
+	IDs        []int64
+	Incomplete bool
+}
+
+// SearchProvider searches one account. Progress includes the folder count before
+// the first IMAP command and the new hits after each attempt, including misses.
+func (m *Manager) SearchProvider(account string, q *search.SearchQuery, scope search.Scope, folderID int64, progress func(processed, total int, hits []int64)) ProviderResult {
+	ctx, cancel := context.WithTimeout(context.Background(), SearchTimeout)
+	defer cancel()
+	var folders []store.Folder
+	if scope == search.ScopeFolder {
+		if f, _ := m.st.FolderByID(folderID); f != nil && f.Account == account {
+			folders = []store.Folder{*f}
+		}
+	} else {
+		folders = m.SearchFolders(account, q)
+	}
+	if progress != nil {
+		progress(0, len(folders), nil)
+	}
+	result := ProviderResult{Incomplete: len(folders) == 0}
+	crit := Criteria(q)
+	for i, folder := range folders {
+		if ctx.Err() != nil {
+			result.Incomplete = true
+			break
+		}
+		uids, err := m.SearchFolder(ctx, account, &folder, crit)
+		var hits []int64
+		if err == nil && len(uids) > 0 {
+			hits, err = m.CacheEnvelopes(ctx, account, &folder, uids)
+		}
+		if err != nil || len(hits) != len(uids) {
+			result.Incomplete = true
+		}
+		result.IDs = append(result.IDs, hits...)
+		if progress != nil {
+			progress(i+1, len(folders), hits)
+		}
+	}
+	return result
 }

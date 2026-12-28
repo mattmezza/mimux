@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Architecture — mimux docs</title>
-    <meta name="description" content="How mimux is built — a single Go binary serving htmx, IMAP IDLE sync with polling fallback, SQLite storage, JWZ threading, FTS5 plus deep IMAP search, a filters engine, and the build-tag split that separates the free client from the pro layer." />
+    <meta name="description" content="How mimux is built — a single Go binary serving a Svelte PWA, IMAP IDLE sync with polling fallback, SQLite storage, JWZ threading, FTS5 plus deep IMAP search, a filters engine, and the build-tag split that separates the free client from the pro layer." />
     <link rel="stylesheet" href="../style.css" />
     <link
       rel="icon"
@@ -58,18 +58,17 @@
         <main class="prose" id="content">
 <h1>Architecture</h1>
 <p class="lede">
-  One Go binary, one SQLite file, and a server-rendered front end with no
-  JavaScript build step beyond the CSS pipeline.
+  One Go binary, one SQLite file, and a Svelte PWA with Tailwind CSS.
 </p>
 
-<pre class="diagram"><code>            browser (htmx + Alpine.js + Tailwind)
-                          |  HTML fragments, SSE on /events
+<pre class="diagram"><code>            browser (Svelte + Tailwind CSS)
+                          |  JSON resources, SSE on /events
                           v
   +------------------------------------------------------------+
   |  cmd/mimux - one process                                   |
   |                                                            |
-  |  internal/server     chi router, html/template pages       |
-  |                      and htmx fragments, session cookies   |
+  |  internal/server     chi router, SPA assets, JSON APIs     |
+  |                      and session cookies                   |
   |  internal/mail       one worker + IMAP connection per      |
   |                      account: IDLE/poll sync, SMTP send,   |
   |                      threading, sanitising, scheduler      |
@@ -92,13 +91,13 @@
 
 <p>
   <code>internal/server</code> is a <a href="https://github.com/go-chi/chi">chi</a>
-  router rendering <code>html/template</code> pages and htmx fragments. The
-  browser side stays deliberately dependency-light: <strong>htmx</strong> for
-  server-driven updates, <strong>Alpine.js</strong> for small local UI state
-  (menus, forms), <strong>Tailwind</strong> for styling. There is no bundler and
-  no client-side router — the only build step for the front end is the Tailwind
-  CSS pass, and its output is embedded in the binary along with the templates,
-  icons and service worker.
+  router serving the Svelte application and its JSON resources. Browser
+  navigations load the app shell. The client requests data at the same URLs
+  using <code>Accept: application/json</code> and sends a CSRF token for writes.
+  Vite bundles each workspace separately and compiles Tailwind CSS. The binary
+  includes the compressed assets, icons and service worker. Content hashes
+  identify immutable files. The shell and worker revalidate on deployment.
+  Private data requires a connection and stays out of the offline cache.
 </p>
 
 <p>

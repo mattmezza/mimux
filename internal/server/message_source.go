@@ -19,7 +19,7 @@ func (s *Server) handleMessageHeaders(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "message headers unavailable", http.StatusBadGateway)
 		return
 	}
-	s.renderPartial(w, "message_headers", map[string]any{"Raw": raw})
+	writeJSON(w, map[string]any{"Raw": raw})
 }
 
 func (s *Server) handleMessageRaw(w http.ResponseWriter, r *http.Request) {

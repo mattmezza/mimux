@@ -121,11 +121,11 @@ func TestWorkspaceSyncStatusAndManualRefresh(t *testing.T) {
 		}
 		return body
 	}
-	assertBody(request(http.MethodGet, "/calendar", false), `id="workspace-sync-status"`, `id="workspace-sync-mobile"`, "Fixture feed")
-	assertBody(request(http.MethodGet, "/people", false), `id="workspace-sync-status"`, `id="workspace-sync-mobile"`, "People sync", "Office contacts")
-	assertBody(request(http.MethodGet, "/people/sync/account/14", false), "Office Mail", "Team", "Awaiting first sync")
-	assertBody(request(http.MethodGet, "/calendar/sync/status", false), `hx-swap-oob="outerHTML"`, `data-workspace-sync-state="waiting"`, "First sync pending", `data-workspace-sync-state="ok"`)
-	assertBody(request(http.MethodGet, "/calendar/sync/account/11", false), "Work", "Shared", "Last synced", "Sync now")
+	assertBody(request(http.MethodGet, "/calendar", false), "Fixture feed")
+	assertBody(request(http.MethodGet, "/people", false), "Office contacts")
+	assertBody(request(http.MethodGet, "/people/sync/account/14", false), "Office Mail", "Team", `"State":"waiting"`)
+	assertBody(request(http.MethodGet, "/calendar/sync/status", false), `"State":"waiting"`, `"State":"ok"`)
+	assertBody(request(http.MethodGet, "/calendar/sync/account/11", false), "Work", "Shared", "LastSynced")
 	if got := request(http.MethodGet, "/calendar/sync/account/12", false).Code; got != http.StatusNotFound {
 		t.Fatalf("additional collection status = %d, want grouped under the first collection", got)
 	}
@@ -142,31 +142,21 @@ func TestWorkspaceSyncStatusAndManualRefresh(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("sync never contacted the feed")
 	}
-	assertBody(request(http.MethodGet, feed, false), `data-workspace-sync-state="syncing"`, "Syncing…")
+	assertBody(request(http.MethodGet, feed, false), `"State":"syncing"`)
 	finish()
 	select {
 	case rec := <-completed:
-		assertBody(rec, `data-workspace-sync-state="ok"`, "Sync complete.", "Last synced")
+		assertBody(rec, `"State":"ok"`, "Sync complete.", "LastSynced")
 	case <-time.After(5 * time.Second):
 		t.Fatal("sync did not settle")
 	}
-	assertBody(request(http.MethodPost, "/people/sync/account/13", true), `data-workspace-sync-state="error"`, "Some data couldn’t be refreshed", "Coworkers", "Last synced")
-	assertBody(request(http.MethodGet, "/people/sync/status", false), `data-workspace-sync-state="error"`, "Sync issue", "Office contacts")
+	assertBody(request(http.MethodPost, "/people/sync/account/13", true), `"State":"error"`, "Some data couldn’t be refreshed", "Coworkers", "LastSynced")
+	assertBody(request(http.MethodGet, "/people/sync/status", false), `"State":"error"`, "Office contacts")
 }
 
 func TestCalendarLocationLinks(t *testing.T) {
-	s := serverWith(t, nil, nil)
-	card := calendarCard{DetailURL: "/calendar/events/1", GridEditURL: "/calendar/events/1/move"}
-	card.Title = "Planning session"
-	card.Location = "https://meet.example.test/room"
-	var out strings.Builder
-	if err := s.tmpl["calendar"].ExecuteTemplate(&out, "calendar_card", map[string]any{"Card": card, "Kind": "time"}); err != nil {
-		t.Fatal(err)
-	}
-	body := out.String()
-	if !strings.Contains(body, `href="/calendar/events/1"`) ||
-		!strings.Contains(body, `data-calendar-location-link href="https://meet.example.test/room" target="_blank" rel="noopener noreferrer"`) {
-		t.Fatal("event and location links must be independent")
+	if got := calendarLocationURL("https://meet.example.test/room"); got != "https://meet.example.test/room" {
+		t.Fatal("lost conference link")
 	}
 	for _, location := range []string{"Meeting room 2", "javascript:alert(1)", "//relative.example.test", "https://user:secret@example.test"} {
 		if got := calendarLocationURL(location); got != "" {

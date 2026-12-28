@@ -6,7 +6,7 @@
 @import "tailwindcss" source(none);
 
 /* Scan every marketing page for class names — automatic content detection is
-   off so classes from web/templates never leak in. */
+   off so classes from web/src never leak in. */
 @source "./index.html";
 @source "./404.html";
 @source "./features/index.html";

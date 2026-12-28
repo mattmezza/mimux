@@ -189,7 +189,7 @@ func TestNotifyScopeDefaultsOff(t *testing.T) {
 
 // The tap target: it must be absolute (ntfy's Click header is opened by a phone
 // that has no notion of this app's origin), must survive a base URL with a
-// trailing slash, and must be the ?t=<id>&src=<folder> deep link app.js knows
+// trailing slash, and must be the ?t=<id>&src=<folder> deep link the mail router knows
 // how to restore — a wrong shape silently opens the plain inbox.
 func TestMessageLink(t *testing.T) {
 	if got := messageLink("https://mail.example.com", 7, 42); got != "https://mail.example.com/?t=42&src=7" {

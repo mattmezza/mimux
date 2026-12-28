@@ -17,10 +17,7 @@ import (
 const (
 	calendarPrivateReminderForm = "calendar-private-reminders"
 	calendarDetailReminderForm  = "calendar-detail-reminders"
-	calendarEditorReminderID    = "calendar-editor-reminder"
-	calendarDetailReminderID    = "calendar-event-reminder"
 	calendarMailReminderForm    = "calendar-mail-reminders"
-	calendarMailReminderID      = "calendar-mail-reminder"
 )
 
 type calendarReminderMailbox struct {
@@ -204,47 +201,12 @@ func calendarReminderNotice(notice string) string {
 	}
 }
 
-func (s *Server) renderCalendarReminderSection(w http.ResponseWriter, view *calendarEventReminderView, sectionID string, status int, problem string) {
-	if view == nil {
-		view = &calendarEventReminderView{}
-	}
-	view.FormID = calendarDetailReminderForm
-	switch sectionID {
-	case calendarEditorReminderID:
-		view.FormID = calendarPrivateReminderForm
-	case calendarMailReminderID:
-		view.FormID = calendarMailReminderForm
-	}
-	w.Header().Add("Vary", "HX-Request, HX-Target")
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("HX-Push-Url", "false")
-	if status != http.StatusOK {
-		w.Header().Set("X-Workspace-Swap", "true")
-		w.WriteHeader(status)
-	}
-	s.renderPartial(w, "calendar_reminder_section", map[string]any{
-		"Reminder": view, "ID": sectionID, "Open": true, "Error": problem,
-	})
-}
-
 func (s *Server) handleCalendarReminder(w http.ResponseWriter, r *http.Request) {
 	q := s.calendarQueryFor(r)
-	private := r.PostFormValue("reminder_editor") == "1"
-	sectionID := calendarDetailReminderID
-	if private {
-		sectionID = calendarEditorReminderID
-	} else if r.Header.Get("HX-Target") == calendarMailReminderID {
-		sectionID = calendarMailReminderID
-	}
-	fragment := r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Target") == sectionID
 	event, err := s.calendarEventFor(r)
 	if err != nil {
 		status, problem := calendarError(err, "Couldn’t load this event.")
-		if fragment {
-			s.renderCalendarReminderSection(w, nil, sectionID, status, problem)
-			return
-		}
-		s.renderCalendarPage(w, r, q, nil, nil, false, status, problem)
+		writeJSONStatus(w, status, map[string]any{"Error": problem})
 		return
 	}
 	var update calendar.ReminderUpdate
@@ -261,11 +223,7 @@ func (s *Server) handleCalendarReminder(w http.ResponseWriter, r *http.Request) 
 	}
 	if err != nil {
 		status, problem := calendarError(err, "Couldn’t update these reminders.")
-		if fragment {
-			s.renderCalendarReminderSection(w, s.calendarEventReminder(r, q, event), sectionID, status, problem)
-			return
-		}
-		s.renderCalendarPage(w, r, q, &event, nil, false, status, problem)
+		writeJSONStatus(w, status, map[string]any{"Reminder": s.calendarEventReminder(r, q, event), "Error": problem})
 		return
 	}
 
@@ -276,7 +234,7 @@ func (s *Server) handleCalendarReminder(w http.ResponseWriter, r *http.Request) 
 		notice = "reminder-removed"
 	}
 	suffix := ""
-	if private {
+	if r.PostFormValue("reminder_editor") == "1" {
 		suffix = "/edit"
 	}
 	location, _ := url.Parse(q.eventURL(event.ID, suffix, q.Occurrence))
@@ -285,16 +243,11 @@ func (s *Server) handleCalendarReminder(w http.ResponseWriter, r *http.Request) 
 	location.RawQuery = query.Encode()
 	renderRequest := r.Clone(r.Context())
 	renderRequest.URL.RawQuery = location.RawQuery
-	if fragment {
-		s.renderCalendarReminderSection(w, s.calendarEventReminder(renderRequest, q, event), sectionID, http.StatusOK, "")
-		return
-	}
-	if calendarFragment(r) != calendarOverlayTemplate {
+	if !acceptsJSON(r) {
 		http.Redirect(w, r, location.String(), http.StatusSeeOther) //nolint:gosec
 		return
 	}
-	w.Header().Set("HX-Push-Url", "false")
-	s.renderCalendarPage(w, renderRequest, q, &event, nil, false, http.StatusOK, "")
+	writeJSON(w, map[string]any{"Reminder": s.calendarEventReminder(renderRequest, q, event)})
 }
 
 type calendarEditorReminderView struct {

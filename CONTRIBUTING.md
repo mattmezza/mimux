@@ -93,7 +93,7 @@ it, because `mimux` is a trademark. See [LICENSING.md](LICENSING.md).
 
 ```sh
 make setup   # air, golangci-lint, npm deps
-make css     # tailwind watcher, in a second terminal
+make frontend  # production assets for Go builds and tests
 make dev     # hot-reloading server
 make help    # everything else
 make check   # lint + tests + licence checks
@@ -106,8 +106,6 @@ Not hostility — just a map of the walls, so you don't build against one.
 - **Multi-user or multi-tenancy.** Single-user is a deliberate architectural
   choice that simplifies auth, sync, storage and the whole UI. It is not a
   missing feature and it is not on the roadmap.
-- **A JavaScript framework rewrite.** htmx plus Alpine.js with no JS build step
-  is the point of the project, not a stage it hasn't outgrown yet.
 - **A new runtime dependency for something the standard library already does.**
 - **Features that only make sense for a hosted service** — billing, sign-up
   flows, admin dashboards over other people's mailboxes. mimux is a thing you

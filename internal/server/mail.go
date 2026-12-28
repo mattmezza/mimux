@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"html"
-	"html/template"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -26,57 +25,6 @@ import (
 )
 
 const listLimit = 200
-
-// templateFuncs are helpers available to every template.
-var templateFuncs = template.FuncMap{
-	"avatarColor":         mail.AvatarColor,
-	"avatarInitials":      mail.AvatarInitials,
-	"faviconURL":          mail.FaviconURL,
-	"acctLabel":           acctLabel,
-	"relTime":             relTime,
-	"absTime":             absTime,
-	"dayLabel":            dayLabel,
-	"dayKey":              dayKey,
-	"untilTime":           untilTime,
-	"outSnippet":          outSnippet,
-	"folderLabel":         store.FolderLabel,
-	"folderTree":          store.FolderTree,
-	"messageLabels":       mail.MessageLabels,
-	"splitAddrs":          mail.SplitAddrList,
-	"labelToken":          mail.LabelToken,
-	"dict":                dict,
-	"highlight":           highlight,
-	"identities":          identities,
-	"receivedAlias":       receivedAlias,
-	"shortURL":            shortURL,
-	"calendarLocationURL": calendarLocationURL,
-	"composeHTML":         composeHTML,
-	"toJSON":              toJSON,
-	"bulkTargets":         bulkTargets,
-	"humanBytes":          humanBytes,
-	"attachKind":          attachmentKind,
-	"translateLangs":      func() []translate.Language { return translate.Languages },
-	// The reasoning scale lives in the store (AllReasoningEfforts), not in the
-	// markup: the same list is the write-time contract, so the two cannot drift.
-	"reasoningEfforts": func() []struct{ ID, Label string } { return store.AllReasoningEfforts },
-}
-
-// toJSON marshals a value to a compact JSON string for embedding in a data-*
-// attribute (html/template escapes the result for the attribute context).
-func toJSON(v any) string {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return "null"
-	}
-	return string(b)
-}
-
-// composeHTML sanitizes stored/prefilled WYSIWYG body HTML and marks it safe to
-// drop into the contenteditable editor unescaped. Sanitizing on the way out
-// keeps a hand-edited draft row from injecting script into the compose page.
-func composeHTML(s string) template.HTML {
-	return template.HTML(mail.SanitizeComposeHTML(s)) //nolint:gosec // sanitized above
-}
 
 // shortURL renders scheme+host + a truncated tail of the path/query for
 // display, so long tokenized unsubscribe links don't blow up a modal's width.
@@ -158,7 +106,7 @@ func setAccountLabels(accts []config.Account) {
 
 // acctLabel renders an account name the way the user wants to read it. Every
 // user-visible mention of an account goes through this; the raw name stays in
-// form values, hx-vals and routes, since it's still the key.
+// form values and routes, since it's still the key.
 func acctLabel(name string) string {
 	if l := accountLabels[name]; l != "" {
 		return l
@@ -185,41 +133,32 @@ func receivedAlias(account, to, cc string) string {
 	return ""
 }
 
-// dict builds a map from alternating key/value args, for passing extra context
-// into a partial inside a range (Go templates have no built-in for this).
-func dict(kv ...any) map[string]any {
-	m := make(map[string]any, len(kv)/2)
-	for i := 0; i+1 < len(kv); i += 2 {
-		if k, ok := kv[i].(string); ok {
-			m[k] = kv[i+1]
-		}
-	}
-	return m
-}
-
 // sidebarAccount groups an account's folders for the sidebar tree.
 type sidebarAccount struct {
-	Name      string
-	Folders   []store.Folder
-	NeedsAuth bool // oauth2 account with no stored token yet → show "Connect"
+	Name                 string
+	Label                string
+	Folders              []mailFolderView
+	Tree                 []mailFolderNode
+	NeedsAuth            bool
+	PreviouslyAuthorized bool
 }
 
 func (s *Server) sidebarData() []sidebarAccount {
-	out := make([]sidebarAccount, 0, len(s.cfg.Accounts))
-	for _, ac := range s.cfg.Accounts {
+	out := make([]sidebarAccount, 0, len(s.accounts()))
+	for _, ac := range s.accounts() {
 		folders, _ := s.store.ListFolders(ac.Name)
-		needsAuth := false
+		view := sidebarAccount{Name: ac.Name, Label: acctLabel(ac.Name), Folders: viewFolders(folders), Tree: viewFolderNodes(store.FolderTree(folders))}
 		if ac.Auth == "oauth2" {
-			if tok, _ := s.store.GetToken(ac.Name); tok == nil || (tok.Access == "" && tok.Refresh == "") {
-				needsAuth = true
-			}
+			tok, _ := s.store.GetToken(ac.Name)
+			view.NeedsAuth = tok == nil || tok.Refresh == ""
+			view.PreviouslyAuthorized = tok != nil
 		}
-		out = append(out, sidebarAccount{Name: ac.Name, Folders: folders, NeedsAuth: needsAuth})
+		out = append(out, view)
 	}
 	return out
 }
 
-// fillList populates a template data map with one page of the threaded message
+// fillList populates the response with one page of the threaded message
 // list. folder is nil for the unified view. before is the previous page's
 // cursor, and day optionally caps the window at the end of that local date.
 func (s *Server) fillList(data map[string]any, folder *store.Folder, unified bool, before string, day time.Time) error {
@@ -247,15 +186,9 @@ func (s *Server) fillList(data map[string]any, folder *store.Folder, unified boo
 	}
 	// "" once the scope is exhausted, which is what drops the load-more sentinel.
 	data["NextCursor"] = next
-	// The htmx-swapped list fragment (handleFolder/handleUnified) has no Prefs in
-	// its data; supply them so rows can read badge/favicon prefs and colors. The
-	// full-page path (handleInbox) already set these, so don't re-query there.
-	if _, ok := data["Prefs"]; !ok {
-		prefs := s.store.GetPrefs()
-		data["Prefs"] = prefs
-		data["AccountColors"] = prefs.AccountColors
+	if folder != nil {
+		data["Folder"] = viewFolder(*folder)
 	}
-	data["Folder"] = folder
 	data["Unified"] = unified
 	threads := mail.BuildThreads(msgs)
 	ids := make([]int64, len(threads))
@@ -273,41 +206,25 @@ func (s *Server) fillList(data map[string]any, folder *store.Folder, unified boo
 			}
 		}
 	}
-	data["Threads"] = threads
-	type dayGroup struct {
-		Key     string
-		Label   string
-		Threads []mail.Thread
+	rows := make([]threadListView, 0, len(threads))
+	latest := make([]store.Message, 0, len(threads))
+	for _, t := range threads {
+		rows = append(rows, viewThreadRow(t))
+		latest = append(latest, t.LatestMessage())
 	}
-	groups := []dayGroup{}
-	if prefs, ok := data["Prefs"].(store.Prefs); ok && prefs.DaySeparators {
-		for _, thread := range threads {
-			key := dayKey(thread.Latest)
-			if len(groups) == 0 || groups[len(groups)-1].Key != key {
-				groups = append(groups, dayGroup{Key: key, Label: dayLabel(thread.Latest)})
-			}
-			groups[len(groups)-1].Threads = append(groups[len(groups)-1].Threads, thread)
-		}
-	}
-	data["DayGroups"] = groups
-	if len(groups) > 0 {
-		data["LastDay"] = groups[len(groups)-1].Key
-	}
+	data["Threads"] = rows
 	data["HasMessages"] = len(msgs) > 0
-	// A thread row shows its LATEST message only, so that's all a draft badge
-	// needs to cover here — a draft buried earlier in a thread surfaces when
-	// the row is expanded (handleThreadRows) or the pane opens (handleThread).
-	latest := make([]store.Message, len(threads))
-	for i := range threads {
-		latest[i] = threads[i].LatestMessage()
+	links := s.draftLinks(latest)
+	for i := range rows {
+		rows[i].DraftLink = links[rows[i].RootID]
 	}
-	data["DraftLinks"] = s.draftLinks(latest)
+	data["DraftLinks"] = links
 	if unified {
 		data["ListURL"] = "/u"
 		data["ListPageURL"] = "/?f=u"
 		data["Src"] = "u"
 	} else if folder != nil {
-		data["CurrentFolder"] = folder.ID
+		data["CurrentFolder"] = strconv.FormatInt(folder.ID, 10)
 		data["ListURL"] = "/f/" + strconv.FormatInt(folder.ID, 10)
 		data["ListPageURL"] = "/?f=" + strconv.FormatInt(folder.ID, 10)
 		data["Src"] = strconv.FormatInt(folder.ID, 10)
@@ -320,13 +237,14 @@ func (s *Server) fillList(data map[string]any, folder *store.Folder, unified boo
 func (s *Server) handleStatusbar(w http.ResponseWriter, r *http.Request) {
 	// Version too: the poll swaps the whole footer, so leaving it out made the
 	// release link point at an empty tag 60s after load.
-	s.renderPartial(w, "statusbar", map[string]any{"Statuses": s.mail.Status(), "Version": s.version, "ReleaseTag": strings.TrimSuffix(s.version, "-pro"), "Keybindings": s.store.GetPrefs().Keybindings})
+	writeJSON(w, map[string]any{"Statuses": s.mail.Status(), "Version": s.version, "ReleaseTag": strings.TrimSuffix(s.version, "-pro"), "Keybindings": s.store.GetPrefs().Keybindings})
 }
 
 // accountInfo is one row of the accounts dialog: the account + its live status
 // (accountView) plus its stored-mail counters.
 type accountInfo struct {
-	accountView
+	Name, Label, Email, Provider, State, Message string
+	LastSync                                     time.Time
 	store.AccountStat
 }
 
@@ -341,19 +259,18 @@ func (s *Server) handleAccountsInfo(w http.ResponseWriter, r *http.Request) {
 	var total store.AccountStat
 	for _, v := range s.accountViews() {
 		st := stats[v.Name]
-		infos = append(infos, accountInfo{accountView: v, AccountStat: st})
+		infos = append(infos, accountInfo{Name: v.Name, Label: v.DisplayLabel(), Email: v.Email, Provider: v.Provider, State: v.State, Message: v.Message, LastSync: v.LastSync, AccountStat: st})
 		total.Messages += st.Messages
 		total.Unread += st.Unread
 		total.Folders += st.Folders
 		total.Bytes += st.Bytes
 	}
-	s.renderPartial(w, "accounts_info", map[string]any{"Accounts": infos, "Total": total, "DBSize": s.store.DBSize()})
+	writeJSON(w, map[string]any{"Accounts": infos, "Total": total, "DBSize": s.store.DBSize()})
 }
 
-// handleHealth re-renders the sidebar accounts-health rows (live-updated over
-// SSE when sync status changes).
+// handleHealth supplies account health after a sync status event.
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	s.renderPartial(w, "health_rows", s.mail.Status())
+	writeJSON(w, s.mail.Status())
 }
 
 // handleRefresh triggers an immediate sync across every account. Only the user
@@ -374,7 +291,7 @@ func (s *Server) handleFolder(w http.ResponseWriter, r *http.Request) {
 	s.renderMessageList(w, r, f, false)
 }
 
-// handleUnified renders the "All inboxes" threaded list partial.
+// handleUnified returns threaded messages for all inboxes.
 func (s *Server) handleUnified(w http.ResponseWriter, r *http.Request) {
 	s.renderMessageList(w, r, nil, true)
 }
@@ -392,21 +309,7 @@ func (s *Server) renderMessageList(w http.ResponseWriter, r *http.Request, folde
 		http.Error(w, "Couldn't load messages.", http.StatusInternalServerError)
 		return
 	}
-	if query.Get("jump") == "1" && before == "" && !day.IsZero() {
-		w.Header().Set("HX-Push-Url", data["ListPageURL"].(string)+"&date="+day.Format(time.DateOnly))
-	}
-	data["PreviousDay"] = query.Get("previous_day")
-	s.renderPartial(w, listTemplate(before), data)
-}
-
-// listTemplate picks the markup a list request wants: the whole section for a
-// fresh render, only the page's rows + the next sentinel when the sentinel is
-// appending page N+1 into a list that is already on screen.
-func listTemplate(before string) string {
-	if before != "" {
-		return "message_page"
-	}
-	return "message_list"
+	writeJSON(w, data)
 }
 
 // handleThread renders a whole conversation in the reading pane. The {id} is
@@ -431,7 +334,7 @@ func (s *Server) handleThread(w http.ResponseWriter, r *http.Request) {
 	// from) renders the empty pane rather than a message whose body no longer
 	// fetches — same rule as before, just checked before the thread is built.
 	if !s.messageInScope(id, unified, scopeFolder) {
-		s.renderPartial(w, "reading_pane_empty", nil)
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	thread := s.conversationOf(id)
@@ -453,7 +356,6 @@ func (s *Server) handleThread(w http.ResponseWriter, r *http.Request) {
 	if wasUnread && prefs.MarkReadDelay == 0 && s.store.MarkReadOnOpen(&latest) == nil {
 		thread.Messages[len(thread.Messages)-1] = latest
 		_ = s.store.RecountUnread(latest.FolderID)
-		w.Header().Set("HX-Trigger", "mimux:unread")
 		s.pushReadChanges(latest.Account, []int64{latest.ID})
 	}
 	qaBar, qaMenu := s.quickActionLists(prefs.QuickActions, nil)
@@ -463,10 +365,16 @@ func (s *Server) handleThread(w http.ResponseWriter, r *http.Request) {
 	if !appCfg.AIThreadSummaryEnabled {
 		qaBar, qaMenu = withoutAction(qaBar, "summarize"), withoutAction(qaMenu, "summarize")
 	}
-	folders, _ := s.store.ListFolders(latest.Account)
+	foldersByAccount := map[string][]mailFolderNode{}
+	for _, m := range thread.Messages {
+		if _, ok := foldersByAccount[m.Account]; !ok {
+			folders, _ := s.store.ListFolders(m.Account)
+			foldersByAccount[m.Account] = viewFolderNodes(store.FolderTree(folders))
+		}
+	}
 	// Display order only: Thread.Messages must stay oldest-first — LatestMessage,
-	// RootID (the list row key + htmx targets) and the reply target all read its
-	// last element. So reverse a copy here and let the template range over that.
+	// RootID and the reply target all read its
+	// last element. So reverse a copy here and send that to the workspace.
 	ordered := thread.Messages
 	if prefs.ThreadOrder == "newest" {
 		ordered = make([]store.Message, len(thread.Messages))
@@ -474,18 +382,21 @@ func (s *Server) handleThread(w http.ResponseWriter, r *http.Request) {
 			ordered[len(ordered)-1-i] = m
 		}
 	}
-	s.renderPartial(w, "thread_detail", map[string]any{
+	writeJSON(w, map[string]any{
 		"CSRF":             auth.EnsureCSRF(w, r, s.secure),
-		"Thread":           thread,
+		"Thread":           viewThreadRow(*thread),
 		"ThreadSeedID":     id,
-		"Ordered":          ordered,
-		"Latest":           latest,
+		"Ordered":          viewMessages(ordered, true),
+		"Latest":           viewMessage(latest, true),
 		"DraftLinks":       s.draftLinks(thread.Messages),
-		"Folders":          folders,
-		"CurrentFolder":    latest.FolderID,
+		"Folders":          foldersByAccount[latest.Account],
+		"FoldersByAccount": foldersByAccount,
+		"CurrentFolder":    strconv.FormatInt(latest.FolderID, 10),
 		"MarkReadDelay":    prefs.MarkReadDelay,
 		"MarkReadPending":  wasUnread && prefs.MarkReadDelay > 0,
 		"TranslateEnabled": translateOn,
+		"Languages":        translationLanguages(translateOn),
+		"TranslateTarget":  appCfg.TranslateTarget,
 		"DarkDefault":      prefs.DarkMessages,
 		"RememberTheme":    prefs.RememberMsgTheme,
 		"QABar":            qaBar,
@@ -520,7 +431,7 @@ func (s *Server) handleThreadRows(w http.ResponseWriter, r *http.Request) {
 	}
 	t := s.conversationOf(id)
 	if t == nil {
-		w.WriteHeader(http.StatusNoContent) // htmx: no swap, the row stays as it was
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	msgs := t.Messages // oldest-first, like the pane's default order
@@ -530,7 +441,7 @@ func (s *Server) handleThreadRows(w http.ResponseWriter, r *http.Request) {
 			msgs[len(msgs)-1-i] = m
 		}
 	}
-	s.renderPartial(w, "thread_subrows", map[string]any{"Msgs": msgs, "DraftLinks": s.draftLinks(msgs), "MemberLocations": t.MemberLocations})
+	writeJSON(w, map[string]any{"Msgs": viewMessages(msgs, false), "DraftLinks": s.draftLinks(msgs), "MemberLocations": t.MemberLocations})
 }
 
 // rowMenuActions are the actions a list row's right-click menu can offer: the
@@ -541,44 +452,26 @@ var rowMenuActions = map[string]bool{
 	"star": true, "unread": true, "spam": true, "delete": true,
 }
 
-// handleRowMenu renders the right-click context menu of one list row — the same
-// quick-action menu + "Move to" tree the reading pane's "⋯" shows, rendered by
-// the same templates. ?t=1 means the row is a multi-message thread (thread-wide
-// actions, like thread_detail's header), ?sub=1 an expanded thread's sub-row
-// (single message, msg-s<id> row + the ?sub=1 swap).
+// handleRowMenu lists the available actions and destinations for a list row.
 func (s *Server) handleRowMenu(w http.ResponseWriter, r *http.Request) {
 	msg := s.messageFromReq(w, r)
 	if msg == nil {
 		return
 	}
 	bar, menu := s.quickActionLists(s.store.GetPrefs().QuickActions, rowMenuActions)
-	folders, _ := s.store.ListFolders(msg.Account)
-	sub := r.URL.Query().Get("sub") != ""
-	row := strconv.FormatInt(msg.ID, 10)
-	if sub {
-		row = "s" + row
-	}
-	data := map[string]any{
-		"CSRF":          auth.EnsureCSRF(w, r, s.secure),
-		"Msg":           msg,
-		"Row":           row,
-		"Sub":           sub,
-		"Folders":       folders,
-		"CurrentFolder": msg.FolderID,
-		"QAMenu":        append(append([]string{}, bar...), menu...),
-		"Known":         s.knownLabels(),
-	}
+	data := map[string]any{"QAMenu": append(append([]string{}, bar...), menu...), "Known": s.knownLabels()}
+	latest := *msg
 	if r.URL.Query().Get("t") != "" {
 		if t := s.conversationOf(msg.ID); t != nil && t.Count > 1 {
-			latest := t.LatestMessage()
-			data["Thread"], data["Latest"] = t, latest
+			latest = t.LatestMessage()
+			data["Thread"] = viewThreadRow(*t)
 			data["ThreadSeedID"] = msg.ID
-			// Move targets follow the message the actions act on.
-			data["Folders"], _ = s.store.ListFolders(latest.Account)
-			data["CurrentFolder"] = latest.FolderID
 		}
 	}
-	s.renderPartial(w, "row_menu", data)
+	folders, _ := s.store.ListFolders(latest.Account)
+	data["Msg"] = viewMessage(latest, true)
+	data["Folders"] = viewFolderNodes(store.FolderTree(folders))
+	writeJSON(w, data)
 }
 
 func (s *Server) handleMessage(w http.ResponseWriter, r *http.Request) {
@@ -587,7 +480,7 @@ func (s *Server) handleMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Opening marks the message read. With a mark-read delay configured, the
-	// client schedules the read after N seconds instead (see app.js); at delay 0
+	// client schedules the read after N seconds. At delay 0
 	// we mark it now (locally + on the server in the background). Under the Unread
 	// quick filter the client sends X-Mimux-No-Auto-Read so opening never marks read
 	// (neither now nor via MarkReadPending) — marking is fully manual there.
@@ -595,7 +488,6 @@ func (s *Server) handleMessage(w http.ResponseWriter, r *http.Request) {
 	wasUnread := !msg.IsRead && r.Header.Get("X-Mimux-No-Auto-Read") != "1"
 	if wasUnread && prefs.MarkReadDelay == 0 && s.store.MarkReadOnOpen(msg) == nil {
 		_ = s.store.RecountUnread(msg.FolderID)
-		w.Header().Set("HX-Trigger", "mimux:unread")
 		s.pushReadChanges(msg.Account, []int64{msg.ID})
 	}
 	allow := false
@@ -610,24 +502,33 @@ func (s *Server) handleMessage(w http.ResponseWriter, r *http.Request) {
 	// sync sweep (mail.ErrBusy), which the pane renders as a message and a retry
 	// instead of an iframe that would hit the same queue. Any other error is left
 	// to the iframe's own fetch to report.
-	s.renderPartial(w, "message_detail", map[string]any{
+	writeJSON(w, map[string]any{
 		"CSRF":             auth.EnsureCSRF(w, r, s.secure),
-		"Msg":              msg,
+		"Msg":              viewMessage(*msg, true),
 		"Blocked":          blocked && !allow,
 		"BodyErr":          err != nil,
 		"Busy":             errors.Is(err, mail.ErrBusy),
-		"Folders":          folders,
-		"CurrentFolder":    msg.FolderID,
+		"Folders":          viewFolderNodes(store.FolderTree(folders)),
+		"CurrentFolder":    strconv.FormatInt(msg.FolderID, 10),
 		"MarkReadDelay":    prefs.MarkReadDelay,
 		"MarkReadPending":  wasUnread && prefs.MarkReadDelay > 0,
 		"TranslateEnabled": s.store.GetAppConfig().TranslateAPIKey != "",
+		"Languages":        translationLanguages(s.store.GetAppConfig().TranslateAPIKey != ""),
+		"TranslateTarget":  s.store.GetAppConfig().TranslateTarget,
 		"DarkDefault":      prefs.DarkMessages,
 		"RememberTheme":    prefs.RememberMsgTheme,
 		"QABar":            qaBar,
 		"QAMenu":           qaMenu,
-		"Unsub":            unsub,
+		"Unsub":            unsubscribeView(unsub),
 		"Known":            s.knownLabels(),
 	})
+}
+
+func translationLanguages(enabled bool) []translate.Language {
+	if enabled {
+		return translate.Languages
+	}
+	return nil
 }
 
 func (s *Server) handleMessageBody(w http.ResponseWriter, r *http.Request) {
@@ -729,28 +630,28 @@ func (s *Server) handleMessageSummary(w http.ResponseWriter, r *http.Request) {
 	key := store.SummaryCacheKey(msg.ID, level)
 	if sum, truncated, ok, err := s.store.SummaryCached(key); err == nil && ok {
 		view["Summary"], view["Truncated"] = sum, truncated
-		s.renderPartial(w, "summary_view", view)
+		writeJSON(w, view)
 		return
 	}
 	body, err := s.mail.ArticleText(r.Context(), msg)
 	if err != nil || strings.TrimSpace(body) == "" {
 		slog.Error("summarize: body", "id", msg.ID, "err", err)
 		view["Err"] = "Couldn't read this message's text."
-		s.renderPartial(w, "summary_view", view)
+		writeJSON(w, view)
 		return
 	}
 	sum, truncated, err := s.aiClient(store.AISummarize).Summarize(r.Context(), level, body)
 	if err != nil {
 		slog.Error("ai summarize", "err", err)
 		view["Err"] = ai.ErrMessage(err)
-		s.renderPartial(w, "summary_view", view)
+		writeJSON(w, view)
 		return
 	}
 	if err := s.store.SaveSummary(key, sum, truncated); err != nil {
 		slog.Error("summarize: cache save", "err", err)
 	}
 	view["Summary"], view["Truncated"] = sum, truncated
-	s.renderPartial(w, "summary_view", view)
+	writeJSON(w, view)
 }
 
 // threadSummaryRecentBodies is how many of the newest messages in a thread get
@@ -813,33 +714,33 @@ func (s *Server) handleThreadSummary(w http.ResponseWriter, r *http.Request) {
 	key := store.ThreadSummaryCacheKey(latest.ID, level)
 	if sum, truncated, ok, err := s.store.SummaryCached(key); err == nil && ok {
 		view["Summary"], view["Truncated"] = sum, truncated
-		s.renderPartial(w, "summary_view", view)
+		writeJSON(w, view)
 		return
 	}
 	text := s.threadSummaryContext(r.Context(), t.Messages)
 	if strings.TrimSpace(text) == "" {
 		slog.Error("summarize thread: no text", "id", latest.ID)
 		view["Err"] = "Couldn't read this conversation's text."
-		s.renderPartial(w, "summary_view", view)
+		writeJSON(w, view)
 		return
 	}
 	sum, truncated, err := s.aiClient(store.AIThreadSummarize).SummarizeThread(r.Context(), level, text, s.ownerEmails(t.Messages))
 	if err != nil {
 		slog.Error("ai summarize thread", "err", err)
 		view["Err"] = ai.ErrMessage(err)
-		s.renderPartial(w, "summary_view", view)
+		writeJSON(w, view)
 		return
 	}
 	if strings.TrimSpace(sum) == "" {
 		view["Err"] = "The AI service returned an empty summary. Please try again."
-		s.renderPartial(w, "summary_view", view)
+		writeJSON(w, view)
 		return
 	}
 	if err := s.store.SaveSummary(key, sum, truncated); err != nil {
 		slog.Error("summarize thread: cache save", "err", err)
 	}
 	view["Summary"], view["Truncated"] = sum, truncated
-	s.renderPartial(w, "summary_view", view)
+	writeJSON(w, view)
 }
 
 func (s *Server) ownerEmails(messages []store.Message) []string {
@@ -910,36 +811,35 @@ func (s *Server) handleMarkRead(read bool) http.HandlerFunc {
 		// message in the thread, not just the row's latest — otherwise a refresh
 		// shows the thread partially unread. The per-message toggle inside a
 		// thread omits the header and marks only that one message.
-		if r.Header.Get("X-Mimux-Thread") == "1" {
-			s.markThreadRead(msg, read)
-		} else {
-			_ = s.store.SetRead(msg.ID, read)
-			_ = s.store.RecountUnread(msg.FolderID)
-			msg.IsRead = read
-			s.pushReadChanges(msg.Account, []int64{msg.ID})
+		msgs := []store.Message{*msg}
+		switch r.Header.Get("X-Mimux-Thread") {
+		case "all":
+			if thread := s.conversationOf(msg.ID); thread != nil {
+				msgs = thread.Messages
+			}
+		case "1":
+			if thread := s.threadFor(msg); len(thread) != 0 {
+				msgs = thread
+			}
 		}
-		s.renderRow(w, r, msg)
-	}
-}
-
-// markThreadRead persists a read/unread state to every message in msg's thread
-// (the same grouping the list renders), firing a background IMAP mark for each
-// and recounting every affected folder's unread total. Threads are rebuilt from
-// the store at request time — threading is derived from headers, not stored —
-// so this stays in sync with whatever the list actually shows.
-func (s *Server) markThreadRead(msg *store.Message, read bool) {
-	thread := s.threadFor(msg)
-	if len(thread) == 0 {
-		thread = []store.Message{*msg}
-	}
-	folders := map[int64]bool{}
-	for _, m := range thread {
-		_ = s.store.SetRead(m.ID, read)
-		folders[m.FolderID] = true
-		s.pushReadChanges(m.Account, []int64{m.ID})
-	}
-	for fid := range folders {
-		_ = s.store.RecountUnread(fid)
+		locations := make([]store.MessageLocation, 0, len(msgs))
+		for _, m := range msgs {
+			locations = append(locations, store.MessageLocation{ID: m.ID, FolderID: m.FolderID, InstanceKey: m.InstanceKey})
+		}
+		if r.FormValue("undo") == "1" {
+			s.markBulkRead(w, locations, read)
+			return
+		}
+		changes, err := s.store.MarkMessagesRead(locations, read)
+		if err != nil {
+			if errors.Is(err, store.ErrMessageLocationChanged) {
+				http.Error(w, err.Error(), http.StatusConflict)
+			} else {
+				http.Error(w, "Could not change read status.", http.StatusInternalServerError)
+			}
+			return
+		}
+		s.finishBulkRead(w, changes, read, "")
 	}
 }
 
@@ -970,17 +870,7 @@ func (s *Server) handleStar(star bool) http.HandlerFunc {
 		if msg == nil {
 			return
 		}
-		if r.Header.Get("Accept") == "application/json" {
-			s.changeMailStars(w, msg, star, false)
-			return
-		}
-		if _, err := s.store.SetStarred(msg.ID, star); err != nil {
-			http.Error(w, "Could not change message star.", http.StatusInternalServerError)
-			return
-		}
-		msg.IsStarred = star
-		s.pushMailStars(msg.Account)
-		s.renderRow(w, r, msg)
+		s.changeMailStars(w, msg, star, false)
 	}
 }
 
@@ -1038,23 +928,6 @@ func (s *Server) pushMailStars(account string) {
 	s.background(func(ctx context.Context) error { return s.mail.PushStarred(ctx, account) })
 }
 
-// renderRow re-renders one list row after a star/read toggle — msg's own row
-// markup (rowTemplate), decorated with the same draft badge/edit-link mapping
-// as the rest of the list, so a starred or read-toggled draft row doesn't
-// flash back to looking like an ordinary message.
-func (s *Server) renderRow(w http.ResponseWriter, r *http.Request, msg *store.Message) {
-	s.renderPartial(w, rowTemplate(r), map[string]any{"M": msg, "DraftLinks": s.draftLinks([]store.Message{*msg})})
-}
-
-// rowTemplate picks the row markup a star/read swap should return: ?sub=1 comes
-// from a thread's expanded sub-row, which has its own id scheme and indent.
-func rowTemplate(r *http.Request) string {
-	if r.URL.Query().Get("sub") != "" {
-		return "sub_row"
-	}
-	return "message_row"
-}
-
 // handleLabel adds ("label" form value) or removes (+ "remove=1") a user label
 // on a message and swaps the header's label row back. The write is local and
 // immediate — mail.SetLabel has no server round-trip to defer (see its
@@ -1070,7 +943,7 @@ func (s *Server) handleLabel(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Couldn't save the label.", http.StatusInternalServerError)
 		return
 	}
-	s.renderPartial(w, "label_pills", map[string]any{"M": msg, "Known": s.knownLabels()})
+	writeJSON(w, map[string]any{"M": viewMessage(*msg, true), "Known": s.knownLabels()})
 }
 
 // knownLabels is every label already in use, for the add-label autocomplete.
@@ -1094,6 +967,10 @@ func (s *Server) handleAllowSender(w http.ResponseWriter, r *http.Request) {
 		_ = s.store.SetSenderAllowsExternal(msg.FromAddress, true)
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func unsubscribeView(info mail.UnsubInfo) map[string]any {
+	return map[string]any{"Kind": info.Kind, "URL": info.URL, "DisplayURL": shortURL(info.URL), "Mailto": info.Mailto}
 }
 
 // handleUnsubscribe performs the server-side half of a one-click/mailto
@@ -1173,7 +1050,7 @@ func sseData(s string) string {
 }
 
 // The folder tree/label helpers moved down to internal/store (FolderTree,
-// FolderLabel) so the pro API can shape the same tree — see templateFuncs.
+// FolderLabel) so the pro API can shape the same tree — see store.FolderLabel.
 
 // absTime is relTime's exact twin: the full timestamp behind a "4h" label, for
 // a native title tooltip. Local() because dates are stored (and read back) as
@@ -1207,47 +1084,6 @@ func dayLabel(t time.Time) string {
 		return "Yesterday"
 	default:
 		return t.Format("2 Jan")
-	}
-}
-
-func relTime(t time.Time) string {
-	if t.IsZero() {
-		return ""
-	}
-	t = t.Local()
-	d := time.Since(t)
-	switch {
-	case d < time.Minute:
-		return "now"
-	case d < time.Hour:
-		return strconv.Itoa(int(d.Minutes())) + "m"
-	case d < 24*time.Hour:
-		return strconv.Itoa(int(d.Hours())) + "h"
-	case d < 7*24*time.Hour:
-		return strconv.Itoa(int(d.Hours()/24)) + "d"
-	case t.Year() == time.Now().Year():
-		return t.Format("Jan 2")
-	default:
-		return t.Format("Jan 2006")
-	}
-}
-
-// untilTime is relTime's future-facing twin: a coarse "in N …" label for a
-// scheduled send. The live per-second countdown for imminent sends is done
-// client-side (app.js); this is the human label for anything further out.
-func untilTime(t time.Time) string {
-	d := time.Until(t)
-	switch {
-	case d < 30*time.Second:
-		return "now"
-	case d < time.Hour:
-		return "in " + strconv.Itoa(int(d.Minutes())+1) + " min"
-	case d < 24*time.Hour:
-		return "in " + strconv.Itoa(int(d.Hours())) + "h"
-	case d < 48*time.Hour:
-		return "tomorrow"
-	default:
-		return "in " + strconv.Itoa(int(d.Hours()/24)) + " days"
 	}
 }
 

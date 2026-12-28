@@ -107,7 +107,7 @@ func TestCSRF(t *testing.T) {
 		t.Errorf("mismatched POST = %d, want 403", rec.Code)
 	}
 
-	// POST with header token (htmx) passes
+	// POST with header token (fetch) passes
 	req = httptest.NewRequest("POST", "/", nil)
 	req.Header.Set("X-CSRF-Token", "tok123")
 	req.AddCookie(&http.Cookie{Name: CSRFCookie, Value: "tok123"})

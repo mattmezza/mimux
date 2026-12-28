@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"strconv"
 	"time"
 
 	"github.com/mattmezza/mimux/internal/search"
@@ -67,8 +68,10 @@ func (s *Store) MessageByFolderUID(folderID int64, uid uint32) (*Message, error)
 
 // QueryHash keys the server-search cache by (query, scope, account, folder).
 func QueryHash(raw string, scope search.Scope, account string, folderID int64) string {
-	h := sha256.Sum256([]byte(string(scope) + "\x00" + account + "\x00" + raw))
-	_ = folderID // NOTE: folder scope already narrows the query text via in:; hash on the text keeps it simple.
+	if scope != search.ScopeFolder {
+		folderID = 0
+	}
+	h := sha256.Sum256([]byte(string(scope) + "\x00" + account + "\x00" + strconv.FormatInt(folderID, 10) + "\x00" + raw))
 	return hex.EncodeToString(h[:])
 }
 

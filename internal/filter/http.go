@@ -2,10 +2,8 @@
 package filter
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
-	"html/template"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -41,16 +39,10 @@ const dryRunScan = 200
 // dryRunShow is how many matches the page lists before it says "and N more".
 const dryRunShow = 15
 
-// Routes returns a chi router covering the filters management page:
-// list/create/edit/delete/reorder/toggle, plus the dry run. Mount it under
-// /filters behind the app's auth+CSRF middleware. tmpl is the application's
-// Filters template set, including its layout and shared partials.
-//
-// page fills in what the shared layout needs (version, appearance, sync
-// state) and the vocabulary the form offers (Accounts, Folders, Labels) —
-// none of which this package can know on its own.
-func Routes(rs RuleStore, secure bool, tmpl *template.Template, page func(*http.Request, map[string]any)) chi.Router {
-	h := &handler{rs: rs, tmpl: tmpl, secure: secure, page: page}
+// Routes provides the filter manager's JSON resource and form actions.
+// page supplies the application's account, folder, and label choices.
+func Routes(rs RuleStore, secure bool, page func(*http.Request, map[string]any)) chi.Router {
+	h := &handler{rs: rs, secure: secure, page: page}
 
 	r := chi.NewRouter()
 	r.Get("/", h.list)
@@ -64,7 +56,6 @@ func Routes(rs RuleStore, secure bool, tmpl *template.Template, page func(*http.
 
 type handler struct {
 	rs     RuleStore
-	tmpl   *template.Template
 	secure bool
 	page   func(*http.Request, map[string]any)
 }
@@ -73,20 +64,9 @@ type handler struct {
 
 type ruleView struct {
 	Rule
-	CSRF    string
-	UpIDs   string // POST target for /filters/reorder to move this rule up; "" if already first
-	DownIDs string
-}
-
-type formView struct {
-	CSRF           string
-	Editing        bool
-	ID             int64
-	Account        string
-	Name           string
-	Enabled        bool
-	ConditionsJSON template.JS
-	ActionsJSON    template.JS
+	ConditionLabels, ActionLabels []string
+	UpIDs                         string // POST target for /filters/reorder to move this rule up; "" if already first
+	DownIDs                       string
 }
 
 // dryRunView is "what would this rule have done to the mail I already have".
@@ -96,27 +76,6 @@ type dryRunView struct {
 	Matches []MessageMeta
 	More    int
 }
-
-func blankForm(csrf string) formView {
-	return formView{
-		CSRF:           csrf,
-		Enabled:        true,
-		ConditionsJSON: `[{"field":"from","op":"contains","value":""}]`,
-		ActionsJSON:    `[{"type":"mark_read","arg":""}]`,
-	}
-}
-
-func editForm(csrf string, r Rule) formView {
-	cond, _ := json.Marshal(r.Conditions)
-	act, _ := json.Marshal(r.Actions)
-	return formView{
-		CSRF: csrf, Editing: true, ID: r.ID, Account: r.Account, Name: r.Name, Enabled: r.Enabled,
-		// #nosec G203 -- json.Marshal escapes <, >, & as \uXXXX, so the payload cannot break out of a script context.
-		ConditionsJSON: template.JS(cond), ActionsJSON: template.JS(act),
-	}
-}
-
-// --- handlers ---
 
 // list renders the whole page: the rules, optionally the create/edit form
 // (?new=1 / ?edit=<id>) and optionally that rule's dry run (&test=1). One
@@ -137,7 +96,13 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 	}
 	views := make([]ruleView, len(rules))
 	for i, rule := range rules {
-		v := ruleView{Rule: rule, CSRF: csrf}
+		v := ruleView{Rule: rule}
+		for _, condition := range rule.Conditions {
+			v.ConditionLabels = append(v.ConditionLabels, condition.Describe())
+		}
+		for _, action := range rule.Actions {
+			v.ActionLabels = append(v.ActionLabels, action.Describe())
+		}
 		if i > 0 {
 			v.UpIDs = swappedIDs(ids, i, i-1)
 		}
@@ -153,13 +118,17 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 	}
 	if id, err := strconv.ParseInt(r.URL.Query().Get("edit"), 10, 64); err == nil {
 		if rule, err := h.rs.GetRule(id); err == nil && rule != nil {
-			data["Form"] = editForm(csrf, *rule)
+			data["Form"] = *rule
 			if r.URL.Query().Get("test") != "" {
 				data["DryRun"] = h.dryRun(*rule)
 			}
 		}
 	} else if r.URL.Query().Get("new") != "" {
-		data["Form"] = blankForm(csrf)
+		data["Form"] = Rule{
+			Enabled:    true,
+			Conditions: []Condition{{Field: FieldFrom, Op: OpContains}},
+			Actions:    []Action{{Type: ActionMarkRead}},
+		}
 	}
 	h.render(w, r, data)
 }
@@ -191,7 +160,7 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 		h.redirectError(w, r, "/filters?new=1", fmt.Errorf("could not save rule"))
 		return
 	}
-	http.Redirect(w, r, "/filters", http.StatusSeeOther)
+	filterSaved(w, r)
 }
 
 func (h *handler) update(w http.ResponseWriter, r *http.Request) {
@@ -211,7 +180,7 @@ func (h *handler) update(w http.ResponseWriter, r *http.Request) {
 		h.redirectError(w, r, back, fmt.Errorf("could not save rule"))
 		return
 	}
-	http.Redirect(w, r, "/filters", http.StatusSeeOther)
+	filterSaved(w, r)
 }
 
 func (h *handler) delete(w http.ResponseWriter, r *http.Request) {
@@ -222,8 +191,10 @@ func (h *handler) delete(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := h.rs.DeleteRule(id); err != nil {
 		slog.Error("filters: delete", "err", err)
+		http.Error(w, "could not delete rule", http.StatusInternalServerError)
+		return
 	}
-	http.Redirect(w, r, "/filters", http.StatusSeeOther)
+	filterSaved(w, r)
 }
 
 func (h *handler) toggle(w http.ResponseWriter, r *http.Request) {
@@ -234,8 +205,10 @@ func (h *handler) toggle(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := h.rs.ToggleRule(id); err != nil {
 		slog.Error("filters: toggle", "err", err)
+		http.Error(w, "could not change rule", http.StatusInternalServerError)
+		return
 	}
-	http.Redirect(w, r, "/filters", http.StatusSeeOther)
+	filterSaved(w, r)
 }
 
 // reorder applies the full ordered id list posted by an up/down button
@@ -258,9 +231,11 @@ func (h *handler) reorder(w http.ResponseWriter, r *http.Request) {
 	if len(ids) > 0 {
 		if err := h.rs.ReorderRules(ids); err != nil {
 			slog.Error("filters: reorder", "err", err)
+			http.Error(w, "could not reorder rules", http.StatusInternalServerError)
+			return
 		}
 	}
-	http.Redirect(w, r, "/filters", http.StatusSeeOther)
+	filterSaved(w, r)
 }
 
 // --- helpers ---
@@ -269,17 +244,26 @@ func (h *handler) render(w http.ResponseWriter, r *http.Request, data map[string
 	if h.page != nil {
 		h.page(r, data)
 	}
-	var body bytes.Buffer
-	if err := h.tmpl.ExecuteTemplate(&body, "base", data); err != nil {
-		slog.Error("filters: render", "err", err)
-		http.Error(w, "Couldn't display Filters. Please try again.", http.StatusInternalServerError)
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "private, no-store")
+	if err := json.NewEncoder(w).Encode(data); err != nil {
+		slog.Error("filters: write response", "err", err)
+	}
+}
+
+func filterSaved(w http.ResponseWriter, r *http.Request) {
+	if strings.Contains(r.Header.Get("Accept"), "application/json") {
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = body.WriteTo(w)
+	http.Redirect(w, r, "/filters", http.StatusSeeOther)
 }
 
 func (h *handler) redirectError(w http.ResponseWriter, r *http.Request, path string, err error) {
+	if strings.Contains(r.Header.Get("Accept"), "application/json") {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	sep := "?"
 	if strings.Contains(path, "?") {
 		sep = "&"
@@ -293,7 +277,7 @@ func idParam(r *http.Request) (int64, error) {
 
 // ruleFromForm builds a Rule from posted form values and validates it.
 // cond_field/cond_op/cond_value and act_type/act_arg are parallel repeated
-// fields, one per condition/action row (see filters.html).
+// fields, one per condition/action row .
 func ruleFromForm(r *http.Request, id int64) (Rule, error) {
 	if err := r.ParseForm(); err != nil {
 		return Rule{}, fmt.Errorf("could not parse form")

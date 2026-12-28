@@ -658,7 +658,7 @@ type AppConfig struct {
 
 // AllAccents are the named UI accents. Each carries the Tailwind steps the
 // markup actually uses — 200/300/400/500/600/900/950, plus 700 for the light
-// theme's darkened text steps — verified against dist.css.
+// theme's darkened text steps — verified against the compiled Tailwind stylesheet.
 // NOTE: literal hex, not a generated palette. Tailwind v4 only emits
 // variables for scales the markup references, so a computed scale would
 // silently resolve to nothing.

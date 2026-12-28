@@ -306,6 +306,24 @@ chmod +x mimux-linux-amd64 &amp;&amp; ./mimux-linux-amd64</code></pre>
     (re)starts on callback.</li>
 </ol>
 
+<h3 id="google-oauth-expiration">Google authorization expires every seven days</h3>
+
+<p>
+  Google issues seven-day refresh tokens for External apps in Testing that
+  request Gmail, Calendar, or Contacts access. Open the project that owns the
+  OAuth client in Google Auth Platform, choose <strong>Audience → Publish app</strong>,
+  and confirm the status is <strong>In production</strong>. If the same project
+  provides all three connections, change its publishing status once.
+  <a href="https://developers.google.com/identity/protocols/oauth2#expiration">Google's refresh token rules</a>
+</p>
+<p>
+  After publishing, reconnect Gmail under <strong>Settings → Accounts</strong>,
+  Google Calendar from any linked calendar’s management panel, and Google Contacts
+  from the linked connection under <strong>Settings → People</strong>. This
+  grants fresh offline access. Google can still revoke access, for example if you
+  remove the app’s permissions.
+</p>
+
 <p>
   Gmail also works with an app password and <code>auth = "password"</code>, but
   OAuth2 is the better path.

@@ -312,15 +312,10 @@ func (s *Server) handleContactsDisconnect(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) finishPeopleSettings(w http.ResponseWriter, r *http.Request, state url.Values, result string, feedbackOnly bool) {
-	if next := workspaceSettingsResult(w, r, peopleSettingsPath, state, result, feedbackOnly); next != nil {
-		if feedbackOnly {
-			var view contactSettingsView
-			view.setResult(result)
-			s.renderWorkspaceSettingsFeedback(w, view.Notice, view.Error)
-			return
-		}
-		s.renderWorkspaceSettings(w, next, "contacts_settings_manager", s.contactsSettings(next))
-	}
+	var view contactSettingsView
+	view.setResult(result)
+	workspaceSettingsResult(w, r, peopleSettingsPath, state, result, feedbackOnly,
+		workspaceSettingsFeedback{Notice: view.Notice, Error: view.Error})
 }
 
 type contactDetailsView struct {
@@ -336,6 +331,7 @@ type contactDetailsView struct {
 type contactsPageView struct {
 	contactDetailsView
 	CSRF, Mode, Query, Error, Notice  string
+	DirectoryURL                      string
 	NewURL, SaveURL, PrevURL, NextURL string
 	ImportURL, ClearURL               string
 	BookID, SelectedID                int64
@@ -532,16 +528,7 @@ func contactPathID(r *http.Request, name string) int64 {
 }
 
 func (s *Server) handleContactsPage(w http.ResponseWriter, r *http.Request) {
-	loc := contactsLocation(r)
-	if isContactsFragment(r) {
-		switch r.Header.Get("X-Mimux-Contacts-Search") {
-		case "replace":
-			w.Header().Set("HX-Replace-Url", loc.link(peoplePath))
-		case "book":
-			w.Header().Set("HX-Push-Url", loc.link(peoplePath))
-		}
-	}
-	s.renderContactsView(w, r, loc, contactsScreen{})
+	s.renderContactsPage(w, r, contactsScreen{})
 }
 
 func (s *Server) contactPage(mode string) http.HandlerFunc {
@@ -566,27 +553,13 @@ func (s *Server) renderContactsPage(w http.ResponseWriter, r *http.Request, scre
 func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc contactLocation, screen contactsScreen) {
 	ctx := r.Context()
 	mode, selected := screen.mode, screen.selected
-	w.Header().Add("Vary", "HX-Request, HX-Target, HX-History-Restore-Request, X-Mimux-Contacts-Search, X-Mimux-Contacts-Chunk")
 	w.Header().Set("Cache-Control", "private, no-store")
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	pane := r.Method == http.MethodGet && (mode == "detail" || mode == "") &&
-		r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Target") == "contacts-reading-pane" &&
-		r.Header.Get("HX-History-Restore-Request") != "true"
 	accounts := s.accounts()
 	v := contactsPageView{
-		Mode: mode, Error: screen.message, Notice: screen.notice,
+		Mode: mode, Error: screen.message, Notice: screen.notice, DirectoryURL: loc.link(peoplePath),
 		contactDetailsView: contactDetailsView{ListURL: loc.link(peoplePath), AllowCompose: len(accounts) > 0},
 		NewURL:             loc.link(peoplePath + "/new"),
 		ImportURL:          loc.link(peoplePath + "/import"),
-	}
-	if pane && selected == nil {
-		if screen.status != 0 {
-			http.Error(w, screen.message, screen.status)
-			return
-		}
-		w.Header().Set("X-Mimux-Contacts-Fragment", "true")
-		s.renderPartial(w, "contacts_reading_pane", v)
-		return
 	}
 	var previous contacts.Contact
 	if mode == "new" || mode == "import" {
@@ -675,9 +648,9 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 	if (mode == "new" || mode == "import") && v.Contact.BookID == 0 && loc.books != nil && v.SelectedBook.CanAddContacts() {
 		v.Contact.BookID = singleBookID
 	}
-	if pane {
-		w.Header().Set("X-Mimux-Contacts-Fragment", "true")
-		s.renderPartial(w, "contacts_reading_pane", v)
+	if r.URL.Query().Get("view") == "selection" && r.Method == http.MethodGet && screen.status == 0 {
+		v.CSRF = auth.EnsureCSRF(w, r, s.secure)
+		writeJSON(w, map[string]any{"Contacts": v})
 		return
 	}
 	offset := (loc.page - 1) * contactsPageSize
@@ -726,11 +699,6 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 		}
 		section.Rows = append(section.Rows, row)
 	}
-	if r.Method == http.MethodGet && r.URL.Path == peoplePath && r.Header.Get("X-Mimux-Contacts-Chunk") == "true" {
-		w.Header().Set("X-Mimux-Contacts-Chunk", "true")
-		s.renderPartial(w, "contacts_list_chunk", v)
-		return
-	}
 	for _, key := range contacts.DirectoryLetters {
 		letter := contactLetterFor(string(key))
 		if index, ok := directory.LetterOffsets[string(key)]; ok {
@@ -744,26 +712,19 @@ func (s *Server) renderContactsView(w http.ResponseWriter, r *http.Request, loc 
 		}
 		v.Letters = append(v.Letters, letter)
 	}
-	fragment := isContactsFragment(r)
-	if fragment {
-		w.Header().Set("X-Mimux-Contacts-Fragment", "true")
-	}
-	if screen.status != 0 && screen.status != http.StatusOK {
-		w.WriteHeader(screen.status)
-	}
-	if fragment {
-		s.renderPartial(w, "contacts_workspace", v)
+	if r.URL.Query().Get("view") == "chunk" && r.Method == http.MethodGet && screen.status == 0 {
+		writeJSON(w, map[string]any{
+			"Page": v.Page, "DirectoryVersion": v.DirectoryVersion, "Sections": v.Sections,
+			"NextURL": v.NextURL, "PrevURL": v.PrevURL,
+		})
 		return
 	}
-	s.renderRequest(w, r, "people", map[string]any{
-		"CSRF": v.CSRF, "Workspace": "people", "Contacts": v,
-		"WorkspaceSync": v.WorkspaceSync,
-	})
-}
-
-func isContactsFragment(r *http.Request) bool {
-	return r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Target") == "contacts-workspace" &&
-		r.Header.Get("HX-History-Restore-Request") != "true"
+	data := map[string]any{"CSRF": v.CSRF, "Workspace": "people", "Contacts": v, "Error": v.Error}
+	if screen.status != 0 && screen.status != http.StatusOK {
+		writeJSONStatus(w, screen.status, data)
+		return
+	}
+	writeJSON(w, data)
 }
 
 func contactsImportNotice(count, skipped int) string {
@@ -798,10 +759,9 @@ func (s *Server) handleContactsImport(w http.ResponseWriter, r *http.Request) {
 		s.renderContactsPage(w, r, contactsScreen{mode: "import", selected: &destination, message: message, status: status})
 		return
 	}
-	if isContactsFragment(r) {
+	if acceptsJSON(r) {
 		loc := contactLocation{books: []int64{bookID}, page: 1}
-		w.Header().Set("HX-Replace-Url", loc.link(peoplePath))
-		s.renderContactsView(w, r, loc, contactsScreen{notice: contactsImportNotice(count, skipped)})
+		writeJSON(w, workspaceSettingsFeedback{URL: loc.link(peoplePath), Notice: contactsImportNotice(count, skipped)})
 		return
 	}
 	params := url.Values{
@@ -883,9 +843,8 @@ func (s *Server) handleContactSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	target := contactsLocation(r).link(peoplePath + "/" + strconv.FormatInt(saved.ID, 10))
-	if isContactsFragment(r) {
-		w.Header().Set("HX-Replace-Url", target)
-		s.renderContactsPage(w, r, contactsScreen{mode: "detail", selected: &saved, notice: "Contact saved."})
+	if acceptsJSON(r) {
+		writeJSON(w, workspaceSettingsFeedback{URL: target, Notice: "Contact saved."})
 		return
 	}
 	contactRedirect(w, r, target, "saved")
@@ -912,9 +871,8 @@ func (s *Server) handleContactDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	target := contactsLocation(r).link(peoplePath)
-	if isContactsFragment(r) {
-		w.Header().Set("HX-Replace-Url", target)
-		s.renderContactsPage(w, r, contactsScreen{notice: "Contact deleted."})
+	if acceptsJSON(r) {
+		writeJSON(w, workspaceSettingsFeedback{URL: target, Notice: "Contact deleted."})
 		return
 	}
 	contactRedirect(w, r, target, "deleted")

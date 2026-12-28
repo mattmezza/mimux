@@ -25,29 +25,19 @@ func (s *Server) handleInviteForward(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hx := r.Header.Get("HX-Request") == "true"
-	w.Header().Add("Vary", "HX-Request")
 	view := s.buildInviteView(r, msg, auth.EnsureCSRF(w, r, s.secure), inv, false)
 	view.ForwardRecipients = r.PostFormValue("recipients")
 	view.ForwardNote = r.PostFormValue("note")
 	if problem := s.queueInviteForward(r, msg, view); problem != "" {
 		view.ForwardError = problem
-		if hx {
-			s.renderPartial(w, "calendar_invite_forward_fields", view)
-		} else {
-			if view.ForwardFrom == "" {
-				view.Error = problem
-			}
-			s.renderRequest(w, r, "invitation", map[string]any{"CSRF": view.CSRF, "Invitation": view})
-		}
+		writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]any{"Invitation": view, "Error": problem})
 		return
 	}
-
-	if hx {
+	if acceptsJSON(r) {
 		w.WriteHeader(http.StatusNoContent)
-	} else {
-		http.Redirect(w, r, view.ActivityURL, http.StatusSeeOther)
+		return
 	}
+	http.Redirect(w, r, view.ActivityURL, http.StatusSeeOther) // #nosec G710 -- same-origin paths and encoded query values.
 }
 
 func (s *Server) queueInviteForward(r *http.Request, msg *store.Message, view inviteView) string {

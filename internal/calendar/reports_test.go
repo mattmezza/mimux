@@ -117,3 +117,81 @@ func TestSparseCalendarReports(t *testing.T) {
 		})
 	}
 }
+
+func TestCalendarReportConfirmsEmptyResourceDeletion(t *testing.T) {
+	const collection = "/calendar/"
+	const emptyEvent = collection + "empty.ics"
+	const liveEvent = collection + "live.ics"
+	const goodEvent = "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//test//mimux//EN\nBEGIN:VEVENT\nUID:live\n" +
+		"DTSTAMP:20261228T080000Z\nDTSTART:20261228T090000Z\nSUMMARY:Updated event\nEND:VEVENT\nEND:VCALENDAR\n"
+	for _, test := range []struct {
+		name        string
+		probeStatus int
+	}{
+		{"missing resource", http.StatusNotFound},
+		{"resource still exists", http.StatusMultiStatus},
+		{"probe unavailable", http.StatusBadGateway},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var properties string
+				switch {
+				case r.Method == "PROPFIND" && r.URL.Path == collection:
+					properties = `<D:response><D:href>` + collection + `</D:href><D:propstat><D:prop>
+						<D:resourcetype><D:collection/><C:calendar/></D:resourcetype>
+						</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`
+				case r.Method == "REPORT" && r.URL.Path == collection:
+					var report struct{ XMLName xml.Name }
+					if err := xml.NewDecoder(r.Body).Decode(&report); err != nil {
+						t.Error("invalid report request")
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
+					if report.XMLName.Local == "sync-collection" {
+						properties = `<D:sync-token>next</D:sync-token>
+							<D:response><D:href>` + emptyEvent + `</D:href><D:propstat><D:prop><D:getetag>"stale"</D:getetag></D:prop>
+							<D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
+							<D:response><D:href>` + liveEvent + `</D:href><D:propstat><D:prop><D:getetag>"updated"</D:getetag>
+							<C:calendar-data><![CDATA[` + goodEvent + `]]></C:calendar-data></D:prop>
+							<D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`
+					}
+				case r.Method == http.MethodGet && r.URL.Path == emptyEvent:
+					// Zoho returns HTTP 200 without a body for a missing event.
+					w.WriteHeader(http.StatusOK)
+					return
+				case r.Method == "PROPFIND" && r.URL.Path == emptyEvent:
+					if r.Header.Get("Depth") != "0" {
+						t.Error("existence probe should be scoped to the event")
+					}
+					if test.probeStatus != http.StatusMultiStatus {
+						w.WriteHeader(test.probeStatus)
+						return
+					}
+					properties = `<D:response><D:href>` + emptyEvent + `</D:href><D:propstat><D:prop><D:getetag>"current"</D:getetag>
+						</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`
+				default:
+					t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				w.Header().Set("Content-Type", "application/xml")
+				w.WriteHeader(http.StatusMultiStatus)
+				_, _ = fmt.Fprint(w, "<D:multistatus ", calendarReportNamespaces, ">", properties, "</D:multistatus>")
+			}))
+			defer provider.Close()
+
+			src := source{Calendar: Calendar{Kind: "caldav"}, endpoint: provider.URL, collection: collection, syncToken: "before", autoSchedule: true}
+			snap, err := pullSnapshot(t.Context(), src)
+			if test.probeStatus != http.StatusNotFound {
+				if err == nil || snap.token != "" || snap.full || len(snap.deleted) != 0 {
+					t.Fatalf("unconfirmed deletion must not advance the snapshot: %+v, %v", snap, err)
+				}
+				return
+			}
+			if err != nil || snap.full || snap.token != "next" || len(snap.deleted) != 1 || snap.deleted[0] != emptyEvent ||
+				len(snap.items) != 1 || snap.items[0].href != liveEvent {
+				t.Fatalf("confirmed deletion should let other changes sync: %+v, %v", snap, err)
+			}
+		})
+	}
+}

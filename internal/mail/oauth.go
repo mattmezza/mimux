@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/emersion/go-sasl"
@@ -15,9 +16,8 @@ import (
 	"github.com/mattmezza/mimux/internal/store"
 )
 
-// ErrNoToken is returned when an oauth2 account has no stored token yet —
-// surfaced to the UI as an "authorize needed" state, never a hard error.
-var ErrNoToken = errors.New("oauth2: no stored token; authorization needed")
+// ErrNoToken means the account needs the user to grant offline access.
+var ErrNoToken = errors.New("OAuth authorization needed")
 
 // --- XOAUTH2 SASL client ---
 //
@@ -75,64 +75,70 @@ func OAuthConfig(cfg config.Account, baseURL string) (*oauth2.Config, error) {
 	return c, nil
 }
 
-// persistTokenSource refreshes via the wrapped source and writes any newly
-// minted token back to the store so the refresh survives restarts.
-type persistTokenSource struct {
-	base    oauth2.TokenSource
-	st      *store.Store
-	account string
-	lastAcc string
-}
-
-func (p *persistTokenSource) Token() (*oauth2.Token, error) {
-	tok, err := p.base.Token()
-	if err != nil {
-		return nil, err
-	}
-	if tok.AccessToken != p.lastAcc {
-		p.lastAcc = tok.AccessToken
-		_ = p.st.SaveToken(p.account, store.StoredToken{
-			Access: tok.AccessToken, Refresh: tok.RefreshToken, Expiry: tok.Expiry,
-		})
-	}
-	return tok, nil
-}
-
 // accessToken returns a currently-valid access token for an oauth2 account,
-// refreshing and persisting it as needed. Returns ErrNoToken when the account
-// has not been authorized.
+// refreshing and persisting it as needed.
 func (m *Manager) accessToken(ctx context.Context, accountName string) (string, error) {
 	a := m.account(accountName)
 	if a == nil {
 		return "", fmt.Errorf("unknown account %q", accountName)
 	}
-	cfg := a.cfg
-	stored, err := m.st.GetToken(accountName)
+	// IMAP, its warmer, and SMTP can all need a token at the same time.
+	a.oauthRefresh.Lock()
+	defer a.oauthRefresh.Unlock()
+	oc, err := OAuthConfig(a.cfg, m.cfg.Server.BaseURL)
 	if err != nil {
 		return "", err
 	}
-	if stored == nil || stored.Access == "" && stored.Refresh == "" {
-		return "", ErrNoToken
+	if a.cfg.Provider == "gmail" {
+		ctx = context.WithValue(ctx, oauth2.HTTPClient, auth.GoogleOAuthClient())
 	}
-	oc, err := OAuthConfig(cfg, m.cfg.Server.BaseURL)
+	for m.account(accountName) == a {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		stored, err := m.st.GetToken(accountName)
+		if err != nil {
+			return "", err
+		}
+		if stored == nil {
+			return "", ErrNoToken
+		}
+		current := &oauth2.Token{AccessToken: stored.Access, Expiry: stored.Expiry}
+		if current.Valid() && (a.cfg.Provider != "gmail" || !current.Expiry.IsZero()) {
+			return current.AccessToken, nil
+		}
+		if stored.Refresh == "" {
+			return "", ErrNoToken
+		}
+
+		next, refreshErr := refreshMailToken(ctx, oc, stored.Refresh)
+		if refreshErr != nil && !errors.Is(refreshErr, ErrNoToken) {
+			return "", refreshErr
+		}
+		// Commit any rotation even if the request was cancelled after the
+		// provider issued the new refresh token.
+		updated, err := m.st.UpdateToken(accountName, *stored, next)
+		if err != nil {
+			return "", fmt.Errorf("save OAuth token: %w", err)
+		}
+		if updated {
+			return next.Access, refreshErr
+		}
+	}
+	return "", errors.New("mail account changed during OAuth refresh")
+}
+
+func refreshMailToken(ctx context.Context, cfg *oauth2.Config, refresh string) (store.StoredToken, error) {
+	fresh, err := cfg.TokenSource(ctx, &oauth2.Token{RefreshToken: refresh}).Token()
 	if err != nil {
-		return "", err
+		var provider *oauth2.RetrieveError
+		if errors.As(err, &provider) {
+			if provider.ErrorCode == "invalid_grant" && provider.Response.StatusCode == http.StatusBadRequest {
+				return store.StoredToken{}, ErrNoToken
+			}
+			return store.StoredToken{}, fmt.Errorf("OAuth refresh failed (HTTP %d)", provider.Response.StatusCode)
+		}
+		return store.StoredToken{}, fmt.Errorf("OAuth refresh: %w", err)
 	}
-	tok := &oauth2.Token{
-		AccessToken:  stored.Access,
-		RefreshToken: stored.Refresh,
-		Expiry:       stored.Expiry,
-		TokenType:    "Bearer",
-	}
-	src := &persistTokenSource{
-		base:    oauth2.ReuseTokenSource(tok, oc.TokenSource(ctx, tok)),
-		st:      m.st,
-		account: accountName,
-		lastAcc: stored.Access,
-	}
-	fresh, err := src.Token()
-	if err != nil {
-		return "", fmt.Errorf("oauth2 refresh: %w", err)
-	}
-	return fresh.AccessToken, nil
+	return store.StoredToken{Access: fresh.AccessToken, Refresh: fresh.RefreshToken, Expiry: fresh.Expiry}, nil
 }

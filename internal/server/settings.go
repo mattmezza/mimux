@@ -26,7 +26,7 @@ import (
 // Pro marks the sections that only do something in a pro build: they still
 // render (the free build stores what you configure), with a banner saying so.
 // Form marks the ones that carry fields the page's Save button writes — the
-// rest are self-contained managers that post their own htmx requests, and a
+// rest are self-contained managers that post their own requests, and a
 // Save button there would save nothing.
 type settingsPage struct {
 	ID, Label string
@@ -82,89 +82,89 @@ func (s *Server) handleSettingsSection(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	switch id {
-	case "calendar":
-		varyWorkspaceSettings(w)
-		s.renderCalendarSettings(w, r, s.calendarSettings(r))
-		return
-	case "people":
-		varyWorkspaceSettings(w)
-		if isWorkspaceSettingsRequest(r) {
-			s.renderWorkspaceSettings(w, r, "contacts_settings_manager", s.contactsSettings(r))
-			return
-		}
-	}
-	data := s.settingsData(w, r)
-	data["Section"] = sec.ID
-	data["Page"] = *sec
-	if id == "syncing" {
-		data["WorkspaceSyncSettings"] = s.store.WorkspaceSyncSettings()
-	}
-	if id == "people" {
-		data["ContactSettings"] = s.contactsSettings(r)
-	}
-	s.renderRequest(w, r, "settings", data)
+	data := s.settingsData(w, r, sec)
+	writeJSON(w, data)
 }
 
-// settingsData is the settings page's model. Built whole rather than per
-// section: it is a dozen small queries on a page nobody opens in a loop, and a
-// per-section switch here is a per-section bug waiting to happen.
-func (s *Server) settingsData(w http.ResponseWriter, r *http.Request) map[string]any {
-	prefs := s.store.GetPrefs()
-	sigs, _ := s.store.ListSignatures()
-	tpls, _ := s.store.ListTemplates()
-	msgCount, _ := s.store.MessageCount()
-	// Registered push devices, and the public key a new one needs to subscribe.
-	// VAPIDPublicKey generates the pair on first call — invisible, one-off, and
-	// it never prompts the user for anything.
-	pushDevices, _ := s.store.ListPushSubs()
-	apiTokens, _ := s.store.ListAPITokens()
-	webhooks, _ := s.webhookViews()
-	// Every account's folders, for the "Folders synced continuously" checkbox
-	// list. Empty until an account has connected once — folders are discovered by
-	// the first IMAP LIST, not configured.
-	accountFolders := map[string][]store.Folder{}
-	for _, a := range s.accounts() {
-		accountFolders[a.Name], _ = s.store.ListFolders(a.Name)
-	}
+func (s *Server) settingsHeader(w http.ResponseWriter, r *http.Request, sec *settingsPage) map[string]any {
 	return map[string]any{
-		"CSRF":              auth.EnsureCSRF(w, r, s.secure),
-		"Sections":          settingsSections,
-		"Pro":               s.proView(),
-		"Prefs":             prefs,
-		"Accounts":          s.accounts(),
-		"AccountViews":      s.accountViews(),
-		"AppConfig":         s.store.GetAppConfig(),
-		"Presets":           account.PresetNames(),
-		"QAEditor":          qaEditorRows(prefs.QuickActions),
-		"RowActions":        store.AllRowActions,
-		"KeybindingActions": store.AllKeybindings,
-		"NotifyScopes":      store.AllNotifyScopes,
-		"ReplyQuotes":       store.AllReplyQuotes,
-		"ReplyLanguages":    replyattribution.LanguageOptions(),
-		"ReplyDates":        replyattribution.DateOptions(),
-		"ReplySender":       replyattribution.ExampleSender,
-		"ReplyTemplateMax":  replyattribution.MaxTemplateSize,
-		"PushDevices":       pushDevices,
-		"VAPIDKey":          s.mail.VAPIDPublicKey(),
-		"Accents":           store.AllAccents,
-		"IconShapes":        iconShapes,
-		"AvatarShapes":      avatarShapes,
-		// Resolved mark colour, so the colour input always has a value even
-		// when icon_accent is blank ("inherit the app accent").
-		"IconMark":       iconMark(s.store.GetAppConfig()),
-		"Signatures":     sigs,
-		"Templates":      tpls,
-		"APITokens":      apiTokens,
-		"APIScopes":      store.APIScopes,
-		"Webhooks":       webhooks,
-		"WebhookEvents":  store.WebhookEvents,
-		"Licence":        s.licenceView(),
-		"Identities":     s.identityLinks(),
-		"DBSize":         s.dbSizeHuman(),
-		"MessageCount":   msgCount,
-		"AccountFolders": accountFolders,
+		"CSRF": auth.EnsureCSRF(w, r, s.secure), "Section": sec.ID, "Page": *sec,
+		"Sections": settingsSections, "Pro": s.proView(),
 	}
+}
+
+func (s *Server) settingsData(w http.ResponseWriter, r *http.Request, sec *settingsPage) map[string]any {
+	data := s.settingsHeader(w, r, sec)
+	var prefs store.Prefs
+	switch sec.ID {
+	case "reading", "keybindings", "composing", "quick-actions", "notifications", "syncing", "search", "accounts", "webhooks":
+		prefs = s.store.GetPrefs()
+	}
+	dataPrefs := prefs
+	dataPrefs.NtfyURL = ""
+	switch sec.ID {
+	case "appearance":
+		cfg := s.store.GetAppConfig()
+		data["Appearance"] = map[string]string{
+			"Accent": cfg.Accent, "IconBG": cfg.IconBG, "IconAccent": cfg.IconAccent,
+			"IconLeaf": cfg.IconLeaf, "IconShape": cfg.IconShape, "IconMark": iconMark(cfg),
+		}
+		data["Accents"], data["IconShapes"] = store.AllAccents, iconShapes
+	case "reading":
+		data["Prefs"], data["AvatarShapes"], data["RowActions"] = dataPrefs, avatarShapes, store.AllRowActions
+	case "keybindings":
+		data["Keybindings"], data["KeybindingActions"] = prefs.Keybindings, store.AllKeybindings
+	case "composing":
+		data["Prefs"], data["ReplyQuotes"] = dataPrefs, store.AllReplyQuotes
+		data["ReplyLanguages"], data["ReplyDates"] = replyattribution.LanguageOptions(), replyattribution.DateOptions()
+		data["ReplySender"], data["ReplyTemplateMax"] = replyattribution.ExampleSender, replyattribution.MaxTemplateSize
+	case "quick-actions":
+		data["QAEditor"] = qaEditorRows(prefs.QuickActions)
+	case "notifications":
+		data["NotifyScope"], data["NotifyScopes"] = prefs.NotifyScope, store.AllNotifyScopes
+		data["HasNtfyURL"] = prefs.NtfyURL != ""
+		data["PushDevices"], _ = s.pushDevices()
+		data["VAPIDKey"] = s.mail.VAPIDPublicKey()
+	case "syncing":
+		data["Prefs"], data["Accounts"] = dataPrefs, s.accountChoices()
+		data["WorkspaceSyncSettings"] = s.store.WorkspaceSyncSettings()
+		data["DBSize"] = s.dbSizeHuman()
+		data["MessageCount"], _ = s.store.MessageCount()
+		folders := make(map[string][]store.Folder)
+		for _, a := range s.accounts() {
+			folders[a.Name], _ = s.store.ListFolders(a.Name)
+		}
+		data["AccountFolders"] = folders
+	case "search":
+		data["SearchScope"] = prefs.SearchScope
+	case "accounts":
+		data["AccountViews"], data["AccountColors"] = s.accountManagerItems(), prefs.AccountColors
+		data["Presets"], data["PresetDetails"] = account.PresetNames(), account.Presets
+	case "calendar":
+		data["CalendarSettings"] = s.calendarSettings(r)
+	case "people":
+		data["ContactSettings"] = s.contactsSettings(r)
+	case "signatures":
+		data["Signatures"], _ = s.store.ListSignatures()
+		data["Identities"], data["Accounts"] = s.identityLinks(), s.accountChoices()
+	case "templates":
+		data["Templates"], _ = s.store.ListTemplates()
+	case "api":
+		data["APITokens"], _ = s.apiTokenItems()
+		data["APIScopes"] = store.APIScopes
+	case "webhooks":
+		data["Webhooks"], _ = s.webhookViews()
+		data["WebhookEvents"], data["ExternalBurstLimit"] = store.WebhookEvents, prefs.ExternalBurstLimit
+	case "integrations":
+		cfg := s.store.GetAppConfig()
+		data["HasAIKey"], data["HasTranslateKey"] = cfg.AIKey != "", cfg.TranslateAPIKey != ""
+		cfg.AIKey, cfg.TranslateAPIKey = "", ""
+		data["AppConfig"], data["Languages"] = cfg, translate.Languages
+		data["Efforts"], data["SummaryLevels"] = store.AllReasoningEfforts, store.AllSummaryLevels
+	case "licence":
+		data["Licence"] = s.licenceView()
+	}
+	return data
 }
 
 // dbSizeHuman totals the main SQLite file plus its -wal/-shm siblings (present
@@ -270,8 +270,7 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if in("webhooks") {
-		// The endpoint list manages itself over htmx; this is the one field the
-		// page's Save button writes.
+		// The endpoint list uses individual actions.
 		p.ExternalBurstLimit = atoiDefault(r.PostFormValue("external_burst_limit"), 200)
 		if p.ExternalBurstLimit < 0 {
 			p.ExternalBurstLimit = 0 // 0 = no cap
@@ -322,7 +321,7 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	}
 	// Reload so running workers pick up any changed per-account override.
 	s.mail.Reload()
-	if r.Header.Get("HX-Request") != "" {
+	if acceptsJSON(r) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -423,10 +422,14 @@ func applyComposing(p *store.Prefs, r *http.Request) error {
 // an absent field really does mean the user cleared it.
 func applyNotifications(p *store.Prefs, r *http.Request) {
 	p.NotifyScope = store.ValidNotifyScope(r.PostFormValue("notify_scope"), "off")
-	p.NtfyURL = strings.TrimSpace(r.PostFormValue("ntfy_url"))
+	u := strings.TrimSpace(r.PostFormValue("ntfy_url"))
+	if u == "" && r.PostFormValue("keep_ntfy_url") == "1" && r.PostFormValue("clear_ntfy_url") != "1" {
+		return
+	}
+	p.NtfyURL = u
 	// A topic URL that isn't http(s) would be posted to on every new message and
 	// fail every time; refuse it at the boundary instead.
-	if u := p.NtfyURL; u != "" && !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
+	if u != "" && !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
 		p.NtfyURL = ""
 	}
 }
@@ -454,13 +457,17 @@ func applySyncing(p *store.Prefs, r *http.Request) {
 
 // applyIntegrations reads Settings → Integrations (Translate and AI).
 func applyIntegrations(c *store.AppConfig, r *http.Request) {
-	c.TranslateAPIKey = r.PostFormValue("translate_api_key")
+	if key := r.PostFormValue("translate_api_key"); key != "" || r.PostFormValue("clear_translate_api_key") == "1" || r.PostFormValue("section") == "" {
+		c.TranslateAPIKey = key
+	}
 	// The form is a <select> of known languages; a posted code that isn't one
 	// falls back to English rather than being stored and later sent to Google.
 	if c.TranslateTarget = r.PostFormValue("translate_target"); !translate.Supported(c.TranslateTarget) {
 		c.TranslateTarget = "en"
 	}
-	c.AIKey = r.PostFormValue("ai_openrouter_key")
+	if key := r.PostFormValue("ai_openrouter_key"); key != "" || r.PostFormValue("clear_ai_openrouter_key") == "1" || r.PostFormValue("section") == "" {
+		c.AIKey = key
+	}
 	c.AIModel = r.PostFormValue("ai_model")
 	// Per-feature model overrides: blank inherits the default model above.
 	c.AIComposeModel = strings.TrimSpace(r.PostFormValue("ai_compose_model"))
@@ -499,9 +506,7 @@ func oneOf(v string, allowed ...string) string {
 }
 
 // qaEditorRows builds the ordered rows for the settings quick-action editor:
-// bar actions, then menu actions, then the hidden remainder. Maps (not a
-// struct) so html/template's script-context escaping emits lowercase JSON keys
-// for the Alpine component.
+// bar actions, then menu actions, then the hidden remainder.
 func qaEditorRows(pref string) []map[string]string {
 	label := map[string]string{}
 	for _, a := range store.AllQuickActions {

@@ -8,7 +8,7 @@ import (
 
 // attachWords are the (English + Italian) stems that suggest the writer meant
 // to attach a file. Matched as whole words, case-insensitively. Kept in sync
-// with the same list mirrored in web/static/js/app.js (attachKeywords).
+// with the same list mirrored in web/src/compose/compose.js (attachKeywords).
 var attachWords = []string{
 	"attach", "attached", "attachment", "attachments", "attaching",
 	"enclosed",

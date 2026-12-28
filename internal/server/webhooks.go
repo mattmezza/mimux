@@ -25,9 +25,39 @@ const deliveryPageSize = 25
 
 // webhookView is one endpoint plus its numbers and its most recent deliveries.
 type webhookView struct {
-	store.WebhookEndpoint
+	webhookEndpointItem
 	Stats      store.WebhookStats
-	Deliveries []store.WebhookDelivery
+	Deliveries []webhookDeliveryItem
+}
+
+type webhookDeliveryItem struct {
+	ID                                       int64
+	EventType, DeliveryID, Status, LastError string
+	Attempts, LastStatusCode, DurationMS     int
+	CreatedAt, NextAttemptAt                 time.Time
+}
+
+type webhookEndpointItem struct {
+	ID                                        int64
+	URL, Events                               string
+	Active                                    bool
+	AutoDisabledAt, FailureEmailAt, CreatedAt time.Time
+}
+
+func publicWebhookEndpoint(ep store.WebhookEndpoint) webhookEndpointItem {
+	address := ""
+	if target, err := url.Parse(ep.URL); err == nil {
+		target.User = nil
+		target.RawQuery = ""
+		target.ForceQuery = false
+		target.Fragment = ""
+		target.RawFragment = ""
+		address = target.String()
+	}
+	return webhookEndpointItem{
+		ID: ep.ID, URL: address, Events: ep.Events, Active: ep.Active,
+		AutoDisabledAt: ep.AutoDisabledAt, FailureEmailAt: ep.FailureEmailAt, CreatedAt: ep.CreatedAt,
+	}
 }
 
 // renderWebhooks re-renders the webhook manager. secret is a plaintext signing
@@ -42,7 +72,7 @@ func (s *Server) renderWebhooks(w http.ResponseWriter, r *http.Request, secret s
 		http.Error(w, "Couldn't load webhooks.", http.StatusInternalServerError)
 		return
 	}
-	s.renderPartial(w, "webhooks", map[string]any{
+	writeJSON(w, map[string]any{
 		"CSRF":      auth.EnsureCSRF(w, r, s.secure),
 		"Webhooks":  views,
 		"Events":    store.WebhookEvents,
@@ -65,7 +95,15 @@ func (s *Server) webhookViews() ([]webhookView, error) {
 		if err != nil {
 			return nil, err
 		}
-		views = append(views, webhookView{WebhookEndpoint: ep, Stats: st, Deliveries: del})
+		view := webhookView{webhookEndpointItem: publicWebhookEndpoint(ep), Stats: st}
+		for _, d := range del {
+			view.Deliveries = append(view.Deliveries, webhookDeliveryItem{
+				ID: d.ID, EventType: d.EventType, DeliveryID: d.DeliveryID, Status: d.Status, LastError: d.LastError,
+				Attempts: d.Attempts, LastStatusCode: d.LastStatusCode, DurationMS: d.DurationMS,
+				CreatedAt: d.CreatedAt, NextAttemptAt: d.NextAttemptAt,
+			})
+		}
+		views = append(views, view)
 	}
 	return views, nil
 }
@@ -207,12 +245,9 @@ func (s *Server) handleWebhookDeliveries(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	pages := (total + deliveryPageSize - 1) / deliveryPageSize
-	data := s.settingsData(w, r)
-	// The nav highlights Webhooks: this screen is a room inside that section,
-	// not a fifteenth section of its own.
-	data["Section"] = "webhooks"
-	data["Page"] = *settingsSection("webhooks")
-	data["Endpoint"] = ep
+	data := s.settingsHeader(w, r, settingsSection("webhooks"))
+	data["WebhookEvents"] = store.WebhookEvents
+	data["Endpoint"] = publicWebhookEndpoint(*ep)
 	data["Stats"] = stats
 	data["Deliveries"] = deliveries
 	data["Filter"] = f
@@ -227,7 +262,7 @@ func (s *Server) handleWebhookDeliveries(w http.ResponseWriter, r *http.Request)
 	if page < pages {
 		data["NextURL"] = deliveriesURL(ep.ID, f, page+1)
 	}
-	s.renderRequest(w, r, "deliveries", data)
+	writeJSON(w, data)
 }
 
 // deliveriesURL rebuilds this screen's own URL with one page number changed —
@@ -253,7 +288,7 @@ func deliveriesURL(endpointID int64, f store.WebhookDeliveryFilter, page int) st
 // handleWebhookReplay re-queues one delivery. In the free build the row goes
 // back to pending and nothing drains it — the UI says so.
 //
-// It answers with the webhooks fragment for the listing, or a redirect back to
+// It returns the webhook list as JSON or redirects back to
 // the deliveries screen when that is where the button was: same action, two
 // callers, and the caller says where it wants to end up.
 func (s *Server) handleWebhookReplay(w http.ResponseWriter, r *http.Request) {

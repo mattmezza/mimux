@@ -26,25 +26,16 @@ func TestCalendarSettingsOffersCompatibleMailAccounts(t *testing.T) {
 		}
 	})
 	router := chi.NewRouter()
-	router.Get(calendarSettingsPath, func(w http.ResponseWriter, r *http.Request) {
-		s.renderCalendarSettings(w, r, s.calendarSettings(r))
-	})
 	s.mountCalendarSettings(router)
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, calendarSettingsPath+"?connect=1", nil))
-	body := w.Body.String()
-	for _, want := range []string{`action="/settings/calendar/discover-mail"`, "Personal mailbox · me@example.net", "Connect manually"} {
-		if w.Code != http.StatusOK || !strings.Contains(body, want) {
-			t.Errorf("calendar settings returned %d, missing %q", w.Code, want)
-		}
-	}
-	if strings.Contains(body, "synthetic-mail-password") || strings.Contains(body, `<option value="gmail"`) {
-		t.Fatal("discovery settings rendered credentials or offered an incompatible account")
+	view := readSettingsResource[struct{ CalendarSettings calendarSettingsView }](t, s, "calendar?connect=1").CalendarSettings
+	if !view.Connect || len(view.MailAccounts) != 1 || view.MailAccounts[0] != (calendarMailAccount{"personal", "Personal mailbox", "me@example.net"}) {
+		t.Fatalf("unexpected compatible accounts: %+v", view.MailAccounts)
 	}
 	form := url.Values{"mail_account": {"gmail"}, "url": {"https://example.org/"}}
 	r := httptest.NewRequest(http.MethodPost, calendarSettingsPath+"/discover-mail", strings.NewReader(form.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	w = httptest.NewRecorder()
+	r.Header.Set("Accept", "application/json")
+	w := httptest.NewRecorder()
 	router.ServeHTTP(w, r)
 	if !strings.Contains(w.Body.String(), "Choose a compatible Mail account or connect a calendar manually.") {
 		t.Fatalf("incompatible discovery request returned HTTP %d without the manual fallback", w.Code)

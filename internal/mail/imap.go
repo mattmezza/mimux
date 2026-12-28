@@ -253,6 +253,8 @@ type account struct {
 	mu     sync.Mutex
 	status AccountStatus
 
+	oauthRefresh sync.Mutex
+
 	// sweep is the sync loop's own bookkeeping: where a budgeted sweep stopped
 	// (see sweepFolders), which folders have had a deep pass, and the server's
 	// message count per folder as of the last cycle that reconciled it — the
@@ -337,7 +339,7 @@ func (a *account) run(ctx context.Context) {
 		if err != nil {
 			if errors.Is(err, ErrNoToken) {
 				// Not a failure to retry: wait for the OAuth callback to wake us.
-				a.setStatus("error", "authorize needed")
+				a.setStatus("error", "Authorize this account in Settings → Accounts.")
 				select {
 				case <-ctx.Done():
 					return

@@ -35,7 +35,7 @@ func (s *Server) mountWorkspaceSync(r chi.Router) {
 		base := "/" + area + "/sync"
 		r.Get(base+"/status", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "private, no-store")
-			s.renderPartial(w, "workspace_sync_update", s.workspaceSyncStatus(r.Context(), area))
+			writeJSON(w, s.workspaceSyncStatus(r.Context(), area))
 		})
 		r.Get(base+"/account/{accountID}", s.workspaceSyncDetail(area))
 		r.Post(base+"/account/{accountID}", s.workspaceSyncDetail(area))
@@ -135,7 +135,7 @@ func (s *Server) workspaceSyncDetail(area string) http.HandlerFunc {
 				}
 			}
 		}
-		s.renderPartial(w, "workspace_sync_account", map[string]any{
+		writeJSON(w, map[string]any{
 			"Account": account, "CSRF": auth.EnsureCSRF(w, r, s.secure), "Feedback": feedback, "Notice": notice,
 		})
 	}

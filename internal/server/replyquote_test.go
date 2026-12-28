@@ -2,6 +2,8 @@
 package server
 
 import (
+	"encoding/json"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -67,7 +69,11 @@ func openReply(t *testing.T, s *Server, id int64) string {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("/compose?reply status = %d", rec.Code)
 	}
-	return rec.Body.String()
+	var result composeView
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	return result.Body + " " + result.ThreadContext
 }
 
 // TestReplyPrefillQuotesPerSetting: the reply window opens with the original
@@ -81,11 +87,11 @@ func TestReplyPrefillQuotesPerSetting(t *testing.T) {
 	}{
 		{
 			name: "plain quotes the whole message", mode: "plain", quote: "all", lines: 10,
-			want: []string{"wrote:", "&gt; one", "&gt; four"},
+			want: []string{"wrote:", "> one", "> four"},
 		},
 		{
 			name: "markdown blockquotes it", mode: "markdown", quote: "all", lines: 10,
-			want: []string{"wrote:", "&gt; one", "&gt; four"},
+			want: []string{"wrote:", "> one", "> four"},
 		},
 		{
 			name: "html blockquotes it", mode: "html", quote: "all", lines: 10,
@@ -93,11 +99,11 @@ func TestReplyPrefillQuotesPerSetting(t *testing.T) {
 		},
 		{
 			name: "first N lines stops at N", mode: "plain", quote: "lines", lines: 2,
-			want: []string{"&gt; one", "&gt; two", "[…]"}, wantNone: []string{"&gt; four"},
+			want: []string{"> one", "> two", "[…]"}, wantNone: []string{"> four"},
 		},
 		{
 			name: "none quotes nothing", mode: "plain", quote: "none", lines: 10,
-			wantNone: []string{"wrote:", "&gt; one"},
+			wantNone: []string{"wrote:", "> one"},
 		},
 	}
 	for _, c := range cases {
@@ -180,12 +186,13 @@ func TestReplyAttributionFromSettings(t *testing.T) {
 	}
 
 	save("plain", "fr", "", "", http.StatusSeeOther)
-	if body := openReply(t, s, id); !strings.Contains(body, "Le 20/07/2026 à 10:30, Alice &lt;alice@example.com&gt; a écrit :") {
+	if body := openReply(t, s, id); !strings.Contains(body, "Le 20/07/2026 à 10:30, Alice <alice@example.com> a écrit :") {
 		t.Fatal("plain reply is missing French attribution")
 	}
-	if page := renderSection(t, s, "composing"); !strings.Contains(page, `name="reply_attribution_language"`) ||
-		!strings.Contains(page, "Le 20/07/2026 à 14:30") {
-		t.Fatal("composing settings are missing the language selector or French example")
+	rec := httptest.NewRecorder()
+	settingsRouter(s).ServeHTTP(rec, httptest.NewRequest("GET", "/settings/composing", nil))
+	if !strings.Contains(rec.Body.String(), "ReplyLanguages") || !strings.Contains(rec.Body.String(), `"language":"fr"`) {
+		t.Fatal("composing settings missing reply attribution language")
 	}
 
 	const custom = "{sender} — {date} <quoted>"
@@ -195,8 +202,11 @@ func TestReplyAttributionFromSettings(t *testing.T) {
 		router.Get("/compose", s.handleComposeNew)
 		response := httptest.NewRecorder()
 		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/compose?mode=all&reply="+strconv.FormatInt(id, 10), nil))
-		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "2026-07-20 10:30") ||
-			!strings.Contains(response.Body.String(), "&lt;quoted&gt;") {
+		var result composeView
+		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		if response.Code != http.StatusOK || !strings.Contains(html.UnescapeString(result.Body), "2026-07-20 10:30") || !strings.Contains(html.UnescapeString(result.Body), "<quoted>") {
 			t.Fatalf("%s reply-all is missing the custom attribution", mode)
 		}
 	}

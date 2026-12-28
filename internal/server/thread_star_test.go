@@ -62,12 +62,16 @@ func TestMailThreadStarIncludesSentAndHiddenCopies(t *testing.T) {
 		return rec
 	}
 	threadURL := "/t/" + strconv.FormatInt(root, 10)
-	for _, path := range []string{"/u", threadURL + "?src=u"} {
-		page := send(http.MethodGet, path).Body.String()
-		if !strings.Contains(page, `hx-post="`+threadURL+`/star"`) ||
-			!strings.Contains(page, `aria-label="Star thread" aria-pressed="mixed"`) {
-			t.Errorf("%s did not render a mixed-state thread control", path)
+	list := mailResponse[struct{ Threads []threadListView }](t, send(http.MethodGet, "/u"))
+	var row *threadListView
+	for _, candidate := range list.Threads {
+		if candidate.RootID == root {
+			row = &candidate
 		}
+	}
+	reader := mailResponse[struct{ Thread threadListView }](t, send(http.MethodGet, threadURL+"?src=u"))
+	if row == nil || !row.Starred || row.AllStarred || !reader.Thread.Starred || reader.Thread.AllStarred {
+		t.Fatalf("mixed thread star state: row=%+v reader=%+v", row, reader.Thread)
 	}
 
 	for _, step := range []struct {

@@ -73,8 +73,10 @@ func TestConnectAddressBooksFromMailSettings(t *testing.T) {
 		return rec
 	}
 	page := request(http.MethodGet, peopleSettingsPath+"?connect=1", "owner-session", nil)
-	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Find address books") || !strings.Contains(page.Body.String(), "Connect manually") {
-		t.Fatalf("discovery and manual setup are not available in People settings, status = %d", page.Code)
+	view := decodeResponse[struct{ ContactSettings contactSettingsView }](t, page).ContactSettings
+	if page.Code != http.StatusOK || !view.Connect || len(view.MailAccounts) != 1 ||
+		view.MailAccounts[0].Name != account.Name || strings.Contains(page.Body.String(), account.Password) {
+		t.Fatalf("discovery settings did not offer the compatible account safely: %+v", view.MailAccounts)
 	}
 	discovery := request(http.MethodPost, peopleSettingsPath+"/discover-mail", "owner-session", url.Values{"mail_account": {account.Name}})
 	location := discovery.Header().Get("Location")
@@ -94,17 +96,20 @@ func TestConnectAddressBooksFromMailSettings(t *testing.T) {
 		t.Fatalf("setup ticket was not bound to its session, redirect = %q", got)
 	}
 	forged := request(http.MethodPost, connect, "owner-session", url.Values{"setup": {token}, "book": {"/unlisted/"}})
-	if got := forged.Header().Get("Location"); got != location+"&result=mail-selection-invalid" || requests != before {
-		t.Fatalf("unlisted address book was not rejected, redirect = %q", got)
+	redirect, err := url.Parse(forged.Header().Get("Location"))
+	if err != nil || forged.Code != http.StatusSeeOther || redirect.Path != peopleSettingsPath ||
+		redirect.Query().Get("setup") != token || redirect.Query().Get("result") != "mail-selection-invalid" || requests != before {
+		t.Fatalf("unlisted address book was not rejected, redirect = %q", forged.Header().Get("Location"))
 	}
 	saved := request(http.MethodPost, connect, "owner-session", selection)
 	if got := saved.Header().Get("Location"); got != peopleSettingsPath+"?result=connected" {
 		t.Fatalf("saving the selected address books redirected to %q", got)
 	}
 	page = request(http.MethodGet, peopleSettingsPath, "owner-session", nil)
-	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Work Mail") ||
-		!strings.Contains(page.Body.String(), "CardDAV · 1 address book") ||
-		strings.Contains(page.Body.String(), "Work contacts") {
-		t.Fatalf("linked Mail account did not appear in People settings, status = %d", page.Code)
+	view = decodeResponse[struct{ ContactSettings contactSettingsView }](t, page).ContactSettings
+	if page.Code != http.StatusOK || len(view.Connections) != 1 || view.Connections[0].Name != "Work Mail" ||
+		view.Connections[0].Google || len(view.Connections[0].Books) != 1 || view.Connections[0].Books[0].Name != "Work Mail · Work contacts" ||
+		strings.Contains(page.Body.String(), account.Password) {
+		t.Fatalf("linked Mail account did not appear safely in People settings, status = %d, connections = %+v", page.Code, view.Connections)
 	}
 }

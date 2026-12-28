@@ -42,10 +42,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Tailwind build
+      - name: Build Svelte application
         run: |
           npm ci
-          npx @tailwindcss/cli -i web/static/css/app.css -o web/static/css/dist.css --minify
+          npm run check
+          npm run build
       - name: Lint
         uses: golangci/golangci-lint-action@v8
         with:
@@ -56,6 +57,11 @@ jobs:
         run: go test -race -cover ./...
       - name: JavaScript tests
         run: make test-js
+
+      - name: Browser integration
+        run: |
+          npx playwright install --with-deps chromium --only-shell
+          npm run test:browser
 
       # The licence split is only real if it is checked. See LICENSING.md.
       - name: Licence headers

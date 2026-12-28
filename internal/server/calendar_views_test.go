@@ -199,17 +199,18 @@ func TestCalendarSundayStartAndYearBoundaryNumbers(t *testing.T) {
 func TestCalendarWeekNumbersAcrossLayouts(t *testing.T) {
 	s := serverWith(t, nil, nil)
 	tests := []struct {
-		layout string
-		label  string
+		layout      string
+		first, last int
+		month       bool
 	}{
-		{"day", `>W53</span>`},
-		{"3-day", `>W53–1</span>`},
-		{"weekend", `>W53</span>`},
-		{"workweek", `>W53</span>`},
-		{"week", `>W53</span>`},
-		{"month", `aria-label="Week 53">53</span>`},
-		{"year", `aria-label="Week 53">53</span>`},
-		{"agenda", `class="calendar-week-number">Weeks 53–4</p>`},
+		{"day", 53, 53, false},
+		{"3-day", 53, 1, false},
+		{"weekend", 53, 53, false},
+		{"workweek", 53, 53, false},
+		{"week", 53, 53, false},
+		{"month", 53, 0, true},
+		{"year", 53, 0, true},
+		{"agenda", 53, 4, false},
 	}
 	for _, setting := range []struct {
 		value   string
@@ -225,9 +226,21 @@ func TestCalendarWeekNumbersAcrossLayouts(t *testing.T) {
 			r := httptest.NewRequest(http.MethodGet, "/calendar?date=2021-01-02&view="+tt.layout, nil)
 			w := httptest.NewRecorder()
 			s.handleCalendarPage(w, r)
-			shown := strings.Contains(w.Body.String(), tt.label)
-			if w.Code != http.StatusOK || shown != setting.enabled {
-				t.Errorf("%s (%d) shows week number %q = %t, want %t", tt.layout, w.Code, tt.label, shown, setting.enabled)
+			view := calendarTestPayload[calendarWorkspaceResponse](t, w).Calendar
+			if w.Code != http.StatusOK || view.Display.WeekNumbers != setting.enabled {
+				t.Errorf("%s (%d) week numbers enabled = %t, want %t", tt.layout, w.Code, view.Display.WeekNumbers, setting.enabled)
+			}
+			if !setting.enabled {
+				if view.WeekNumber != 0 || view.EndWeekNumber != 0 {
+					t.Errorf("%s shows week range with week numbers disabled", tt.layout)
+				}
+			} else if tt.month {
+				if len(view.Months) == 0 || len(view.Months[0].Weeks) == 0 || len(view.Months[0].Weeks[0]) == 0 ||
+					view.Months[0].Weeks[0][0].WeekNumber != tt.first {
+					t.Errorf("%s missing first week %d", tt.layout, tt.first)
+				}
+			} else if view.WeekNumber != tt.first || view.EndWeekNumber != tt.last {
+				t.Errorf("%s shows weeks %d–%d, want %d–%d", tt.layout, view.WeekNumber, view.EndWeekNumber, tt.first, tt.last)
 			}
 		}
 	}

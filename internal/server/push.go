@@ -2,6 +2,8 @@
 package server
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"strings"
 
@@ -40,7 +42,21 @@ func (s *Server) handlePushSubscribe(w http.ResponseWriter, r *http.Request) {
 // handlePushUnsubscribe forgets one device: the toggle turned off here, a
 // remove button on another device's row, or a sign-out.
 func (s *Server) handlePushUnsubscribe(w http.ResponseWriter, r *http.Request) {
-	if err := s.store.DeletePushSub(r.PostFormValue("endpoint")); err != nil {
+	endpoint := r.PostFormValue("endpoint")
+	if id := r.PostFormValue("device_id"); id != "" {
+		devices, err := s.store.ListPushSubs()
+		if err != nil {
+			http.Error(w, "Couldn't read the device list.", http.StatusInternalServerError)
+			return
+		}
+		for _, d := range devices {
+			if pushDeviceID(d.Endpoint) == id {
+				endpoint = d.Endpoint
+				break
+			}
+		}
+	}
+	if err := s.store.DeletePushSub(endpoint); err != nil {
 		http.Error(w, "Couldn't remove the device — please try again.", http.StatusInternalServerError)
 		return
 	}
@@ -51,12 +67,33 @@ func (s *Server) handlePushUnsubscribe(w http.ResponseWriter, r *http.Request) {
 // and the client-side subscribe flow swap it in, so the list always reflects
 // what the server actually holds.
 func (s *Server) handlePushDevices(w http.ResponseWriter, r *http.Request) {
-	devices, err := s.store.ListPushSubs()
+	devices, err := s.pushDevices()
 	if err != nil {
 		http.Error(w, "Couldn't read the device list.", http.StatusInternalServerError)
 		return
 	}
-	s.renderPartial(w, "push_devices", map[string]any{"Devices": devices})
+	writeJSON(w, map[string]any{"Devices": devices})
+}
+
+type pushDevice struct {
+	ID, Label, CreatedAt string
+}
+
+func pushDeviceID(endpoint string) string {
+	sum := sha256.Sum256([]byte(endpoint))
+	return hex.EncodeToString(sum[:])
+}
+
+func (s *Server) pushDevices() ([]pushDevice, error) {
+	devices, err := s.store.ListPushSubs()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]pushDevice, 0, len(devices))
+	for _, d := range devices {
+		out = append(out, pushDevice{ID: pushDeviceID(d.Endpoint), Label: d.Label, CreatedAt: d.CreatedAt})
+	}
+	return out, nil
 }
 
 // handleNotifyTest fans a test notification out over every configured transport

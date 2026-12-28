@@ -78,7 +78,7 @@ func TestDeleteConversationFromInboxWithSentReply(t *testing.T) {
 	seedID := strconv.FormatInt(original, 10)
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/t/"+seedID+"?src=u", nil))
-	if !strings.Contains(rec.Body.String(), `moveThread('`+seedID+`','delete'`) {
+	if data := mailResponse[struct{ ThreadSeedID int64 }](t, rec); data.ThreadSeedID != original {
 		t.Fatal("thread pane Delete should target the original list row's ID")
 	}
 	rec = post("/t/"+seedID+"/delete", nil)
@@ -161,7 +161,7 @@ func TestThreadDetailAfterDeletingLatestMessage(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("pre-delete /t status = %d", rec.Code)
 	}
-	if !strings.Contains(rec.Body.String(), `id="message-detail"`) {
+	if data := mailResponse[struct{ Ordered []messageView }](t, rec); len(data.Ordered) != 2 {
 		t.Fatalf("pre-delete /t did not render the thread; body:\n%s", rec.Body.String())
 	}
 
@@ -180,29 +180,15 @@ func TestThreadDetailAfterDeletingLatestMessage(t *testing.T) {
 	// should show the empty reading pane instead.
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/t/"+strconv.FormatInt(latestID, 10)+"?src="+strconv.FormatInt(inboxID, 10), nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("post-delete /t status = %d", rec.Code)
-	}
-	body := rec.Body.String()
-	if strings.Contains(body, `id="message-detail"`) {
-		t.Errorf("stale thread row (folder scope) rendered the deleted message; body:\n%s", body)
-	}
-	if !strings.Contains(body, "reading-pane-empty") {
-		t.Errorf("stale thread row (folder scope) did not render the empty reading pane; body:\n%s", body)
+	if rec.Code != http.StatusNoContent || rec.Body.Len() != 0 {
+		t.Fatalf("stale thread request (folder scope) = %d: %s", rec.Code, rec.Body.String())
 	}
 
 	// Same from the UNIFIED view (src=u): the deleted message is no longer in an
 	// inbox folder, so the stale row must also drop to the empty pane.
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/t/"+strconv.FormatInt(latestID, 10)+"?src=u", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("post-delete /t (unified) status = %d", rec.Code)
-	}
-	body = rec.Body.String()
-	if strings.Contains(body, `id="message-detail"`) {
-		t.Errorf("stale thread row (unified) rendered the deleted message; body:\n%s", body)
-	}
-	if !strings.Contains(body, "reading-pane-empty") {
-		t.Errorf("stale thread row (unified) did not render the empty reading pane; body:\n%s", body)
+	if rec.Code != http.StatusNoContent || rec.Body.Len() != 0 {
+		t.Fatalf("stale thread request (unified scope) = %d: %s", rec.Code, rec.Body.String())
 	}
 }

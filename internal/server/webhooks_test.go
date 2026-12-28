@@ -50,9 +50,13 @@ func TestWebhookCreateShowsSecretOnce(t *testing.T) {
 	if ep.Events != "message.received" {
 		t.Errorf("events = %q, want the unknown one dropped", ep.Events)
 	}
-	body := rec.Body.String()
-	if !strings.Contains(body, ep.Secret) || !strings.Contains(body, "Shown only once") {
-		t.Fatalf("create response does not reveal the secret once: %s", body)
+	resource := decodeResponse[struct {
+		NewSecret string
+		Webhooks  []webhookView
+	}](t, rec)
+	if resource.NewSecret != ep.Secret || len(resource.Webhooks) != 1 ||
+		strings.Count(rec.Body.String(), ep.Secret) != 1 {
+		t.Fatalf("create response must return the new secret only once")
 	}
 
 	rec = httptest.NewRecorder()
@@ -94,11 +98,14 @@ func TestWebhookManagerLifecycle(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/settings/webhooks", nil))
-	body := rec.Body.String()
-	for _, want := range []string{"auto-disabled", "message.received", "dead", "HTTP 500", "Resume", "Replay"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("manager render missing %q", want)
-		}
+	resource := decodeResponse[struct{ Webhooks []webhookView }](t, rec)
+	if len(resource.Webhooks) != 1 {
+		t.Fatalf("webhooks = %+v", resource.Webhooks)
+	}
+	epData := resource.Webhooks[0]
+	if epData.Active || epData.AutoDisabledAt.IsZero() || len(epData.Deliveries) != 1 ||
+		epData.Deliveries[0].Status != store.WebhookDead || epData.Deliveries[0].LastStatusCode != 500 {
+		t.Fatalf("missing delivery or auto-disable state: %+v", epData)
 	}
 
 	id := strconv.FormatInt(ep.ID, 10)
@@ -217,11 +224,20 @@ func TestWebhookDeliveriesPage(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("deliveries = %d", rec.Code)
 	}
-	body := rec.Body.String()
-	for _, want := range []string{"payload-one", "payload-two", "unknown event type", "42 ms", "50% delivered"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("deliveries page missing %q", want)
-		}
+	resource := decodeResponse[struct {
+		Deliveries []store.WebhookDelivery
+		Stats      store.WebhookStats
+	}](t, rec)
+	if len(resource.Deliveries) != 2 || resource.Stats.SuccessRate() != 50 {
+		t.Fatalf("unexpected delivery stats: %+v", resource)
+	}
+	byID := make(map[int64]store.WebhookDelivery)
+	for _, item := range resource.Deliveries {
+		byID[item.ID] = item
+	}
+	if byID[ok.ID].Payload != ok.Payload || byID[ok.ID].DurationMS != 42 ||
+		byID[bad.ID].Payload != bad.Payload || byID[bad.ID].ResponseBody != bad.ResponseBody {
+		t.Fatalf("delivery payloads and responses did not round-trip: %+v", resource.Deliveries)
 	}
 
 	// Filtering is a plain query string, so it is a bookmarkable URL.
@@ -252,17 +268,15 @@ func TestWebhookDeliveriesPage(t *testing.T) {
 	}
 }
 
-// TestSettingsPageHasWebhooks checks the section is wired into the settings
-// page itself, including the honest note that the free build never delivers.
-func TestSettingsPageHasWebhooks(t *testing.T) {
+func TestWebhookSettingsIncludesAvailableEvents(t *testing.T) {
 	s := serverWith(t, nil, nil)
-	body := renderSection(t, s, "webhooks")
-	for _, want := range []string{
-		`id="webhooks"`, `name="url"`, `name="events" value="message.received"`,
-		`hx-post="/settings/webhooks"`, "Webhook delivery is part of mimux pro",
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("settings page missing %q", want)
-		}
+	data := readSettingsResource[struct {
+		WebhookEvents []struct{ ID, Label string }
+		Page          settingsPage
+		Pro           proInfo
+	}](t, s, "webhooks")
+	if data.Page.ID != "webhooks" || !data.Page.Pro || data.Pro.Active ||
+		len(data.WebhookEvents) == 0 || data.WebhookEvents[0].ID != "message.received" {
+		t.Fatalf("unexpected webhook settings: %+v", data)
 	}
 }

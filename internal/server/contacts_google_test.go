@@ -244,10 +244,13 @@ func TestGoogleContactsOAuthLifecycle(t *testing.T) {
 		return googleContactsOAuthCallback + "?code=fixture-code&state=" + url.QueryEscape(query.Get("state"))
 	}
 	page := request(http.MethodGet, peopleSettingsPath+"?connect=1&google=1", "owner-session", nil)
-	for _, want := range []string{"Continue with Google", "OAuth client secret", "http://localhost" + googleContactsOAuthCallback} {
-		if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), want) {
-			t.Fatalf("People settings missing %q, status = %d", want, page.Code)
-		}
+	readPeopleSettings := func(w *httptest.ResponseRecorder) contactSettingsView {
+		return decodeResponse[struct{ ContactSettings contactSettingsView }](t, w).ContactSettings
+	}
+	googleSettings := readPeopleSettings(page)
+	if page.Code != http.StatusOK || !googleSettings.Connect || !googleSettings.GoogleConnect ||
+		googleSettings.GoogleRedirectURL != "http://localhost"+googleContactsOAuthCallback {
+		t.Fatalf("wrong Google setup state: %+v", googleSettings)
 	}
 	form := url.Values{"client_id": {"contacts-client"}, "client_secret": {"contacts-secret"}}
 	callback := start(form)
@@ -284,7 +287,9 @@ func TestGoogleContactsOAuthLifecycle(t *testing.T) {
 	}
 	bookID, id := books[0].ID, connections[0].ID
 	management := request(http.MethodGet, peopleSettingsPath+"?connection="+strconv.FormatInt(id, 10), "owner-session", nil)
-	if !strings.Contains(management.Body.String(), "Reconnect Google Contacts") || !strings.Contains(management.Body.String(), googleContactsEmail) {
+	managed := readPeopleSettings(management)
+	if managed.ManageConnection != id || len(managed.Connections) != 1 || !managed.Connections[0].Google ||
+		managed.Connections[0].Login != googleContactsEmail {
 		t.Fatal("People settings did not show the Google identity or reconnect action")
 	}
 	g.foreign = true
@@ -360,6 +365,18 @@ func TestGoogleContactsOAuthLifecycle(t *testing.T) {
 	if err := s.contacts.Sync(ctx, id); !errors.Is(err, contacts.ErrGoogleReauthorize) {
 		t.Fatalf("revoked access did not require reconnecting: %v", err)
 	}
+	reconnectURL := peopleSettingsPath + "?connection=" + strconv.FormatInt(id, 10) + "&google=1"
+	for _, path := range []string{peopleSettingsPath, reconnectURL} {
+		page = request(http.MethodGet, path, "owner-session", nil)
+		view := readPeopleSettings(page)
+		if page.Code != http.StatusOK || len(view.Connections) != 1 || view.Connections[0].ID != id ||
+			!view.Connections[0].Google || strings.Contains(page.Body.String(), "contacts-secret") {
+			t.Fatalf("%s did not provide the saved connection safely", path)
+		}
+		if path == reconnectURL && (!view.Connections[0].GoogleSetup || !view.Connections[0].SavedClient) {
+			t.Fatal("reconnect setup did not recognize the saved OAuth credentials")
+		}
+	}
 	g.revoked = false
 	reconnect := url.Values{"connection_id": {strconv.FormatInt(id, 10)}}
 	g.subject = "another-google-subject"
@@ -400,6 +417,17 @@ func TestGoogleContactsOAuthLifecycle(t *testing.T) {
 		t.Fatalf("restored connection did not require fresh OAuth: %v", err)
 	}
 	handler = restored.Handler()
+	restoredReconnect := url.Values{"connection_id": {strconv.FormatInt(restoredID, 10)}}
+	w = request(http.MethodPost, peopleSettingsPath+"/google/start", "owner-session", restoredReconnect)
+	if w.Code != http.StatusSeeOther || !strings.Contains(w.Header().Get("Location"), "result=google-credentials") {
+		t.Fatal("a restored connection without credentials did not open OAuth setup")
+	}
+	page = request(http.MethodGet, w.Header().Get("Location"), "owner-session", nil)
+	restoreSettings := readPeopleSettings(page)
+	if page.Code != http.StatusOK || len(restoreSettings.Connections) != 1 || restoreSettings.ManageConnection != restoredID ||
+		!restoreSettings.Connections[0].GoogleSetup || restoreSettings.Connections[0].SavedClient {
+		t.Fatal("OAuth setup did not request credentials for the restored connection")
+	}
 	g.principalDiscovery = true
 	form.Set("connection_id", strconv.FormatInt(restoredID, 10))
 	if w := request(http.MethodGet, start(form), "owner-session", nil); !strings.Contains(w.Header().Get("Location"), "google-reconnected") {

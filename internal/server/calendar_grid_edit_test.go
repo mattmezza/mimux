@@ -38,10 +38,17 @@ func TestCalendarGridEdit(t *testing.T) {
 		form := url.Values{"operation": {operation}, "value": {value}, "revision": {strconv.FormatInt(revision, 10)}, "zone": {"Europe/Zurich"}}
 		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		r.Header.Set("HX-Request", "true")
-		r.Header.Set("HX-Target", "calendar-body")
+		r.Header.Set("Accept", "application/json")
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, r)
+		if w.Code == http.StatusOK && status == http.StatusOK {
+			result := calendarTestPayload[map[string]string](t, w)
+			if result["Notice"] != "Event time updated." || result["URL"] == "" {
+				t.Fatalf("time update returned %+v", result)
+			}
+			w = httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, result["URL"], nil))
+		}
 		if w.Code != status || !strings.Contains(w.Body.String(), content) {
 			t.Fatalf("%s to %s returned %d, want %d with %q", operation, value, w.Code, status, content)
 		}
@@ -54,7 +61,7 @@ func TestCalendarGridEdit(t *testing.T) {
 		}
 		return ev
 	}
-	post("move", "1500", event.Revision, http.StatusOK, `data-calendar-start="2026-11-28T14:10"`)
+	post("move", "1500", event.Revision, http.StatusOK, `"GridStart":"2026-11-28T14:10"`)
 	moved := read()
 	if !moved.Start.Equal(start.Add(25*time.Hour)) || moved.End.Sub(moved.Start) != 90*time.Minute ||
 		moved.Title != event.Title || moved.Description != event.Description || moved.Location != event.Location || moved.TimeZone != event.TimeZone {
@@ -62,7 +69,7 @@ func TestCalendarGridEdit(t *testing.T) {
 	}
 	post("end", "2026-11-28T16:00", event.Revision, http.StatusConflict, "This event changed elsewhere.")
 	post("end", "2026-11-28T14:00", moved.Revision, http.StatusUnprocessableEntity, "Choose a valid start and end time")
-	post("end", "2026-11-28T16:00", moved.Revision, http.StatusOK, `data-calendar-end="2026-11-28T16:00"`)
+	post("end", "2026-11-28T16:00", moved.Revision, http.StatusOK, `"GridEnd":"2026-11-28T16:00"`)
 	resized := read()
 	if !resized.Start.Equal(moved.Start) || resized.End.Sub(resized.Start) != 110*time.Minute {
 		t.Fatalf("resized event = %+v", resized)
@@ -120,20 +127,27 @@ func TestCalendarGridEditTwiceBeforeSync(t *testing.T) {
 		form := url.Values{"operation": {"move"}, "value": {"30"}, "revision": {strconv.FormatInt(revision, 10)}, "zone": {"UTC"}}
 		req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/calendar/events/%d/time?date=2026-11-27&timezone=UTC", event.ID), strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.Header.Set("HX-Request", "true")
-		req.Header.Set("HX-Target", "calendar-body")
+		req.Header.Set("Accept", "application/json")
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, req)
+		if rec.Code == http.StatusOK && status == http.StatusOK {
+			result := calendarTestPayload[map[string]string](t, rec)
+			if result["Notice"] != "Event time updated." || result["URL"] == "" {
+				t.Fatalf("time update returned %+v", result)
+			}
+			rec = httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, result["URL"], nil))
+		}
 		if rec.Code != status || !strings.Contains(rec.Body.String(), content) {
 			t.Fatalf("time update status = %d, want %d with %q", rec.Code, status, content)
 		}
 	}
-	post(event.Revision, http.StatusOK, `data-calendar-start="2026-11-27T12:30"`)
+	post(event.Revision, http.StatusOK, `"GridStart":"2026-11-27T12:30"`)
 	event, err = s.calendar.Event(t.Context(), event.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	post(event.Revision, http.StatusOK, `data-calendar-start="2026-11-27T13:00"`)
+	post(event.Revision, http.StatusOK, `"GridStart":"2026-11-27T13:00"`)
 	event, err = s.calendar.Event(t.Context(), event.ID)
 	if err != nil {
 		t.Fatal(err)

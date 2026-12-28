@@ -12,11 +12,8 @@ import (
 
 func TestAccountsInfoSmoke(t *testing.T) {
 	s := serverWith(t, []config.Account{{Name: "a", Email: "a@x.com", Auth: "password"}}, func(st *store.Store) {
-		// accountViews() reads the accounts table (via refreshAccounts), and
-		// ListAccounts drops anything NormalizeAccount rejects — so seed a
-		// complete account, not a name-only stub.
 		if err := st.UpsertAccount(config.Account{
-			Name: "a", Email: "a@x.com", Provider: "gmail", Auth: "password", Password: "pw",
+			Name: "a", Email: "a@x.com", Provider: "gmail", Auth: "password", Password: "fixture-password",
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -26,10 +23,15 @@ func TestAccountsInfoSmoke(t *testing.T) {
 	})
 	w := httptest.NewRecorder()
 	s.handleAccountsInfo(w, httptest.NewRequest("GET", "/accounts/info", nil))
-	body := w.Body.String()
-	for _, want := range []string{"a@x.com", "Mail size", "2 KB", "Database on disk", "Sync now"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("missing %q in:\n%s", want, body)
-		}
+	got := mailResponse[struct {
+		Accounts []accountInfo
+		Total    store.AccountStat
+		DBSize   int64
+	}](t, w)
+	if len(got.Accounts) != 1 || got.Accounts[0].Email != "a@x.com" || got.Total.Bytes != 2048 || got.Total.Unread != 1 || got.DBSize == 0 {
+		t.Fatalf("accounts info = %+v", got)
+	}
+	if strings.Contains(w.Body.String(), "fixture-password") {
+		t.Fatal("accounts info contains the account password")
 	}
 }

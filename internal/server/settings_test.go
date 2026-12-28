@@ -2,9 +2,11 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -23,17 +25,25 @@ func settingsRouter(s *Server) http.Handler {
 	return r
 }
 
-// renderSection renders one settings section page the way the router does.
-// Settings is a page per section now, so a test that wants the markup has to
-// say which screen it means.
-func renderSection(t *testing.T, s *Server, section string) string {
+func decodeResponse[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
 	t.Helper()
-	rec := httptest.NewRecorder()
-	settingsRouter(s).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/settings/"+section, nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /settings/%s = %d", section, rec.Code)
+	var result T
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+		t.Fatalf("decode response (HTTP %d): %v: %s", rec.Code, err, rec.Body.String())
 	}
-	return rec.Body.String()
+	return result
+}
+
+func readSettingsResource[T any](t *testing.T, s *Server, section string) T {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, "/settings/"+section, nil)
+	req.Header.Set("Accept", "application/json")
+	rec := httptest.NewRecorder()
+	settingsRouter(s).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /settings/%s = %d: %s", section, rec.Code, rec.Body.String())
+	}
+	return decodeResponse[T](t, rec)
 }
 
 func postSettings(t *testing.T, r http.Handler, form url.Values) *httptest.ResponseRecorder {
@@ -98,21 +108,21 @@ func TestKeybindingsSettingsAndHelpAreLive(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	body := renderSection(t, s, "keybindings")
-	for _, want := range []string{`name="binding:help"`, `value="x"`, `beginKeyRecording(this)`, `Reset all to defaults`} {
-		if !strings.Contains(body, want) {
-			t.Errorf("settings missing %q", want)
+	type bindingsResponse struct {
+		Keybindings       map[string]string
+		KeybindingActions []store.Keybinding
+	}
+	check := func(data bindingsResponse) {
+		t.Helper()
+		if data.Keybindings["help"] != "x" || data.Keybindings["toggle_selection"] != "" ||
+			!slices.ContainsFunc(data.KeybindingActions, func(action store.Keybinding) bool { return action.ID == "help" }) {
+			t.Fatalf("settings and help must use saved shortcuts: %+v", data.Keybindings)
 		}
 	}
-	data := map[string]any{"Prefs": s.store.GetPrefs()}
-	s.pageData(data)
-	var out strings.Builder
-	if err := s.tmpl["inbox"].ExecuteTemplate(&out, "help-overlay", data); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out.String(), ">x</kbd>") || !strings.Contains(out.String(), `/settings/keybindings`) {
-		t.Fatalf("help does not reflect configured binding: %s", out.String())
-	}
+	check(readSettingsResource[bindingsResponse](t, s, "keybindings"))
+	rec := httptest.NewRecorder()
+	s.handleApp(rec, httptest.NewRequest(http.MethodGet, "/app", nil))
+	check(decodeResponse[bindingsResponse](t, rec))
 }
 
 // TestAvatarDependentsSurviveAvatarsOff pins the fix for the disabled-input
@@ -276,8 +286,12 @@ func TestReplyQuoteSectionSave(t *testing.T) {
 		t.Fatalf("junk not clamped: %q / %d", p.ReplyQuote, p.ReplyQuoteLines)
 	}
 
-	if body := renderSection(t, s, "composing"); !strings.Contains(body, `name="reply_quote"`) {
-		t.Error("the Composing page does not offer the quoting choice")
+	data := readSettingsResource[struct {
+		Prefs       store.Prefs
+		ReplyQuotes []struct{ ID, Label string }
+	}](t, s, "composing")
+	if data.Prefs.ReplyQuote != "all" || !slices.ContainsFunc(data.ReplyQuotes, func(item struct{ ID, Label string }) bool { return item.ID == "lines" }) {
+		t.Fatalf("quoting settings = %+v, choices = %+v", data.Prefs, data.ReplyQuotes)
 	}
 }
 
@@ -305,16 +319,18 @@ func TestPreviewSectionSave(t *testing.T) {
 		t.Fatalf("mobile preview not clamped: on=%v lines=%d", p.PreviewMobile, p.PreviewMobileLines)
 	}
 
-	if body := renderSection(t, s, "reading"); !strings.Contains(body, `name="preview_desktop"`) || !strings.Contains(body, `name="preview_mobile"`) {
-		t.Error("the Reading page does not offer both preview toggles")
+	data := readSettingsResource[struct{ Prefs store.Prefs }](t, s, "reading")
+	if !data.Prefs.PreviewDesktop || data.Prefs.PreviewMobile || data.Prefs.PreviewDesktopLines != 5 || data.Prefs.PreviewMobileLines != 1 {
+		t.Fatalf("wrong preview settings in the resource: %+v", data.Prefs)
 	}
 }
 
 func TestDaySeparatorsSetting(t *testing.T) {
 	s := serverWith(t, nil, nil)
 	r := settingsRouter(s)
-	if body := renderSection(t, s, "reading"); !strings.Contains(body, `name="day_separators"`) || !strings.Contains(body, `name="day_separators" value="1" checked`) {
-		t.Fatalf("reading settings missing checked day separator toggle: %s", body)
+	data := readSettingsResource[struct{ Prefs store.Prefs }](t, s, "reading")
+	if !data.Prefs.DaySeparators {
+		t.Fatalf("day separators should be enabled by default")
 	}
 	if rec := postSettings(t, r, url.Values{"section": {"reading"}}); rec.Code != http.StatusSeeOther {
 		t.Fatalf("save = %d: %s", rec.Code, rec.Body.String())
@@ -354,20 +370,21 @@ func TestAvatarShapeValidated(t *testing.T) {
 	}
 }
 
-// TestSettingsPageGroupsAvatarControls checks the avatar controls render
-// together (master toggle + nested favicon/mobile/shape) with the Alpine
-// disable wiring, so the shape picker and its siblings actually exist and are
-// reachable through the master toggle.
-func TestSettingsPageGroupsAvatarControls(t *testing.T) {
+func TestReadingResourceIncludesAvatarSettings(t *testing.T) {
 	s := serverWith(t, nil, nil)
-	body := renderSection(t, s, "reading")
-	for _, want := range []string{
-		`name="show_avatar"`, `name="show_favicon"`, `name="hide_avatar_mobile"`,
-		`name="avatar_shape"`, `:disabled="!avatarsOn"`, `value="circle"`, `value="rounded"`, `value="square"`,
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("settings page missing %q", want)
-		}
+	data := readSettingsResource[struct {
+		Prefs        store.Prefs
+		AvatarShapes []struct{ ID, Label string }
+	}](t, s, "reading")
+	if !data.Prefs.ShowAvatar || data.Prefs.AvatarShape != "circle" {
+		t.Fatalf("unexpected avatar defaults: %+v", data.Prefs)
+	}
+	var shapes []string
+	for _, choice := range data.AvatarShapes {
+		shapes = append(shapes, choice.ID)
+	}
+	if !slices.Equal(shapes, []string{"circle", "rounded", "square"}) {
+		t.Fatalf("unexpected avatar choices: %v", shapes)
 	}
 }
 
@@ -388,17 +405,15 @@ func TestSyncedFoldersSaveRoundTrip(t *testing.T) {
 	})
 	r := settingsRouter(s)
 
-	body := renderSection(t, s, "syncing")
-	if !strings.Contains(body, "Folders synced continuously") {
-		t.Fatal("the syncing page does not offer the folder list")
+	data := readSettingsResource[struct{ AccountFolders map[string][]store.Folder }](t, s, "syncing")
+	gotChoices := make(map[int64]bool)
+	for _, f := range data.AccountFolders["work"] {
+		gotChoices[f.ID] = f.Sync
 	}
-	for _, want := range []string{
-		`name="sync_folder:work" value="` + itoa(archive) + `"`,
-		`name="sync_folder:work" value="` + itoa(sent) + `" checked`,
-		`type="hidden" name="sync_folder:work" value="` + itoa(inbox) + `"`,
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("rendered page is missing %q", want)
+	wantChoices := map[int64]bool{inbox: true, sent: true, archive: false}
+	for id, want := range wantChoices {
+		if got, ok := gotChoices[id]; !ok || got != want {
+			t.Errorf("folder %d sync: %v, present %v, want %v", id, got, ok, want)
 		}
 	}
 
@@ -444,11 +459,13 @@ func TestWorkspaceSyncSettingsRoundTrip(t *testing.T) {
 	if prefs.Default.Calendar != 0 || prefs.Default.People != 10 || prefs.Accounts["work"] != (store.WorkspaceSyncFrequency{Calendar: 4, People: 12}) {
 		t.Fatalf("workspace settings = %+v", prefs)
 	}
-	body := renderSection(t, s, "syncing")
-	for _, text := range []string{"Work Mail", `name="calendar_sync_interval_min"`, `name="people_sync_interval_min:work"`, `value="12"`} {
-		if !strings.Contains(body, text) {
-			t.Errorf("Syncing page missing %q", text)
-		}
+	data := readSettingsResource[struct {
+		Accounts              []accountChoice
+		WorkspaceSyncSettings store.WorkspaceSyncSettings
+	}](t, s, "syncing")
+	if len(data.Accounts) != 1 || data.Accounts[0].Label != "Work Mail" ||
+		data.WorkspaceSyncSettings.Accounts["work"] != prefs.Accounts["work"] || data.WorkspaceSyncSettings.Default != prefs.Default {
+		t.Fatalf("unexpected workspace sync resource: %+v", data)
 	}
 	form.Set("people_sync_interval_min", "0")
 	if rec := postSettings(t, r, form); rec.Code != http.StatusBadRequest {

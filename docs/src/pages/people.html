@@ -48,6 +48,12 @@ description: Connect CardDAV address books from multiple accounts, search contac
   People redirect URI. Google asks for separate contacts permission. You can
   also connect Google Contacts independently of Mail and Calendar.
 </p>
+<p>
+  If authorization expires every seven days, <a href="../install/#google-oauth-expiration">publish the app</a>,
+  then choose <strong>Reconnect</strong> beside the Google Contacts connection
+  under <strong>Settings → People</strong>. Reconnect opens Google with the
+  saved OAuth credentials when available.
+</p>
 
 <h2 id="directory">Search and browse</h2>
 
@@ -122,9 +128,9 @@ description: Connect CardDAV address books from multiple accounts, search contac
   existing local address books, CardDAV connections and selected address
   books, the name format, and sync preferences. Connected address books are
   fetched again after restore. A full data-directory backup retains Google
-  authorization. After a portable JSON restore to a fresh instance, open
-  <strong>Manage → Reconnect Google Contacts</strong> and authorize the same
-  Google Account with your OAuth client credentials.
+  authorization. After a portable JSON restore to a fresh instance, choose
+  <strong>Reconnect</strong> beside the Google Contacts connection and authorize
+  the same Google Account with your OAuth client credentials.
 </p>
 
 <h2 id="automation">Automation</h2>

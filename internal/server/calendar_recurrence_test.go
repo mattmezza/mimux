@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -59,13 +60,12 @@ func TestCalendarRecurringEditorAndActions(t *testing.T) {
 	davtest.Calendar(t, s.store.DB, 1)
 	router := chi.NewRouter()
 	s.mountCalendarRoutes(router)
-	request := func(method, path string, form url.Values, fragment bool, status int, snippets ...string) *httptest.ResponseRecorder {
+	request := func(method, path string, form url.Values, overlay bool, status int, snippets ...string) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		if fragment {
-			r.Header.Set("HX-Request", "true")
-			r.Header.Set("HX-Target", "calendar-overlay")
+		if overlay {
+			r.Header.Set("X-Mimux-Calendar-Overlay", "1")
 		}
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, r)
@@ -96,37 +96,39 @@ func TestCalendarRecurringEditorAndActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	const selection = "?date=" + date + "&timezone=UTC&occurrence=" + occurrence
-	grid := request(http.MethodGet, "/calendar?date="+date+"&timezone=UTC&view=week", nil, false, http.StatusOK,
-		`class="calendar-card-open" data-calendar-event draggable="false" href="`+path.Path+"?",
-		`data-calendar-grid-edit="`+path.Path+"/time?")
-	if strings.Contains(grid.Body.String(), `data-calendar-event draggable="false" href="`+path.Path+"/edit?") {
-		t.Error("a calendar card opened straight into the editor")
-	}
-	detail := request(http.MethodGet, path.Path+selection, nil, true, http.StatusOK,
-		"Event details", "Weekly · 4 events", "Edit this occurrence", "Edit entire series", "Cancel this occurrence", "Cancel entire series")
-	if strings.Contains(detail.Body.String(), `aria-label="Recurring event scope"`) {
-		t.Error("the event details showed a scope selector outside the actions")
-	}
-	actions := request(http.MethodGet, path.Path+"/actions"+selection, nil, true, http.StatusOK,
-		"Event actions", "Event details", "Edit occurrence", "Remove occurrence", "This occurrence", "Entire series",
-		`aria-label="Recurring event scope"`, `heroicons.svg#pencil-square`, `heroicons.svg#trash`)
-	if actions.Header().Get("HX-Push-Url") != "false" {
-		t.Error("opening the context menu pushed a new browser history entry")
-	}
-	seriesEditor := request(http.MethodGet, path.Path+"/edit?date="+date+"&occurrence_from="+occurrence, nil, true, http.StatusOK,
-		"Edit entire series", `name="repeat_frequency"`, "Remove entire series", `hx-target="#calendar-removal"`)
-	if strings.Contains(seriesEditor.Body.String(), `aria-label="Recurring event scope"`) {
-		t.Error("the series editor showed a scope switcher")
-	}
-	opened := request(http.MethodGet, path.Path+"/edit"+selection, nil, true, http.StatusOK, "Edit this occurrence",
-		`name="start_date" value="2026-12-03"`, "Remove occurrence", `hx-target="#calendar-removal"`)
-	if strings.Contains(opened.Body.String(), `name="repeat_frequency"`) {
-		t.Error("the occurrence editor included series recurrence controls")
-	}
-	for _, editor := range []*httptest.ResponseRecorder{seriesEditor, opened} {
-		if strings.Contains(editor.Body.String(), `aria-label="Event actions"`) || strings.Contains(editor.Body.String(), ">Event details<") {
-			t.Error("the editor included the old header menu")
+	grid := calendarTestPayload[calendarWorkspaceResponse](t, request(http.MethodGet, "/calendar?date="+date+"&timezone=UTC&view=week", nil, false, http.StatusOK)).Calendar
+	found := false
+	for _, day := range grid.Days {
+		for _, card := range day.Timed {
+			if card.ID != id {
+				continue
+			}
+			found = true
+			if !strings.HasPrefix(card.DetailURL, path.Path+"?") || !strings.HasPrefix(card.GridEditURL, path.Path+"/time?") {
+				t.Errorf("occurrence card URLs = %q, %q", card.DetailURL, card.GridEditURL)
+			}
 		}
+	}
+	if !found {
+		t.Fatal("recurring event did not appear on the schedule")
+	}
+	detail := calendarTestPayload[calendarWorkspaceResponse](t, request(http.MethodGet, path.Path+selection, nil, true, http.StatusOK)).Calendar.Event
+	if detail == nil || detail.Actions || detail.RecurrenceSummary != "Weekly · 4 events" ||
+		detail.ScopeOccurrence.EditURL == "" || detail.ScopeSeries.EditURL == "" ||
+		detail.ScopeOccurrence.RemoveURL == "" || detail.ScopeSeries.RemoveURL == "" {
+		t.Fatalf("recurring event detail = %+v", detail)
+	}
+	actions := calendarTestPayload[calendarWorkspaceResponse](t, request(http.MethodGet, path.Path+"/actions"+selection, nil, true, http.StatusOK)).Calendar.Event
+	if actions == nil || !actions.Actions || !actions.Scope.Single || actions.Scope.SeriesURL == "" || actions.Scope.OccurrenceURL == "" || !actions.CanEdit || !actions.CanDelete {
+		t.Fatalf("occurrence actions = %+v", actions)
+	}
+	seriesEditor := calendarTestPayload[calendarWorkspaceResponse](t, request(http.MethodGet, path.Path+"/edit?date="+date+"&occurrence_from="+occurrence, nil, true, http.StatusOK)).Calendar.Editor
+	if seriesEditor == nil || seriesEditor.Scope.Single || seriesEditor.Repeat.Frequency != "weekly" || seriesEditor.RemoveURL == "" {
+		t.Fatalf("series editor = %+v", seriesEditor)
+	}
+	opened := calendarTestPayload[calendarWorkspaceResponse](t, request(http.MethodGet, path.Path+"/edit"+selection, nil, true, http.StatusOK)).Calendar.Editor
+	if opened == nil || !opened.Scope.Single || opened.StartDate != "2026-12-03" || opened.RemoveURL == "" {
+		t.Fatalf("occurrence editor = %+v", opened)
 	}
 	event, err := s.calendar.EventOccurrence(t.Context(), id, occurrence)
 	if err != nil {
@@ -140,16 +142,9 @@ func TestCalendarRecurringEditorAndActions(t *testing.T) {
 	request(http.MethodPost, path.Path+selection, form, false, http.StatusSeeOther)
 	request(http.MethodGet, path.Path+selection, nil, true, http.StatusOK, "Extended Thursday review", "10:30")
 	request(http.MethodGet, path.Path+"?date="+date, nil, true, http.StatusOK, "Weekly project review")
-	confirm := httptest.NewRequest(http.MethodGet, path.Path+"/remove"+selection, nil)
-	confirm.Header.Set("HX-Request", "true")
-	confirm.Header.Set("HX-Target", "calendar-removal")
-	dialog := httptest.NewRecorder()
-	router.ServeHTTP(dialog, confirm)
-	body := dialog.Body.String()
-	if dialog.Code != http.StatusOK || !strings.Contains(body, "Remove just this occurrence") ||
-		!strings.Contains(body, "Keep event") || strings.Contains(body, `aria-label="Recurring event scope"`) ||
-		strings.Contains(body, `id="calendar-overlay"`) {
-		t.Fatalf("unexpected removal confirmation: status %d, body %s", dialog.Code, body)
+	dialog := calendarTestPayload[calendarWorkspaceResponse](t, request(http.MethodGet, path.Path+"/remove"+selection, nil, true, http.StatusOK)).Calendar
+	if dialog.Event == nil || !dialog.Event.ConfirmRemove || !dialog.Event.Scope.Single || len(dialog.Days) != 0 {
+		t.Fatalf("unexpected removal confirmation: %+v", dialog.Event)
 	}
 	event, err = s.calendar.EventOccurrence(t.Context(), id, occurrence)
 	if err != nil {
@@ -190,7 +185,7 @@ func TestCalendarSeriesEditorMovesAndReschedules(t *testing.T) {
 	query := "?date=2026-12-04&filter=1&source=1"
 	open := httptest.NewRecorder()
 	router.ServeHTTP(open, httptest.NewRequest(http.MethodGet, path+"/edit"+query, nil))
-	if open.Code != http.StatusOK || !strings.Contains(open.Body.String(), `<option value="2"`) {
+	if view := calendarTestPayload[calendarWorkspaceResponse](t, open).Calendar; open.Code != http.StatusOK || view.Editor == nil || !slices.ContainsFunc(view.Sources, func(source calendarSourceView) bool { return source.ID == 2 && source.CanAdd }) {
 		t.Fatalf("destination calendar unavailable (HTTP %d)", open.Code)
 	}
 
@@ -213,12 +208,11 @@ func TestCalendarSeriesEditorMovesAndReschedules(t *testing.T) {
 		t.Fatalf("series after editing = %+v, %v", event, err)
 	}
 	legacy := httptest.NewRequest(http.MethodGet, "/calendar?date=2026-12-07&filter=1&source=1&source=2", nil)
-	legacy.Header.Set("HX-Request", "true")
-	legacy.Header.Set("HX-Target", "calendar-body")
+	legacy.Header.Set("Accept", "application/json")
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, legacy)
-	if w.Code != http.StatusOK || w.Header().Get("HX-Replace-Url") != "/calendar?date=2026-12-07&filter=1&source=1%2C2" ||
+	if w.Code != http.StatusOK || calendarTestPayload[calendarWorkspaceResponse](t, w).URL != "/calendar?date=2026-12-07&filter=1&source=1%2C2" ||
 		strings.Count(w.Body.String(), "Lunch") == 0 {
-		t.Fatalf("calendar source state = %d %s", w.Code, w.Header().Get("HX-Replace-Url"))
+		t.Fatalf("calendar source state = %d %s", w.Code, w.Body.String())
 	}
 }

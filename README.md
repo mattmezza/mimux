@@ -8,7 +8,7 @@ browser or as an installed app on your phone. Your mail, your credentials and
 your machine — no account to create, no third party in the middle.
 
 One `docker compose up`. One SQLite file holds everything. Under the hood it is a
-single Go binary serving htmx + Alpine.js + Tailwind, talking IMAP and SMTP.
+single Go binary serving a Svelte PWA styled with Tailwind CSS, talking IMAP and SMTP.
 
 ## Features
 
@@ -114,8 +114,7 @@ supported by the connector. See the [workspace and provider guide](https://docs.
 ## Development
 
 ```sh
-make setup   # air, golangci-lint, npm deps
-make css     # tailwind watcher (separate terminal)
+make setup   # air, golangci-lint, npm dependencies and production assets
 make dev     # hot-reloading server
 make help    # everything else
 ```
@@ -140,14 +139,30 @@ Keyboard Help (default: `?`) in the app to see the current map.
 
 ## Architecture
 
-A single Go binary (`cmd/mimux`) serves everything: chi handlers render
-`html/template` pages and htmx fragments (`internal/server`), a background
-`internal/mail` manager owns one IMAP connection per account (IDLE + poll
-sync, SMTP send, body sanitization), and `internal/store` persists
-messages/folders/filters/sessions to SQLite. The browser side stays
-dependency-light — htmx for server-driven updates, Alpine.js for small local
-UI state (menus, forms), Tailwind for styling — so there's no JS build step
-beyond the CSS pipeline. `internal/filter`, `internal/search`, `internal/ai`,
+The Go binary embeds a Svelte single-page application. Vite compiles the
+components and Tailwind CSS in `web/src` into hashed assets in `web/dist`.
+With Node 22.12 or later, run `npm ci && npm run build` before using the Go
+toolchain directly. `make build` runs the frontend build automatically.
+
+Run `npm run check` and `make test-js` for component and JavaScript checks.
+For a browser test, run `npx playwright install chromium --only-shell`,
+`npm run build` and `npm run test:browser`. The test uses a disposable SQLite
+database and loopback DAV servers. It leaves mail delivery disabled.
+
+The browser requests JSON from chi handlers in `internal/server` with
+`Accept: application/json`. Browser navigations to the same URLs load the
+app shell. Session cookies and CSRF checks protect browser operations.
+The separate Pro API keeps its existing token authentication. A single
+`/events` stream supplies live updates across workspaces.
+
+The service worker caches the public shell and content-hashed assets.
+Mail, calendars, contacts, settings and file downloads require a connection.
+The shell and worker revalidate on deployment. An open tab can finish its
+work before accepting an update.
+
+The `internal/mail` manager owns IMAP sync, SMTP sending and body
+sanitization. `internal/store` persists mail, filters and sessions in SQLite.
+`internal/filter`, `internal/search`, `internal/ai`,
 and `internal/translate` are self-contained feature packages mounted as
 sub-routers.
 
@@ -211,6 +226,11 @@ For accounts using OAuth2 (choose **OAuth2** in the account editor):
 4. The account shows **Connect** (in the sidebar and the Accounts list) until
    authorized — click it to grant consent. Tokens are stored in the DB and
    refreshed automatically; the sync worker (re)starts on callback.
+
+For Gmail, Calendar, and People, Google refresh tokens for External apps in
+Testing expire after seven days. Set the app to **In production** in Google
+Auth Platform → Audience, then reconnect each affected service in mimux.
+[Google OAuth setup and reconnect instructions](https://docs.mimux.dev/install/#google-oauth-expiration)
 
 ## Notifications
 

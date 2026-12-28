@@ -5,15 +5,17 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	webassets "github.com/mattmezza/mimux/web"
 )
 
-func assetText(t *testing.T, name string) string {
+func mailSource(t *testing.T, name string) string {
 	t.Helper()
-	b, err := fs.ReadFile(webassets.FS, name)
+	b, err := fs.ReadFile(os.DirFS("../../web"), name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -21,87 +23,62 @@ func assetText(t *testing.T, name string) string {
 }
 
 func TestBodyReloadsReplaceIframeHistory(t *testing.T) {
-	app := assetText(t, "static/js/app.js")
-	if !strings.Contains(app, "contentWindow.location.replace(url)") {
-		t.Fatal("loadBody does not use replace semantics")
-	}
-	for _, name := range []string{"templates/partials/message_detail.html", "templates/partials/thread_detail.html", "templates/partials/translate_bar.html"} {
-		body := assetText(t, name)
-		if strings.Contains(body, ".src='/messages/") || strings.Contains(body, "frame.src = u.pathname") {
-			t.Errorf("%s still appends iframe history", name)
-		}
+	frame := mailSource(t, "src/mail/BodyFrame.svelte")
+	if !strings.Contains(frame, "contentWindow?.location.replace(url)") || strings.Contains(frame, "src={url}") {
+		t.Fatal("email body changes must replace the iframe's history entry")
 	}
 }
 
-func TestReadingSkeletonSurvivesPaneSwaps(t *testing.T) {
-	inbox := assetText(t, "templates/pages/inbox.html")
-	if !strings.Contains(inbox, `id="reading-skeleton-single"`) || !strings.Contains(inbox, `id="reading-skeleton-thread"`) {
-		t.Fatal("persistent skeleton templates missing")
-	}
-	app := assetText(t, "static/js/app.js")
-	if !strings.Contains(app, `target.replaceChildren(template.content.cloneNode(true))`) {
-		t.Fatal("reading requests do not install the skeleton immediately")
+func TestReadingSkeletonSurvivesPaneChanges(t *testing.T) {
+	app := mailSource(t, "src/mail/Mail.svelte")
+	if !strings.Contains(app, "readPending = true") || !strings.Contains(app, "{#if readPending}") || !strings.Contains(app, "Loading message…") {
+		t.Fatal("reader loading state must replace the previous message immediately")
 	}
 }
 
 func TestPDFJSIsVendoredAndLazy(t *testing.T) {
-	for _, name := range []string{"static/js/pdf.min.mjs", "static/js/pdf.worker.min.mjs", "static/js/pdfjs-LICENSE.txt", "static/js/pdfjs-README.txt"} {
-		if _, err := fs.Stat(webassets.FS, name); err != nil {
+	for _, name := range []string{"pdf.min.mjs", "pdf.worker.min.mjs", "pdfjs-LICENSE.txt", "pdfjs-README.txt"} {
+		if _, err := os.Stat(filepath.Join("../../web/static/js", name)); err != nil {
 			t.Errorf("missing %s: %v", name, err)
 		}
 	}
-	app := assetText(t, "static/js/app.js")
-	if !strings.Contains(app, `await import("/static/js/pdf.min.mjs")`) || !strings.Contains(app, `pdf.worker.min.mjs`) {
-		t.Fatal("PDF preview is not lazy-loading the vendored renderer")
+	attachments := mailSource(t, "src/mail/Attachments.svelte")
+	if !strings.Contains(attachments, `import('./PdfPreview.svelte')`) {
+		t.Fatal("attachment strip eagerly imports the PDF preview")
 	}
-	for _, want := range []string{
-		`const MAX_PAGES = 100, MAX_CANVASES = 6, MAX_PIXELS = 12_000_000, MAX_EDGE = 4096`,
-		`new IntersectionObserver`, `state.loadingTask?.destroy()`, `task.cancel()`,
-		`htmx:beforeCleanupElement`,
-		`Open in accessible PDF viewer`,
-	} {
-		if !strings.Contains(app, want) {
+	preview := mailSource(t, "src/mail/PdfPreview.svelte")
+	for _, want := range []string{"pdf.min.mjs?url", "pdf.worker.min.mjs?url", "doc.getPage(number)", "loading?.destroy()", "render?.cancel()", "12_000_000", "Open in accessible PDF viewer"} {
+		if !strings.Contains(preview, want) {
 			t.Errorf("bounded PDF preview missing %q", want)
 		}
 	}
-	if strings.Contains(app, `for (let number = 1; number <= pdf.numPages; number++)`) {
-		t.Fatal("PDF preview still eagerly renders every page")
-	}
-	sw := assetText(t, "static/js/sw.js")
-	if strings.Contains(sw, `"/static/js/pdf.min.mjs"`) {
-		t.Fatal("PDF renderer must remain out of eager service-worker precache")
-	}
 }
 
-func TestDayGroupsAreRemovedWhenTheirRowsDisappear(t *testing.T) {
-	app := assetText(t, "static/js/app.js")
-	for _, want := range []string{
-		`document.querySelectorAll("#message-list-items [data-day-group]").forEach(cleanupDayGroup)`,
-		`cleanupDayGroup(group)`, `sub?.remove()`,
-		`group.querySelector(":scope > ul > li[data-message-row]")`,
-	} {
-		if !strings.Contains(app, want) { t.Errorf("day-group cleanup missing %q", want) }
+func TestDayGroupsDependOnVisibleRows(t *testing.T) {
+	app := mailSource(t, "src/mail/Mail.svelte")
+	if !strings.Contains(app, "for (const row of visibleRows)") || !strings.Contains(app, "{#each groups as group (group.key)}") {
+		t.Fatal("day headers must disappear when every row in the group is filtered or removed")
 	}
 }
 
 func TestPDFModulesServedAsJavaScript(t *testing.T) {
-	s := serverWith(t, nil, nil)
-	rec := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/js/pdf.min.mjs", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("module status = %d", rec.Code)
+	files, err := fs.Glob(webassets.FS, "dist/assets/pdf*.mjs")
+	if err != nil || len(files) < 2 {
+		t.Fatalf("hashed PDF renderer and worker assets are missing: %v, %v", files, err)
 	}
-	if got := rec.Header().Get("Content-Type"); !strings.Contains(got, "javascript") {
-		t.Fatalf("module Content-Type = %q", got)
+	s := serverWith(t, nil, nil)
+	for _, file := range files {
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/"+strings.TrimPrefix(file, "dist/"), nil))
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Header().Get("Content-Type"), "javascript") {
+			t.Errorf("%s status=%d type=%q", file, rec.Code, rec.Header().Get("Content-Type"))
+		}
 	}
 }
 
 func TestUnreadFilterKeepsThreadContext(t *testing.T) {
-	css := assetText(t, "static/css/app.css")
-	if !strings.Contains(css, `:not([data-mid]):not([data-unread])`) {
-		t.Fatal("unread filter still hides read thread sub-rows")
-	}
-	if !strings.Contains(css, `[data-filter="starred"] #message-list-items li[data-message-row]:not([data-starred])`) {
-		t.Fatal("starred per-message filter changed")
+	app := mailSource(t, "src/mail/Mail.svelte")
+	if !strings.Contains(app, "filter === 'unread' ? row.Unread : row.Starred") || !strings.Contains(app, "{#each state.data.Msgs as message (message.ID)}") {
+		t.Fatal("quick filters must apply to conversations and keep their open sub-rows visible")
 	}
 }

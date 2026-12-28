@@ -13,8 +13,9 @@ import (
 
 func GoogleOAuthEndpoint() oauth2.Endpoint {
 	return oauth2.Endpoint{
-		AuthURL:  "https://accounts.google.com/o/oauth2/v2/auth",
-		TokenURL: "https://oauth2.googleapis.com/token",
+		AuthURL:   "https://accounts.google.com/o/oauth2/v2/auth",
+		TokenURL:  "https://oauth2.googleapis.com/token",
+		AuthStyle: oauth2.AuthStyleInParams,
 	}
 }
 

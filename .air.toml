@@ -2,10 +2,10 @@ root = "."
 tmp_dir = "tmp"
 
 [build]
-cmd = "go build -o ./tmp/mimux ./cmd/mimux"
+cmd = "npm run build && go build -o ./tmp/mimux ./cmd/mimux"
 bin = "./tmp/mimux"
-include_ext = ["go", "html", "css", "js", "toml", "sql", "json"]
-exclude_dir = ["tmp", "bin", "data", "node_modules", ".git"]
+include_ext = ["svelte", "go", "html", "css", "js", "toml", "sql", "json"]
+exclude_dir = ["web/dist", "tmp", "bin", "data", "node_modules", ".git"]
 exclude_regex = ["dist\\.css$"]
 
 [misc]

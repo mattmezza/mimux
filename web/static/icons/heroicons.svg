@@ -2,11 +2,21 @@
   <symbol id="bell" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
     <path d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.084 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0"/>
   </symbol>
-  <!-- Heroicons v2.2.0 (MIT); see heroicons-LICENSE.txt. Address book, eye slash, loader, quote, reply all and sidebar are custom. -->
+  <!-- Heroicons v2.2.0 (MIT); see heroicons-LICENSE.txt. Address book, adjustments, code bracket, eye slash, information circle, loader, quote, reply all and sidebar are custom. -->
   <symbol id="address-book" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
     <rect x="4.5" y="3" width="14.25" height="18" rx="2.25"/>
     <path d="M18.75 7.5H21m-2.25 4.5H21m-2.25 4.5H21M8.25 16.5a3.375 3.375 0 0 1 6.75 0"/>
     <circle cx="11.625" cy="9.75" r="2.25"/>
+  </symbol>
+  <symbol id="adjustments-horizontal" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3 5h3m4 0h11M3 12h11m4 0h3M3 19h5m4 0h9"/>
+    <circle cx="8" cy="5" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="19" r="2"/>
+  </symbol>
+  <symbol id="code-bracket" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/>
+  </symbol>
+  <symbol id="information-circle" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 11h1v5h1"/>
   </symbol>
   <symbol id="archive-box" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
     <path d="m20.25 7.5-.625 10.632a2.25 2.25 0 0 1-2.247 2.118H6.622a2.25 2.25 0 0 1-2.247-2.118L3.75 7.5M10 11.25h4M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125Z"/>

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Package web embeds templates and static assets.
+// Package web embeds only production assets. Run npm run build before go build.
 package web
 
 import "embed"
 
-//go:embed templates static
+//go:embed dist static/icons static/og-image.png
 var FS embed.FS

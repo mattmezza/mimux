@@ -2,6 +2,7 @@
 package server
 
 import (
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -54,9 +55,29 @@ func (s *Server) outgoing(csrf string) outgoingData {
 	return d
 }
 
+// Limit outbox polling to list metadata. Attachments and entire message
+// bodies can otherwise dominate every poll.
+type outgoingRow struct {
+	ID                                         int64
+	Account, From, To, Subject, Snippet, Error string
+	SendAt                                     time.Time
+	Attachments                                int
+}
+
+func outgoingRows(rows []store.Outbox) []outgoingRow {
+	out := make([]outgoingRow, 0, len(rows))
+	for _, o := range rows {
+		out = append(out, outgoingRow{o.ID, o.Account, o.From, o.To, o.Subject, outSnippet(o.Body), o.Error, o.SendAt, len(o.Attachments)})
+	}
+	return out
+}
+func (d outgoingData) MarshalJSON() ([]byte, error) {
+	return json.Marshal(map[string]any{"Soon": outgoingRows(d.Soon), "Scheduled": outgoingRows(d.Scheduled), "Failed": outgoingRows(d.Failed), "Sent": outgoingRows(d.Sent), "Colors": d.Colors})
+}
+
 func (s *Server) handleOutgoingPage(w http.ResponseWriter, r *http.Request) {
 	csrf := auth.EnsureCSRF(w, r, s.secure)
-	s.renderRequest(w, r, "outgoing", map[string]any{
+	writeJSON(w, map[string]any{
 		"CSRF":          csrf,
 		"Sidebar":       s.sidebarData(),
 		"AccountColors": s.store.GetPrefs().AccountColors,
@@ -67,7 +88,7 @@ func (s *Server) handleOutgoingPage(w http.ResponseWriter, r *http.Request) {
 // handleOutgoingList renders just the grouped list — polled every ~10s so the
 // page stays truthful as rows fire and move between groups.
 func (s *Server) handleOutgoingList(w http.ResponseWriter, r *http.Request) {
-	s.renderPartial(w, "outgoing_list", s.outgoing(auth.EnsureCSRF(w, r, s.secure)))
+	writeJSON(w, s.outgoing(auth.EnsureCSRF(w, r, s.secure)))
 }
 
 // handleOutboxCancel cancels a queued message (Cancel button). Handles the race
@@ -90,7 +111,7 @@ func (s *Server) handleOutboxCancel(w http.ResponseWriter, r *http.Request) {
 	} else {
 		s.mail.Toast("Already sent — too late to cancel.")
 	}
-	s.renderPartial(w, "outgoing_list", s.outgoing(auth.EnsureCSRF(w, r, s.secure)))
+	writeJSON(w, s.outgoing(auth.EnsureCSRF(w, r, s.secure)))
 }
 
 // handleOutboxRetry re-queues a failed row for immediate send.
@@ -105,7 +126,7 @@ func (s *Server) handleOutboxRetry(w http.ResponseWriter, r *http.Request) {
 	} else if ok {
 		s.mail.Toast("Re-queued — sending now.")
 	}
-	s.renderPartial(w, "outgoing_list", s.outgoing(auth.EnsureCSRF(w, r, s.secure)))
+	writeJSON(w, s.outgoing(auth.EnsureCSRF(w, r, s.secure)))
 }
 
 // handleOutboxDelete removes an outbox row (Failed-section Delete).
@@ -119,5 +140,5 @@ func (s *Server) handleOutboxDelete(w http.ResponseWriter, r *http.Request) {
 		slog.Error("outbox: delete", "err", err)
 	}
 	s.mail.Toast("Deleted.")
-	s.renderPartial(w, "outgoing_list", s.outgoing(auth.EnsureCSRF(w, r, s.secure)))
+	writeJSON(w, s.outgoing(auth.EnsureCSRF(w, r, s.secure)))
 }

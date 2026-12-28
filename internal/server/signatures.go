@@ -14,8 +14,7 @@ import (
 	"github.com/mattmezza/mimux/internal/store"
 )
 
-// sigVar is the per-identity signature payload embedded (as JSON) in the compose
-// partial so the client can insert/replace the right variant on identity switch.
+// sigVar supplies the signature variants for one sending identity.
 type sigVar struct {
 	Plain    string `json:"plain"`
 	HTML     string `json:"html"`
@@ -51,7 +50,7 @@ func (s *Server) composeSignatures() map[string]sigVar {
 }
 
 // composeData provides the same signature and template options for a compose
-// opened with HTMX or rendered inline when Mail first loads.
+// opened from the workspace.
 func (s *Server) composeData(view composeView) composeView {
 	if view.Signatures == nil {
 		view.Signatures = s.composeSignatures()
@@ -67,7 +66,7 @@ func (s *Server) composeData(view composeView) composeView {
 }
 
 func (s *Server) renderCompose(w http.ResponseWriter, view composeView) {
-	s.renderPartial(w, "compose", s.composeData(view))
+	writeJSON(w, s.composeData(view))
 }
 
 // identityLink pairs a selectable send-as identity with its currently linked
@@ -93,17 +92,15 @@ func (s *Server) renderSignaturesManager(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "Couldn't load signatures.", http.StatusInternalServerError)
 		return
 	}
-	s.renderPartial(w, "signatures_manager", map[string]any{
+	writeJSON(w, map[string]any{
 		"CSRF":       auth.EnsureCSRF(w, r, s.secure),
 		"Signatures": sigs,
-		"Accounts":   s.accounts(),
 		"Identities": s.identityLinks(),
 	})
 }
 
 // handleSignatureSave creates or updates a signature, then re-renders the
-// manager. Part of the same one-big-form settings page, so it posts via htmx
-// like accounts do (not a nested <form>).
+// manager.
 func (s *Server) handleSignatureSave(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "bad form", http.StatusBadRequest)

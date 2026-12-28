@@ -2,12 +2,21 @@
   "name": "mimux",
   "private": true,
   "scripts": {
-    "test:js": "node --test web/static/js/*_test.mjs"
+    "test:js": "node --test --test-concurrency=1 web/test/*.test.js",
+    "build": "vite build && node web/package-assets.js",
+    "check": "svelte-check --workspace web --tsconfig ./jsconfig.json",
+    "test:browser": "MIMUX_BROWSER_TEST=1 go test -count=1 -p 1 -parallel 1 ./web/e2e"
   },
   "devDependencies": {
+    "@playwright/test": "^1.61.1",
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@tailwindcss/cli": "^4.1.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.8.2",
     "tailwindcss": "^4.1.0",
-    "htmx.org": "^2.0.4",
-    "alpinejs": "^3.14.9"
-  }
+    "typescript": "^5.9.3",
+    "vite": "^8.4.6"
+  },
+  "type": "module"
 }
