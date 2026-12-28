@@ -139,7 +139,7 @@ func TestHandleThreadSummaryRoute(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "AI is off") {
 		t.Fatalf("uncached error response: status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	// Pre-seed the cache to exercise the successful fragment and cache key.
+	// Pre-seed the cache to exercise the successful response and cache key.
 	key := store.ThreadSummaryCacheKey(latestID, "brief")
 	if err := s.store.SaveSummary(key, "- kickoff and final reply, both covered", false); err != nil {
 		t.Fatal(err)

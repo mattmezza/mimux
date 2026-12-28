@@ -39,7 +39,7 @@ type Server struct {
 	// pro: the pro layer is linked into this binary — nothing registers an
 	// extension in the free build. Captured once so a test can drive both
 	// sides of the gate without a build tag. Nothing flips it at runtime.
-	// Read through proView() where a template needs it.
+	// Read through proView() for the browser API.
 	pro bool
 
 	pendingMu        sync.Mutex
@@ -266,11 +266,8 @@ func (s *Server) Handler() http.Handler {
 		r.Post("/outbox/{id}/cancel", s.handleOutboxCancel)
 		r.Post("/outbox/{id}/retry", s.handleOutboxRetry)
 		r.Post("/outbox/{id}/delete", s.handleOutboxDelete)
-		// Settings is one page per section (GET /settings/{section}); the POSTs
-		// below are the sub-managers, which answer with their own fragment. A
-		// GET on those paths is the page, not the fragment: chi prefers the
-		// static routes here over the {section} wildcard, so /settings/export
-		// stays the export and everything else falls through to the page.
+		// GET /settings/{section} supplies each settings view. Static routes
+		// such as /settings/export take precedence over the section parameter.
 		r.Get("/settings", s.handleSettings)
 		r.Post("/settings", s.handleSettingsSave)
 		r.Post("/settings/accounts", s.handleAccountSave)

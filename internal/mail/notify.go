@@ -206,7 +206,7 @@ func pushTopic(account string) string {
 
 // messageLink is the absolute URL that opens one message: the inbox page with
 // the message's conversation deep-linked into the reading pane (?t=<id>&src=
-// <folder>, the same shape the list pushes into history — see app.js). Absolute
+// <folder>, the same shape the list pushes into history). Absolute
 // because ntfy's Click header is opened by a phone that knows nothing about
 // this app's origin; the service worker re-bases it onto its own origin.
 func messageLink(baseURL string, folderID, msgID int64) string {

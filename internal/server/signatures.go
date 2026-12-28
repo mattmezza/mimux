@@ -14,8 +14,7 @@ import (
 	"github.com/mattmezza/mimux/internal/store"
 )
 
-// sigVar is the per-identity signature payload embedded (as JSON) in the compose
-// partial so the client can insert/replace the right variant on identity switch.
+// sigVar supplies the signature variants for one sending identity.
 type sigVar struct {
 	Plain    string `json:"plain"`
 	HTML     string `json:"html"`

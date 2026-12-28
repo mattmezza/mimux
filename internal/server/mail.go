@@ -268,8 +268,7 @@ func (s *Server) handleAccountsInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"Accounts": infos, "Total": total, "DBSize": s.store.DBSize()})
 }
 
-// handleHealth re-renders the sidebar accounts-health rows (live-updated over
-// SSE when sync status changes).
+// handleHealth supplies account health after a sync status event.
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.mail.Status())
 }
@@ -481,7 +480,7 @@ func (s *Server) handleMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Opening marks the message read. With a mark-read delay configured, the
-	// client schedules the read after N seconds instead (see app.js); at delay 0
+	// client schedules the read after N seconds. At delay 0
 	// we mark it now (locally + on the server in the background). Under the Unread
 	// quick filter the client sends X-Mimux-No-Auto-Read so opening never marks read
 	// (neither now nor via MarkReadPending) — marking is fully manual there.

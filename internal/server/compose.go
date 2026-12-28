@@ -104,7 +104,7 @@ type composeView struct {
 	Layout         string // fullscreen|popup|modal window layout
 	InReplyTo      string // original Message-ID, for the In-Reply-To header
 	References     string // full References header value to reuse
-	ThreadContext  string // for the embedded ai_reply partial
+	ThreadContext  string // context for AI reply suggestions
 	UndoSendDelay  int    // seconds the split-button "Send" waits (undo window)
 	Autosave       bool   // opt-in: client debounce-saves the draft while typing
 	Error          string
@@ -131,7 +131,7 @@ type composeView struct {
 	ForwardAttachmentsError       string
 }
 
-// validLayout whitelists a compose layout to the three the partial can render,
+// validLayout whitelists a compose layout to the three the editor can render,
 // so neither a stale pref nor a hand-posted form can inject anything else.
 func validLayout(v, def string) string {
 	switch v {
@@ -141,7 +141,7 @@ func validLayout(v, def string) string {
 	return def
 }
 
-// validMode whitelists a compose editor format to the three the partial can
+// validMode whitelists a compose editor format to the three the editor can
 // render, so a stale pref or a hand-posted form can't inject anything else.
 func validMode(v string) string {
 	switch v {
@@ -765,8 +765,8 @@ func composeFragment(v string) string {
 	return strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(v), ">"))
 }
 
-// handleAddressSuggest is the compose typeahead, mirroring /search/suggest: the
-// field posts its own raw value (to/cc/bcc) and gets a dropdown fragment back.
+// handleAddressSuggest returns matching addresses for the active recipient
+// or attendee field. The query contains the full value of that field.
 func (s *Server) handleAddressSuggest(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	var raw string
@@ -831,10 +831,8 @@ func readAttachments(r *http.Request) ([]mail.OutAttachment, string) {
 	return out, ""
 }
 
-// handleComposeSend is POST /compose. On success it deletes the draft and
-// returns 204 (the client closes the modal + shows a toast); on failure it
-// re-renders the compose partial with an error banner, modal stays open,
-// draft stays saved.
+// handleComposeSend returns the queue or delivery result. On failure it
+// returns editor state with the error and any attachments already saved.
 func (s *Server) handleComposeSend(w http.ResponseWriter, r *http.Request) {
 	if err := parseComposeForm(w, r); err != nil {
 		http.Error(w, "bad form", http.StatusBadRequest)

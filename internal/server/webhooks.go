@@ -288,7 +288,7 @@ func deliveriesURL(endpointID int64, f store.WebhookDeliveryFilter, page int) st
 // handleWebhookReplay re-queues one delivery. In the free build the row goes
 // back to pending and nothing drains it — the UI says so.
 //
-// It answers with the webhooks fragment for the listing, or a redirect back to
+// It returns the webhook list as JSON or redirects back to
 // the deliveries screen when that is where the button was: same action, two
 // callers, and the caller says where it wants to end up.
 func (s *Server) handleWebhookReplay(w http.ResponseWriter, r *http.Request) {
