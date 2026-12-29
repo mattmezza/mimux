@@ -161,17 +161,34 @@ func (s *Server) sidebarData() []sidebarAccount {
 // fillList populates the response with one page of the threaded message
 // list. folder is nil for the unified view. before is the previous page's
 // cursor, and day optionally caps the window at the end of that local date.
-func (s *Server) fillList(data map[string]any, folder *store.Folder, unified bool, before string, day time.Time) error {
+func (s *Server) fillList(data map[string]any, folder *store.Folder, unified bool, before string, day time.Time, starred bool) error {
 	var msgs []store.Message
 	var next string
 	var err error
 	var end time.Time
+	var summaries map[int64]mail.ConversationSummary
 	if !day.IsZero() {
 		end = day.AddDate(0, 0, 1)
 		data["JumpDate"] = day.Format(time.DateOnly)
 		data["JumpLabel"] = day.Format("2 Jan 2006")
 	}
-	if unified {
+	if starred && (unified || folder != nil) {
+		summaries, err = s.mail.StarredConversationSummaries()
+		if err != nil {
+			return err
+		}
+		ids := make(map[int64]struct{})
+		for id, summary := range summaries {
+			if summary.Size > 1 && summary.Starred {
+				ids[id] = struct{}{}
+			}
+		}
+		var folderID int64
+		if folder != nil {
+			folderID = folder.ID
+		}
+		msgs, next, err = s.store.ListStarredPageUntil(folderID, before, listLimit, end, ids)
+	} else if unified {
 		msgs, next, err = s.store.ListUnifiedInboxPageUntil(before, listLimit, end)
 	} else if folder != nil {
 		msgs, next, err = s.store.ListMessagesPageUntil(folder.ID, before, listLimit, end)
@@ -191,29 +208,31 @@ func (s *Server) fillList(data map[string]any, folder *store.Folder, unified boo
 	}
 	data["Unified"] = unified
 	threads := mail.BuildThreads(msgs)
-	ids := make([]int64, len(threads))
-	for i := range threads {
-		ids[i] = threads[i].RootID()
-	}
 	// Use the reader's count and star state, including members outside the list window.
-	if summaries, err := s.mail.ConversationSummaries(ids); err == nil {
+	if !starred {
+		ids := make([]int64, len(threads))
 		for i := range threads {
-			summary := summaries[threads[i].RootID()]
-			threads[i].Total = summary.Size
-			threads[i].MemberLocations = summary.MemberLocations
-			if summary.Size > 1 {
-				threads[i].Starred, threads[i].AllStarred = summary.Starred, summary.AllStarred
-			}
+			ids[i] = threads[i].RootID()
 		}
+		summaries, _ = s.mail.ConversationSummaries(ids)
 	}
 	rows := make([]threadListView, 0, len(threads))
 	latest := make([]store.Message, 0, len(threads))
 	for _, t := range threads {
+		summary := summaries[t.RootID()]
+		t.Total = summary.Size
+		t.MemberLocations = summary.MemberLocations
+		if summary.Size > 1 {
+			t.Starred, t.AllStarred = summary.Starred, summary.AllStarred
+		}
+		if starred && !t.Starred {
+			continue
+		}
 		rows = append(rows, viewThreadRow(t))
 		latest = append(latest, t.LatestMessage())
 	}
 	data["Threads"] = rows
-	data["HasMessages"] = len(msgs) > 0
+	data["HasMessages"] = len(rows) > 0
 	links := s.draftLinks(latest)
 	for i := range rows {
 		rows[i].DraftLink = links[rows[i].RootID]
@@ -305,7 +324,7 @@ func (s *Server) renderMessageList(w http.ResponseWriter, r *http.Request, folde
 		return
 	}
 	data := map[string]any{"CSRF": auth.EnsureCSRF(w, r, s.secure)}
-	if err := s.fillList(data, folder, unified, before, day); err != nil {
+	if err := s.fillList(data, folder, unified, before, day, query.Get("filter") == "starred"); err != nil {
 		http.Error(w, "Couldn't load messages.", http.StatusInternalServerError)
 		return
 	}

@@ -27,11 +27,17 @@
   })
   let defaultScope = $derived((app.Sidebar?.length || 0) > 1 ? 'u' : app.Sidebar?.[0]?.Folders?.find(f => f.SpecialUse === 'inbox')?.ID || '')
   let listPath = $derived(!scope || scope === defaultScope ? '/' : scope === 'u' ? '/u' : `/f/${scope}`)
-  let listRequest = $derived(searchPath || listPath + (date ? `?date=${date}` : ''))
   let readerPath = $derived(mailReaderPath({threadID, messageID, scope}))
   let explicitFilter = $derived(page.searchParams.get('filter'))
   let storedFilter = $state(getLocal('mail-filter', priorMailUI().filter || ''))
   let filter = $derived(searching ? '' : explicitFilter ?? storedFilter)
+  let listRequest = $derived.by(() => {
+    if (searchPath) return searchPath
+    const query = new URLSearchParams()
+    if (date) query.set('date', date)
+    if (filter === 'starred') query.set('filter', filter)
+    return listPath + (query.size ? `?${query}` : '')
+  })
   let prefs = $derived(app.Prefs || {})
   let list = $state(null)
   let moreRows = $state([])
@@ -223,7 +229,7 @@
     return () => ctrl.abort()
   })
   async function loadMore() {
-    if (!cursor || filter || loadingMore || searching) return
+    if (!cursor || filter === 'unread' || loadingMore || searching) return
     const ctrl = new AbortController()
     pageRequest = ctrl
     const path = listRequest
@@ -231,6 +237,7 @@
     const moved = moveVersion
     const params = new URLSearchParams({before: after})
     if (date) params.set('date', date)
+    if (filter === 'starred') params.set('filter', filter)
     loadingMore = true
     pageError = ''
     try {
@@ -424,7 +431,12 @@
   }
   function applyStars(result) {
     const patch = m => m && m.ID in result.messages ? {...m, IsStarred: result.messages[m.ID]} : m
-    const patchThread = row => row.RootID in result.messages ? {...row, Starred: row.Count > 1 ? result.starred : result.messages[row.RootID], AllStarred: row.Count > 1 ? result.all_starred : result.messages[row.RootID], LatestMessage: patch(row.LatestMessage)} : row
+    const patchThread = row => {
+      if (!(row.RootID in result.messages)) return row
+      const starred = row.Count > 1 ? result.starred : result.messages[row.RootID]
+      if (filter === 'starred' && row.Starred && !starred) departingRows.add(row.RootID)
+      return {...row, Starred: starred, AllStarred: row.Count > 1 ? result.all_starred : starred, LatestMessage: patch(row.LatestMessage)}
+    }
     if (list?.Threads) list = {...list, Threads: list.Threads.map(patchThread)}
     moreRows = moreRows.map(patchThread)
     if (readView) readView = {...readView, Msg: patch(readView.Msg), Latest: patch(readView.Latest), Ordered: readView.Ordered?.map(patch), Thread: readView.Thread ? patchThread(readView.Thread) : null}
@@ -915,7 +927,7 @@
               {/each}
             </ul>
           {/each}
-        {:else if !providerRows.length && !['searching', 'partial'].includes(providerPhase)}
+        {:else if !cursor && !providerRows.length && !['searching', 'partial'].includes(providerPhase)}
           {#if searching}
             <EmptyState icon="magnifying-glass" title={list?.Q ? providerPhase === 'idle' ? 'No local matches' : 'No matches found' : 'Search your mail'}
               description={list?.Q ? 'Try different keywords or remove a filter.' : 'Enter a name, subject or phrase to get started.'}/>
@@ -928,7 +940,7 @@
             <EmptyState icon="inbox" title="No messages here" description={date ? 'Try a more recent date.' : 'Messages will appear here as they arrive.'}/>
           {/if}
         {/if}
-        {#if cursor && !filter && !searching}<button bind:this={sentinel} onclick={loadMore} disabled={loadingMore} class="w-full px-3 py-3 text-xs text-zinc-500 hover:bg-zinc-800/60 hover:text-zinc-300">{loadingMore ? 'Loading older messages…' : pageError ? 'Retry loading older messages' : 'Load older messages'}</button>{#if pageError}<p role="alert" class="px-3 pb-3 text-center text-xs text-red-300">{pageError}</p>{/if}{/if}
+        {#if cursor && filter !== 'unread' && !searching}<button bind:this={sentinel} onclick={loadMore} disabled={loadingMore} class="w-full px-3 py-3 text-xs text-zinc-500 hover:bg-zinc-800/60 hover:text-zinc-300">{loadingMore ? 'Loading older messages…' : pageError ? 'Retry loading older messages' : 'Load older messages'}</button>{#if pageError}<p role="alert" class="px-3 pb-3 text-center text-xs text-red-300">{pageError}</p>{/if}{/if}
       {/if}
     </div>
   </section>

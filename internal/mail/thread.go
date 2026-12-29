@@ -357,14 +357,30 @@ func (m *Manager) ConversationSummaries(ids []int64) (map[int64]ConversationSumm
 	if err != nil {
 		return nil, err
 	}
-	summaries := make(map[int64]ConversationSummary, len(ids))
+	return conversationSummaries(bands), nil
+}
+
+func (m *Manager) StarredConversationSummaries() (map[int64]ConversationSummary, error) {
+	bands, err := m.st.StarredConversationCandidates()
+	if err != nil {
+		return nil, err
+	}
+	return conversationSummaries(bands), nil
+}
+
+func conversationSummaries(bands []store.ConversationBand) map[int64]ConversationSummary {
+	summaries := make(map[int64]ConversationSummary)
 	for _, band := range bands {
 		threads, members := resolveConversationBand(band)
+		groupSummaries := make([]ConversationSummary, len(threads))
+		for i, thread := range threads {
+			groupSummaries[i] = thread.summary()
+		}
 		for id, index := range members {
-			summaries[id] = threads[index].summary()
+			summaries[id] = groupSummaries[index]
 		}
 	}
-	return summaries, nil
+	return summaries
 }
 
 // Conversation returns the whole conversation containing message id, including
