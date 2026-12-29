@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {highlight, mailGesture, mailPageRows, mailRange, mailReaderPath, messageRow, readTracker, retainOlderRows, scrollReveal, searchURL, selectedState, updateRead, updateRowRead} from '../src/mail/state.js'
+import {highlight, mailGesture, mailPageRows, mailRange, mailReaderPath, mailSwipe, messageRow, readTracker, retainOlderRows, scrollReveal, searchURL, selectedState, updateRead, updateRowRead} from '../src/mail/state.js'
 
 const message = (ID, IsRead = false, InstanceKey = `key-${ID}`, ReadRevision = 0) => ({
   ID, IsRead, InstanceKey, ReadRevision, Account: 'mail', FolderID: '4', Subject: 'Planning',
@@ -135,6 +135,13 @@ test('shift selection starts at the clicked row when the anchor is unavailable',
   const targets = [{key: '10'}, {key: '12'}]
   assert.deepEqual(mailRange(targets, '', '12'), [targets[1]])
   assert.deepEqual(mailRange(targets, '11', '10'), [targets[0]])
+})
+
+test('row swipes distinguish reveal, full commit, and reversal', () => {
+  assert.deepEqual(mailSwipe(-65, 390), {offset: -65, reveal: true, commit: false})
+  assert.deepEqual(mailSwipe(260, 390), {offset: 260, reveal: true, commit: true})
+  assert.deepEqual(mailSwipe(470, 390), {offset: 390, reveal: true, commit: true})
+  assert.deepEqual(mailSwipe(18, 390), {offset: 18, reveal: false, commit: false})
 })
 
 test('gestures on expanded messages use a single-message action', () => {

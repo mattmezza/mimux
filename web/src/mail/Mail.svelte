@@ -1,5 +1,6 @@
 <script>
   import {onMount, tick, untrack} from 'svelte'
+  import {SvelteSet} from 'svelte/reactivity'
   import EmptyState from '../EmptyState.svelte'
   import Icon from '../Icon.svelte'
   import {api, compose, emit, navigate, post, toast} from '../api.js'
@@ -50,6 +51,9 @@
   let focused = $state('')
   let selection = $state(new Map())
   let selectionMode = $state(false)
+  let swipeRow = $state(null)
+  const arrivingRows = new SvelteSet()
+  const departingRows = new SvelteSet()
   let rangeAnchor = ''
   let disclosure = $state({})
   let contextMenu = $state(null)
@@ -158,6 +162,11 @@
       saved = data.Saved || []
     }
     const previous = list?.Threads || []
+    if (!reset && data.Threads) {
+      const known = new Set(rows.map(row => row.RootID))
+      arrivingRows.clear()
+      for (const row of data.Threads) if (!known.has(row.RootID)) arrivingRows.add(row.RootID)
+    }
     list = patchPage(data)
     if (!reset && paged && data.NextCursor) {
       moreRows = retainOlderRows(previous, moreRows, data.Threads || [], data.NextCursor)
@@ -194,6 +203,9 @@
       pageThrough = ''
       selection = new Map()
       selectionMode = false
+      swipeRow = null
+      arrivingRows.clear()
+      departingRows.clear()
       rangeAnchor = ''
       disclosure = {}
       focused = ''
@@ -282,6 +294,7 @@
     tick().then(() => { listScroller?.querySelector(`[data-row-key="${CSS.escape(focused)}"]`)?.focus({preventScroll: true}); closing = false })
   }
   function openRow(row, sub) {
+    swipeRow = null
     const target = readerLink(row, sub)
     if (selection.size && !selectionMode) clearSelection()
     if (target.startsWith('/compose')) compose(target)
@@ -369,8 +382,15 @@
     if (update.read) { clearTimeout(delayedReads.get(update.id)); delayedReads.delete(update.id) }
     const patch = m => updateRead(m, update)
     if (readView) readView = {...readView, Msg: patch(readView.Msg), Latest: patch(readView.Latest), Ordered: readView.Ordered?.map(patch)}
-    if (list?.Threads) list = {...list, Threads: list.Threads.map(row => updateRowRead(row, update))}
-    moreRows = moreRows.map(row => updateRowRead(row, update))
+    const updateThread = row => {
+      const next = updateRowRead(row, update)
+      if (filter === 'unread' && next.Unread !== row.Unread) {
+        (next.Unread ? arrivingRows : departingRows).add(row.RootID)
+      }
+      return next
+    }
+    if (list?.Threads) list = {...list, Threads: list.Threads.map(updateThread)}
+    moreRows = moreRows.map(updateThread)
     patchMessages(patch)
   }
   async function markRead(kind, msg, whole, id, options) {
@@ -445,6 +465,7 @@
   function applyMoves(ids) {
     moveVersion++
     const removed = new Set(ids.map(String))
+    for (const id of removed) departingRows.add(id)
     if (readView && removed.has((readView.Latest || readView.Msg)?.ID)) back()
     else if (readView?.Ordered) readView = {...readView, Ordered: readView.Ordered.filter(m => !removed.has(m.ID))}
     if (removed.has(threadID) || removed.has(messageID)) {
@@ -493,6 +514,7 @@
   function canSelect() { return !searching }
   function select(key, row, event) {
     if (!canSelect() || bulkBusy) return
+    swipeRow = null
     const next = new Map(selection)
     if (event?.shiftKey) {
       const range = mailRange(visibleTargets, rangeAnchor, key)
@@ -563,12 +585,19 @@
       if (contextMenu?.key === menu.key) contextMenu = {...menu, data, row, thread}
     } catch (error) { contextMenu = null; toast(error.message) }
   }
+  function revealSwipe(key, direction) {
+    if (direction) swipeRow = {key, direction, top: listScroller?.scrollTop || 0}
+    else if (swipeRow?.key === key) swipeRow = null
+  }
+  function closeOtherSwipe(event) {
+    if (swipeRow && event.target.closest('[data-swipe-row]')?.dataset.swipeRow !== swipeRow.key) swipeRow = null
+  }
   function gesture(kind, item) {
     const {row, parent} = item
     if (kind === 'open') { openRow(row, !!parent); return }
     if (!kind || kind === 'none') return
     const intent = mailGesture(kind, row, parent)
-    void action(intent.kind, row.LatestMessage, intent.whole, {seed: row.RootID, allStarred: row.AllStarred})
+    return action(intent.kind, row.LatestMessage, intent.whole, {seed: row.RootID, allStarred: row.AllStarred})
   }
   function prefetch(id) {
     clearTimeout(prefetchTimer)
@@ -646,6 +675,7 @@
   function listScroll(event) {
     const node = event.currentTarget
     listScrolled = node.scrollTop > 1
+    if (swipeRow && Math.abs(node.scrollTop - swipeRow.top) > 8) swipeRow = null
     listHeaderHidden = listHeaderScroll.read(node, {
       threshold: listHeaderHeight,
       hold: selectionMode || selection.size > 0 || listHeader?.matches(':focus-within'),
@@ -717,6 +747,7 @@
     if (target?.closest?.('input,textarea,select,[contenteditable=true],dialog') || (!body && document.querySelector('dialog:modal'))) return
     if (event.key === 'Escape') {
       if (contextMenu) contextMenu = null
+      else if (swipeRow) swipeRow = null
       else if (sidebar) closeSidebar()
       else if (selection.size || selectionMode) clearSelection()
       else if (target?.closest?.('details[open]')) { const details = target.closest('details'); details.open = false; details.querySelector('summary')?.focus() }
@@ -801,6 +832,8 @@
   {const href = $derived(readerLink(row, !!parent))}
   {const checked = $derived(selectedState([row], selection))}
   <MailRow {row} {prefs} {href} unified={!!list?.Unified} active={focused === key || (parent ? messageID : threadID || messageID) === row.RootID} editing={href.startsWith('/compose')} terms={searching ? list?.Terms : []} sub={!!parent} selected={checked.checked} mixed={checked.mixed} selecting={selection.size > 0 || selectionMode} selectable={canSelect()}
+    swipeOpen={swipeRow?.key === key ? swipeRow.direction : 0} onreveal={direction => revealSwipe(key, direction)}
+    arriving={arrivingRows.has(row.RootID)} departing={departingRows.has(row.RootID)}
     expanded={disclosure[row.RootID]?.open} open={() => openRow(row, !!parent)} focus={() => focused = key} toggle={() => toggleThread(row.RootID)} select={event => select(key, row, event)} star={() => gesture('star', item)} menu={event => showMenu(event, item)} gesture={kind => gesture(kind, item)} {prefetch}/>
 {/snippet}
 
@@ -808,7 +841,7 @@
   <section aria-label="Message list" class={["mail-list relative flex min-h-0 min-w-0 flex-col max-md:w-full md:shrink-0 md:border-r md:border-zinc-800", {"mobile-hidden": !!readerPath}]} style:--list-width={`${width}px`}>
     <div bind:this={listScroller} role="group" aria-label="Scrollable messages" tabindex="-1"
       class="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain outline-none"
-      onscroll={listScroll} ontouchstart={pullStart} ontouchend={pullEnd}>
+      onscroll={listScroll} onpointerdown={closeOtherSwipe} ontouchstart={pullStart} ontouchend={pullEnd}>
       <div bind:this={listHeader} bind:offsetHeight={listHeaderHeight}
         class="list-header sticky top-0 z-30 shrink-0 bg-zinc-900"
         data-scroll-hidden={listHeaderHidden && !selectionMode && !selection.size ? '' : undefined}>

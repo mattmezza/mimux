@@ -176,6 +176,17 @@ export function mailReaderPath({threadID, messageID, scope}) {
   return messageID ? `/messages/${messageID}` : ''
 }
 
+export const swipeActionWidth = 88
+
+export function mailSwipe(offset, width) {
+  const distance = Math.min(Math.abs(offset), width)
+  return {
+    offset: Math.sign(offset) * distance,
+    reveal: distance >= 32,
+    commit: distance >= Math.min(width, Math.max(swipeActionWidth + 40, width * .54)),
+  }
+}
+
 export function mailGesture(kind, row, parent) {
   return {kind: kind === 'unread' && row.Unread ? 'read' : kind, whole: !parent && row.Count > 1}
 }
