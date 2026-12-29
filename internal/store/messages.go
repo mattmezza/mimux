@@ -333,7 +333,8 @@ func (s *Store) listPage(where string, args []any, before string, limit int, end
 	// Fold the rows into conversations: member ids, the newest member (what the
 	// list sorts and pages on) and whether anything in there is unread.
 	type conv struct {
-		key    string // "<date>_<id>" of the newest member: sort key and cursor
+		date   string // date and id of the newest member
+		id     int64
 		unread bool
 		ids    []int64
 	}
@@ -352,34 +353,39 @@ func (s *Store) listPage(where string, args []any, before string, limit int, end
 			keys[r.ID] = r.CalendarThread
 		}
 		c.unread = c.unread || !r.IsRead
-		// cursorKey compares as a plain string, so the newest member is just the
-		// biggest one.
-		if k := cursorKey(r.sortDate, r.ID); k > c.key {
-			c.key = k
+		if r.sortDate > c.date || r.sortDate == c.date && r.ID > c.id {
+			c.date, c.id = r.sortDate, r.ID
 		}
 	}
-	sort.Slice(order, func(i, j int) bool { return order[i].key > order[j].key })
+	sort.Slice(order, func(i, j int) bool {
+		a, b := order[i], order[j]
+		if a.date == b.date {
+			return a.id > b.id
+		}
+		return a.date > b.date
+	})
 
 	var ids []int64
 	endKey := ""
 	if !end.IsZero() && end.UTC().Year() <= 9999 {
 		endKey = end.UTC().Format(time.RFC3339)
 	}
+	beforeDate, beforeID, paged := splitCursor(before)
 	next, n, more := "", 0, false
 	for _, c := range order {
-		if endKey != "" && c.key >= endKey {
+		if endKey != "" && c.date >= endKey {
 			continue
 		}
-		if before != "" && (c.key >= before || c.unread) {
+		if paged && (c.date > beforeDate || c.date == beforeDate && c.id >= beforeID || c.unread) {
 			continue // already delivered: newer than the cursor, or unread on page one
 		}
 		if n < limit {
 			ids = append(ids, c.ids...)
-			next = c.key
+			next = cursorKey(c.date, c.id)
 			n++
 			continue
 		}
-		if before == "" && c.unread {
+		if !paged && c.unread {
 			// Page one keeps every unread conversation, however old — the window
 			// rule ListMessages has always promised. Keep sweeping for more of
 			// them rather than breaking out here.
@@ -387,7 +393,7 @@ func (s *Store) listPage(where string, args []any, before string, limit int, end
 			continue
 		}
 		more = true
-		if before != "" {
+		if paged {
 			break // later pages have no unread tail to sweep up
 		}
 	}
