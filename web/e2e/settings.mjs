@@ -1,6 +1,69 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { expect } from '@playwright/test'
 
+async function testTypography(page, { section, choice }) {
+  const viewport = page.viewportSize()
+  const keys = ['mimux.fontFamily', 'mimux.fontSize']
+  const previous = await page.evaluate(keys => keys.map(key => localStorage.getItem(key)), keys)
+  const family = choice('Font family')
+  const size = choice('Font size')
+  const body = page.locator('body')
+  const bodySize = () => body.evaluate(node => parseFloat(getComputedStyle(node).fontSize))
+  const loaded = font => page.evaluate(font => performance.getEntriesByType('resource').some(({ name }) =>
+    new URL(name).origin === location.origin && new URL(name).pathname.startsWith(`/assets/${font}-latin-wght-normal-`) && name.endsWith('.woff2')
+  ), font)
+
+  try {
+    await page.goto('/settings/appearance')
+    await expect(family).toHaveValue('inter')
+    await expect(size).toHaveValue('default')
+    await expect.poll(() => loaded('inter')).toBe(true)
+    expect(await loaded('geist')).toBe(false)
+    const desktopSize = await bodySize()
+    await page.setViewportSize({ width: 320, height: 680 })
+    const mobileSize = await bodySize()
+    expect(mobileSize).toBeGreaterThan(desktopSize)
+
+    await size.selectOption('smaller')
+    expect(await bodySize()).toBeLessThan(mobileSize)
+    await size.selectOption('larger')
+    expect(await bodySize()).toBeGreaterThan(mobileSize)
+    await family.selectOption('geist')
+    await expect(body).toHaveCSS('font-family', /Geist Variable/)
+    await page.reload()
+    await expect(family).toHaveValue('geist')
+    await expect(size).toHaveValue('larger')
+    await expect.poll(() => loaded('geist')).toBe(true)
+    expect(await loaded('inter')).toBe(false)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+
+    await section('Keybindings').click()
+    await expect(page.getByRole('button', { name: /^Record / }).first()).toHaveCSS('font-family', /Geist Mono Variable/)
+    await expect.poll(() => loaded('geist-mono')).toBe(true)
+    expect(await loaded('jetbrains-mono')).toBe(false)
+
+    await page.goto('/')
+    await page.getByText('Browser test', { exact: true }).first().click()
+    const plain = page.frameLocator('iframe[data-mail-body]').first().locator('.mimux-plain')
+    await expect(plain).toContainText('Private message text')
+    await expect.poll(() => plain.evaluate(node => parseFloat(getComputedStyle(node).fontSize))).toBeGreaterThan(16)
+    await page.evaluate(() => {
+      localStorage.setItem('mimux.fontSize', 'default')
+      window.dispatchEvent(new StorageEvent('storage', { key: 'mimux.fontSize' }))
+    })
+    await expect(plain).toHaveCSS('font-size', '16px')
+  } finally {
+    await page.setViewportSize(viewport)
+    await page.evaluate(({ keys, previous }) => {
+      keys.forEach((key, index) => {
+        if (previous[index] === null) localStorage.removeItem(key)
+        else localStorage.setItem(key, previous[index])
+      })
+      window.dispatchEvent(new StorageEvent('storage'))
+    }, { keys, previous })
+  }
+}
+
 async function testPresentation(page, { button, delay, save }) {
   const viewport = page.viewportSize()
   const themeBefore = await page.evaluate(() => localStorage.getItem('mimux.theme'))
@@ -84,6 +147,7 @@ export async function testSettings(page) {
     expect(response.status()).toBe(204)
   }
 
+  await testTypography(page, { section, choice })
   await page.goto('/settings/reading')
   const delay = page.getByLabel('Mark as read after (seconds)', { exact: true })
   await expect(delay).toBeVisible()
