@@ -4,7 +4,7 @@
   import Auth from './Auth.svelte'
   import Icon from './Icon.svelte'
   import {shortcutHandler} from './keys.js'
-  import {fullTime, relativeTime} from './time.js'
+  import {fullTime, hasSyncTime, relativeTime} from './time.js'
 
   const routes = {
     Mail: () => import('./mail/Mail.svelte'),
@@ -22,6 +22,8 @@
   const authPage = ['/setup','/login','/cli/auth'].includes(location.pathname)
   let url = $state(location.pathname + location.search)
   let workspace = $state(''), Page = $state.raw(null), Editor = $state.raw(null)
+  let mailTool = $derived(['Drafts', 'Outgoing', 'Filters', 'Invitation'].includes(workspace))
+  let panelLabel = $derived(workspace === 'Calendar' ? 'Toggle calendar list' : workspace === 'People' ? 'Address books' : '')
   let app = $state(), problem = $state(''), offline = $state(!navigator.onLine)
   let sidebar = $state(false), overlay = $state(''), InfoDialog = $state.raw(null)
   let editor = $state(), loadingEditor = $state(false), syncing = $state(false)
@@ -156,7 +158,6 @@
     }
   }
   const accountLabel = name => app.Sidebar?.find(account => account.Name === name)?.Label || name
-  const hasSyncTime = value => value && !value.startsWith('0001')
   function syncAge(value) {
     const age = relativeTime(value)
     return age === 'now' || Date.now() - Date.parse(value) >= 7 * 86_400_000 ? age : `${age} ago`
@@ -206,6 +207,17 @@
   })
 </script>
 
+{#snippet drawerActions()}
+  <div class="mt-auto flex shrink-0 items-center gap-2 border-t border-zinc-800 pt-2 text-sm text-zinc-400 md:hidden">
+    <button type="button" class="drawer-action" aria-label="About mimux" onclick={() => show('About mimux')}>
+      <Icon name="information-circle" class="size-5"/>About
+    </button>
+    <button type="button" class="drawer-action ml-auto" onclick={logout}>
+      <Icon name="arrow-right-start-on-rectangle" class="size-5"/>Sign out
+    </button>
+  </div>
+{/snippet}
+
 <svelte:window onpopstate={route} onmimux:route={route} onmimux:compose={openEditor} onmimux:reload={bootstrap}
   onmimux:unread={e => unread = e.detail} onmimux:accounts={() => show('Accounts')} onmimux:toast={notify}
   onmimux:update={() => update = true} onoffline={() => offline = true}
@@ -220,9 +232,15 @@
       <header class="contents md:grid md:h-12 md:shrink-0 md:grid-cols-[1fr_auto_1fr] md:items-center md:border-b md:border-zinc-800 md:px-4">
         <div class="flex h-12 shrink-0 items-center justify-between border-b border-zinc-800 px-2 md:contents">
           <div class="flex items-center gap-2 md:gap-3">
-            {#if workspace === 'Mail'}
-              <button class="tool md:hidden" aria-label="Show mail navigation" onclick={() => sidebar = true}><Icon name="bars-3" class="size-5"/></button>
-              <button class="tool max-md:hidden" title="Toggle sidebar" aria-label="Toggle sidebar" onclick={() => emit('toggle-sidebar')}><Icon name="sidebar" class="size-5"/></button>
+            {#if panelLabel}
+              <button class="tool" aria-label={panelLabel} title={panelLabel} disabled={!Page} onclick={() => emit('toggle-sidebar')}>
+                <Icon name="bars-3" class="size-5 md:hidden"/><Icon name="sidebar" class="size-5 max-md:hidden"/>
+              </button>
+            {:else}
+              <button class="tool md:hidden" aria-label="Show mail navigation" aria-expanded={sidebar} onclick={() => sidebar = true}><Icon name="bars-3" class="size-5"/></button>
+              {#if workspace === 'Mail'}
+                <button class="tool max-md:hidden" title="Toggle sidebar" aria-label="Toggle sidebar" onclick={() => emit('toggle-sidebar')}><Icon name="sidebar" class="size-5"/></button>
+              {/if}
             {/if}
             <a href="/" class="flex items-center gap-1.5 text-base font-semibold tracking-tight text-zinc-100"><img src={app.IconURL} alt="" class="size-7">mimux</a>
           </div>
@@ -231,17 +249,16 @@
               <Icon name="loader" class="size-4 animate-spin text-indigo-400"/>
             {/if}
             <button class="tool max-md:hidden" title="Keyboard shortcuts" aria-label="Keyboard shortcuts" onclick={() => show('Keyboard shortcuts')}><Icon name="question-mark-circle" class="size-5"/></button>
-            <button class="tool md:hidden" aria-label="About mimux" onclick={() => show('About mimux')}><Icon name="information-circle" class="size-5"/></button>
             <a class="tool" href="/settings/appearance" title="Settings" aria-label="Settings"><Icon name="cog-6-tooth" class="size-5"/></a>
-            <button class="tool max-sm:hidden" title="Sign out" aria-label="Sign out" onclick={logout}><Icon name="arrow-right-start-on-rectangle" class="size-5"/></button>
+            <button class="tool max-md:hidden" title="Sign out" aria-label="Sign out" onclick={logout}><Icon name="arrow-right-start-on-rectangle" class="size-5"/></button>
           </div>
         </div>
         <nav class="tabs order-last flex shrink-0 items-stretch gap-1 md:col-start-2 md:row-start-1 md:h-full" aria-label="Workspaces">
           {#each tabs as [name,icon,href]}
-            <a {href} aria-current={workspace === name ? 'page' : undefined}
+            <a {href} aria-current={workspace === name || name === 'Mail' && mailTool ? 'page' : undefined}
               class="flex items-center justify-center font-medium text-zinc-400 hover:text-zinc-100 aria-[current=page]:text-indigo-300 md:gap-1.5 md:border-b-2 md:border-transparent md:px-3 md:aria-[current=page]:border-indigo-400">
               <Icon name={icon} class="size-5 md:size-4"/>{name}
-              {#if name === 'Mail' && unread}<span class="badge rounded bg-indigo-500/15 px-1 text-[11px] text-indigo-300">{unread}</span>{/if}
+              {#if name === 'Mail' && unread}<span class="badge rounded bg-indigo-500/15 px-1 text-xs tabular-nums text-indigo-300">{unread}</span>{/if}
             </a>
           {/each}
         </nav>
@@ -253,7 +270,14 @@
       {#if problem}
         <div class="m-auto max-w-md space-y-3 p-6 text-center"><p role="alert">{problem}</p><button class="rounded-md bg-indigo-600 px-4 py-2 text-white" onclick={() => location.reload()}>Retry</button></div>
       {:else if app && Page}
-        <Page {app} {url} {sidebar} {syncing} {workspaceSyncTarget} closeSidebar={() => sidebar = false}/>
+        <Page {app} {url} {sidebar} {syncing} {statuses} {drawerActions} {workspaceSyncTarget} closeSidebar={() => sidebar = false}/>
+        {#if sidebar && workspace !== 'Mail' && !panelLabel}
+          {#await import('./mail/MailDrawer.svelte') then {default: Drawer}}
+            <Drawer {app} {syncing} {statuses} {unread} {drawerActions} close={() => sidebar = false}/>
+          {:catch}
+            <button class="absolute inset-x-0 top-0 bg-zinc-800 p-3" onclick={() => sidebar = false}>Could not load navigation. Dismiss</button>
+          {/await}
+        {/if}
       {:else}
         <div class="m-auto flex items-center gap-2 text-zinc-400" role="status"><Icon name="loader" class="size-5 animate-spin"/>Connecting…</div>
       {/if}
@@ -311,7 +335,7 @@
     }
     .tabs a {
       position: relative; flex: 1; flex-direction: column; min-height: 3rem;
-      gap: .125rem; border-radius: .75rem; font-size: .75rem;
+      gap: .125rem; border-radius: .75rem; font-size: var(--text-xs);
     }
     .tabs a[aria-current] { background: color-mix(in srgb, var(--color-indigo-500) 12%, transparent) }
     .badge {
@@ -324,6 +348,8 @@
   .tool { padding:.45rem; color:var(--color-zinc-400); border-radius:.4rem }
   @media (width < 48rem) { .tool { padding: .75rem } }
   .tool:hover {background:var(--color-zinc-800); color:var(--color-zinc-100)}
+  .drawer-action { display:flex; align-items:center; gap:.5rem; min-height:2.75rem; padding:0 .5rem; border-radius:.5rem }
+  .drawer-action:hover { background:var(--color-zinc-800); color:var(--color-zinc-100) }
   .footer-link { padding:.17rem .35rem; border-radius:.25rem }
   .footer-link:hover {background:var(--color-zinc-800); color:var(--color-zinc-100)}
 </style>

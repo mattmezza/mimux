@@ -5,7 +5,7 @@
   import Modal from "./Modal.svelte";
   import { calendarPath, dateKey, formValues } from "./calendar.js";
 
-  let { view, viewport, busy, submit, toggleSidebar, resetScroll } = $props();
+  let { view, viewport, busy, submit, resetScroll } = $props();
   let panel = $state("");
   let viewsMenu = $state(null);
 
@@ -23,7 +23,6 @@
 </script>
 
 <div class="calendar-toolbar">
-  <button type="button" class="calendar-control calendar-icon workspace-field" onclick={toggleSidebar} aria-label="Toggle calendar list" title="Toggle calendar list"><Icon name="bars-3" class="size-4" /></button>
   <div class="calendar-period">
     <button type="button" class="calendar-period-title workspace-field" aria-label={"Jump to date, " + view.Title} onclick={() => panel = "date"}>
       <span class="calendar-desktop-only">{view.Title}</span><span class="calendar-mobile-only">{view.CompactTitle}</span>

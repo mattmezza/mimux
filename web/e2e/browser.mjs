@@ -121,8 +121,16 @@ try {
   await testWorkspaces(page)
   await testSettings(page)
   await page.setViewportSize({width:390,height:844})
+  const withStatus = async route => {
+    const response = await route.fetch()
+    const app = await response.json()
+    app.Statuses = [{Account: 'Personal', State: 'ok', LastSync: new Date(Date.now() - 5 * 60000).toISOString()}]
+    await route.fulfill({response, json:app})
+  }
+  await page.route('**/app', withStatus)
   await page.goto('/')
   await shown('Browser test')
+  await page.unroute('**/app', withStatus)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   const mobile = await tabs.boundingBox()
   expect(mobile.y + mobile.height).toBe(844)
@@ -136,9 +144,36 @@ try {
   }
   const main = await page.locator('main').boundingBox()
   expect(main.y + main.height).toBeLessThanOrEqual(mobile.y)
-  await button('About mimux').click()
+  const drawer = page.getByRole('complementary', {name:'Mail navigation'})
+  await expect(button('About mimux')).toBeHidden()
+  await button('Show mail navigation').click()
+  await expect(drawer.locator('time')).toContainText('5m')
+  await expect(drawer.getByRole('button',{name:'Sign out'})).toBeVisible()
+  await drawer.getByRole('button',{name:'About mimux'}).click()
   await expect(page.getByRole('dialog',{name:'About mimux'})).toBeVisible()
   await page.keyboard.press('Escape')
+  for (const [name, path] of [['Outgoing','/outgoing'],['Drafts','/drafts'],['Filters','/filters']]) {
+    await drawer.getByRole('link',{name, exact:true}).click()
+    await page.waitForURL('**'+path)
+    await expect(drawer).toBeHidden()
+    await button('Show mail navigation').click()
+    await expect(drawer).toBeVisible()
+  }
+  await drawer.getByRole('button',{name:'All', exact:true}).click()
+  await shown('Browser test')
+  for (const [name, label, title] of [['People','Address books','Address books'],['Calendar','Toggle calendar list','Calendars']]) {
+    await tabs.getByRole('link',{name,exact:true}).click()
+    const menu = page.getByRole('banner').getByRole('button',{name:label})
+    await expect(menu.locator('svg:visible use')).toHaveAttribute('href', /#bars-3$/)
+    await menu.click()
+    const panel = page.getByRole('complementary',{name:title})
+    await expect(panel.getByRole('button',{name:'About mimux'})).toBeVisible()
+    await expect(panel.getByRole('button',{name:'Sign out'})).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(panel).toBeHidden()
+  }
+  await tabs.getByRole('link',{name:/^Mail/}).click()
+  await shown('Browser test')
   await page.waitForFunction(() => !!navigator.serviceWorker.controller)
   const paths = await page.evaluate(async () => {
     const paths = []
