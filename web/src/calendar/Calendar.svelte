@@ -15,7 +15,7 @@
   import WorkspaceSync from "./WorkspaceSync.svelte";
   import { asPath, calendarPath, viewportHeaders, viewportQuery } from "./calendar.js";
 
-  let { url, app, workspaceSyncTarget } = $props();
+  let { url, app, workspaceSyncTarget, drawerActions } = $props();
   let base = $state.raw(null);
   let overlay = $state.raw(null);
   let removal = $state.raw(null);
@@ -25,13 +25,15 @@
   let generation = $state(0);
   let viewport = $state(matchMedia(viewportQuery).matches ? "mobile" : "desktop");
   let toolbarHidden = $state(false);
-  let scrollReset = $state(0);
+  let periods = $state.raw([]);
+  let alignment = $state.raw(null);
   let selectedSources = $state(null);
   let desktopSidebar = $state(readSidebar());
   let mobileSidebar = $state(false);
   let mobileSyncTarget = $state();
   let pinOverride = $state(null);
   let densityOverride = $state.raw(null);
+  let loadedGeneration = -1;
   let replacedRoute = "";
   let noticeKey = "";
   let removalRequest;
@@ -40,10 +42,7 @@
   let csrf = $derived(base?.CSRF || app?.CSRF || "");
   let isMobile = $derived(viewport === "mobile");
   let busy = $derived(pending || updating);
-  let schedule = $derived(densityOverride && visible ? {
-    ...visible, SlotMinutes: densityOverride.Minutes, HourPixels: densityOverride.HourPixels,
-    WeekHeight: densityOverride.HourPixels * 24,
-  } : visible);
+  let schedulePeriods = $derived(periods.map((period) => period.Calendar));
 
   function readSidebar() {
     try { return localStorage.getItem("mimux.calendarSidebar") !== "closed"; }
@@ -89,6 +88,54 @@
     navigate(next, true);
   }
 
+  function setBase(result, { warm = false, focus = true } = {}) {
+    const current = result.Calendar;
+    const previous = visible;
+    const moved = previous?.BackURL !== current.BackURL || previous?.Query.Viewport !== current.Query.Viewport;
+    if (focus && moved && !current.Invitations) {
+      alignment = {
+        animate: warm && previous?.Query.Layout === current.Query.Layout,
+        resetTime: !previous || previous.Query.Layout !== current.Query.Layout || current.BackURL === current.TodayURL,
+      };
+    }
+    const before = warm && periods.find((period) => period.Calendar.BackURL === current.PreviousURL);
+    const after = warm && periods.find((period) => period.Calendar.BackURL === current.NextURL);
+    periods = current.Invitations ? [] : [before, result, after].filter(Boolean);
+    base = result;
+    if (!warm) {
+      pinOverride = null;
+      densityOverride = null;
+    }
+  }
+
+  function selectPeriod(path) {
+    if (busy || overlay || mobileSidebar || path === visible.BackURL) return;
+    const cached = periods.find((period) => period.Calendar.BackURL === path);
+    if (!cached) return;
+    setBase(cached, { warm: true, focus: false });
+    canonical(url, path);
+  }
+
+  // Warm the next and previous ranges using the same display profile and
+  // filters as the visible one. Retain at most three rendered ranges.
+  $effect(() => {
+    const current = visible;
+    const profile = viewport;
+    if (!current || current.Invitations || current.Error || overlay || pending || current.Query.Viewport !== profile) return;
+    const controller = new AbortController();
+    const adjacent = [current.PreviousURL, current.NextURL];
+    const missing = untrack(() => adjacent.filter((path) => !periods.some((period) => period.Calendar.BackURL === path)));
+    for (const path of missing) {
+      void api(path, { headers: viewportHeaders(profile), signal: controller.signal }).then((result) => {
+        if (controller.signal.aborted || visible !== current || result?.Calendar?.BackURL !== path) return;
+        const byURL = new Map(periods.map((period) => [period.Calendar.BackURL, period]));
+        byURL.set(path, result);
+        periods = [current.PreviousURL, current.BackURL, current.NextURL].map((key) => byURL.get(key)).filter(Boolean);
+      }).catch(() => { /* The navigation buttons can retry the range directly. */ });
+    }
+    return () => controller.abort();
+  });
+
   $effect(() => {
     const path = url;
     const profile = viewport;
@@ -96,10 +143,10 @@
     if (!revision && !path) return;
     if (replacedRoute === path) {
       replacedRoute = "";
+      pending = false;
       return;
     }
     replacedRoute = "";
-    const controller = new AbortController();
     const open = isOverlay(path);
     const previous = untrack(() => visible);
     if (path === "/calendar/events/new" && previous?.NewURL && !previous.Invitations) {
@@ -107,20 +154,34 @@
       navigate(previous.NewURL, true);
       return;
     }
-    const lightweight = open && previous?.Query.Viewport === profile && scheduleKey(path) === scheduleKey(previous.BackURL);
-    pending = true;
+    const key = scheduleKey(path);
+    const cached = revision === loadedGeneration && untrack(() => periods.find((period) =>
+      period.Calendar.Query.Viewport === profile && scheduleKey(period.Calendar.BackURL) === key));
+    const lightweight = open && (cached || previous?.Query.Viewport === profile
+      && revision === loadedGeneration && key === scheduleKey(previous.BackURL));
     error = "";
     removal = null;
     removalRequest?.abort();
-    if (!open) overlay = null;
+    if (cached) untrack(() => {
+      if (cached !== base) setBase(cached, { warm: true, focus: !open });
+    });
+    if (!open) {
+      overlay = null;
+      if (cached && !new URL(path, location.origin).searchParams.has("notice")) {
+        pending = false;
+        selectedSources = null;
+        return;
+      }
+    }
+    const controller = new AbortController();
+    pending = true;
     const headers = viewportHeaders(profile);
     if (lightweight) headers["X-Mimux-Calendar-Overlay"] = "1";
     void api(path, { headers, signal: controller.signal }).then((result) => {
       if (controller.signal.aborted) return;
       if (!lightweight) {
-        base = result;
-        pinOverride = null;
-        densityOverride = null;
+        setBase(result);
+        loadedGeneration = revision;
         selectedSources = null;
       }
       overlay = open ? result : null;
@@ -132,7 +193,7 @@
     }).catch((problem) => {
       if (controller.signal.aborted) return;
       if (problem.data?.Calendar) {
-        if (!lightweight) base = problem.data;
+        if (!lightweight) setBase(problem.data);
         overlay = open ? problem.data : null;
       } else error = problem.message;
     }).finally(() => { if (!controller.signal.aborted) pending = false; });
@@ -161,7 +222,7 @@
     }
   }
 
-  async function submit(action, fields, { background = false } = {}) {
+  async function submit(action, fields, { background = false, focusPeriod } = {}) {
     if (!action || updating) return false;
     const from = asPath(new URL(location.href));
     updating = true;
@@ -170,15 +231,19 @@
     body.set("csrf_token", csrf);
     try {
       const result = await api(action, { method: "POST", body, headers: viewportHeaders(viewport) });
-      if (asPath(new URL(location.href)) !== from) return true;
+      if (asPath(new URL(location.href)) !== from) {
+        if (!background) generation++;
+        return true;
+      }
       if (result?.Calendar) {
-        base = result;
+        setBase(result);
         overlay = result.Calendar.Event || result.Calendar.Editor ? result : null;
         canonical(from, result.URL);
       } else if (result?.URL) {
         removal = null;
-        if (result.URL === from) generation++;
-        else navigate(result.URL, true);
+        generation++;
+        const destination = focusPeriod || result.URL;
+        if (destination !== from) navigate(destination, true);
       } else if (!background) generation++;
       if (result?.Notice) toast(result.Notice);
       return true;
@@ -187,7 +252,8 @@
       if (!background && problem.data?.Calendar) {
         if (removal) removal = problem.data;
         else if (isOverlay(url)) overlay = problem.data;
-        else base = problem.data;
+        else if (problem.data.Calendar.DisplayError) base = problem.data;
+        else setBase(problem.data);
       } else {
         const message = problem.data?.Calendar?.Error || problem.message;
         if (background) toast(message);
@@ -229,7 +295,7 @@
     if (!visible?.BackURL) return;
     try {
       const result = await api(visible.BackURL, { headers: viewportHeaders(viewport) });
-      if (visible?.BackURL === result?.Calendar?.BackURL) base = result;
+      if (visible?.BackURL === result?.Calendar?.BackURL) setBase(result);
     } catch { /* The invitation response is already saved. */ }
   }
 
@@ -245,7 +311,7 @@
   }
 </script>
 
-<svelte:window onkeydown={keys} />
+<svelte:window onkeydown={keys} onmimux:toggle-sidebar={toggleSidebar} />
 <div class="calendar-shell" data-calendar-enhanced data-calendar-gestures
   data-calendar-sidebar={desktopSidebar ? "open" : "closed"} data-calendar-mobile-sidebar={mobileSidebar ? "open" : "closed"}>
   {#if visible}
@@ -276,16 +342,17 @@
           {/each}
         </div>
         <div class="md:hidden" bind:this={mobileSyncTarget}></div>
+        {#if drawerActions}{@render drawerActions()}{/if}
       </aside>
       {#if mobileSidebar}<button type="button" class="calendar-sidebar-backdrop" aria-label="Close calendar list" onclick={() => mobileSidebar = false}></button>{/if}
       <div class="calendar-main">
         {#if error || visible.Error && !detail && !visible.DisplayError}<p class="calendar-feedback calendar-error" role="alert">{error || visible.Error}</p>{/if}
         {#if visible.DeliveryNotice}<p class="calendar-feedback" role="status">{visible.DeliveryNotice}</p>{/if}
         {#if visible.Invitations}
-          <Invitations view={visible} {busy} {submit} {toggleSidebar} />
+          <Invitations view={visible} {busy} {submit} />
         {:else}
           <h1 class="sr-only">Calendar</h1>
-          <div class="calendar-toolbar-container" data-calendar-toolbar-hidden={toolbarHidden ? "" : undefined}><Toolbar view={visible} {viewport} {busy} {submit} {toggleSidebar} resetScroll={() => scrollReset++} /></div>
+          <div class="calendar-toolbar-container" data-calendar-toolbar-hidden={toolbarHidden ? "" : undefined}><Toolbar view={visible} {viewport} {busy} {submit} resetScroll={() => { if (visible.BackURL === visible.TodayURL) alignment = { resetTime: true }; }} /></div>
           <div class="calendar-invitation-banner" data-calendar-invitation-attention={visible.PendingInvitationCount ? "" : undefined}>
             <span class="calendar-invitation-banner-title"><Icon name="envelope" class="size-4 shrink-0" /> <span>Invitations</span>
               {#if visible.PendingInvitationCount}<span class="calendar-count">{visible.PendingInvitationCount}<span class="sr-only"> to respond to</span></span>{/if}
@@ -295,10 +362,8 @@
           {#if !visible.CanCreate}
             <div class="calendar-feedback flex flex-wrap items-center gap-x-3"><span>Connect a writable calendar to add events.</span><a href="/settings/calendar?connect=1" class="calendar-control calendar-primary">Connect calendar</a></div>
           {/if}
-          {#if schedule}
-            <Schedule view={schedule} {busy} {submit} {saveDensity} {toggleZones} {scrollReset}
-              pinned={pinOverride ?? visible.Query.SecondaryZonesPinned} setToolbarHidden={(hidden) => toolbarHidden = hidden} />
-          {/if}
+          <Schedule view={visible} periods={schedulePeriods} {alignment} onperiod={selectPeriod} {busy} {submit} {saveDensity} {toggleZones}
+            density={densityOverride} pinned={pinOverride ?? visible.Query.SecondaryZonesPinned} setToolbarHidden={(hidden) => toolbarHidden = hidden} />
         {/if}
       </div>
       {#if visible.CanCreate && !visible.Invitations}<a class="workspace-fab calendar-fab" href={visible.NewURL} aria-label="New event" title="New event"><Icon name="plus" class="size-6" /></a>{/if}

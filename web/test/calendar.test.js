@@ -43,8 +43,7 @@ test("the calendar refreshes past markers even in agenda view", async (t) => {
   });
   const ended = "2026-03-29T22:00:00Z";
   const ongoing = "2026-03-29T22:30:00Z";
-  root.querySelector = () => null;
-  root.querySelectorAll = () => [event(ended), event(ongoing)];
+  root.querySelectorAll = (selector) => selector === "[data-calendar-ends-at]" ? [event(ended), event(ongoing)] : [];
   const grid = calendarGrid(root, {});
   t.after(grid.destroy);
   await Promise.resolve();

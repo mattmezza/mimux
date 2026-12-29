@@ -3,19 +3,18 @@
   import EmptyState from "../EmptyState.svelte";
   import { calendarPath } from "./calendar.js";
   import Status from "./Status.svelte";
-  let { view, submit, busy, toggleSidebar } = $props();
+  let { view, submit, busy } = $props();
   let invitations = $derived(view.Invitations);
   const delivery = { pending: "Reply queued", failed: "Reply delivery failed", uncertain: "Delivery unconfirmed" };
 </script>
 
 <header class="calendar-invitations-heading">
-  <button type="button" class="calendar-control calendar-icon workspace-field" onclick={toggleSidebar} aria-label="Toggle calendar list" title="Toggle calendar list"><Icon name="bars-3" class="size-4" /></button>
   <a class="calendar-control calendar-icon" href={view.ScheduleURL} aria-label="Back to Calendar" title="Back to Calendar"><Icon name="arrow-left" class="size-5" /></a>
   <h1>Invitations</h1>
 </header>
 <div class="calendar-invitation-tabs-bar">
   <nav class="calendar-invitation-tabs" aria-label="Invitation status">
-    {#each invitations.Tabs ?? [] as tab}
+    {#each invitations.Tabs ?? [] as tab (tab.URL)}
       <a href={tab.URL} aria-current={tab.Selected ? "page" : undefined}><span>{tab.Label}</span>{#if tab.Count}<span class="calendar-count calendar-invitation-tab-count" aria-label={tab.Count + " invitations"}>{tab.Count}</span>{/if}</a>
     {/each}
   </nav>
