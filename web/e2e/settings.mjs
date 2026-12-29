@@ -9,7 +9,7 @@ async function testTypography(page, { section, choice }) {
   const size = choice('Font size')
   const body = page.locator('body')
   const bodySize = () => body.evaluate(node => parseFloat(getComputedStyle(node).fontSize))
-  const registeredFamilies = () => page.evaluate(() => Array.from(document.fonts, face => face.family).sort())
+  const registeredFamilies = () => page.evaluate(() => Array.from(document.fonts, face => face.family.replaceAll('"', '')).sort())
   const loaded = font => page.evaluate(font => performance.getEntriesByType('resource').some(({ name }) =>
     new URL(name).origin === location.origin && new URL(name).pathname.startsWith(`/assets/${font}-latin-wght-normal-`) && name.endsWith('.woff2')
   ), font)
