@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { mount } from 'svelte'
 import App from './App.svelte'
+import { registerAppFonts } from './fonts.js'
 import '../static/css/app.css'
 
 // Old open tabs may need a lazy chunk from an earlier deployment. Never
@@ -8,6 +9,7 @@ import '../static/css/app.css'
 window.addEventListener('vite:preloadError', () => {
   window.dispatchEvent(new Event('mimux:update'))
 })
+registerAppFonts()
 mount(App, {target: document.getElementById('app')})
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js', { updateViaCache:'none' }).then(reg => {

@@ -1,5 +1,4 @@
 @import "tailwindcss" source(none);
-@import "./fonts.css";
 @source "../../src";
 @source "../../index.html";
 
