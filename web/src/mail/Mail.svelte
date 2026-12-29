@@ -9,7 +9,7 @@
   import MailSidebar from './MailSidebar.svelte'
   import MessageLabels from './MessageLabels.svelte'
   import Reader from './Reader.svelte'
-  import {getLocal, mailGesture, mailPageRows, mailRange, mailReaderPath, messageRow, moveLabels, priorMailUI, priorMailWidth, readTracker, retainOlderRows, saveLocal, selectedState, subject, updateRead, updateRowRead} from './state.js'
+  import {getLocal, mailGesture, mailPageRows, mailRange, mailReaderPath, messageRow, moveLabels, priorMailUI, priorMailWidth, readTracker, retainOlderRows, saveLocal, scrollReveal, selectedState, subject, updateRead, updateRowRead} from './state.js'
 
   let {url, app, syncing = false, statuses = [], drawerActions, sidebar = false, closeSidebar = () => {}} = $props()
   let page = $derived(new URL(url, location.origin))
