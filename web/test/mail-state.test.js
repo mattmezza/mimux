@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {highlight, mailGesture, mailRange, mailReaderPath, messageRow, readTracker, searchURL, selectedState, updateRead, updateRowRead} from '../src/mail/state.js'
+import {highlight, mailGesture, mailPageRows, mailRange, mailReaderPath, messageRow, readTracker, retainOlderRows, searchURL, selectedState, updateRead, updateRowRead} from '../src/mail/state.js'
 
 const message = (ID, IsRead = false, InstanceKey = `key-${ID}`, ReadRevision = 0) => ({
   ID, IsRead, InstanceKey, ReadRevision, Account: 'mail', FolderID: '4', Subject: 'Planning',
@@ -80,6 +80,24 @@ test('bulk selection reflects each represented message and folder', () => {
   assert.deepEqual(selectedState([row], selected), {checked: true, mixed: false})
   const moved = messageRow({...last, FolderID: '5'})
   assert.deepEqual(selectedState([moved], selected), {checked: false, mixed: false})
+})
+
+const mailRow = (RootID, day) => ({RootID, Latest: `2026-07-${day}T08:00:00Z`})
+
+test('older pages fill the gap before unread conversations from the first page', () => {
+  const first = [mailRow('13', '05'), mailRow('9', '02')]
+  const older = [mailRow('11', '04'), mailRow('10', '02')]
+  assert.deepEqual(mailPageRows(first, older).map(row => row.RootID), ['13', '11', '10', '9'])
+})
+
+test('refresh retains loaded conversations displaced below the first-page cursor', () => {
+  const first = [mailRow('13', '05'), mailRow('12', '04'), mailRow('11', '03'), mailRow('9', '01')]
+  const older = [mailRow('10', '02'), mailRow('9', '01')]
+  const updated = [mailRow('14', '06'), first[0], first[2], first[3]]
+  const retained = retainOlderRows(first, older, updated, '2026-07-03T08:00:00Z_11')
+  assert.deepEqual(retained.map(row => row.RootID), ['10'])
+  assert.deepEqual(retainOlderRows(first, older, [updated[0], first[0], first[1], first[3]], '2026-07-04T08:00:00Z_12')
+    .map(row => row.RootID), ['10', '11'])
 })
 
 test('shift selection includes both endpoints in either direction and follows expanded rows', () => {

@@ -46,6 +46,31 @@ export function updateRowRead(row, update) {
   const members = row.Members.map(m => m === member ? {...m, Read: update.read, Revision: update.revision ?? m.Revision} : m)
   return {...row, Members: members, Unread: members.some(m => !m.Read), LatestMessage: updateRead(row.LatestMessage, update)}
 }
+function newestFirst(a, b) {
+  return Date.parse(b.Latest) - Date.parse(a.Latest) || b.RootID.length - a.RootID.length || b.RootID.localeCompare(a.RootID)
+}
+
+// The first page may include unread threads older than its cursor. Merge older
+// pages by date so that day headings remain contiguous.
+export function mailPageRows(first, older) {
+  return older.length ? [...first, ...older].sort(newestFirst) : first
+}
+
+export function retainOlderRows(previous, older, updated, cursor) {
+  const [Latest, RootID] = cursor.split('_')
+  const seen = new Set(updated.map(row => row.RootID))
+  const result = []
+  for (const row of older) {
+    if (!seen.has(row.RootID)) result.push(row)
+    seen.add(row.RootID)
+  }
+  // New arrivals can displace an already loaded conversation below page one.
+  for (const row of previous) {
+    if (!seen.has(row.RootID) && newestFirst(row, {Latest, RootID}) >= 0) result.push(row)
+  }
+  return result
+}
+
 export function selectedState(rows, selected) {
   const members = rows.flatMap(row => row.Members)
   const count = members.filter(member => {

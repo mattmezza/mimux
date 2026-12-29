@@ -9,9 +9,9 @@
   import MailSidebar from './MailSidebar.svelte'
   import MessageLabels from './MessageLabels.svelte'
   import Reader from './Reader.svelte'
-  import {getLocal, mailGesture, mailRange, mailReaderPath, messageRow, moveLabels, priorMailUI, priorMailWidth, readTracker, saveLocal, selectedState, subject, updateRead, updateRowRead} from './state.js'
+  import {getLocal, mailGesture, mailPageRows, mailRange, mailReaderPath, messageRow, moveLabels, priorMailUI, priorMailWidth, readTracker, retainOlderRows, saveLocal, selectedState, subject, updateRead, updateRowRead} from './state.js'
 
-  let {url, app, syncing = false, sidebar = false, closeSidebar = () => {}} = $props()
+  let {url, app, syncing = false, statuses = [], drawerActions, sidebar = false, closeSidebar = () => {}} = $props()
   let page = $derived(new URL(url, location.origin))
   let searching = $derived(page.pathname === '/search')
   let threadID = $derived(page.searchParams.get('t') || (/^\/t\/(\d+)$/.exec(page.pathname)?.[1] ?? ''))
@@ -37,12 +37,15 @@
   let listing = $state(true)
   let listError = $state('')
   let loadingMore = $state(false)
+  let pageError = $state('')
+  let paged = false
+  let pageRequest
+  const pageAhead = 320
   let cursor = $state('')
   let pageThrough = $state('')
   let meta = $state(null)
   let accounts = $derived(meta?.Sidebar ?? app.Sidebar ?? [])
   let saved = $state(untrack(() => app.Saved || []))
-  let statuses = $state(untrack(() => app.Statuses || []))
   let unread = $state(untrack(() => ({inbox: app.TotalUnread || 0, folders: {}})))
   let focused = $state('')
   let selection = $state(new Map())
@@ -89,7 +92,7 @@
   let scopeValue = $derived(list?.Src || scope)
   let rows = $derived.by(() => {
     if (searching) return (list?.Groups || []).flatMap(group => group.Msgs.map(m => messageRow(m, {Group: group.Account, GroupLabel: group.Label})))
-    return [...(list?.Threads || []), ...moreRows]
+    return mailPageRows(list?.Threads || [], moreRows)
   })
   let visibleRows = $derived(rows.filter(row => !filter || (filter === 'unread' ? row.Unread : row.Starred)))
   let additional = $derived.by(() => {
@@ -141,7 +144,7 @@
     if (data.Latest) data.Latest = patchMessage(data.Latest)
     return data
   }
-  async function loadList(path = listRequest, {reset = false, initial = false, signal} = {}) {
+  async function loadList(path = listRequest, {reset = false, signal} = {}) {
     const request = ++pageEpoch
     const moved = moveVersion
     const data = await api(path, {signal})
@@ -149,17 +152,16 @@
     if (data.Sidebar) {
       meta = {Sidebar: data.Sidebar}
       saved = data.Saved || []
-      statuses = data.Statuses || []
     }
+    const previous = list?.Threads || []
     list = patchPage(data)
-    if (reset) {
-      moreRows = []
-      cursor = data.NextCursor ?? ''
-      pageThrough = data.PageThrough || ''
+    if (!reset && paged && data.NextCursor) {
+      moreRows = retainOlderRows(previous, moreRows, data.Threads || [], data.NextCursor)
     } else {
-      const firstPageIDs = new Set((data.Threads || []).map(row => row.RootID))
-      moreRows = moreRows.filter(row => !firstPageIDs.has(row.RootID))
-      if (initial || !moreRows.length) { cursor = data.NextCursor ?? ''; pageThrough = data.PageThrough || '' }
+      moreRows = []
+      paged = false
+      cursor = data.NextCursor || ''
+      pageThrough = data.PageThrough || ''
     }
     if (!searching) {
       for (const row of data.Threads || []) {
@@ -179,6 +181,11 @@
       listError = ''
       list = null
       moreRows = []
+      pageRequest?.abort()
+      pageRequest = undefined
+      loadingMore = false
+      pageError = ''
+      paged = false
       cursor = ''
       pageThrough = ''
       selection = new Map()
@@ -200,26 +207,50 @@
   })
   async function loadMore() {
     if (!cursor || filter || loadingMore || searching) return
+    const ctrl = new AbortController()
+    pageRequest = ctrl
     const path = listRequest
     const after = cursor
     const moved = moveVersion
     const params = new URLSearchParams({before: after})
     if (date) params.set('date', date)
     loadingMore = true
+    pageError = ''
     try {
-      const data = await api(`${list?.ListURL || listPath}?${params}`)
-      if (path !== listRequest || after !== cursor || moved !== moveVersion) return
+      const data = await api(`${list?.ListURL || listPath}?${params}`, {signal: ctrl.signal})
+      if (ctrl.signal.aborted || path !== listRequest || after !== cursor || moved !== moveVersion) return
+      if (data.NextCursor === after) throw new Error('The next page did not advance.')
       const seen = new Set(rows.map(row => row.RootID))
       moreRows = [...moreRows, ...(data.Threads || []).filter(row => !seen.has(row.RootID)).map(patchRow)]
+      paged = true
       cursor = data.NextCursor || ''
       pageThrough = data.PageThrough || ''
-    } catch (error) { toast(error.message) }
-    finally { loadingMore = false }
+    } catch (error) {
+      if (!ctrl.signal.aborted) pageError = error.message
+    } finally {
+      if (pageRequest === ctrl) {
+        loadingMore = false
+        pageRequest = undefined
+      }
+    }
+  }
+  function pageIfNearEnd(node) {
+    if (!pageError && node.clientHeight && node.scrollHeight - node.clientHeight - node.scrollTop <= pageAhead) void loadMore()
   }
   $effect(() => {
-    if (!sentinel || !window.IntersectionObserver) return
-    const observer = new IntersectionObserver(entries => { if (entries.some(item => item.isIntersecting)) void loadMore() }, {root: listScroller, rootMargin: '100px'})
-    observer.observe(sentinel)
+    const root = listScroller
+    const target = sentinel
+    if (!root || !target || !cursor || loadingMore || pageError) return
+    if (!window.IntersectionObserver) {
+      const frame = requestAnimationFrame(() => pageIfNearEnd(root))
+      return () => cancelAnimationFrame(frame)
+    }
+    // Observe again after each page. The sentinel can stay on screen when
+    // deduplication produces few new rows or the viewport is tall.
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(item => item.isIntersecting)) void loadMore()
+    }, {root, rootMargin: `0px 0px ${pageAhead}px`})
+    observer.observe(target)
     return () => observer.disconnect()
   })
 
@@ -573,18 +604,15 @@
       if (listing) return
       const path = searching ? searchPath + '&save=0' : listRequest
       void loadList(path).catch(() => {})
-      if (listPath !== '/' || searching) void refreshSidebar(!accounts.length || accounts.some(account => !account.Folders?.length))
+      if ((listPath !== '/' || searching) && (!accounts.length || accounts.some(account => !account.Folders?.length))) void refreshSidebar()
     }, 220)
   }
-  async function refreshSidebar(folders = false) {
+  async function refreshSidebar() {
     try {
-      if (folders) {
-        const data = await api('/mail/sidebar')
-        if (data.Sidebar) meta = {...meta, Sidebar: data.Sidebar}
-        saved = data.Saved || []
-        statuses = data.Statuses || []
-      } else statuses = await api('/health') || []
-    } catch { /* existing status remains visible */ }
+      const data = await api('/mail/sidebar')
+      if (data.Sidebar) meta = {Sidebar: data.Sidebar}
+      saved = data.Saved || []
+    } catch { /* existing folders remain visible */ }
   }
   async function refresh() {
     if (refreshing) return
@@ -731,8 +759,8 @@
       } catch { /* tolerate interrupted streams */ }
     })
     for (const type of ['new-mail', 'reconnect']) listen(type, () => { queueRefresh(); queueUnread() })
-    listen('sync-status', () => { queueUnread(); if (!accounts.length || accounts.some(account => !account.Folders?.length)) queueRefresh(); else if (sidebar) void refreshSidebar() })
-    if (listPath !== '/' || searching) void refreshSidebar(true)
+    listen('sync-status', () => { queueUnread(); if (!accounts.length || accounts.some(account => !account.Folders?.length)) queueRefresh() })
+    if (listPath !== '/' || searching) void refreshSidebar()
     queueUnread()
     const visibility = () => { if (!document.hidden) {queueRefresh(); queueUnread()} }
     document.addEventListener('visibilitychange', visibility)
@@ -740,13 +768,13 @@
       for (const [type, fn] of listeners) window.removeEventListener(`mimux:${type}`, fn)
       document.removeEventListener('visibilitychange', visibility)
       clearTimeout(eventsTimer); clearTimeout(unreadTimer); clearTimeout(prefetchTimer)
-      pendingList?.abort(); pendingReader?.abort(); clearDelayed()
+      pendingList?.abort(); pendingReader?.abort(); pageRequest?.abort(); clearDelayed()
     }
   })
 </script>
 
 <svelte:window onkeydown={keyboard}/>
-<MailSidebar {app} {accounts} {saved} {statuses} {unread} current={scopeValue} {filter} {setFilter} updateSaved={value => saved = value || []} {refresh} syncing={syncing || refreshing} open={sidebar} close={closeSidebar}/>
+<MailSidebar {app} {accounts} {saved} {statuses} {drawerActions} {unread} current={scopeValue} {filter} {setFilter} updateSaved={value => saved = value || []} {refresh} syncing={syncing || refreshing} open={sidebar} close={closeSidebar}/>
 
 {#snippet rowItem(row, options = {})}
   {const parent = $derived(options.parent)}
@@ -764,7 +792,7 @@
       <MailSearch current={currentFolder} results={searching ? list : null} {prefs} bind:field={searchField}/>
       <div class="flex items-center gap-2 border-b border-zinc-800 px-3 py-1.5">
         {#if searching}<a href="/" title="Back to inbox" aria-label="Back to inbox" class="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"><Icon name="arrow-left" class="size-4"/></a>{/if}
-        {#if !searching && visibleRows.length}
+        {#if !searching && visibleRows.length && (selectionMode || selection.size)}
           {const state = $derived(selectedState(visibleRows, selection))}
           <input type="checkbox" aria-label="Select all shown messages" checked={state.checked} indeterminate={state.mixed} onchange={() => selectGroup(visibleRows)} class="cursor-pointer accent-indigo-500">
         {/if}
@@ -788,7 +816,10 @@
         <div class="flex items-center gap-2 border-b border-zinc-800 px-3 py-1.5 text-xs text-zinc-400"><span class="mr-auto">Through {list?.JumpLabel || date}</span><a href={scopeValue ? `/?f=${scopeValue}` : '/'} class="text-indigo-300 hover:underline">Back to newest</a></div>
       {/if}
     </div>
-    <div bind:this={listScroller} role="group" aria-label="Scrollable messages" tabindex="-1" class="flex min-h-0 flex-1 flex-col overflow-y-auto outline-none" onscroll={event => listScrolled = event.currentTarget.scrollTop > 1} ontouchstart={pullStart} ontouchend={pullEnd}>
+    <div bind:this={listScroller} role="group" aria-label="Scrollable messages" tabindex="-1" class="flex min-h-0 flex-1 flex-col overflow-y-auto outline-none" onscroll={event => {
+      listScrolled = event.currentTarget.scrollTop > 1
+      if (!window.IntersectionObserver) pageIfNearEnd(event.currentTarget)
+    }} ontouchstart={pullStart} ontouchend={pullEnd}>
       {#if listing}
         <div role="status" class="space-y-3 p-3"><span class="sr-only">Loading messages…</span>{#each Array(6) as _}<div class="flex animate-pulse gap-3" aria-hidden="true"><div class="size-8 shrink-0 rounded-full bg-zinc-800"></div><div class="flex-1 space-y-2"><div class="h-2 w-1/3 rounded bg-zinc-800"></div><div class="h-3 w-2/3 rounded bg-zinc-800"></div></div></div>{/each}</div>
       {:else if listError}
@@ -845,7 +876,7 @@
             <EmptyState icon="inbox" title="No messages here" description={date ? 'Try a more recent date.' : 'Messages will appear here as they arrive.'}/>
           {/if}
         {/if}
-        {#if cursor && !filter && !searching}<button bind:this={sentinel} onclick={loadMore} disabled={loadingMore} class="w-full px-3 py-3 text-xs text-zinc-500 hover:bg-zinc-800/60 hover:text-zinc-300">{loadingMore ? 'Loading older messages…' : 'Load older messages'}</button>{/if}
+        {#if cursor && !filter && !searching}<button bind:this={sentinel} onclick={loadMore} disabled={loadingMore} class="w-full px-3 py-3 text-xs text-zinc-500 hover:bg-zinc-800/60 hover:text-zinc-300">{loadingMore ? 'Loading older messages…' : pageError ? 'Retry loading older messages' : 'Load older messages'}</button>{#if pageError}<p role="alert" class="px-3 pb-3 text-center text-xs text-red-300">{pageError}</p>{/if}{/if}
       {/if}
     </div>
   </section>
