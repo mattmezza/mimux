@@ -178,7 +178,8 @@ async function testMobileSwipes(page, folder) {
     await expect(row(3).locator('.swipe-content')).toHaveCSS('transform', 'none')
     await swipe(row(3), [-60, -155, -250])
     await expect(row(3)).toHaveCount(0)
-    await expect(page.getByText('Archived', {exact: true})).toBeVisible()
+    const notice = page.locator('.notices').filter({hasText: 'Archived'})
+    await expect(notice.getByRole('button', {name:'Undo', exact:true})).toBeVisible()
   } finally {
     await touch.send('Emulation.setTouchEmulationEnabled', {enabled: false})
     await touch.detach()
