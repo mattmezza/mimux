@@ -59,6 +59,10 @@
   let readWaiting = $state(false)
   let searchField = $state()
   let listScroller = $state()
+  let listHeader = $state()
+  let listHeaderHeight = $state(0)
+  let listHeaderHidden = $state(false)
+  const listHeaderScroll = scrollReveal()
   let readerFocus = $state()
   let listScrolled = $state(false)
   let refreshing = $state(false)
@@ -198,6 +202,7 @@
       providerPhase = 'idle'
       providerLimit = 100
       listScrolled = false
+      listHeaderHidden = listHeaderScroll.reset()
       listScroller?.scrollTo({top: 0})
       void loadList(path, {reset: true, signal: ctrl.signal}).catch(error => {
         if (!ctrl.signal.aborted) listError = error.message
@@ -638,8 +643,21 @@
     event.preventDefault()
     resize(event.key === 'Home' ? 240 : event.key === 'End' ? 700 : width + (event.key === 'ArrowLeft' ? -20 : 20))
   }
+  function listScroll(event) {
+    const node = event.currentTarget
+    listScrolled = node.scrollTop > 1
+    listHeaderHidden = listHeaderScroll.read(node, {
+      threshold: listHeaderHeight,
+      hold: selectionMode || selection.size > 0 || listHeader?.matches(':focus-within'),
+    })
+    if (!window.IntersectionObserver) pageIfNearEnd(node)
+  }
   function searchFocus() {
+    listHeaderHidden = listHeaderScroll.reset()
     searchField?.focus({preventScroll: true})
+  }
+  function listTop() {
+    return Math.max(listScroller.getBoundingClientRect().top, listHeader?.getBoundingClientRect().bottom || 0)
   }
   function scrollToTop() {
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -648,7 +666,7 @@
   function openDate() {
     const first = visibleRows.find(row => {
       const anchor = listScroller?.querySelector(`[data-row-key="${CSS.escape(row.RootID)}"]`)
-      return anchor && anchor.getBoundingClientRect().bottom > listScroller.getBoundingClientRect().top
+      return anchor && anchor.getBoundingClientRect().bottom > listTop()
     })
     const now = new Date()
     const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part, i) => i ? String(part).padStart(2, '0') : part).join('-')
@@ -662,7 +680,7 @@
       const anchor = row && listScroller?.querySelector(`[data-row-key="${CSS.escape(row.RootID)}"]`)
       if (anchor) {
         dateDialog.close()
-        const top = listScroller.scrollTop + anchor.getBoundingClientRect().top - listScroller.getBoundingClientRect().top
+        const top = listScroller.scrollTop + anchor.getBoundingClientRect().top - listTop()
         const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
         listScroller.scrollTo({top, behavior: reduced ? 'instant' : 'smooth'})
         if (!reduced) anchor.animate([{backgroundColor: 'rgb(99 102 241 / .35)'}, {}], {duration: 650})
@@ -788,38 +806,39 @@
 
 <div class="relative flex min-w-0 flex-1">
   <section aria-label="Message list" class={["mail-list relative flex min-h-0 min-w-0 flex-col max-md:w-full md:shrink-0 md:border-r md:border-zinc-800", {"mobile-hidden": !!readerPath}]} style:--list-width={`${width}px`}>
-    <div class="relative z-30 shrink-0 bg-zinc-900">
-      <MailSearch current={currentFolder} results={searching ? list : null} {prefs} bind:field={searchField}/>
-      <div class="flex items-center gap-2 border-b border-zinc-800 px-3 py-1.5">
-        {#if searching}<a href="/" title="Back to inbox" aria-label="Back to inbox" class="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"><Icon name="arrow-left" class="size-4"/></a>{/if}
-        {#if !searching && visibleRows.length && (selectionMode || selection.size)}
-          {const state = $derived(selectedState(visibleRows, selection))}
-          <input type="checkbox" aria-label="Select all shown messages" checked={state.checked} indeterminate={state.mixed} onchange={() => selectGroup(visibleRows)} class="cursor-pointer accent-indigo-500">
-        {/if}
-        <h1 class="min-w-0 flex-1 truncate text-sm font-medium text-zinc-100">{listTitle}</h1>
-        {#if searching && list}<span class="text-xs text-zinc-500">{list.Count} local {list.Count === 1 ? 'result' : 'results'}</span>{/if}
-        <button aria-label="Go to top" title="Go to top" disabled={!listScrolled} class="rounded p-1 text-zinc-400 hover:bg-zinc-800 disabled:invisible" onclick={scrollToTop}><Icon name="arrow-up" class="size-4"/></button>
-        {#if !searching && visibleRows.length}<button aria-pressed={selectionMode || selection.size > 0} title="Select messages" aria-label="Select messages" class="rounded p-1 text-zinc-400 hover:bg-zinc-800 aria-pressed:text-indigo-300" onclick={() => {if (selectionMode || selection.size) clearSelection(); else selectionMode = true}}><Icon name="check-circle" class="size-4"/></button>{/if}
-        {#if !searching}<button aria-label="Jump to date" title="Jump to date" class="rounded p-1 text-zinc-400 hover:bg-zinc-800" onclick={openDate}><Icon name="calendar-days" class="size-4"/></button>{/if}
-      </div>
-      {#if selection.size || selectionMode}
-        <div class="flex flex-wrap items-center gap-1 border-b border-indigo-500/25 bg-indigo-500/10 px-2 py-1.5 text-xs text-zinc-300" aria-label="Bulk actions">
-          <span class="mr-auto px-1 text-indigo-300">{selection.size} selected</span>
-          {#each [['read', 'Mark read', 'envelope-open'], ['unread', 'Mark unread', 'envelope'], ['archive', 'Archive', 'archive-box'], ['spam', 'Spam', 'exclamation-circle'], ['delete', 'Delete', 'trash']] as [kind, label, icon]}
-            <button disabled={bulkBusy || !selection.size} aria-label={label} title={label} class="rounded p-1 hover:bg-zinc-800 disabled:opacity-40" onclick={() => bulk(kind)}><Icon name={icon} class="size-4"/></button>
-          {/each}
-          <button disabled={bulkBusy || selectedAccounts.size !== 1} aria-label="Move selected" title="Move selected" class="rounded p-1 hover:bg-zinc-800 disabled:opacity-40" onclick={moveSelection}><Icon name="folder" class="size-4"/></button>
-          <button aria-label="Clear selection" class="rounded p-1 hover:bg-zinc-800" onclick={clearSelection}><Icon name="x-mark" class="size-4"/></button>
+    <div bind:this={listScroller} role="group" aria-label="Scrollable messages" tabindex="-1"
+      class="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain outline-none"
+      onscroll={listScroll} ontouchstart={pullStart} ontouchend={pullEnd}>
+      <div bind:this={listHeader} bind:offsetHeight={listHeaderHeight}
+        class="list-header sticky top-0 z-30 shrink-0 bg-zinc-900"
+        data-scroll-hidden={listHeaderHidden && !selectionMode && !selection.size ? '' : undefined}>
+        <MailSearch current={currentFolder} results={searching ? list : null} {prefs} bind:field={searchField}/>
+        <div class="flex items-center gap-2 border-b border-zinc-800 px-3 py-1.5">
+          {#if searching}<a href="/" title="Back to inbox" aria-label="Back to inbox" class="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"><Icon name="arrow-left" class="size-4"/></a>{/if}
+          {#if !searching && visibleRows.length && (selectionMode || selection.size)}
+            {const state = $derived(selectedState(visibleRows, selection))}
+            <input type="checkbox" aria-label="Select all shown messages" checked={state.checked} indeterminate={state.mixed} onchange={() => selectGroup(visibleRows)} class="cursor-pointer accent-indigo-500">
+          {/if}
+          <h1 class="min-w-0 flex-1 truncate text-sm font-medium text-zinc-100">{listTitle}</h1>
+          {#if searching && list}<span class="text-xs text-zinc-500">{list.Count} local {list.Count === 1 ? 'result' : 'results'}</span>{/if}
+          <button aria-label="Go to top" title="Go to top" disabled={!listScrolled} class="rounded p-1 text-zinc-400 hover:bg-zinc-800 disabled:invisible" onclick={scrollToTop}><Icon name="arrow-up" class="size-4"/></button>
+          {#if !searching && visibleRows.length}<button aria-pressed={selectionMode || selection.size > 0} title="Select messages" aria-label="Select messages" class="rounded p-1 text-zinc-400 hover:bg-zinc-800 aria-pressed:text-indigo-300" onclick={() => {if (selectionMode || selection.size) clearSelection(); else selectionMode = true}}><Icon name="check-circle" class="size-4"/></button>{/if}
+          {#if !searching}<button aria-label="Jump to date" title="Jump to date" class="rounded p-1 text-zinc-400 hover:bg-zinc-800" onclick={openDate}><Icon name="calendar-days" class="size-4"/></button>{/if}
         </div>
-      {/if}
-      {#if date && !searching}
-        <div class="flex items-center gap-2 border-b border-zinc-800 px-3 py-1.5 text-xs text-zinc-400"><span class="mr-auto">Through {list?.JumpLabel || date}</span><a href={scopeValue ? `/?f=${scopeValue}` : '/'} class="text-indigo-300 hover:underline">Back to newest</a></div>
-      {/if}
-    </div>
-    <div bind:this={listScroller} role="group" aria-label="Scrollable messages" tabindex="-1" class="flex min-h-0 flex-1 flex-col overflow-y-auto outline-none" onscroll={event => {
-      listScrolled = event.currentTarget.scrollTop > 1
-      if (!window.IntersectionObserver) pageIfNearEnd(event.currentTarget)
-    }} ontouchstart={pullStart} ontouchend={pullEnd}>
+        {#if selection.size || selectionMode}
+          <div class="flex flex-wrap items-center gap-1 border-b border-indigo-500/25 bg-indigo-500/10 px-2 py-1.5 text-xs text-zinc-300" aria-label="Bulk actions">
+            <span class="mr-auto px-1 text-indigo-300">{selection.size} selected</span>
+            {#each [['read', 'Mark read', 'envelope-open'], ['unread', 'Mark unread', 'envelope'], ['archive', 'Archive', 'archive-box'], ['spam', 'Spam', 'exclamation-circle'], ['delete', 'Delete', 'trash']] as [kind, label, icon]}
+              <button disabled={bulkBusy || !selection.size} aria-label={label} title={label} class="rounded p-1 hover:bg-zinc-800 disabled:opacity-40" onclick={() => bulk(kind)}><Icon name={icon} class="size-4"/></button>
+            {/each}
+            <button disabled={bulkBusy || selectedAccounts.size !== 1} aria-label="Move selected" title="Move selected" class="rounded p-1 hover:bg-zinc-800 disabled:opacity-40" onclick={moveSelection}><Icon name="folder" class="size-4"/></button>
+            <button aria-label="Clear selection" class="rounded p-1 hover:bg-zinc-800" onclick={clearSelection}><Icon name="x-mark" class="size-4"/></button>
+          </div>
+        {/if}
+        {#if date && !searching}
+          <div class="flex items-center gap-2 border-b border-zinc-800 px-3 py-1.5 text-xs text-zinc-400"><span class="mr-auto">Through {list?.JumpLabel || date}</span><a href={scopeValue ? `/?f=${scopeValue}` : '/'} class="text-indigo-300 hover:underline">Back to newest</a></div>
+        {/if}
+      </div>
       {#if listing}
         <div role="status" class="space-y-3 p-3"><span class="sr-only">Loading messages…</span>{#each Array(6) as _}<div class="flex animate-pulse gap-3" aria-hidden="true"><div class="size-8 shrink-0 rounded-full bg-zinc-800"></div><div class="flex-1 space-y-2"><div class="h-2 w-1/3 rounded bg-zinc-800"></div><div class="h-3 w-2/3 rounded bg-zinc-800"></div></div></div>{/each}</div>
       {:else if listError}
@@ -846,7 +865,7 @@
           {#each groups as group (group.key)}
             {#if group.label}
               {const state = $derived(selectedState(group.rows, selection))}
-              <div class="flex items-center gap-2 border-b border-zinc-800/60 px-3 py-1.5 text-[11px] font-medium text-zinc-500">
+              <div class="flex items-center gap-2 border-b border-zinc-800/60 px-3 py-1.5 text-xs font-medium text-zinc-500">
                 {#if !searching && (selectionMode || selection.size)}<input type="checkbox" aria-label={`Select all shown conversations from ${group.label}`} checked={state.checked} indeterminate={state.mixed} onchange={() => selectGroup(group.rows)} class="cursor-pointer accent-indigo-500">{/if}
                 <span>{group.label}</span>{#if searching}<span class="ml-auto">{group.rows.length}</span>{/if}
               </div>
@@ -926,6 +945,9 @@
 {/if}
 
 <style>
+  .list-header { transition: transform 180ms cubic-bezier(.2, .75, .3, 1); }
+  .list-header[data-scroll-hidden]:not(:focus-within) { transform: translateY(-100%); pointer-events: none; }
+  .list-header:focus-within { transition-duration: 0s; }
   @media (min-width: 48rem) { .mail-list { width: min(var(--list-width), 47vw) } }
   @media (max-width: 47.999rem) { .mobile-hidden { display: none } }
 </style>

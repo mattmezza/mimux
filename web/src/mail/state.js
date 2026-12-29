@@ -71,6 +71,31 @@ export function retainOlderRows(previous, older, updated, cursor) {
   return result
 }
 
+// Keep the scroll position for each source (a conversation and its iframes
+// can all scroll). Ignore elastic overscroll and height changes that clamp the
+// scroll position when the reader gains room during the collapse animation.
+export function scrollReveal() {
+  let positions = new WeakMap()
+  let hidden = false
+  function reset() {
+    positions = new WeakMap()
+    hidden = false
+    return hidden
+  }
+  function read(node, {threshold = 56, reserve = 0, hold = false} = {}) {
+    const max = Math.max(0, node.scrollHeight - node.clientHeight)
+    const top = Math.min(max, Math.max(0, node.scrollTop))
+    const previous = positions.get(node) || {top: 0, travel: 0}
+    const delta = top - Math.min(previous.top, max)
+    const travel = delta && Math.sign(delta) !== Math.sign(previous.travel) ? delta : previous.travel + delta
+    if (hold || top <= 2 || hidden && travel < -5) hidden = false
+    else if (!hidden && travel > 18 && top >= threshold && max >= reserve + threshold) hidden = true
+    positions.set(node, {top, travel: hold || top <= 2 ? 0 : travel})
+    return hidden
+  }
+  return {read, reset}
+}
+
 export function selectedState(rows, selected) {
   const members = rows.flatMap(row => row.Members)
   const count = members.filter(member => {

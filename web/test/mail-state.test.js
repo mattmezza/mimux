@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {highlight, mailGesture, mailPageRows, mailRange, mailReaderPath, messageRow, readTracker, retainOlderRows, searchURL, selectedState, updateRead, updateRowRead} from '../src/mail/state.js'
+import {highlight, mailGesture, mailPageRows, mailRange, mailReaderPath, messageRow, readTracker, retainOlderRows, scrollReveal, searchURL, selectedState, updateRead, updateRowRead} from '../src/mail/state.js'
 
 const message = (ID, IsRead = false, InstanceKey = `key-${ID}`, ReadRevision = 0) => ({
   ID, IsRead, InstanceKey, ReadRevision, Account: 'mail', FolderID: '4', Subject: 'Planning',
@@ -98,6 +98,31 @@ test('refresh retains loaded conversations displaced below the first-page cursor
   assert.deepEqual(retained.map(row => row.RootID), ['10'])
   assert.deepEqual(retainOlderRows(first, older, [updated[0], first[0], first[1], first[3]], '2026-07-04T08:00:00Z_12')
     .map(row => row.RootID), ['10', '11'])
+})
+
+test('scroll headers hide down and reveal promptly on a real reversal', () => {
+  const scroller = {scrollHeight: 600, clientHeight: 300, scrollTop: 0}
+  const header = scrollReveal()
+  assert.equal(header.read(scroller), false)
+  scroller.scrollTop = 90
+  assert.equal(header.read(scroller), true)
+  scroller.scrollTop = 89
+  assert.equal(header.read(scroller), true)
+  scroller.scrollTop = 83
+  assert.equal(header.read(scroller), false)
+  scroller.scrollTop = 120
+  assert.equal(header.read(scroller, {hold: true}), false)
+})
+
+test('growing the reader viewport at the bottom cannot reveal the header by itself', () => {
+  const bottom = {scrollHeight: 600, clientHeight: 300, scrollTop: 300}
+  const header = scrollReveal()
+  assert.equal(header.read(bottom, {reserve: 120}), true)
+  bottom.clientHeight = 420
+  bottom.scrollTop = 180
+  assert.equal(header.read(bottom, {reserve: 120}), true)
+  bottom.scrollTop = 170
+  assert.equal(header.read(bottom, {reserve: 120}), false)
 })
 
 test('shift selection includes both endpoints in either direction and follows expanded rows', () => {

@@ -1,5 +1,5 @@
 <script>
-  let {url, dark = false, inline = false, onbodykey = () => {}, translated = () => {}} = $props()
+  let {url, dark = false, inline = false, onbodykey = () => {}, onframescroll, translated = () => {}} = $props()
   let frame = $state()
   let pending = $state(true)
   let documentInFrame = $state.raw(null)
@@ -37,6 +37,9 @@
     const midpoint = touches => ({x: (touches[0].clientX + touches[1].clientX) / 2, y: (touches[0].clientY + touches[1].clientY) / 2})
     const clamp = value => Math.min(4, Math.max(fit, value))
     doc.addEventListener('keydown', onbodykey)
+    if (onframescroll) doc.addEventListener('scroll', () => {
+      if (doc.scrollingElement) onframescroll(doc.scrollingElement)
+    }, {passive: true})
     doc.addEventListener('wheel', event => {
       if (!event.ctrlKey) return
       event.preventDefault()
@@ -70,7 +73,12 @@
   $effect(() => { documentInFrame?.documentElement.classList.toggle('mimux-dark', dark) })
   $effect(() => {
     if (!frame || !window.ResizeObserver) return
-    const observer = new ResizeObserver(fitWidth)
+    let width = frame.clientWidth
+    const observer = new ResizeObserver(() => {
+      if (frame.clientWidth === width) return
+      width = frame.clientWidth
+      fitWidth()
+    })
     observer.observe(frame)
     return () => observer.disconnect()
   })
