@@ -1,11 +1,12 @@
 <script>
-  import {onMount} from 'svelte'
   import Icon from '../Icon.svelte'
+  import {getDrawer} from '../drawer.js'
   import {compose, post, toast} from '../api.js'
   import {fullTime, hasSyncTime, relativeTime} from '../time.js'
   import FolderTree from './FolderTree.svelte'
   import {getLocal, priorMailUI, saveLocal, searchURL} from './state.js'
   let {app, accounts, saved, statuses, unread, current, filter, setFilter, updateSaved, refresh, syncing = false, open, close, drawerActions} = $props()
+  const drawer = getDrawer()
   let closed = $state(getLocal('closed-folders', priorMailUI().accts || {}))
   let touchStart = 0
   let collapsed = $state(getLocal('mail-sidebar-collapsed', !!priorMailUI().collapsed))
@@ -13,22 +14,15 @@
     collapsed = !collapsed
     saveLocal('mail-sidebar-collapsed', collapsed)
   }
-  onMount(() => {
-    window.addEventListener('mimux:toggle-sidebar', toggle)
-    return () => window.removeEventListener('mimux:toggle-sidebar', toggle)
-  })
+  function attachDrawer(element) {
+    return drawer.register(element, () => !collapsed, toggle)
+  }
   async function remove(id) {
     try { updateSaved((await post(`/search/saved/${id}/delete`, {})).Saved) } catch (error) { toast(error.message) }
   }
 </script>
-<svelte:window onkeydown={e => {
-  if (open && e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog:modal')) {
-    e.preventDefault()
-    close()
-  }
-}}/>
-{#if open}<button class="fixed inset-0 z-40 bg-black/45 md:hidden" aria-label="Close mail navigation" onclick={close}></button>{/if}
-<aside aria-label="Mail navigation" class="fixed bottom-0 left-0 top-0 z-50 flex w-72 max-w-full shrink-0 flex-col overflow-y-auto border-r border-zinc-800 bg-zinc-900 transition-transform max-md:pt-[env(safe-area-inset-top)] max-md:pb-[env(safe-area-inset-bottom)] max-md:pl-[env(safe-area-inset-left)] md:static md:z-auto md:w-56 md:translate-x-0 {open ? 'translate-x-0' : '-translate-x-full max-md:invisible'} {collapsed ? 'md:hidden' : ''}"
+{#if open}<button class="fixed inset-0 z-40 bg-black/45 md:hidden" aria-label="Close mail navigation" tabindex="-1" data-drawer-backdrop onclick={close}></button>{/if}
+<aside id="mail-navigation" tabindex="-1" {@attach attachDrawer} aria-label="Mail navigation" class="fixed bottom-0 left-0 top-0 z-50 flex w-72 max-w-full shrink-0 flex-col overflow-y-auto border-r border-zinc-800 bg-zinc-900 transition-transform max-md:pt-[env(safe-area-inset-top)] max-md:pb-[env(safe-area-inset-bottom)] max-md:pl-[env(safe-area-inset-left)] md:static md:z-auto md:w-56 md:translate-x-0 {open ? 'translate-x-0' : '-translate-x-full max-md:invisible'} {collapsed ? 'md:hidden' : ''}"
   ontouchstart={e => touchStart = e.touches[0]?.clientX || 0} ontouchend={e => { if (open && e.changedTouches[0]?.clientX - touchStart < -60) close() }}>
   <div class="flex items-center gap-2 px-3 pt-3 md:hidden">
     {#if app.IconURL}<img src={app.IconURL} alt="" class="size-7">{/if}

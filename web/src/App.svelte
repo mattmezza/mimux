@@ -1,7 +1,8 @@
 <script>
-  import {onMount} from 'svelte'
+  import {onMount, tick} from 'svelte'
   import {api, compose, emit, followLink, post, setCSRF, toast} from './api.js'
   import Auth from './Auth.svelte'
+  import {setDrawer} from './drawer.js'
   import Icon from './Icon.svelte'
   import {shortcutHandler} from './keys.js'
   import {fullTime, hasSyncTime, relativeTime} from './time.js'
@@ -25,7 +26,12 @@
   let mailTool = $derived(['Drafts', 'Outgoing', 'Filters', 'Invitation'].includes(workspace))
   let panelLabel = $derived(workspace === 'Calendar' ? 'Toggle calendar list' : workspace === 'People' ? 'Address books' : '')
   let app = $state(), problem = $state(''), offline = $state(!navigator.onLine)
+  const drawerViewport = matchMedia('(width < 48rem)')
+  let isMobile = $state(drawerViewport.matches)
+  let drawerPanel = $state.raw(null)
+  let drawerTrigger
   let sidebar = $state(false), overlay = $state(''), InfoDialog = $state.raw(null)
+  let expanded = $derived(isMobile ? sidebar : (drawerPanel?.desktopExpanded() ?? false))
   let editor = $state(), loadingEditor = $state(false), syncing = $state(false)
   let notices = $state([]), nextID = 0, update = $state(false)
   let workspaceSyncTarget = $state()
@@ -36,13 +42,13 @@
 
   function route() {
     const id = ++serial
-    sidebar = false
     overlay = ''
     const dest = path()
     const root = location.pathname.split('/')[1]
     let name = root.charAt(0).toUpperCase()+root.slice(1)
     if (root === 'messages' && location.pathname.endsWith('/invite/activity')) name = ['calendar','calendar-invitations'].includes(new URLSearchParams(location.search).get('from')) ? 'Calendar' : 'Invitation'
     if (!Object.hasOwn(routes,name)) name = 'Mail'
+    if (name !== workspace || !panelLabel) sidebar = false
     if (workspace === name && Page) {url = dest; return}
     workspace = name
     problem = ''
@@ -53,6 +59,76 @@
       url = dest
       Page = module.default
     }).catch(() => { if (serial === id) problem = 'Could not load this workspace. Reload to check for updates.' })
+  }
+
+  setDrawer({
+    get open() { return sidebar },
+    close: closeSidebar,
+    register(element, desktopExpanded, toggle) {
+      drawerPanel = {element, desktopExpanded, toggle}
+      return () => { if (drawerPanel?.element === element) drawerPanel = null }
+    },
+  })
+
+  function overlayBlocksDrawer() {
+    return overlay || loadingEditor || document.querySelector('dialog:modal')
+  }
+
+  function toggleDrawer(event) {
+    if (!isMobile) drawerPanel?.toggle()
+    else if (sidebar) closeSidebar()
+    else {
+      drawerTrigger = event.currentTarget
+      sidebar = true
+    }
+  }
+
+  function closeSidebar() {
+    if (!sidebar) return
+    const revision = serial
+    const panel = drawerPanel?.element
+    const opener = drawerTrigger
+    const previousFocus = document.activeElement
+    sidebar = false
+    void tick().then(() => {
+      if (sidebar || serial !== revision || overlayBlocksDrawer()) return
+      const focused = document.activeElement
+      if (focused !== document.body && focused !== previousFocus) return
+      if (!isMobile && panel?.contains(focused) && panel.getClientRects().length) return
+      const trigger = opener?.getClientRects().length ? opener
+        : [...document.querySelectorAll('[data-drawer-toggle]')].find(button => !button.disabled && button.getClientRects().length)
+      trigger?.focus({preventScroll: true})
+    })
+  }
+
+  $effect(() => {
+    const panel = drawerPanel?.element
+    if (!isMobile || !sidebar || !panel) return
+    void tick().then(() => {
+      if (sidebar && drawerPanel?.element === panel && !overlayBlocksDrawer()) {
+        panel.scrollTop = 0
+        panel.focus({preventScroll: true})
+      }
+    })
+  })
+
+  function drawerFocusChanged(event) {
+    const target = event.target
+    const panel = drawerPanel?.element
+    if (sidebar && panel && target !== drawerTrigger && !panel.contains(target)
+        && !target.closest?.('[data-drawer-backdrop], dialog')) sidebar = false
+  }
+
+  function handleKeys(event) {
+    if (sidebar) {
+      if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing
+          && !event.target.closest?.('dialog') && !overlayBlocksDrawer()) {
+        event.preventDefault()
+        closeSidebar()
+      }
+      return
+    }
+    if (!overlay && app) keys(event)
   }
 
   async function bootstrap() {
@@ -185,6 +261,11 @@
   onMount(() => {
     if (authPage) return
     const refreshTheme = () => theme()
+    const refreshDrawer = () => {
+      isMobile = drawerViewport.matches
+      if (!isMobile) closeSidebar()
+    }
+    drawerViewport.addEventListener('change', refreshDrawer)
     window.setTheme = theme
     colorScheme.addEventListener('change', refreshTheme)
     window.addEventListener('storage', refreshTheme)
@@ -200,6 +281,7 @@
     })
     return () => {
       stop?.()
+      drawerViewport.removeEventListener('change', refreshDrawer)
       colorScheme.removeEventListener('change',refreshTheme)
       window.removeEventListener('storage',refreshTheme)
       document.removeEventListener('click',followLink)
@@ -222,7 +304,7 @@
   onmimux:unread={e => unread = e.detail} onmimux:accounts={() => show('Accounts')} onmimux:toast={notify}
   onmimux:update={() => update = true} onoffline={() => offline = true}
   ononline={() => {offline = false; if (!app) location.reload()}}
-  onkeydown={e => { if (!overlay && app) keys(e) }}/>
+  onkeydown={handleKeys} onfocusin={drawerFocusChanged}/>
 {#if authPage}
   <Auth {url}/>
 {:else}
@@ -233,13 +315,17 @@
         <div class="flex h-12 shrink-0 items-center justify-between border-b border-zinc-800 px-2 md:contents">
           <div class="flex items-center gap-2 md:gap-3">
             {#if panelLabel}
-              <button class="tool" aria-label={panelLabel} title={panelLabel} disabled={!Page} onclick={() => emit('toggle-sidebar')}>
+              <button class="tool" aria-label={panelLabel} title={panelLabel} aria-expanded={expanded} aria-controls={drawerPanel?.element.id}
+                disabled={!drawerPanel} data-drawer-toggle onclick={toggleDrawer}>
                 <Icon name="bars-3" class="size-5 md:hidden"/><Icon name="sidebar" class="size-5 max-md:hidden"/>
               </button>
             {:else}
-              <button class="tool md:hidden" aria-label="Show mail navigation" aria-expanded={sidebar} onclick={() => sidebar = true}><Icon name="bars-3" class="size-5"/></button>
+              <button class="tool md:hidden" aria-label="Show mail navigation" aria-expanded={sidebar}
+                aria-controls={workspace === 'Mail' ? drawerPanel?.element.id : 'mail-tools-navigation'}
+                disabled={!Page || workspace === 'Mail' && !drawerPanel} data-drawer-toggle onclick={toggleDrawer}><Icon name="bars-3" class="size-5"/></button>
               {#if workspace === 'Mail'}
-                <button class="tool max-md:hidden" title="Toggle sidebar" aria-label="Toggle sidebar" onclick={() => emit('toggle-sidebar')}><Icon name="sidebar" class="size-5"/></button>
+                <button class="tool max-md:hidden" title="Toggle sidebar" aria-label="Toggle sidebar" aria-expanded={expanded}
+                  aria-controls={drawerPanel?.element.id} disabled={!drawerPanel} data-drawer-toggle onclick={toggleDrawer}><Icon name="sidebar" class="size-5"/></button>
               {/if}
             {/if}
             <a href="/" class="flex items-center gap-1.5 text-base font-semibold tracking-tight text-zinc-100"><img src={app.IconURL} alt="" class="size-7">mimux</a>
@@ -270,16 +356,20 @@
       {#if problem}
         <div class="m-auto max-w-md space-y-3 p-6 text-center"><p role="alert">{problem}</p><button class="rounded-md bg-indigo-600 px-4 py-2 text-white" onclick={() => location.reload()}>Retry</button></div>
       {:else if app && Page}
-        <Page {app} {url} {sidebar} {syncing} {statuses} {drawerActions} {workspaceSyncTarget} closeSidebar={() => sidebar = false}/>
-        {#if sidebar && workspace !== 'Mail' && !panelLabel}
-          {#await import('./mail/MailDrawer.svelte') then {default: Drawer}}
-            <Drawer {app} {syncing} {statuses} {unread} {drawerActions} close={() => sidebar = false}/>
-          {:catch}
-            <button class="absolute inset-x-0 top-0 bg-zinc-800 p-3" onclick={() => sidebar = false}>Could not load navigation. Dismiss</button>
-          {/await}
-        {/if}
+        <Page {app} {url} {sidebar} {syncing} {statuses} {drawerActions} {workspaceSyncTarget} {closeSidebar}/>
       {:else}
         <div class="m-auto flex items-center gap-2 text-zinc-400" role="status"><Icon name="loader" class="size-5 animate-spin"/>Connecting…</div>
+      {/if}
+      {#if workspace !== 'Mail' && !panelLabel}
+        <div id="mail-tools-navigation" hidden={!sidebar}>
+          {#if sidebar && app && Page}
+            {#await import('./mail/MailDrawer.svelte') then {default: Drawer}}
+              <Drawer {app} {syncing} {statuses} {unread} {drawerActions} close={closeSidebar}/>
+            {:catch}
+              <button class="absolute inset-x-0 top-0 bg-zinc-800 p-3" onclick={closeSidebar}>Could not load navigation. Dismiss</button>
+            {/await}
+          {/if}
+        </div>
       {/if}
     </main>
     {#if app}

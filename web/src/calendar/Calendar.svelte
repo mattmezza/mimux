@@ -5,6 +5,7 @@
   import "../../static/css/mail_invitation.css";
   import { api, navigate, toast } from "../api.js";
   import Icon from "../Icon.svelte";
+  import { getDrawer } from "../drawer.js";
   import Editor from "./Editor.svelte";
   import Event from "./Event.svelte";
   import Invitation from "./Invitation.svelte";
@@ -28,8 +29,9 @@
   let periods = $state.raw([]);
   let alignment = $state.raw(null);
   let selectedSources = $state(null);
+  const drawer = getDrawer();
   let desktopSidebar = $state(readSidebar());
-  let mobileSidebar = $state(false);
+  let mobileSidebar = $derived(drawer.open);
   let mobileSyncTarget = $state();
   let pinOverride = $state(null);
   let densityOverride = $state.raw(null);
@@ -40,7 +42,6 @@
   let visible = $derived(base?.Calendar);
   let detail = $derived(overlay?.Calendar);
   let csrf = $derived(base?.CSRF || app?.CSRF || "");
-  let isMobile = $derived(viewport === "mobile");
   let busy = $derived(pending || updating);
   let schedulePeriods = $derived(periods.map((period) => period.Calendar));
 
@@ -49,12 +50,13 @@
     catch { return true; }
   }
 
-  function toggleSidebar() {
-    if (isMobile) mobileSidebar = !mobileSidebar;
-    else {
-      desktopSidebar = !desktopSidebar;
-      try { localStorage.setItem("mimux.calendarSidebar", desktopSidebar ? "open" : "closed"); } catch { /* The preference remains active in this tab. */ }
-    }
+  function toggleDesktopSidebar() {
+    desktopSidebar = !desktopSidebar;
+    try { localStorage.setItem("mimux.calendarSidebar", desktopSidebar ? "open" : "closed"); } catch { /* The preference remains active in this tab. */ }
+  }
+
+  function attachDrawer(element) {
+    return drawer.register(element, () => desktopSidebar, toggleDesktopSidebar);
   }
 
   function scheduleKey(path) {
@@ -75,7 +77,6 @@
     const media = matchMedia(viewportQuery);
     function changed() {
       viewport = media.matches ? "mobile" : "desktop";
-      mobileSidebar = false;
       toolbarHidden = false;
     }
     media.addEventListener("change", changed);
@@ -300,9 +301,8 @@
   }
 
   function keys(event) {
-    if (!visible || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey
+    if (!visible || mobileSidebar || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey
       || overlay || document.querySelector("dialog:modal") || event.target.closest?.("input, textarea, select, [contenteditable], dialog")) return;
-    if (event.key === "Escape" && mobileSidebar) mobileSidebar = false;
     if (visible.Invitations) return;
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
       event.preventDefault();
@@ -311,12 +311,12 @@
   }
 </script>
 
-<svelte:window onkeydown={keys} onmimux:toggle-sidebar={toggleSidebar} />
+<svelte:window onkeydown={keys} />
 <div class="calendar-shell" data-calendar-enhanced data-calendar-gestures
   data-calendar-sidebar={desktopSidebar ? "open" : "closed"} data-calendar-mobile-sidebar={mobileSidebar ? "open" : "closed"}>
   {#if visible}
     <div class="calendar-body" aria-busy={busy}>
-      <aside class="calendar-sources" aria-label="Calendars">
+      <aside id="calendar-navigation" tabindex="-1" {@attach attachDrawer} class="calendar-sources" aria-label="Calendars">
         <div class="calendar-source-list">
           <div class="calendar-source-heading">
             <h2 class="font-semibold text-zinc-100">Calendars</h2>
@@ -344,7 +344,7 @@
         <div class="md:hidden" bind:this={mobileSyncTarget}></div>
         {#if drawerActions}{@render drawerActions()}{/if}
       </aside>
-      {#if mobileSidebar}<button type="button" class="calendar-sidebar-backdrop" aria-label="Close calendar list" onclick={() => mobileSidebar = false}></button>{/if}
+      {#if mobileSidebar}<button type="button" class="calendar-sidebar-backdrop" aria-label="Close calendar list" tabindex="-1" data-drawer-backdrop onclick={drawer.close}></button>{/if}
       <div class="calendar-main">
         {#if error || visible.Error && !detail && !visible.DisplayError}<p class="calendar-feedback calendar-error" role="alert">{error || visible.Error}</p>{/if}
         {#if visible.DeliveryNotice}<p class="calendar-feedback" role="status">{visible.DeliveryNotice}</p>{/if}
