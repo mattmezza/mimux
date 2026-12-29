@@ -30,14 +30,14 @@
     <a href="/settings" aria-label="Settings" onclick={close} class="rounded p-2 text-zinc-400 hover:bg-zinc-800"><Icon name="cog-6-tooth" class="size-5"/></a>
   </div>
   <nav aria-label="Mail folders and tools" class="flex-1 space-y-4 p-3">
-    <div class="flex items-center gap-2">
-      <button onclick={() => {close(); compose()}} class="flex flex-1 items-center justify-center gap-2 rounded-md bg-indigo-500 py-2 text-sm font-medium text-white hover:bg-indigo-400"><Icon name="pencil-square" class="size-4"/>Compose</button>
-      <button aria-label="Refresh now" aria-busy={syncing} title={syncing ? 'Syncing all accounts…' : 'Refresh all accounts now'} onclick={refresh} class="rounded-md border border-zinc-700 p-2 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"><Icon name="arrow-path" class={`size-4 ${syncing ? 'motion-safe:animate-spin' : ''}`}/></button>
+    <div class="flex h-11 gap-2 md:h-9">
+      <button onclick={() => {close(); compose()}} class="flex flex-1 items-center justify-center gap-2 rounded-md bg-indigo-500 text-sm font-medium text-white hover:bg-indigo-400"><Icon name="pencil-square" class="size-4"/>Compose</button>
+      <button aria-label="Refresh now" aria-busy={syncing} title={syncing ? 'Syncing all accounts…' : 'Refresh all accounts now'} onclick={refresh} class="grid w-11 shrink-0 place-items-center rounded-md bg-indigo-500/15 text-indigo-300 hover:bg-indigo-500/25 md:w-9"><Icon name="arrow-path" class={`size-4 ${syncing ? 'motion-safe:animate-spin' : ''}`}/></button>
     </div>
     <div class="flex gap-1" role="group" aria-label="Quick filters">
       {#each ['', 'unread', 'starred'] as value}
         <button aria-pressed={filter === value} onclick={() => {setFilter(value); close()}} class="flex flex-1 items-center justify-center gap-1 rounded-md py-1 text-xs font-medium text-zinc-400 hover:bg-zinc-800 aria-pressed:bg-zinc-800 aria-pressed:text-zinc-100">
-          {#if value === 'unread'}<span class="size-1.5 rounded-full bg-indigo-500"></span>{:else if value === 'starred'}<Icon name="star" class="size-3 text-amber-400"/>{/if}
+          {#if value === 'unread'}<span class="size-1.5 rounded-full bg-indigo-500"></span>{:else if value === 'starred'}<Icon name="star" class="size-3 text-amber-400"/>{:else}<Icon name="envelope" class="size-3"/>{/if}
           {({unread: 'Unread', starred: 'Starred'})[value] || 'All'}
         </button>
       {/each}

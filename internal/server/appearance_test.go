@@ -105,6 +105,15 @@ func TestIconEndpoint(t *testing.T) {
 	if strings.Contains(mask, "circle") || strings.Contains(body, "circle") {
 		t.Errorf("plain and maskable variants must be unaffected by the dot addition")
 	}
+	for _, tt := range []struct{ count, label string }{
+		{"1", "1"}, {"42", "42"}, {"99", "99"}, {"100", "99+"},
+	} {
+		_, badge := get(t, h, "/icon.svg?p=dot&n="+tt.count)
+		wellFormedXML(t, badge)
+		if !strings.Contains(badge, ">"+tt.label+"</text>") {
+			t.Errorf("unread count %s missing badge label %q; body:\n%s", tt.count, tt.label, badge)
+		}
+	}
 
 	// Query overrides drive the Settings preview, through the same gate.
 	_, prev := get(t, h, "/icon.svg?accent=%23123456&bg=transparent&shape=square")

@@ -150,7 +150,15 @@
 
   $effect(() => {
     if (!app) return
-    document.querySelector('link[rel=icon]').href = unread ? app.IconDotURL : app.IconURL
+    const icon = document.querySelector('link[rel=icon]')
+    // Share one cache entry for counts displayed as 99+.
+    const href = unread > 0 ? `${app.IconDotURL}&n=${Math.min(unread, 100)}` : app.IconURL
+    if (icon && icon.getAttribute('href') !== href) {
+      // Replacing the link also updates browsers that ignore href mutations.
+      const next = icon.cloneNode(true)
+      next.setAttribute('href', href)
+      icon.replaceWith(next)
+    }
     if (navigator.setAppBadge) (unread ? navigator.setAppBadge(unread) : navigator.clearAppBadge()).catch(() => {})
   })
   async function counts() {

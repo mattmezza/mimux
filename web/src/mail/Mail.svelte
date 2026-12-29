@@ -10,6 +10,7 @@
   import MailSidebar from './MailSidebar.svelte'
   import MessageLabels from './MessageLabels.svelte'
   import Reader from './Reader.svelte'
+  import {attachPullRefresh} from './pullRefresh.js'
   import {getLocal, mailGesture, mailPageRows, mailRange, mailReaderPath, messageRow, moveLabels, priorMailUI, priorMailWidth, readTracker, retainOlderRows, saveLocal, scrollReveal, selectedState, subject, updateRead, updateRowRead} from './state.js'
 
   let {url, app, syncing = false, statuses = [], drawerActions, sidebar = false, closeSidebar = () => {}} = $props()
@@ -76,6 +77,7 @@
   let readerFocus = $state()
   let listScrolled = $state(false)
   let refreshing = $state(false)
+  let pullProgress = $state(0)
   let sentinel = $state()
   let width = $state(getLocal('mail-list-width', priorMailWidth()))
   let dateDialog = $state()
@@ -94,7 +96,7 @@
   let pendingList = null
   let pendingReader = null
   let closing = false
-  let eventsTimer, unreadTimer, prefetchTimer, touch
+  let eventsTimer, unreadTimer, prefetchTimer
   let resizer
   const delayedReads = new Map()
   const reads = readTracker()
@@ -734,14 +736,13 @@
     dateDialog.close()
     navigate(`/?${params}`)
   }
-  function pullStart(event) {
-    const finger = event.touches[0]
-    if (event.touches.length === 1 && listScroller.scrollTop === 0) touch = {x: finger.clientX, y: finger.clientY}
-  }
-  function pullEnd(event) {
-    const finger = event.changedTouches[0]
-    if (touch && listScroller.scrollTop === 0 && finger.clientY - touch.y > 85 && Math.abs(finger.clientX - touch.x) < 55) void refresh()
-    touch = null
+  function attachRefresh(node) {
+    const view = url
+    return attachPullRefresh(node, {
+      enabled: () => !refreshing && !sidebar && url === view,
+      update: progress => pullProgress = progress,
+      refresh,
+    })
   }
   function moveFocus(next) {
     if (!visibleTargets.length) return
@@ -851,9 +852,16 @@
 
 <div class="relative flex min-w-0 flex-1">
   <section aria-label="Message list" class={["mail-list relative flex min-h-0 min-w-0 flex-col max-md:w-full md:shrink-0 md:border-r md:border-zinc-800", {"mobile-hidden": !!readerPath}]} style:--list-width={`${width}px`}>
-    <div bind:this={listScroller} role="group" aria-label="Scrollable messages" tabindex="-1"
-      class="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain outline-none"
-      onscroll={listScroll} onpointerdown={closeOtherSwipe} ontouchstart={pullStart} ontouchend={pullEnd}>
+    {#if pullProgress > 0}
+      <div aria-hidden="true" data-pull-refresh={pullProgress === 1 ? 'ready' : 'pulling'}
+        class="pull-refresh pointer-events-none absolute top-16 left-1/2 z-[31] grid size-9 place-items-center rounded-full border border-zinc-600 bg-zinc-800 text-zinc-100 shadow-lg"
+        style:--pull-progress={pullProgress}>
+        <Icon name="arrow-path" class={`size-4 ${refreshing ? 'motion-safe:animate-spin' : ''}`}/>
+      </div>
+    {/if}
+    <div bind:this={listScroller} {@attach attachRefresh} role="group" aria-label="Scrollable messages" tabindex="-1"
+      class="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-none outline-none"
+      onscroll={listScroll} onpointerdown={closeOtherSwipe}>
       <div bind:this={listHeader} bind:offsetHeight={listHeaderHeight}
         class="list-header sticky top-0 z-30 shrink-0 bg-zinc-900"
         data-scroll-hidden={listHeaderHidden && !selectionMode && !selection.size ? '' : undefined}>
@@ -990,6 +998,13 @@
 {/if}
 
 <style>
+  .pull-refresh {
+    opacity: min(1, calc(2 * var(--pull-progress)));
+    translate: -50% calc(1.25rem * var(--pull-progress));
+    transition: opacity 100ms, translate 75ms ease-out;
+  }
+  .pull-refresh[data-pull-refresh="ready"] { background: var(--color-indigo-600); border-color: var(--color-indigo-300); color: white; }
+  @media (prefers-reduced-motion: reduce) { .pull-refresh { translate: -50% 0; transition: none; } }
   .list-header { transition: transform 180ms cubic-bezier(.2, .75, .3, 1); }
   .list-header[data-scroll-hidden]:not(:focus-within) { transform: translateY(-100%); pointer-events: none; }
   .list-header:focus-within { transition-duration: 0s; }

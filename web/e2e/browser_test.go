@@ -47,6 +47,7 @@ func TestBrowser(t *testing.T) {
 		FromName: "Alice", FromAddress: "alice@example.test", ToAddresses: "me@example.test",
 		Snippet: "Body preview", Date: time.Now(),
 	}))
+	check(st.RecountUnread(fid))
 	msgs, err := st.ListMessages(fid, 1)
 	check(err)
 	var body bytes.Buffer

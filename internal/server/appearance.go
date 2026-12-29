@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"strconv"
 	svgtmpl "text/template"
 
 	"github.com/mattmezza/mimux/internal/store"
@@ -26,20 +27,17 @@ var iconTmpl = svgtmpl.Must(svgtmpl.New("icon").Parse(
 		`<path fill="{{.Accent}}" fill-rule="evenodd" d="M7 13h18a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-9a3 3 0 0 1 3-3ZM7 13l9 8.5 9-8.5Z"/>` +
 		`<path fill="{{.Leaf}}" d="M16 17c-1.2-6.8 2.4-12.6 9-12.6.9 7-3 12.6-9 12.6Z"/>` +
 		`</g>` +
-		`{{if .Dot}}<circle cx="25" cy="7" r="6.2" fill="{{.RingColor}}"/><circle cx="25" cy="7" r="4.4" fill="{{.DotColor}}"/>{{end}}` +
+		`{{if .Unread}}<rect x="{{.BadgeX}}" y="0.75" width="{{.BadgeWidth}}" height="15" rx="7.5" fill="#b91c1c" stroke="{{.RingColor}}" stroke-width="1.25"/><text x="{{.BadgeCenter}}" y="12.25" text-anchor="middle" fill="#fff" font-family="sans-serif" font-size="12" font-weight="bold">{{.Unread}}</text>` +
+		`{{else if .Dot}}<circle cx="25" cy="7" r="6.2" fill="{{.RingColor}}"/><circle cx="25" cy="7" r="4.4" fill="#ef4444"/>{{end}}` +
 		`</svg>`))
 
 // iconView is the whole parameter surface of the mark.
 type iconView struct {
 	BG, Accent, Leaf, RX, Scale string
-	// Dot overlays a small unread indicator (top-right, over the leaf's
-	// corner) for the browser-tab favicon. RingColor is a plate painted
-	// first, in the icon's own background colour, so the dot reads as sitting
-	// on top of the mark instead of merging into it; DotColor is fixed (not
-	// user-configurable like Accent/Leaf) so it stays recognisable as the
-	// universal "unread" red regardless of the chosen palette.
-	Dot                 bool
-	RingColor, DotColor string
+	// RingColor separates the top-right unread badge from the custom icon.
+	Dot                             bool
+	Unread, RingColor               string
+	BadgeX, BadgeWidth, BadgeCenter float64
 }
 
 // iconRX maps the shape choice onto the background rect's corner radius.
@@ -70,9 +68,9 @@ func iconMark(c store.AppConfig) string {
 // handleIcon renders the app icon as SVG from the stored colours. The URL
 // carries ?v=<IconVersion> so it can be cached forever and still change the
 // instant the user picks new colours. ?p=maskable renders the Android
-// adaptive-icon variant, ?p=dot overlays an unread indicator for the browser
-// tab, and the bg/accent/leaf/shape query overrides drive the live preview in
-// Settings (same validation gate as the stored values).
+// adaptive-icon variant, ?p=dot&n=<count> overlays an unread badge for the
+// browser tab, and the bg/accent/leaf/shape query overrides drive the live
+// preview in Settings (same validation gate as the stored values).
 func (s *Server) handleIcon(w http.ResponseWriter, r *http.Request) {
 	c := s.store.GetAppConfig()
 	q := r.URL.Query()
@@ -110,16 +108,19 @@ func (s *Server) handleIcon(w http.ResponseWriter, r *http.Request) {
 		// still honest without a ?v= on the URL.
 		v.BG, v.Accent, v.Leaf = "", "#fff", "#fff"
 	case "dot":
-		// The browser-tab favicon with an unread dot. RingColor mirrors the
-		// icon's own plate so the dot looks cut into it; a transparent icon has
-		// no plate to mirror, so fall back to the app's own chrome colour
-		// (matches manifest background_color) rather than leaving the ring
-		// invisible.
-		v.Dot, v.DotColor = true, "#ef4444"
-		if v.BG != "" {
-			v.RingColor = v.BG
-		} else {
+		v.Dot = true
+		v.RingColor = v.BG
+		if v.RingColor == "" {
 			v.RingColor = "#18181b"
+		}
+		if n, err := strconv.Atoi(q.Get("n")); err == nil && n > 0 {
+			v.Unread = strconv.Itoa(n)
+			if n > 99 {
+				v.Unread = "99+"
+			}
+			v.BadgeWidth = 8 + 7*float64(len(v.Unread))
+			v.BadgeX = 31.25 - v.BadgeWidth
+			v.BadgeCenter = v.BadgeX + v.BadgeWidth/2
 		}
 	}
 	w.Header().Set("Content-Type", "image/svg+xml; charset=utf-8")

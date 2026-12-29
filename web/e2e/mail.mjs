@@ -58,13 +58,21 @@ export async function testMail(page) {
   await filters.getByRole('button', {name: 'Starred', exact: true}).click()
   await expect(older(214)).toBeVisible()
   await expect(older(210)).toHaveCount(0)
-  await filters.getByRole('button', {name: 'All', exact: true}).click()
+  const all = filters.getByRole('button', {name: 'All', exact: true})
+  await expect(all.locator('svg')).toBeVisible()
+  await all.click()
   await expect(checkbox(1)).toBeVisible()
 
   const refresh = button('Refresh now')
+  const compose = button('Compose')
+  expect((await refresh.boundingBox()).height).toBe((await compose.boundingBox()).height)
+  await expect(refresh).toHaveCSS('border-radius', await compose.evaluate(node => getComputedStyle(node).borderRadius))
+  let requests = 0
   let releaseRefresh
   const pendingRefresh = new Promise(resolve => { releaseRefresh = resolve })
   const refreshRoute = async route => {
+    expect(route.request().method()).toBe('POST')
+    requests++
     await pendingRefresh
     await route.fulfill({status: 204})
   }
@@ -76,6 +84,20 @@ export async function testMail(page) {
     releaseRefresh()
     await expect(refresh).toHaveAttribute('aria-busy', 'false')
     await expect(refresh.locator('svg')).not.toHaveClass(/animate-spin/)
+
+    await list.hover()
+    await list.evaluate(node => node.scrollTop = 100)
+    const scrollUp = async () => {
+      for (let i = 0; i < 5; i++) await page.mouse.wheel(0, -160)
+    }
+    await scrollUp()
+    await expect.poll(() => list.evaluate(node => node.scrollTop)).toBe(0)
+    await page.waitForTimeout(300)
+    expect(requests).toBe(1)
+    await scrollUp()
+    await expect(page.locator('[data-pull-refresh="ready"]')).toBeVisible()
+    await expect.poll(() => requests).toBe(2)
+    await expect(page.locator('[data-pull-refresh]')).toHaveCount(0)
   } finally {
     releaseRefresh()
     await page.unroute('**/refresh', refreshRoute)
@@ -144,21 +166,33 @@ async function testMobileSwipes(page, folder) {
   const list = page.getByRole('group', {name: 'Scrollable messages'})
   const row = number => list.locator('[data-swipe-row]').filter({hasText: `Layout message 0${number}`})
   const action = (number, name) => row(number).getByRole('button', {name: `${name}: Layout message 0${number}`, exact: true})
-  const swipe = async (target, deltas, finish = 'touchEnd') => {
+  const swipe = async (target, deltas, finish = 'touchEnd', vertical = false) => {
     const box = await target.locator('[data-message-link]').boundingBox()
-    const x = deltas[0] < 0 ? box.x + box.width - 16 : box.x + 16
+    const x = vertical ? box.x + box.width / 2 : deltas[0] < 0 ? box.x + box.width - 16 : box.x + 16
     const y = box.y + box.height / 2
     await touch.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x, y}]})
     for (const delta of deltas) {
-      await touch.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x: x + delta, y}]})
+      await touch.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [vertical ? {x, y: y + delta} : {x: x + delta, y}]})
     }
     await touch.send('Input.dispatchTouchEvent', {type: finish, touchPoints: []})
   }
+  let refreshRequests = 0
+  const refreshRoute = async route => {
+    expect(route.request().method()).toBe('POST')
+    refreshRequests++
+    await route.fulfill({status: 204})
+  }
+  await page.route('**/refresh', refreshRoute)
   try {
     await page.setViewportSize({width: 390, height: 844})
     await touch.send('Emulation.setTouchEmulationEnabled', {enabled: true, maxTouchPoints: 1})
     await page.goto(`/?f=${folder}&filter=`)
     await expect(row(2)).toBeVisible()
+    await swipe(row(2), [20, 70, 120], 'touchCancel', true)
+    await expect(page.locator('[data-pull-refresh]')).toHaveCount(0)
+    expect(refreshRequests).toBe(0)
+    await swipe(row(2), [20, 70, 120], 'touchEnd', true)
+    await expect.poll(() => refreshRequests).toBe(1)
     await swipe(row(2), [26, 54, 72])
     await expect(action(2, 'Mark unread')).toBeInViewport()
     await expect(row(2).locator('[aria-label="Unread"]')).toHaveCount(0)
@@ -180,9 +214,11 @@ async function testMobileSwipes(page, folder) {
     await expect(row(3)).toHaveCount(0)
     const notice = page.locator('.notices').filter({hasText: 'Archived'})
     await expect(notice.getByRole('button', {name:'Undo', exact:true})).toBeVisible()
+    expect(refreshRequests).toBe(1)
   } finally {
     await touch.send('Emulation.setTouchEmulationEnabled', {enabled: false})
     await touch.detach()
+    await page.unroute('**/refresh', refreshRoute)
     await page.unroute('**/app', setSwipePreferences)
     await page.setViewportSize(viewport)
   }
