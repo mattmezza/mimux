@@ -91,24 +91,24 @@
 
   .empty-title {
     color: var(--color-zinc-100);
-    font-size: 1.125rem;
+    font-size: var(--text-lg);
     font-weight: 650;
     line-height: 1.3;
     letter-spacing: -.025em;
   }
 
-  .compact .empty-title { font-size: .9375rem; }
+  .compact .empty-title { font-size: calc(.9375rem * var(--app-font-scale)); }
 
   .empty-description {
     max-inline-size: 34ch;
     text-wrap: balance;
     margin: .375rem auto 0;
     color: var(--color-zinc-400);
-    font-size: .875rem;
+    font-size: var(--text-sm);
     line-height: 1.55;
   }
 
-  .compact .empty-description { font-size: .8125rem; }
+  .compact .empty-description { font-size: calc(.8125rem * var(--app-font-scale)); }
 
   .empty-actions {
     display: flex;

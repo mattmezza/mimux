@@ -44,6 +44,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
 # LICENSING.md is the map: which path is under which licence.
 RUN mkdir -p /licences && cp LICENSE LICENSING.md /licences/ && \
     cp web/static/js/pdfjs-LICENSE.txt /licences/LICENSE.pdfjs && \
+    cp web/static/fonts/*-OFL.txt /licences/ && \
     case "${BUILD_TAGS}" in *pro*) cp pro/LICENSE /licences/LICENSE.pro ;; esac
 
 # Stage 3: Final image (per target arch — ca-certs, the binary, the licences).

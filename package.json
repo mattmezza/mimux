@@ -8,6 +8,10 @@
     "test:browser": "MIMUX_BROWSER_TEST=1 go test -count=1 -p 1 -parallel 1 ./web/e2e"
   },
   "devDependencies": {
+    "@fontsource-variable/geist": "6.0.1",
+    "@fontsource-variable/geist-mono": "6.0.1",
+    "@fontsource-variable/inter": "6.0.1",
+    "@fontsource-variable/jetbrains-mono": "6.0.1",
     "@playwright/test": "^1.61.1",
     "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@tailwindcss/cli": "^4.1.0",

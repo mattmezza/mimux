@@ -4,8 +4,10 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -104,6 +106,64 @@ func listRouter(s *Server) http.Handler {
 	r.Get("/t/{id}", s.handleThread)
 	r.Get("/t/{id}/rows", s.handleThreadRows)
 	return r
+}
+
+func TestInboxPagingAndOlderStarredThread(t *testing.T) {
+	var inbox, sent int64
+	latest := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	s := serverWith(t, []config.Account{{Name: "A"}}, func(st *store.Store) {
+		var err error
+		inbox, err = st.UpsertFolder("A", "INBOX", "inbox", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sent, err = st.UpsertFolder("A", "Sent", "sent", 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for uid := uint32(1); uid <= listLimit; uid++ {
+			if err := st.UpsertMessage(&store.Message{Account: "A", FolderID: inbox, UID: uid,
+				MessageID: fmt.Sprintf("new-%d@x", uid), Subject: "Newer message", IsRead: true,
+				Date: latest.Add(-time.Duration(uid) * time.Minute)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, msg := range []store.Message{
+			{Account: "A", FolderID: inbox, UID: listLimit + 1, MessageID: "old@x",
+				Subject: "Older inquiry", Date: latest.AddDate(0, 0, -1), IsRead: true},
+			{Account: "A", FolderID: sent, UID: 1, MessageID: "reply@x", InReplyTo: "<old@x>",
+				Subject: "Re: Older inquiry", Date: latest.AddDate(0, 0, -1).Add(time.Hour), IsRead: true, IsStarred: true},
+		} {
+			if err := st.UpsertMessage(&msg); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	type mailPage struct {
+		Threads    []threadListView
+		NextCursor string
+	}
+	get := func(query url.Values) mailPage {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		query.Set("f", strconv.FormatInt(inbox, 10))
+		s.handleInbox(rec, httptest.NewRequest(http.MethodGet, "/?"+query.Encode(), nil))
+		var page mailPage
+		if err := json.Unmarshal(rec.Body.Bytes(), &page); rec.Code != http.StatusOK || err != nil {
+			t.Fatalf("mail page status %d: %v", rec.Code, err)
+		}
+		return page
+	}
+	first := get(url.Values{})
+	if len(first.Threads) != listLimit || first.NextCursor == "" {
+		t.Fatalf("first page has %d threads and cursor %q", len(first.Threads), first.NextCursor)
+	}
+	for _, query := range []url.Values{{"before": {first.NextCursor}}, {"filter": {"starred"}}} {
+		page := get(query)
+		if len(page.Threads) != 1 || page.Threads[0].Subject != "Older inquiry" || !page.Threads[0].Starred || page.NextCursor != "" {
+			t.Fatalf("query %v returned %+v", query, page)
+		}
+	}
 }
 
 func TestMailListJumpToDate(t *testing.T) {

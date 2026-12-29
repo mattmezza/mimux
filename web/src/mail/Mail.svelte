@@ -1,5 +1,6 @@
 <script>
   import {onMount, tick, untrack} from 'svelte'
+  import {SvelteSet} from 'svelte/reactivity'
   import EmptyState from '../EmptyState.svelte'
   import Icon from '../Icon.svelte'
   import {api, compose, emit, navigate, post, toast} from '../api.js'
@@ -9,9 +10,9 @@
   import MailSidebar from './MailSidebar.svelte'
   import MessageLabels from './MessageLabels.svelte'
   import Reader from './Reader.svelte'
-  import {getLocal, mailGesture, mailRange, mailReaderPath, messageRow, moveLabels, priorMailUI, priorMailWidth, readTracker, saveLocal, selectedState, subject, updateRead, updateRowRead} from './state.js'
+  import {getLocal, mailGesture, mailPageRows, mailRange, mailReaderPath, messageRow, moveLabels, priorMailUI, priorMailWidth, readTracker, retainOlderRows, saveLocal, scrollReveal, selectedState, subject, updateRead, updateRowRead} from './state.js'
 
-  let {url, app, syncing = false, sidebar = false, closeSidebar = () => {}} = $props()
+  let {url, app, syncing = false, statuses = [], drawerActions, sidebar = false, closeSidebar = () => {}} = $props()
   let page = $derived(new URL(url, location.origin))
   let searching = $derived(page.pathname === '/search')
   let threadID = $derived(page.searchParams.get('t') || (/^\/t\/(\d+)$/.exec(page.pathname)?.[1] ?? ''))
@@ -26,27 +27,39 @@
   })
   let defaultScope = $derived((app.Sidebar?.length || 0) > 1 ? 'u' : app.Sidebar?.[0]?.Folders?.find(f => f.SpecialUse === 'inbox')?.ID || '')
   let listPath = $derived(!scope || scope === defaultScope ? '/' : scope === 'u' ? '/u' : `/f/${scope}`)
-  let listRequest = $derived(searchPath || listPath + (date ? `?date=${date}` : ''))
   let readerPath = $derived(mailReaderPath({threadID, messageID, scope}))
   let explicitFilter = $derived(page.searchParams.get('filter'))
   let storedFilter = $state(getLocal('mail-filter', priorMailUI().filter || ''))
   let filter = $derived(searching ? '' : explicitFilter ?? storedFilter)
+  let listRequest = $derived.by(() => {
+    if (searchPath) return searchPath
+    const query = new URLSearchParams()
+    if (date) query.set('date', date)
+    if (filter === 'starred') query.set('filter', filter)
+    return listPath + (query.size ? `?${query}` : '')
+  })
   let prefs = $derived(app.Prefs || {})
   let list = $state(null)
   let moreRows = $state([])
   let listing = $state(true)
   let listError = $state('')
   let loadingMore = $state(false)
+  let pageError = $state('')
+  let paged = false
+  let pageRequest
+  const pageAhead = 320
   let cursor = $state('')
   let pageThrough = $state('')
   let meta = $state(null)
   let accounts = $derived(meta?.Sidebar ?? app.Sidebar ?? [])
   let saved = $state(untrack(() => app.Saved || []))
-  let statuses = $state(untrack(() => app.Statuses || []))
   let unread = $state(untrack(() => ({inbox: app.TotalUnread || 0, folders: {}})))
   let focused = $state('')
   let selection = $state(new Map())
   let selectionMode = $state(false)
+  let swipeRow = $state(null)
+  const arrivingRows = new SvelteSet()
+  const departingRows = new SvelteSet()
   let rangeAnchor = ''
   let disclosure = $state({})
   let contextMenu = $state(null)
@@ -56,6 +69,10 @@
   let readWaiting = $state(false)
   let searchField = $state()
   let listScroller = $state()
+  let listHeader = $state()
+  let listHeaderHeight = $state(0)
+  let listHeaderHidden = $state(false)
+  const listHeaderScroll = scrollReveal()
   let readerFocus = $state()
   let listScrolled = $state(false)
   let refreshing = $state(false)
@@ -89,7 +106,7 @@
   let scopeValue = $derived(list?.Src || scope)
   let rows = $derived.by(() => {
     if (searching) return (list?.Groups || []).flatMap(group => group.Msgs.map(m => messageRow(m, {Group: group.Account, GroupLabel: group.Label})))
-    return [...(list?.Threads || []), ...moreRows]
+    return mailPageRows(list?.Threads || [], moreRows)
   })
   let visibleRows = $derived(rows.filter(row => !filter || (filter === 'unread' ? row.Unread : row.Starred)))
   let additional = $derived.by(() => {
@@ -141,7 +158,7 @@
     if (data.Latest) data.Latest = patchMessage(data.Latest)
     return data
   }
-  async function loadList(path = listRequest, {reset = false, initial = false, signal} = {}) {
+  async function loadList(path = listRequest, {reset = false, signal} = {}) {
     const request = ++pageEpoch
     const moved = moveVersion
     const data = await api(path, {signal})
@@ -149,17 +166,21 @@
     if (data.Sidebar) {
       meta = {Sidebar: data.Sidebar}
       saved = data.Saved || []
-      statuses = data.Statuses || []
+    }
+    const previous = list?.Threads || []
+    if (!reset && data.Threads) {
+      const known = new Set(rows.map(row => row.RootID))
+      arrivingRows.clear()
+      for (const row of data.Threads) if (!known.has(row.RootID)) arrivingRows.add(row.RootID)
     }
     list = patchPage(data)
-    if (reset) {
-      moreRows = []
-      cursor = data.NextCursor ?? ''
-      pageThrough = data.PageThrough || ''
+    if (!reset && paged && data.NextCursor) {
+      moreRows = retainOlderRows(previous, moreRows, data.Threads || [], data.NextCursor)
     } else {
-      const firstPageIDs = new Set((data.Threads || []).map(row => row.RootID))
-      moreRows = moreRows.filter(row => !firstPageIDs.has(row.RootID))
-      if (initial || !moreRows.length) { cursor = data.NextCursor ?? ''; pageThrough = data.PageThrough || '' }
+      moreRows = []
+      paged = false
+      cursor = data.NextCursor || ''
+      pageThrough = data.PageThrough || ''
     }
     if (!searching) {
       for (const row of data.Threads || []) {
@@ -179,10 +200,18 @@
       listError = ''
       list = null
       moreRows = []
+      pageRequest?.abort()
+      pageRequest = undefined
+      loadingMore = false
+      pageError = ''
+      paged = false
       cursor = ''
       pageThrough = ''
       selection = new Map()
       selectionMode = false
+      swipeRow = null
+      arrivingRows.clear()
+      departingRows.clear()
       rangeAnchor = ''
       disclosure = {}
       focused = ''
@@ -191,6 +220,7 @@
       providerPhase = 'idle'
       providerLimit = 100
       listScrolled = false
+      listHeaderHidden = listHeaderScroll.reset()
       listScroller?.scrollTo({top: 0})
       void loadList(path, {reset: true, signal: ctrl.signal}).catch(error => {
         if (!ctrl.signal.aborted) listError = error.message
@@ -199,27 +229,52 @@
     return () => ctrl.abort()
   })
   async function loadMore() {
-    if (!cursor || filter || loadingMore || searching) return
+    if (!cursor || filter === 'unread' || loadingMore || searching) return
+    const ctrl = new AbortController()
+    pageRequest = ctrl
     const path = listRequest
     const after = cursor
     const moved = moveVersion
     const params = new URLSearchParams({before: after})
     if (date) params.set('date', date)
+    if (filter === 'starred') params.set('filter', filter)
     loadingMore = true
+    pageError = ''
     try {
-      const data = await api(`${list?.ListURL || listPath}?${params}`)
-      if (path !== listRequest || after !== cursor || moved !== moveVersion) return
+      const data = await api(`${list?.ListURL || listPath}?${params}`, {signal: ctrl.signal})
+      if (ctrl.signal.aborted || path !== listRequest || after !== cursor || moved !== moveVersion) return
+      if (data.NextCursor === after) throw new Error('The next page did not advance.')
       const seen = new Set(rows.map(row => row.RootID))
       moreRows = [...moreRows, ...(data.Threads || []).filter(row => !seen.has(row.RootID)).map(patchRow)]
+      paged = true
       cursor = data.NextCursor || ''
       pageThrough = data.PageThrough || ''
-    } catch (error) { toast(error.message) }
-    finally { loadingMore = false }
+    } catch (error) {
+      if (!ctrl.signal.aborted) pageError = error.message
+    } finally {
+      if (pageRequest === ctrl) {
+        loadingMore = false
+        pageRequest = undefined
+      }
+    }
+  }
+  function pageIfNearEnd(node) {
+    if (!pageError && node.clientHeight && node.scrollHeight - node.clientHeight - node.scrollTop <= pageAhead) void loadMore()
   }
   $effect(() => {
-    if (!sentinel || !window.IntersectionObserver) return
-    const observer = new IntersectionObserver(entries => { if (entries.some(item => item.isIntersecting)) void loadMore() }, {root: listScroller, rootMargin: '100px'})
-    observer.observe(sentinel)
+    const root = listScroller
+    const target = sentinel
+    if (!root || !target || !cursor || loadingMore || pageError) return
+    if (!window.IntersectionObserver) {
+      const frame = requestAnimationFrame(() => pageIfNearEnd(root))
+      return () => cancelAnimationFrame(frame)
+    }
+    // Observe again after each page. The sentinel can stay on screen when
+    // deduplication produces few new rows or the viewport is tall.
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(item => item.isIntersecting)) void loadMore()
+    }, {root, rootMargin: `0px 0px ${pageAhead}px`})
+    observer.observe(target)
     return () => observer.disconnect()
   })
 
@@ -246,6 +301,7 @@
     tick().then(() => { listScroller?.querySelector(`[data-row-key="${CSS.escape(focused)}"]`)?.focus({preventScroll: true}); closing = false })
   }
   function openRow(row, sub) {
+    swipeRow = null
     const target = readerLink(row, sub)
     if (selection.size && !selectionMode) clearSelection()
     if (target.startsWith('/compose')) compose(target)
@@ -333,8 +389,15 @@
     if (update.read) { clearTimeout(delayedReads.get(update.id)); delayedReads.delete(update.id) }
     const patch = m => updateRead(m, update)
     if (readView) readView = {...readView, Msg: patch(readView.Msg), Latest: patch(readView.Latest), Ordered: readView.Ordered?.map(patch)}
-    if (list?.Threads) list = {...list, Threads: list.Threads.map(row => updateRowRead(row, update))}
-    moreRows = moreRows.map(row => updateRowRead(row, update))
+    const updateThread = row => {
+      const next = updateRowRead(row, update)
+      if (filter === 'unread' && next.Unread !== row.Unread) {
+        (next.Unread ? arrivingRows : departingRows).add(row.RootID)
+      }
+      return next
+    }
+    if (list?.Threads) list = {...list, Threads: list.Threads.map(updateThread)}
+    moreRows = moreRows.map(updateThread)
     patchMessages(patch)
   }
   async function markRead(kind, msg, whole, id, options) {
@@ -368,7 +431,12 @@
   }
   function applyStars(result) {
     const patch = m => m && m.ID in result.messages ? {...m, IsStarred: result.messages[m.ID]} : m
-    const patchThread = row => row.RootID in result.messages ? {...row, Starred: row.Count > 1 ? result.starred : result.messages[row.RootID], AllStarred: row.Count > 1 ? result.all_starred : result.messages[row.RootID], LatestMessage: patch(row.LatestMessage)} : row
+    const patchThread = row => {
+      if (!(row.RootID in result.messages)) return row
+      const starred = row.Count > 1 ? result.starred : result.messages[row.RootID]
+      if (filter === 'starred' && row.Starred && !starred) departingRows.add(row.RootID)
+      return {...row, Starred: starred, AllStarred: row.Count > 1 ? result.all_starred : starred, LatestMessage: patch(row.LatestMessage)}
+    }
     if (list?.Threads) list = {...list, Threads: list.Threads.map(patchThread)}
     moreRows = moreRows.map(patchThread)
     if (readView) readView = {...readView, Msg: patch(readView.Msg), Latest: patch(readView.Latest), Ordered: readView.Ordered?.map(patch), Thread: readView.Thread ? patchThread(readView.Thread) : null}
@@ -409,6 +477,7 @@
   function applyMoves(ids) {
     moveVersion++
     const removed = new Set(ids.map(String))
+    for (const id of removed) departingRows.add(id)
     if (readView && removed.has((readView.Latest || readView.Msg)?.ID)) back()
     else if (readView?.Ordered) readView = {...readView, Ordered: readView.Ordered.filter(m => !removed.has(m.ID))}
     if (removed.has(threadID) || removed.has(messageID)) {
@@ -457,6 +526,7 @@
   function canSelect() { return !searching }
   function select(key, row, event) {
     if (!canSelect() || bulkBusy) return
+    swipeRow = null
     const next = new Map(selection)
     if (event?.shiftKey) {
       const range = mailRange(visibleTargets, rangeAnchor, key)
@@ -527,12 +597,19 @@
       if (contextMenu?.key === menu.key) contextMenu = {...menu, data, row, thread}
     } catch (error) { contextMenu = null; toast(error.message) }
   }
+  function revealSwipe(key, direction) {
+    if (direction) swipeRow = {key, direction, top: listScroller?.scrollTop || 0}
+    else if (swipeRow?.key === key) swipeRow = null
+  }
+  function closeOtherSwipe(event) {
+    if (swipeRow && event.target.closest('[data-swipe-row]')?.dataset.swipeRow !== swipeRow.key) swipeRow = null
+  }
   function gesture(kind, item) {
     const {row, parent} = item
     if (kind === 'open') { openRow(row, !!parent); return }
     if (!kind || kind === 'none') return
     const intent = mailGesture(kind, row, parent)
-    void action(intent.kind, row.LatestMessage, intent.whole, {seed: row.RootID, allStarred: row.AllStarred})
+    return action(intent.kind, row.LatestMessage, intent.whole, {seed: row.RootID, allStarred: row.AllStarred})
   }
   function prefetch(id) {
     clearTimeout(prefetchTimer)
@@ -573,18 +650,15 @@
       if (listing) return
       const path = searching ? searchPath + '&save=0' : listRequest
       void loadList(path).catch(() => {})
-      if (listPath !== '/' || searching) void refreshSidebar(!accounts.length || accounts.some(account => !account.Folders?.length))
+      if ((listPath !== '/' || searching) && (!accounts.length || accounts.some(account => !account.Folders?.length))) void refreshSidebar()
     }, 220)
   }
-  async function refreshSidebar(folders = false) {
+  async function refreshSidebar() {
     try {
-      if (folders) {
-        const data = await api('/mail/sidebar')
-        if (data.Sidebar) meta = {...meta, Sidebar: data.Sidebar}
-        saved = data.Saved || []
-        statuses = data.Statuses || []
-      } else statuses = await api('/health') || []
-    } catch { /* existing status remains visible */ }
+      const data = await api('/mail/sidebar')
+      if (data.Sidebar) meta = {Sidebar: data.Sidebar}
+      saved = data.Saved || []
+    } catch { /* existing folders remain visible */ }
   }
   async function refresh() {
     if (refreshing) return
@@ -610,8 +684,22 @@
     event.preventDefault()
     resize(event.key === 'Home' ? 240 : event.key === 'End' ? 700 : width + (event.key === 'ArrowLeft' ? -20 : 20))
   }
+  function listScroll(event) {
+    const node = event.currentTarget
+    listScrolled = node.scrollTop > 1
+    if (swipeRow && Math.abs(node.scrollTop - swipeRow.top) > 8) swipeRow = null
+    listHeaderHidden = listHeaderScroll.read(node, {
+      threshold: listHeaderHeight,
+      hold: selectionMode || selection.size > 0 || listHeader?.matches(':focus-within'),
+    })
+    if (!window.IntersectionObserver) pageIfNearEnd(node)
+  }
   function searchFocus() {
+    listHeaderHidden = listHeaderScroll.reset()
     searchField?.focus({preventScroll: true})
+  }
+  function listTop() {
+    return Math.max(listScroller.getBoundingClientRect().top, listHeader?.getBoundingClientRect().bottom || 0)
   }
   function scrollToTop() {
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -620,7 +708,7 @@
   function openDate() {
     const first = visibleRows.find(row => {
       const anchor = listScroller?.querySelector(`[data-row-key="${CSS.escape(row.RootID)}"]`)
-      return anchor && anchor.getBoundingClientRect().bottom > listScroller.getBoundingClientRect().top
+      return anchor && anchor.getBoundingClientRect().bottom > listTop()
     })
     const now = new Date()
     const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part, i) => i ? String(part).padStart(2, '0') : part).join('-')
@@ -634,7 +722,7 @@
       const anchor = row && listScroller?.querySelector(`[data-row-key="${CSS.escape(row.RootID)}"]`)
       if (anchor) {
         dateDialog.close()
-        const top = listScroller.scrollTop + anchor.getBoundingClientRect().top - listScroller.getBoundingClientRect().top
+        const top = listScroller.scrollTop + anchor.getBoundingClientRect().top - listTop()
         const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
         listScroller.scrollTo({top, behavior: reduced ? 'instant' : 'smooth'})
         if (!reduced) anchor.animate([{backgroundColor: 'rgb(99 102 241 / .35)'}, {}], {duration: 650})
@@ -671,6 +759,7 @@
     if (target?.closest?.('input,textarea,select,[contenteditable=true],dialog') || (!body && document.querySelector('dialog:modal'))) return
     if (event.key === 'Escape') {
       if (contextMenu) contextMenu = null
+      else if (swipeRow) swipeRow = null
       else if (sidebar) closeSidebar()
       else if (selection.size || selectionMode) clearSelection()
       else if (target?.closest?.('details[open]')) { const details = target.closest('details'); details.open = false; details.querySelector('summary')?.focus() }
@@ -731,8 +820,8 @@
       } catch { /* tolerate interrupted streams */ }
     })
     for (const type of ['new-mail', 'reconnect']) listen(type, () => { queueRefresh(); queueUnread() })
-    listen('sync-status', () => { queueUnread(); if (!accounts.length || accounts.some(account => !account.Folders?.length)) queueRefresh(); else if (sidebar) void refreshSidebar() })
-    if (listPath !== '/' || searching) void refreshSidebar(true)
+    listen('sync-status', () => { queueUnread(); if (!accounts.length || accounts.some(account => !account.Folders?.length)) queueRefresh() })
+    if (listPath !== '/' || searching) void refreshSidebar()
     queueUnread()
     const visibility = () => { if (!document.hidden) {queueRefresh(); queueUnread()} }
     document.addEventListener('visibilitychange', visibility)
@@ -740,13 +829,13 @@
       for (const [type, fn] of listeners) window.removeEventListener(`mimux:${type}`, fn)
       document.removeEventListener('visibilitychange', visibility)
       clearTimeout(eventsTimer); clearTimeout(unreadTimer); clearTimeout(prefetchTimer)
-      pendingList?.abort(); pendingReader?.abort(); clearDelayed()
+      pendingList?.abort(); pendingReader?.abort(); pageRequest?.abort(); clearDelayed()
     }
   })
 </script>
 
 <svelte:window onkeydown={keyboard}/>
-<MailSidebar {app} {accounts} {saved} {statuses} {unread} current={scopeValue} {filter} {setFilter} updateSaved={value => saved = value || []} {refresh} syncing={syncing || refreshing} open={sidebar} close={closeSidebar}/>
+<MailSidebar {app} {accounts} {saved} {statuses} {drawerActions} {unread} current={scopeValue} {filter} {setFilter} updateSaved={value => saved = value || []} {refresh} syncing={syncing || refreshing} open={sidebar} close={closeSidebar}/>
 
 {#snippet rowItem(row, options = {})}
   {const parent = $derived(options.parent)}
@@ -755,40 +844,46 @@
   {const href = $derived(readerLink(row, !!parent))}
   {const checked = $derived(selectedState([row], selection))}
   <MailRow {row} {prefs} {href} unified={!!list?.Unified} active={focused === key || (parent ? messageID : threadID || messageID) === row.RootID} editing={href.startsWith('/compose')} terms={searching ? list?.Terms : []} sub={!!parent} selected={checked.checked} mixed={checked.mixed} selecting={selection.size > 0 || selectionMode} selectable={canSelect()}
+    swipeOpen={swipeRow?.key === key ? swipeRow.direction : 0} onreveal={direction => revealSwipe(key, direction)}
+    arriving={() => arrivingRows.has(row.RootID)} departing={() => departingRows.has(row.RootID)}
     expanded={disclosure[row.RootID]?.open} open={() => openRow(row, !!parent)} focus={() => focused = key} toggle={() => toggleThread(row.RootID)} select={event => select(key, row, event)} star={() => gesture('star', item)} menu={event => showMenu(event, item)} gesture={kind => gesture(kind, item)} {prefetch}/>
 {/snippet}
 
 <div class="relative flex min-w-0 flex-1">
   <section aria-label="Message list" class={["mail-list relative flex min-h-0 min-w-0 flex-col max-md:w-full md:shrink-0 md:border-r md:border-zinc-800", {"mobile-hidden": !!readerPath}]} style:--list-width={`${width}px`}>
-    <div class="relative z-30 shrink-0 bg-zinc-900">
-      <MailSearch current={currentFolder} results={searching ? list : null} {prefs} bind:field={searchField}/>
-      <div class="flex items-center gap-2 border-b border-zinc-800 px-3 py-1.5">
-        {#if searching}<a href="/" title="Back to inbox" aria-label="Back to inbox" class="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"><Icon name="arrow-left" class="size-4"/></a>{/if}
-        {#if !searching && visibleRows.length}
-          {const state = $derived(selectedState(visibleRows, selection))}
-          <input type="checkbox" aria-label="Select all shown messages" checked={state.checked} indeterminate={state.mixed} onchange={() => selectGroup(visibleRows)} class="cursor-pointer accent-indigo-500">
-        {/if}
-        <h1 class="min-w-0 flex-1 truncate text-sm font-medium text-zinc-100">{listTitle}</h1>
-        {#if searching && list}<span class="text-xs text-zinc-500">{list.Count} local {list.Count === 1 ? 'result' : 'results'}</span>{/if}
-        <button aria-label="Go to top" title="Go to top" disabled={!listScrolled} class="rounded p-1 text-zinc-400 hover:bg-zinc-800 disabled:invisible" onclick={scrollToTop}><Icon name="arrow-up" class="size-4"/></button>
-        {#if !searching && visibleRows.length}<button aria-pressed={selectionMode || selection.size > 0} title="Select messages" aria-label="Select messages" class="rounded p-1 text-zinc-400 hover:bg-zinc-800 aria-pressed:text-indigo-300" onclick={() => {if (selectionMode || selection.size) clearSelection(); else selectionMode = true}}><Icon name="check-circle" class="size-4"/></button>{/if}
-        {#if !searching}<button aria-label="Jump to date" title="Jump to date" class="rounded p-1 text-zinc-400 hover:bg-zinc-800" onclick={openDate}><Icon name="calendar-days" class="size-4"/></button>{/if}
-      </div>
-      {#if selection.size || selectionMode}
-        <div class="flex flex-wrap items-center gap-1 border-b border-indigo-500/25 bg-indigo-500/10 px-2 py-1.5 text-xs text-zinc-300" aria-label="Bulk actions">
-          <span class="mr-auto px-1 text-indigo-300">{selection.size} selected</span>
-          {#each [['read', 'Mark read', 'envelope-open'], ['unread', 'Mark unread', 'envelope'], ['archive', 'Archive', 'archive-box'], ['spam', 'Spam', 'exclamation-circle'], ['delete', 'Delete', 'trash']] as [kind, label, icon]}
-            <button disabled={bulkBusy || !selection.size} aria-label={label} title={label} class="rounded p-1 hover:bg-zinc-800 disabled:opacity-40" onclick={() => bulk(kind)}><Icon name={icon} class="size-4"/></button>
-          {/each}
-          <button disabled={bulkBusy || selectedAccounts.size !== 1} aria-label="Move selected" title="Move selected" class="rounded p-1 hover:bg-zinc-800 disabled:opacity-40" onclick={moveSelection}><Icon name="folder" class="size-4"/></button>
-          <button aria-label="Clear selection" class="rounded p-1 hover:bg-zinc-800" onclick={clearSelection}><Icon name="x-mark" class="size-4"/></button>
+    <div bind:this={listScroller} role="group" aria-label="Scrollable messages" tabindex="-1"
+      class="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain outline-none"
+      onscroll={listScroll} onpointerdown={closeOtherSwipe} ontouchstart={pullStart} ontouchend={pullEnd}>
+      <div bind:this={listHeader} bind:offsetHeight={listHeaderHeight}
+        class="list-header sticky top-0 z-30 shrink-0 bg-zinc-900"
+        data-scroll-hidden={listHeaderHidden && !selectionMode && !selection.size ? '' : undefined}>
+        <MailSearch current={currentFolder} results={searching ? list : null} {prefs} bind:field={searchField}/>
+        <div class="flex items-center gap-2 border-b border-zinc-800 px-3 py-1.5">
+          {#if searching}<a href="/" title="Back to inbox" aria-label="Back to inbox" class="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"><Icon name="arrow-left" class="size-4"/></a>{/if}
+          {#if !searching && visibleRows.length && (selectionMode || selection.size)}
+            {const state = $derived(selectedState(visibleRows, selection))}
+            <input type="checkbox" aria-label="Select all shown messages" checked={state.checked} indeterminate={state.mixed} onchange={() => selectGroup(visibleRows)} class="cursor-pointer accent-indigo-500">
+          {/if}
+          <h1 class="min-w-0 flex-1 truncate text-sm font-medium text-zinc-100">{listTitle}</h1>
+          {#if searching && list}<span class="text-xs text-zinc-500">{list.Count} local {list.Count === 1 ? 'result' : 'results'}</span>{/if}
+          <button aria-label="Go to top" title="Go to top" disabled={!listScrolled} class="rounded p-1 text-zinc-400 hover:bg-zinc-800 disabled:invisible" onclick={scrollToTop}><Icon name="arrow-up" class="size-4"/></button>
+          {#if !searching && visibleRows.length}<button aria-pressed={selectionMode || selection.size > 0} title="Select messages" aria-label="Select messages" class="rounded p-1 text-zinc-400 hover:bg-zinc-800 aria-pressed:text-indigo-300" onclick={() => {if (selectionMode || selection.size) clearSelection(); else selectionMode = true}}><Icon name="check-circle" class="size-4"/></button>{/if}
+          {#if !searching}<button aria-label="Jump to date" title="Jump to date" class="rounded p-1 text-zinc-400 hover:bg-zinc-800" onclick={openDate}><Icon name="calendar-days" class="size-4"/></button>{/if}
         </div>
-      {/if}
-      {#if date && !searching}
-        <div class="flex items-center gap-2 border-b border-zinc-800 px-3 py-1.5 text-xs text-zinc-400"><span class="mr-auto">Through {list?.JumpLabel || date}</span><a href={scopeValue ? `/?f=${scopeValue}` : '/'} class="text-indigo-300 hover:underline">Back to newest</a></div>
-      {/if}
-    </div>
-    <div bind:this={listScroller} role="group" aria-label="Scrollable messages" tabindex="-1" class="flex min-h-0 flex-1 flex-col overflow-y-auto outline-none" onscroll={event => listScrolled = event.currentTarget.scrollTop > 1} ontouchstart={pullStart} ontouchend={pullEnd}>
+        {#if selection.size || selectionMode}
+          <div class="flex flex-wrap items-center gap-1 border-b border-indigo-500/25 bg-indigo-500/10 px-2 py-1.5 text-xs text-zinc-300" aria-label="Bulk actions">
+            <span class="mr-auto px-1 text-indigo-300">{selection.size} selected</span>
+            {#each [['read', 'Mark read', 'envelope-open'], ['unread', 'Mark unread', 'envelope'], ['archive', 'Archive', 'archive-box'], ['spam', 'Spam', 'exclamation-circle'], ['delete', 'Delete', 'trash']] as [kind, label, icon]}
+              <button disabled={bulkBusy || !selection.size} aria-label={label} title={label} class="rounded p-1 hover:bg-zinc-800 disabled:opacity-40" onclick={() => bulk(kind)}><Icon name={icon} class="size-4"/></button>
+            {/each}
+            <button disabled={bulkBusy || selectedAccounts.size !== 1} aria-label="Move selected" title="Move selected" class="rounded p-1 hover:bg-zinc-800 disabled:opacity-40" onclick={moveSelection}><Icon name="folder" class="size-4"/></button>
+            <button aria-label="Clear selection" class="rounded p-1 hover:bg-zinc-800" onclick={clearSelection}><Icon name="x-mark" class="size-4"/></button>
+          </div>
+        {/if}
+        {#if date && !searching}
+          <div class="flex items-center gap-2 border-b border-zinc-800 px-3 py-1.5 text-xs text-zinc-400"><span class="mr-auto">Through {list?.JumpLabel || date}</span><a href={scopeValue ? `/?f=${scopeValue}` : '/'} class="text-indigo-300 hover:underline">Back to newest</a></div>
+        {/if}
+      </div>
       {#if listing}
         <div role="status" class="space-y-3 p-3"><span class="sr-only">Loading messages…</span>{#each Array(6) as _}<div class="flex animate-pulse gap-3" aria-hidden="true"><div class="size-8 shrink-0 rounded-full bg-zinc-800"></div><div class="flex-1 space-y-2"><div class="h-2 w-1/3 rounded bg-zinc-800"></div><div class="h-3 w-2/3 rounded bg-zinc-800"></div></div></div>{/each}</div>
       {:else if listError}
@@ -815,7 +910,7 @@
           {#each groups as group (group.key)}
             {#if group.label}
               {const state = $derived(selectedState(group.rows, selection))}
-              <div class="flex items-center gap-2 border-b border-zinc-800/60 px-3 py-1.5 text-[11px] font-medium text-zinc-500">
+              <div class="flex items-center gap-2 border-b border-zinc-800/60 px-3 py-1.5 text-xs font-medium text-zinc-500">
                 {#if !searching && (selectionMode || selection.size)}<input type="checkbox" aria-label={`Select all shown conversations from ${group.label}`} checked={state.checked} indeterminate={state.mixed} onchange={() => selectGroup(group.rows)} class="cursor-pointer accent-indigo-500">{/if}
                 <span>{group.label}</span>{#if searching}<span class="ml-auto">{group.rows.length}</span>{/if}
               </div>
@@ -832,7 +927,7 @@
               {/each}
             </ul>
           {/each}
-        {:else if !providerRows.length && !['searching', 'partial'].includes(providerPhase)}
+        {:else if !cursor && !providerRows.length && !['searching', 'partial'].includes(providerPhase)}
           {#if searching}
             <EmptyState icon="magnifying-glass" title={list?.Q ? providerPhase === 'idle' ? 'No local matches' : 'No matches found' : 'Search your mail'}
               description={list?.Q ? 'Try different keywords or remove a filter.' : 'Enter a name, subject or phrase to get started.'}/>
@@ -845,7 +940,7 @@
             <EmptyState icon="inbox" title="No messages here" description={date ? 'Try a more recent date.' : 'Messages will appear here as they arrive.'}/>
           {/if}
         {/if}
-        {#if cursor && !filter && !searching}<button bind:this={sentinel} onclick={loadMore} disabled={loadingMore} class="w-full px-3 py-3 text-xs text-zinc-500 hover:bg-zinc-800/60 hover:text-zinc-300">{loadingMore ? 'Loading older messages…' : 'Load older messages'}</button>{/if}
+        {#if cursor && filter !== 'unread' && !searching}<button bind:this={sentinel} onclick={loadMore} disabled={loadingMore} class="w-full px-3 py-3 text-xs text-zinc-500 hover:bg-zinc-800/60 hover:text-zinc-300">{loadingMore ? 'Loading older messages…' : pageError ? 'Retry loading older messages' : 'Load older messages'}</button>{#if pageError}<p role="alert" class="px-3 pb-3 text-center text-xs text-red-300">{pageError}</p>{/if}{/if}
       {/if}
     </div>
   </section>
@@ -895,6 +990,9 @@
 {/if}
 
 <style>
+  .list-header { transition: transform 180ms cubic-bezier(.2, .75, .3, 1); }
+  .list-header[data-scroll-hidden]:not(:focus-within) { transform: translateY(-100%); pointer-events: none; }
+  .list-header:focus-within { transition-duration: 0s; }
   @media (min-width: 48rem) { .mail-list { width: min(var(--list-width), 47vw) } }
   @media (max-width: 47.999rem) { .mobile-hidden { display: none } }
 </style>

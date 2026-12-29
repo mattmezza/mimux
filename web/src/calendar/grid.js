@@ -46,9 +46,9 @@ export function calendarGrid(root, options) {
     for (const card of root.querySelectorAll("[data-calendar-ends-at]")) {
       card.toggleAttribute("data-calendar-past", Number(card.dataset.calendarEndsAt) <= nowMillis);
     }
-    const timeline = root.querySelector("[data-calendar-timeline]");
-    if (!timeline) return;
-    const { calendarClockZone, calendarClockOffset } = timeline.dataset;
+    const timelines = root.querySelectorAll("[data-calendar-timeline]");
+    if (!timelines.length) return;
+    const { calendarClockZone, calendarClockOffset } = timelines[0].dataset;
     let date, minute;
     if (calendarClockZone) {
       try {
@@ -66,21 +66,23 @@ export function calendarGrid(root, options) {
       date = local.toISOString().slice(0, 10);
       minute = local.getUTCHours() * 60 + local.getUTCMinutes();
     }
-    const today = timeline.querySelector(`[data-calendar-slot="time"][data-calendar-slot-date="${date}"]`);
-    let line = timeline.querySelector(".calendar-now");
-    if (!today) {
-      line?.remove();
-      return;
+    for (const timeline of timelines) {
+      const today = timeline.querySelector(`[data-calendar-slot="time"][data-calendar-slot-date="${date}"]`);
+      let line = timeline.querySelector(".calendar-now");
+      if (!today) {
+        line?.remove();
+        continue;
+      }
+      if (!line) {
+        line = document.createElement("span");
+        line.className = "calendar-now";
+        line.setAttribute("role", "img");
+      }
+      if (line.parentElement !== today) today.append(line);
+      line.dataset.calendarMinute = minute;
+      line.style.setProperty("--calendar-now-top", (minute / minutesPerDay * 100) + "%");
+      line.setAttribute("aria-label", `Current time ${clockTime(minute)}`);
     }
-    if (!line) {
-      line = document.createElement("span");
-      line.className = "calendar-now";
-      line.setAttribute("role", "img");
-    }
-    if (line.parentElement !== today) today.append(line);
-    line.dataset.calendarMinute = minute;
-    line.style.setProperty("--calendar-now-top", (minute / minutesPerDay * 100) + "%");
-    line.setAttribute("aria-label", `Current time ${clockTime(minute)}`);
   }
   listen(root, "calendar:gesturestart", stopDrag);
   const clock = setInterval(updateClock, 15000);
@@ -139,6 +141,7 @@ export function calendarGrid(root, options) {
     const slot = document.elementFromPoint(gesture.x, gesture.y)?.closest(slotSelector);
     gesture.overSlot = slot?.dataset.calendarSlot === gesture.kind && gesture.area.contains(slot);
     if (!gesture.overSlot) return;
+    gesture.period = slot.closest("[data-calendar-period]")?.dataset.calendarPeriod;
     const change = gridRange(gesture, gridPoint(slot, gesture.y));
     if (gesture.change?.start === change?.start && gesture.change?.end === change?.end) return;
     gesture.change = change;
@@ -149,8 +152,9 @@ export function calendarGrid(root, options) {
   function autoScroll(gesture) {
     if (drag !== gesture) return;
     const rect = gesture.area.getBoundingClientRect();
-    const horizontal = gesture.area.querySelector(".calendar-corner")?.offsetWidth || 0;
-    const header = gesture.area.querySelector(".calendar-timeline-header")?.offsetHeight || 0;
+    const timeline = gesture.slot.closest("[data-calendar-timeline]");
+    const horizontal = timeline?.querySelector(".calendar-corner").offsetWidth || 0;
+    const header = timeline?.querySelector(".calendar-timeline-header").offsetHeight || 0;
     const speed = (point, start, end) => {
       const margin = 36;
       if (point < start + margin) return Math.max(-12, (point - start - margin) / 3);
@@ -197,7 +201,7 @@ export function calendarGrid(root, options) {
         revision: gesture.card.dataset.calendarRevision,
         notify: notify ? "1" : "0",
         zone: options.zone || "Local",
-      });
+      }, { focusPeriod: gesture.period });
     } finally {
       clearPreview(gesture.area);
       saving = false;

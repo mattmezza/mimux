@@ -8,7 +8,7 @@
   import MessageSource from './MessageSource.svelte'
   import Summary from './Summary.svelte'
   import Unsubscribe from './Unsubscribe.svelte'
-  import {fullTime, sender, subject} from './state.js'
+  import {fullTime, scrollReveal, sender, subject} from './state.js'
 
   let {view, prefs, back, onaction, onexpanded, onbodykey, onlabels, focus = $bindable()} = $props()
   let latest = $derived(view.Latest || view.Msg)
@@ -19,6 +19,17 @@
   let command = $state(null)
   let theme = $state(0)
   let unsubscribe = $state({})
+  let header = $state()
+  let headerHeight = $state(0)
+  let headerHidden = $state(false)
+  const headerScroll = scrollReveal()
+
+  function scrolled(node) {
+    headerHidden = headerScroll.read(node, {
+      reserve: headerHeight,
+      hold: header?.matches(':focus-within, :has(details[open], dialog[open])'),
+    })
+  }
 
   function expanded(message) { return open[message.ID] ?? message.ID === latest.ID }
   function toggle(message) {
@@ -65,7 +76,8 @@
 {/snippet}
 
 <section bind:this={focus} tabindex="-1" id="message-detail" class="flex h-full w-full min-w-0 flex-col outline-none">
-  <header class="relative z-20 shrink-0 border-b border-zinc-800 bg-zinc-900 px-4 py-3">
+  <header bind:this={header} bind:offsetHeight={headerHeight} class="relative z-20 shrink-0 border-b border-zinc-800 bg-zinc-900 px-4 py-3"
+    data-scroll-hidden={headerHidden ? '' : undefined} style:--reader-header-height={`${headerHeight}px`}>
     <div class="flex flex-wrap items-center gap-1">
       <button onclick={back} aria-label="Back to list" title="Back to list" class="mr-auto rounded p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 md:hidden"><Icon name="arrow-left" class="size-5"/></button>
       <span class="mr-auto hidden md:block"></span>
@@ -83,7 +95,7 @@
   </header>
   {#if isThread}
     {#if threadSummary}<Summary id={view.ThreadSeedID} thread close={() => threadSummary = false}/>{/if}
-    <div data-thread-scroll class="min-h-0 flex-1 divide-y divide-zinc-800 overflow-y-auto">
+    <div data-thread-scroll class="min-h-0 flex-1 divide-y divide-zinc-800 overflow-y-auto overscroll-y-contain" onscroll={e => scrolled(e.currentTarget)}>
       {#each view.Ordered as message (message.ID)}
         <article class="min-w-0" aria-label={subject(message)}>
           <button type="button" aria-expanded={expanded(message)} aria-controls={`thread-message-${message.ID}`} onclick={() => toggle(message)} class="flex w-full items-center gap-2 px-4 py-2 text-left hover:bg-zinc-800/50">
@@ -93,7 +105,7 @@
             <span class="min-w-0 flex-1"><span class="block truncate text-sm {message.IsRead ? 'text-zinc-300' : 'font-semibold text-zinc-100'}">{sender(message)}</span>{#if !expanded(message)}<span class="block truncate text-xs text-zinc-500">{message.Snippet}</span>{/if}</span>
             {#if view.DraftLinks?.[message.ID]}<span class="rounded bg-amber-500/15 px-1.5 text-[10px] text-amber-300">Draft</span>{/if}
             {#if message.IsStarred}<Icon name="star" class="size-4 shrink-0 fill-current text-amber-400"/>{/if}
-            <time class="shrink-0 text-[11px] text-zinc-500" datetime={message.Date}>{fullTime(message.Date)}</time>
+            <time class="shrink-0 text-xs text-zinc-500" datetime={message.Date}>{fullTime(message.Date)}</time>
           </button>
           {#if expanded(message) || open[message.ID] === false}
             <div id={`thread-message-${message.ID}`} hidden={!expanded(message)} class="px-4 pb-4">
@@ -104,16 +116,25 @@
                   <Actions {message} bar={view.MsgQABar} menu={view.MsgQAMenu} folders={view.FoldersByAccount?.[message.Account]} unread={!message.IsRead} starred={message.IsStarred} allStarred={message.IsStarred} run={action => run(action, message)} choose={folder => onaction('move', message, false, {folder})}/>
                 </div>
               </div>
-              <MessageBody {message} {view} inline darkSignal={theme} {command} {onbodykey} onunsubscribe={info => unsubscribe[message.ID] = info}/>
+              <MessageBody {message} {view} inline darkSignal={theme} {command} {onbodykey} onframescroll={scrolled} onunsubscribe={info => unsubscribe[message.ID] = info}/>
             </div>
           {/if}
         </article>
       {/each}
     </div>
   {:else}
-    <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <MessageBody message={latest} {view} {command} {onbodykey} onunsubscribe={info => unsubscribe[latest.ID] = info}/>
+    <div class="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain" onscroll={e => scrolled(e.currentTarget)}>
+      <MessageBody message={latest} {view} {command} {onbodykey} onframescroll={scrolled} onunsubscribe={info => unsubscribe[latest.ID] = info}/>
     </div>
   {/if}
 </section>
 {#if source}<MessageSource id={source} close={() => source = ''}/>{/if}
+
+<style>
+  header { transition: margin-block-start 180ms cubic-bezier(.2, .75, .3, 1); }
+  header[data-scroll-hidden]:not(:focus-within, :has(details[open], dialog[open])) {
+    margin-block-start: calc(-1 * var(--reader-header-height));
+    pointer-events: none;
+  }
+  header:focus-within { transition-duration: 0s; }
+</style>

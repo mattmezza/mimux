@@ -473,10 +473,11 @@ func (s *Server) handleMailSidebar(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) {
 	data := s.mailNavigation()
 	// Deep links include a folder or a bookmarked thread's list scope.
-	fid := r.URL.Query().Get("f")
-	day, _ := time.ParseInLocation(time.DateOnly, r.URL.Query().Get("date"), time.Local)
+	query := r.URL.Query()
+	fid := query.Get("f")
+	day, _ := time.ParseInLocation(time.DateOnly, query.Get("date"), time.Local)
 	if fid == "" {
-		if src := r.URL.Query().Get("src"); src != "" && src != "u" {
+		if src := query.Get("src"); src != "" && src != "u" {
 			fid = src
 		}
 	}
@@ -488,7 +489,7 @@ func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) {
 	if folder == nil && !unified {
 		folder, _ = s.store.FirstInbox()
 	}
-	if err := s.fillList(data, folder, unified, "", day); err != nil {
+	if err := s.fillList(data, folder, unified, query.Get("before"), day, query.Get("filter") == "starred"); err != nil {
 		http.Error(w, "Couldn't load the inbox.", http.StatusInternalServerError)
 		return
 	}

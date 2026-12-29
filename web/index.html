@@ -24,6 +24,16 @@
       const t = localStorage.getItem('mimux.theme') || 'system'
       document.documentElement.dataset.theme = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'
     } catch { document.documentElement.dataset.theme = 'dark' }
+    function restoreTypography() {
+      try {
+        document.documentElement.dataset.fontFamily = localStorage.getItem('mimux.fontFamily') || 'inter'
+        document.documentElement.dataset.fontSize = localStorage.getItem('mimux.fontSize') || 'default'
+      } catch { /* CSS supplies the defaults when browser storage is unavailable. */ }
+    }
+    restoreTypography()
+    window.addEventListener('storage', event => {
+      if (event.key === null || event.key === 'mimux.fontFamily' || event.key === 'mimux.fontSize') restoreTypography()
+    })
   </script>
   <script type="module" src="/src/main.js"></script>
 </head>

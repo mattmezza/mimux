@@ -208,7 +208,7 @@ func (s *Store) ListMessagesPage(folderID int64, before string, limit int) ([]Me
 // ListMessagesPageUntil limits a folder window by the newest message of each conversation.
 // A zero end leaves the window unbounded. Otherwise end is exclusive.
 func (s *Store) ListMessagesPageUntil(folderID int64, before string, limit int, end time.Time) ([]Message, string, error) {
-	return s.listPage(`COALESCE(m.pending_folder_id, m.folder_id) = ?`, []any{folderID}, before, limit, end)
+	return s.listPage(`COALESCE(m.pending_folder_id, m.folder_id) = ?`, []any{folderID}, before, limit, end, nil)
 }
 
 // ListUnifiedInbox returns the first page of every account's inbox folder,
@@ -226,7 +226,18 @@ func (s *Store) ListUnifiedInboxPage(before string, limit int) ([]Message, strin
 
 // ListUnifiedInboxPageUntil applies the same exclusive upper bound to all inboxes.
 func (s *Store) ListUnifiedInboxPageUntil(before string, limit int, end time.Time) ([]Message, string, error) {
-	return s.listPage(`f.special_use = 'inbox'`, nil, before, limit, end)
+	return s.listPage(`f.special_use = 'inbox'`, nil, before, limit, end, nil)
+}
+
+// ListStarredPageUntil pages conversation bands that have a starred message
+// in the requested scope or a starred conversation member in another folder.
+// A zero folder ID uses the unified inbox. The mail layer resolves final
+// threads inside each band and filters their exact star state.
+func (s *Store) ListStarredPageUntil(folderID int64, before string, limit int, end time.Time, starred map[int64]struct{}) ([]Message, string, error) {
+	if folderID == 0 {
+		return s.listPage(`f.special_use = 'inbox'`, nil, before, limit, end, starred)
+	}
+	return s.listPage(`COALESCE(m.pending_folder_id, m.folder_id) = ?`, []any{folderID}, before, limit, end, starred)
 }
 
 // ListMessagesPageByMessage is ListMessagesPage paged by message — see messagePage.
@@ -325,7 +336,7 @@ func splitCursor(c string) (date string, id int64, ok bool) {
 // conversation (a mailing list where every message References the same root)
 // pulls all of its members into one page. Cap the members per conversation to
 // the newest few if that ever shows up.
-func (s *Store) listPage(where string, args []any, before string, limit int, end time.Time) ([]Message, string, error) {
+func (s *Store) listPage(where string, args []any, before string, limit int, end time.Time, starred map[int64]struct{}) ([]Message, string, error) {
 	rows, err := s.conversationRows(where, args...)
 	if err != nil {
 		return nil, "", err
@@ -333,9 +344,11 @@ func (s *Store) listPage(where string, args []any, before string, limit int, end
 	// Fold the rows into conversations: member ids, the newest member (what the
 	// list sorts and pages on) and whether anything in there is unread.
 	type conv struct {
-		key    string // "<date>_<id>" of the newest member: sort key and cursor
-		unread bool
-		ids    []int64
+		date    string // date and id of the newest member
+		id      int64
+		unread  bool
+		starred bool
+		ids     []int64
 	}
 	byConv := map[string]*conv{}
 	order := make([]*conv, 0, len(rows))
@@ -352,34 +365,44 @@ func (s *Store) listPage(where string, args []any, before string, limit int, end
 			keys[r.ID] = r.CalendarThread
 		}
 		c.unread = c.unread || !r.IsRead
-		// cursorKey compares as a plain string, so the newest member is just the
-		// biggest one.
-		if k := cursorKey(r.sortDate, r.ID); k > c.key {
-			c.key = k
+		if starred != nil {
+			_, wholeStarred := starred[r.ID]
+			c.starred = c.starred || r.IsStarred || wholeStarred
+		}
+		if r.sortDate > c.date || r.sortDate == c.date && r.ID > c.id {
+			c.date, c.id = r.sortDate, r.ID
 		}
 	}
-	sort.Slice(order, func(i, j int) bool { return order[i].key > order[j].key })
+	sort.Slice(order, func(i, j int) bool {
+		a, b := order[i], order[j]
+		if a.date == b.date {
+			return a.id > b.id
+		}
+		return a.date > b.date
+	})
 
 	var ids []int64
 	endKey := ""
 	if !end.IsZero() && end.UTC().Year() <= 9999 {
 		endKey = end.UTC().Format(time.RFC3339)
 	}
+	beforeDate, beforeID, paged := splitCursor(before)
 	next, n, more := "", 0, false
 	for _, c := range order {
-		if endKey != "" && c.key >= endKey {
+		if endKey != "" && c.date >= endKey || starred != nil && !c.starred {
 			continue
 		}
-		if before != "" && (c.key >= before || c.unread) {
+		unreadTail := starred == nil && c.unread
+		if paged && (c.date > beforeDate || c.date == beforeDate && c.id >= beforeID || unreadTail) {
 			continue // already delivered: newer than the cursor, or unread on page one
 		}
 		if n < limit {
 			ids = append(ids, c.ids...)
-			next = c.key
+			next = cursorKey(c.date, c.id)
 			n++
 			continue
 		}
-		if before == "" && c.unread {
+		if !paged && unreadTail {
 			// Page one keeps every unread conversation, however old — the window
 			// rule ListMessages has always promised. Keep sweeping for more of
 			// them rather than breaking out here.
@@ -387,7 +410,7 @@ func (s *Store) listPage(where string, args []any, before string, limit int, end
 			continue
 		}
 		more = true
-		if before != "" {
+		if paged {
 			break // later pages have no unread tail to sweep up
 		}
 	}
@@ -549,6 +572,33 @@ func (s *Store) ConversationCandidates(ids []int64) ([]ConversationBand, error) 
 	for _, id := range ids {
 		requested[id] = true
 	}
+	return conversationBands(rows, requested), nil
+}
+
+// StarredConversationCandidates resolves complete conversations only for the
+// bands with a starred message. An inbox row can inherit a star from Sent or
+// another folder, so the scan covers all folders before selecting the bands.
+func (s *Store) StarredConversationCandidates() ([]ConversationBand, error) {
+	rows, err := s.conversationRows("1 = 1")
+	if err != nil {
+		return nil, err
+	}
+	starred := make(map[string]bool)
+	for _, row := range rows {
+		if row.IsStarred {
+			starred[row.Conv] = true
+		}
+	}
+	requested := make(map[int64]bool)
+	for _, row := range rows {
+		if starred[row.Conv] {
+			requested[row.ID] = true
+		}
+	}
+	return conversationBands(rows, requested), nil
+}
+
+func conversationBands(rows []convRow, requested map[int64]bool) []ConversationBand {
 	bands := make(map[string][]convRow)
 	for _, r := range rows {
 		if requested[r.ID] {
@@ -601,7 +651,7 @@ func (s *Store) ConversationCandidates(ids []int64) ([]ConversationBand, error) 
 		}
 		out = append(out, band)
 	}
-	return out, nil
+	return out
 }
 
 // LoadConversationMessages loads the full message rows after grouping the

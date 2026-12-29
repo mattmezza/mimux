@@ -77,12 +77,16 @@ func TestBrowser(t *testing.T) {
 	layoutFolder, err := st.UpsertFolder("Personal", "Layout fixtures", "", 2)
 	check(err)
 	latest := time.Now()
-	for i := uint32(1); i <= 30; i++ {
+	for i := uint32(1); i <= 215; i++ {
+		date := latest.Add(-time.Duration(i) * time.Minute)
+		if i >= 210 {
+			date = date.AddDate(0, 0, -5)
+		}
 		check(st.UpsertMessage(&store.Message{
 			Account: "Personal", FolderID: layoutFolder, UID: i,
 			MessageID: fmt.Sprintf("layout-%d@example.test", i), Subject: fmt.Sprintf("Layout message %02d", i),
 			FromName: "Test Newsletter", FromAddress: "newsletter@example.test", ToAddresses: "me@example.test",
-			Snippet: "Layout fixture preview", Date: latest.Add(-time.Duration(i) * time.Minute), IsRead: true,
+			Snippet: "Layout fixture preview", Date: date, IsRead: i != 212, IsStarred: i == 3 || i == 214,
 		}))
 	}
 	layoutMessage, err := st.MessageByFolderUID(layoutFolder, 1)

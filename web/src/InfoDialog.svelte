@@ -212,7 +212,7 @@
 
   .about-wordmark {
     color: var(--color-zinc-100);
-    font-size: clamp(2.375rem, 8vw, 3rem);
+    font-size: calc(clamp(2.375rem, 8vw, 3rem) * var(--app-font-scale));
     font-weight: 720;
     letter-spacing: -.06em;
     line-height: 1;
@@ -241,7 +241,7 @@
     background: color-mix(in srgb, var(--color-zinc-800) 28%, var(--color-zinc-900));
   }
 
-  .about-metadata dt { color: var(--color-zinc-400); font-size: .75rem; }
+  .about-metadata dt { color: var(--color-zinc-400); font-size: var(--text-xs); }
   .about-metadata dd { margin-block-start: .2rem; color: var(--color-zinc-100); font-weight: 550; }
   .about-metadata a { display: inline-flex; align-items: center; gap: .25rem; overflow-wrap: anywhere; }
   .about-metadata a :global(svg), .about-resources a :global(svg) { flex-shrink: 0; }
@@ -250,7 +250,7 @@
   .about-licence { color: var(--color-zinc-400); line-height: 1.6; }
   .about-licence p a { white-space: nowrap; }
   .about-licence h3 { margin-block-end: .2rem; color: var(--color-zinc-100); font-weight: 600; }
-  .about-licence > a { display: inline-block; margin-block-start: .4rem; font-size: .8125rem; }
+  .about-licence > a { display: inline-block; margin-block-start: .4rem; font-size: calc(.8125rem * var(--app-font-scale)); }
   .about-dialog a { color: var(--color-indigo-300); text-underline-offset: .2em; }
   .about-dialog a:hover { text-decoration: underline; }
 
@@ -262,7 +262,7 @@
     padding: .5rem var(--about-padding);
     border-block-start: 1px solid var(--color-zinc-800);
     background: color-mix(in srgb, var(--color-zinc-800) 18%, var(--color-zinc-900));
-    font-size: .8125rem;
+    font-size: calc(.8125rem * var(--app-font-scale));
     font-weight: 550;
   }
 

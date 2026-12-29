@@ -106,10 +106,12 @@ func serveAsset(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	ext := path.Ext(name)
-	if ext == ".mjs" || ext == ".js" {
+	switch ext := path.Ext(name); ext {
+	case ".mjs", ".js":
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-	} else {
+	case ".woff2":
+		w.Header().Set("Content-Type", "font/woff2")
+	default:
 		w.Header().Set("Content-Type", mime.TypeByExtension(ext))
 	}
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")

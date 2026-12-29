@@ -5,6 +5,7 @@ import {testMail} from './mail.mjs'
 import {testProviderSearch} from './provider-search.mjs'
 import {testWorkspaces} from './workspaces.mjs'
 import {testSettings} from './settings.mjs'
+import {testSendButton} from './send.mjs'
 
 const baseURL = process.argv[2]
 const browser = await chromium.launch({args:['--disable-gpu']})
@@ -22,6 +23,21 @@ page.on('response', response => {
 const field = name => page.locator('[name="'+name+'"]')
 const button = name => page.getByRole('button',{name, exact:true}).first()
 const shown = text => page.getByText(text,{exact:true}).filter({visible:true}).first().waitFor()
+async function testDesktopDrawer(label, id) {
+  const toggle = page.getByRole('banner').getByRole('button', {name:label, exact:true})
+  const panel = page.locator('#'+id)
+  await expect(toggle).toHaveAttribute('aria-controls', id)
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await expect(panel).toBeVisible()
+  await toggle.press('Enter')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(panel).toBeHidden()
+  await expect(toggle).toBeFocused()
+  await toggle.press('Enter')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await expect(panel).toBeVisible()
+  await expect(toggle).toBeFocused()
+}
 try {
   await page.goto('/')
   await field('username').fill('browser')
@@ -32,6 +48,7 @@ try {
   const desktop = await tabs.boundingBox()
   expect(desktop.y).toBeLessThan(5)
   expect(Math.abs(desktop.x + desktop.width / 2 - 640)).toBeLessThan(1)
+  await testDesktopDrawer('Toggle sidebar', 'mail-navigation')
   await testMail(page)
   await button('Keyboard shortcuts').click()
   await shown('Customize shortcuts')
@@ -81,7 +98,8 @@ try {
   await button('Preview').click()
   await shown('Example')
   await button('Hide').click()
-  await page.getByLabel('Send options').selectOption('schedule')
+  await button('Send options').click()
+  await page.getByRole('menuitem',{name:'Schedule send'}).click()
   await page.getByLabel('Send at').fill('2099-01-03T10:00')
   await button('Schedule').click()
   await expect(field('subject')).toHaveCount(0)
@@ -96,6 +114,7 @@ try {
   await button('Close message').click()
   await button('Save draft and close').click()
   await expect(composer).toHaveCount(0)
+  await testSendButton(page)
 
   await page.goto('/messages/'+process.argv[3])
   await page.getByText('Planning session',{exact:true}).click()
@@ -118,11 +137,23 @@ try {
   await page.reload()
   await shown('Browser event')
 
+  await testDesktopDrawer('Toggle calendar list', 'calendar-navigation')
   await testWorkspaces(page)
+  await tabs.getByRole('link', {name:'People', exact:true}).click()
+  await testDesktopDrawer('Address books', 'people-navigation')
   await testSettings(page)
   await page.setViewportSize({width:390,height:844})
+  const withStatus = async route => {
+    const response = await route.fetch()
+    const statuses = [{Account: 'Personal', State: 'ok', LastSync: new Date(Date.now() - 5 * 60000).toISOString()}]
+    const json = response.url().endsWith('/app') ? {...await response.json(), Statuses:statuses} : statuses
+    await route.fulfill({response, json})
+  }
+  await page.route('**/app', withStatus)
+  await page.route('**/health', withStatus)
   await page.goto('/')
   await shown('Browser test')
+  await page.unroute('**/app', withStatus)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   const mobile = await tabs.boundingBox()
   expect(mobile.y + mobile.height).toBe(844)
@@ -136,9 +167,67 @@ try {
   }
   const main = await page.locator('main').boundingBox()
   expect(main.y + main.height).toBeLessThanOrEqual(mobile.y)
-  await button('About mimux').click()
-  await expect(page.getByRole('dialog',{name:'About mimux'})).toBeVisible()
+  const drawer = page.getByRole('complementary', {name:'Mail navigation'})
+  const mailToggle = button('Show mail navigation')
+  await expect(button('About mimux')).toBeHidden()
+  await expect(mailToggle).toHaveAttribute('aria-controls', 'mail-navigation')
+  await expect(mailToggle).toHaveAttribute('aria-expanded', 'false')
+  await mailToggle.press('Enter')
+  await expect(mailToggle).toHaveAttribute('aria-expanded', 'true')
+  await expect(drawer).toBeFocused()
   await page.keyboard.press('Escape')
+  await expect(mailToggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(mailToggle).toBeFocused()
+  await mailToggle.press('Enter')
+  await drawer.getByRole('button', {name:'Sign out'}).press('Tab')
+  await expect(drawer).toBeHidden()
+  await expect(mailToggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(mailToggle).not.toBeFocused()
+  await mailToggle.click()
+  await expect(drawer.locator('time')).toContainText('5m')
+  await page.unroute('**/health', withStatus)
+  await expect(drawer.getByRole('button',{name:'Sign out'})).toBeVisible()
+  await drawer.getByRole('button',{name:'About mimux'}).click()
+  await expect(page.getByRole('dialog',{name:'About mimux'})).toBeVisible()
+  await expect(mailToggle).not.toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(mailToggle).toHaveAttribute('aria-expanded', 'true')
+  await expect(drawer.getByRole('button', {name:'About mimux'})).toBeFocused()
+  for (const [name, path] of [['Outgoing','/outgoing'],['Drafts','/drafts'],['Filters','/filters']]) {
+    await drawer.getByRole('link',{name, exact:true}).click()
+    await page.waitForURL('**'+path)
+    await expect(drawer).toBeHidden()
+    await expect(mailToggle).toHaveAttribute('aria-controls', 'mail-tools-navigation')
+    await expect(mailToggle).toHaveAttribute('aria-expanded', 'false')
+    await expect(mailToggle).not.toBeFocused()
+    await mailToggle.click()
+    await expect(drawer).toBeFocused()
+  }
+  await drawer.getByRole('button',{name:'All', exact:true}).click()
+  await shown('Browser test')
+  for (const [name, label, title, id] of [
+    ['People','Address books','Address books','people-navigation'],
+    ['Calendar','Toggle calendar list','Calendars','calendar-navigation'],
+  ]) {
+    await tabs.getByRole('link',{name,exact:true}).click()
+    const menu = page.getByRole('banner').getByRole('button',{name:label})
+    await expect(menu.locator('svg:visible use')).toHaveAttribute('href', /#bars-3$/)
+    await expect(menu).toHaveAttribute('aria-controls', id)
+    await expect(menu).toHaveAttribute('aria-expanded', 'false')
+    await menu.press('Enter')
+    const panel = page.getByRole('complementary',{name:title})
+    await expect(menu).toHaveAttribute('aria-expanded', 'true')
+    await expect(panel).toBeFocused()
+    await expect(panel.getByRole('button',{name:'About mimux'})).toBeVisible()
+    await expect(panel.getByRole('button',{name:'Sign out'})).toBeVisible()
+    if (name === 'People') await page.mouse.click(380, 400)
+    else await page.keyboard.press('Escape')
+    await expect(panel).toBeHidden()
+    await expect(menu).toHaveAttribute('aria-expanded', 'false')
+    await expect(menu).toBeFocused()
+  }
+  await tabs.getByRole('link',{name:/^Mail/}).click()
+  await shown('Browser test')
   await page.waitForFunction(() => !!navigator.serviceWorker.controller)
   const paths = await page.evaluate(async () => {
     const paths = []

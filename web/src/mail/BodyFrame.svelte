@@ -1,11 +1,13 @@
 <script>
-  let {url, dark = false, inline = false, onbodykey = () => {}, translated = () => {}} = $props()
+  let {url, dark = false, inline = false, onbodykey = () => {}, onframescroll, translated = () => {}} = $props()
   let frame = $state()
   let pending = $state(true)
   let documentInFrame = $state.raw(null)
   let scale = 1
   let fit = 1
   let lastURL = ''
+  // The server adds this class for plain text and strips it from authored HTML.
+  const plainText = doc => doc?.body?.querySelector(':scope > pre.mimux-plain')
   function zoom(value) {
     const doc = frame?.contentDocument
     if (!doc?.body) return
@@ -20,6 +22,8 @@
   function fitWidth() {
     const doc = frame?.contentDocument
     if (!doc?.body || !frame.clientWidth) return
+    const plain = plainText(doc)
+    if (plain) plain.style.fontSize = getComputedStyle(frame).getPropertyValue('--app-plain-message-size')
     zoom(1)
     fit = Math.min(1, frame.clientWidth / doc.documentElement.scrollWidth)
     if (fit < 1) zoom(fit)
@@ -37,6 +41,9 @@
     const midpoint = touches => ({x: (touches[0].clientX + touches[1].clientX) / 2, y: (touches[0].clientY + touches[1].clientY) / 2})
     const clamp = value => Math.min(4, Math.max(fit, value))
     doc.addEventListener('keydown', onbodykey)
+    if (onframescroll) doc.addEventListener('scroll', () => {
+      if (doc.scrollingElement) onframescroll(doc.scrollingElement)
+    }, {passive: true})
     doc.addEventListener('wheel', event => {
       if (!event.ctrlKey) return
       event.preventDefault()
@@ -69,8 +76,21 @@
   })
   $effect(() => { documentInFrame?.documentElement.classList.toggle('mimux-dark', dark) })
   $effect(() => {
+    if (!plainText(documentInFrame)) return
+    const settings = new MutationObserver(fitWidth)
+    settings.observe(document.documentElement, {attributeFilter: ['data-font-size']})
+    const mobile = matchMedia('(width < 48rem)')
+    mobile.addEventListener('change', fitWidth)
+    return () => { settings.disconnect(); mobile.removeEventListener('change', fitWidth) }
+  })
+  $effect(() => {
     if (!frame || !window.ResizeObserver) return
-    const observer = new ResizeObserver(fitWidth)
+    let width = frame.clientWidth
+    const observer = new ResizeObserver(() => {
+      if (frame.clientWidth === width) return
+      width = frame.clientWidth
+      fitWidth()
+    })
     observer.observe(frame)
     return () => observer.disconnect()
   })

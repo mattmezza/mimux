@@ -4,5 +4,5 @@ package web
 
 import "embed"
 
-//go:embed dist static/icons static/og-image.png
+//go:embed dist static/fonts static/icons static/og-image.png
 var FS embed.FS

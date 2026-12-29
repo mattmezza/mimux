@@ -177,6 +177,32 @@ func TestListMessagesPage(t *testing.T) {
 	}
 }
 
+func TestListMessagesPageEqualDatesAcrossIDWidths(t *testing.T) {
+	s := open(t)
+	inbox, err := s.UpsertFolder("A", "INBOX", "inbox", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for uid := uint32(1); uid <= 12; uid++ {
+		err := s.UpsertMessage(&Message{Account: "A", FolderID: inbox, UID: uid,
+			MessageID: fmt.Sprintf("%d@x", uid), Date: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC), IsRead: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := ""
+	for want := uint32(12); want > 0; want-- {
+		page, next, err := s.ListMessagesPage(inbox, before, 1)
+		if err != nil || len(page) != 1 || page[0].UID != want {
+			t.Fatalf("before %q: want UID %d, got %v (%v)", before, want, page, err)
+		}
+		before = next
+	}
+	if before != "" {
+		t.Fatalf("last page advertised another cursor: %q", before)
+	}
+}
+
 // TestMessagePage: the machine API's pager counts MESSAGES — a page is exactly
 // limit rows however the conversations fall, an old unread row gets no free
 // ride onto page one, and the cursor still walks the whole scope exactly once

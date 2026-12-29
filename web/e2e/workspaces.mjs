@@ -106,6 +106,89 @@ async function testCalendarDisplay(page, launch) {
   }
 }
 
+async function testCalendarScrolling(page) {
+  const scroller = page.locator('[data-calendar-scroll]')
+  const periods = scroller.locator('[data-calendar-period]')
+  const date = '2027-01-20'
+  const layouts = [
+    ['day', '2027-01-21', 1],
+    ['3-day', '2027-01-23', 3],
+    ['weekend', '2027-01-27', 2],
+    ['workweek', '2027-01-27', 5],
+    ['week', '2027-01-27', 7],
+    ['month', '2027-02-20'],
+    ['year', '2028-01-20'],
+    ['agenda', '2027-02-19'],
+  ]
+  for (const [view, nextDate, columns] of layouts) {
+    await page.goto(`/calendar?date=${date}&view=${view}`)
+    await expect(periods).toHaveCount(3)
+    const target = periods.last()
+    const path = await target.getAttribute('data-calendar-period')
+    expect(new URL(path, page.url()).searchParams.get('date')).toBe(nextDate)
+    if (columns) {
+      await expect(target.locator('[data-calendar-slot="time"]')).toHaveCount(columns)
+      await expect(target).toHaveAttribute('inert', '')
+    } else await expect(target.locator('.calendar-range-heading')).toBeAttached()
+
+    const original = await scroller.evaluate(node => ({ top: node.scrollTop, history: history.length }))
+    const distance = await target.evaluate((node, horizontal) => {
+      const area = node.closest('[data-calendar-scroll]').getBoundingClientRect()
+      const box = node.getBoundingClientRect()
+      return horizontal ? box.left - area.left : box.top - area.top
+    }, Boolean(columns))
+    expect(distance).toBeGreaterThan(0)
+    const box = await scroller.boundingBox()
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.wheel(columns ? distance : 0, columns ? 0 : distance)
+    await expect(page).toHaveURL(new URL(path, page.url()).href)
+    await expect(periods).toHaveCount(3)
+    expect(await page.evaluate(() => history.length)).toBe(original.history)
+    if (columns) expect(await scroller.evaluate(node => node.scrollTop)).toBeCloseTo(original.top, 0)
+  }
+
+  const previous = await page.getByRole('link', { name: 'Previous 30 days', exact: true }).getAttribute('href')
+  const afterScroll = page.url()
+  await page.getByRole('link', { name: 'Previous 30 days', exact: true }).click()
+  await expect(page).toHaveURL(new URL(previous, afterScroll).href)
+  await page.goBack()
+  await expect(page).toHaveURL(afterScroll)
+
+  const viewport = page.viewportSize()
+  const touch = await page.context().newCDPSession(page)
+  try {
+    await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(`/calendar?date=${date}&view=day`)
+    await expect(periods).toHaveCount(3)
+    const next = await periods.last().getAttribute('data-calendar-period')
+    const box = await scroller.boundingBox()
+    const y = Math.round(box.y + box.height * .6)
+    const right = Math.round(box.x + box.width - 14)
+    const left = Math.round(box.x + 14)
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: right, y }] })
+    for (let step = 1; step <= 8; step++) {
+      const x = Math.round(right + (left - right) * step / 8)
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] })
+    }
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await expect(page).toHaveURL(new URL(next, page.url()).href)
+    await expect(periods).toHaveCount(3)
+    const target = periods.nth(1)
+    await expect(target).toHaveAttribute('data-calendar-period', next)
+    const firstAllDay = target.getByRole('link', { name: /^New all-day event on/ }).first()
+    await firstAllDay.click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await expect(page.locator('dialog input[name="start_date"]')).toHaveValue('2027-01-21')
+    await page.keyboard.press('Escape')
+    await expect(page).toHaveURL(new URL(next, page.url()).href)
+  } finally {
+    await touch.send('Emulation.setTouchEmulationEnabled', { enabled: false })
+    await touch.detach()
+    await page.setViewportSize(viewport)
+  }
+}
+
 export async function testWorkspaces(page) {
   const footer = page.getByRole('contentinfo')
   const navigation = page.getByRole('navigation', { name: 'Workspaces' })
@@ -145,8 +228,20 @@ export async function testWorkspaces(page) {
   await checkIcon(display, 'adjustments-horizontal')
   await toggleCalendarDrawer.click()
   await testCalendarDisplay(page, display)
+  await testCalendarScrolling(page)
 
   await page.getByRole('link', { name: /^(Review|View) invitations$/ }).click()
+  const invitationTabs = page.getByRole('navigation', { name: 'Invitation status' }).getByRole('link')
+  await expect(invitationTabs).toHaveCount(3)
+  for (const width of [1280, 320]) {
+    const viewport = page.viewportSize()
+    await page.setViewportSize({ width, height: viewport.height })
+    const tabs = await invitationTabs.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()))
+    expect(tabs).toHaveLength(3)
+    expect(Math.max(...tabs.map(tab => tab.width)) - Math.min(...tabs.map(tab => tab.width))).toBeLessThan(1)
+    expect(new Set(tabs.map(tab => tab.y)).size).toBe(1)
+    await page.setViewportSize(viewport)
+  }
   await page.getByRole('link', { name: 'Responded', exact: true }).click()
   await expect(page.getByText('No responses yet', { exact: true })).toBeVisible()
 

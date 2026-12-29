@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {highlight, mailGesture, mailRange, mailReaderPath, messageRow, readTracker, searchURL, selectedState, updateRead, updateRowRead} from '../src/mail/state.js'
+import {highlight, mailGesture, mailPageRows, mailRange, mailReaderPath, mailSwipe, messageRow, readTracker, retainOlderRows, scrollReveal, searchURL, selectedState, updateRead, updateRowRead} from '../src/mail/state.js'
 
 const message = (ID, IsRead = false, InstanceKey = `key-${ID}`, ReadRevision = 0) => ({
   ID, IsRead, InstanceKey, ReadRevision, Account: 'mail', FolderID: '4', Subject: 'Planning',
@@ -82,6 +82,49 @@ test('bulk selection reflects each represented message and folder', () => {
   assert.deepEqual(selectedState([moved], selected), {checked: false, mixed: false})
 })
 
+const mailRow = (RootID, day) => ({RootID, Latest: `2026-07-${day}T08:00:00Z`})
+
+test('older pages fill the gap before unread conversations from the first page', () => {
+  const first = [mailRow('13', '05'), mailRow('9', '02')]
+  const older = [mailRow('11', '04'), mailRow('10', '02')]
+  assert.deepEqual(mailPageRows(first, older).map(row => row.RootID), ['13', '11', '10', '9'])
+})
+
+test('refresh retains loaded conversations displaced below the first-page cursor', () => {
+  const first = [mailRow('13', '05'), mailRow('12', '04'), mailRow('11', '03'), mailRow('9', '01')]
+  const older = [mailRow('10', '02'), mailRow('9', '01')]
+  const updated = [mailRow('14', '06'), first[0], first[2], first[3]]
+  const retained = retainOlderRows(first, older, updated, '2026-07-03T08:00:00Z_11')
+  assert.deepEqual(retained.map(row => row.RootID), ['10'])
+  assert.deepEqual(retainOlderRows(first, older, [updated[0], first[0], first[1], first[3]], '2026-07-04T08:00:00Z_12')
+    .map(row => row.RootID), ['10', '11'])
+})
+
+test('scroll headers hide down and reveal promptly on a real reversal', () => {
+  const scroller = {scrollHeight: 600, clientHeight: 300, scrollTop: 0}
+  const header = scrollReveal()
+  assert.equal(header.read(scroller), false)
+  scroller.scrollTop = 90
+  assert.equal(header.read(scroller), true)
+  scroller.scrollTop = 89
+  assert.equal(header.read(scroller), true)
+  scroller.scrollTop = 83
+  assert.equal(header.read(scroller), false)
+  scroller.scrollTop = 120
+  assert.equal(header.read(scroller, {hold: true}), false)
+})
+
+test('growing the reader viewport at the bottom cannot reveal the header by itself', () => {
+  const bottom = {scrollHeight: 600, clientHeight: 300, scrollTop: 300}
+  const header = scrollReveal()
+  assert.equal(header.read(bottom, {reserve: 120}), true)
+  bottom.clientHeight = 420
+  bottom.scrollTop = 180
+  assert.equal(header.read(bottom, {reserve: 120}), true)
+  bottom.scrollTop = 170
+  assert.equal(header.read(bottom, {reserve: 120}), false)
+})
+
 test('shift selection includes both endpoints in either direction and follows expanded rows', () => {
   const targets = ['10', 'sub:11', 'sub:12', '13', '14'].map(key => ({key}))
   assert.deepEqual(mailRange(targets, 'sub:11', '13'), targets.slice(1, 4))
@@ -92,6 +135,13 @@ test('shift selection starts at the clicked row when the anchor is unavailable',
   const targets = [{key: '10'}, {key: '12'}]
   assert.deepEqual(mailRange(targets, '', '12'), [targets[1]])
   assert.deepEqual(mailRange(targets, '11', '10'), [targets[0]])
+})
+
+test('row swipes distinguish reveal, full commit, and reversal', () => {
+  assert.deepEqual(mailSwipe(-65, 390), {offset: -65, reveal: true, commit: false})
+  assert.deepEqual(mailSwipe(260, 390), {offset: 260, reveal: true, commit: true})
+  assert.deepEqual(mailSwipe(470, 390), {offset: 390, reveal: true, commit: true})
+  assert.deepEqual(mailSwipe(18, 390), {offset: 18, reveal: false, commit: false})
 })
 
 test('gestures on expanded messages use a single-message action', () => {

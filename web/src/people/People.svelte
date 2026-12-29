@@ -2,6 +2,7 @@
   import { tick, untrack } from 'svelte'
   import { api, navigate } from '../api.js'
   import Icon from '../Icon.svelte'
+  import {getDrawer} from '../drawer.js'
   import EmptyState from '../EmptyState.svelte'
   import WorkspaceSync from '../calendar/WorkspaceSync.svelte'
   import { button, errorClass, field, link, primary } from '../settings/ui.js'
@@ -10,7 +11,7 @@
   import ContactEditor from './ContactEditor.svelte'
   import '../../static/css/contacts.css'
 
-  let { url, app, workspaceSyncTarget } = $props()
+  let { url, app, workspaceSyncTarget, drawerActions } = $props()
   let directory = $state(null)
   let current = $state(null)
   let pages = $state([])
@@ -22,7 +23,12 @@
   let search = $state('')
   let searchTimer
   let reload = $state(0)
-  let sidebar = $state(false)
+  const drawer = getDrawer()
+  let sidebar = $derived(drawer.open)
+  let collapsed = $state(false)
+  function attachDrawer(element) {
+    return drawer.register(element, () => !collapsed, () => collapsed = !collapsed)
+  }
   let mobileSyncTarget = $state()
   let menu = $state(0)
   let searchField = $state()
@@ -217,9 +223,8 @@
     if (event.defaultPrevented || event.isComposing || event.target?.closest?.('dialog') || document.querySelector('dialog:modal')) return
     if (event.key === 'Escape') {
       if (menu) menu = 0
-      else if (sidebar) sidebar = false
     }
-    if (!editorMode && event.key === '/' && !event.ctrlKey && !event.altKey && !event.metaKey &&
+    if (!sidebar && !editorMode && event.key === '/' && !event.ctrlKey && !event.altKey && !event.metaKey &&
         !event.target.matches?.('input, textarea, select, [contenteditable]') && searchField) {
       event.preventDefault()
       searchField.focus()
@@ -231,18 +236,18 @@
 
 <div class="relative flex min-h-0 min-w-0 flex-1 text-zinc-100">
   {#if directory}
-    <aside class={['people-sidebar', { 'people-sidebar-open': sidebar }]} aria-label="Address books">
+    <aside id="people-navigation" tabindex="-1" {@attach attachDrawer} class={['people-sidebar', { 'people-sidebar-open': sidebar, 'md:hidden!': collapsed }]} aria-label="Address books">
       <div class="flex items-center justify-between gap-2">
         <h2 class="font-semibold">Address books</h2>
         <a class="workspace-sidebar-settings" href="/settings/people" aria-label="Manage address books" title="Manage address books"><Icon name="cog-6-tooth" class="size-5" /></a>
       </div>
       {#if directory.WritableBooks?.length}
-        <a class={primary + ' w-full'} href={current?.NewURL || directory.NewURL} onclick={() => sidebar = false}><Icon name="plus" /> New contact</a>
-        <a class={button + ' w-full'} href={current?.ImportURL || directory.ImportURL} onclick={() => sidebar = false}>Import contacts</a>
+        <a class={primary + ' w-full'} href={current?.NewURL || directory.NewURL} onclick={drawer.close}><Icon name="plus" /> New contact</a>
+        <a class={button + ' w-full'} href={current?.ImportURL || directory.ImportURL} onclick={drawer.close}>Import contacts</a>
       {:else}
         <a class={primary + ' w-full'} href="/settings/people?connect=1">Connect address books</a>
       {/if}
-      <div class="min-h-0 flex-1 space-y-3 overflow-y-auto">
+      <div class="flex-1 space-y-3 md:min-h-0 md:overflow-y-auto">
         {#if directory.BooksFiltered}
           <button type="button" class={link} onclick={clearBooks}>Show all address books</button>
         {/if}
@@ -260,17 +265,17 @@
         {/each}
         <div class="md:hidden" bind:this={mobileSyncTarget}></div>
       </div>
+      {@render drawerActions()}
     </aside>
     <WorkspaceSync area="people" csrf={app?.CSRF || directory.CSRF} desktopTarget={workspaceSyncTarget} mobileTarget={mobileSyncTarget} onrefresh={refresh} />
     {#if sidebar}
-      <button type="button" class="absolute inset-0 z-10 bg-black/50 md:hidden" aria-label="Close address books" onclick={() => sidebar = false}></button>
+      <button type="button" class="absolute inset-0 z-10 bg-black/50 md:hidden" aria-label="Close address books" tabindex="-1" data-drawer-backdrop onclick={drawer.close}></button>
     {/if}
   {/if}
 
   <section class={['people-directory', { 'people-detail-mobile': showingDetail || editorMode && selected }]} aria-label="People directory">
     {#if directory}
       <div class="flex shrink-0 items-center gap-2 border-b border-zinc-800 p-2">
-        <button type="button" class={button + ' md:hidden'} aria-label="Address books" aria-expanded={sidebar} onclick={() => sidebar = !sidebar}><Icon name="bars-3" /></button>
         <form class="flex min-w-0 flex-1 gap-2" role="search" onsubmit={(e) => { e.preventDefault(); runSearch(false) }}>
           <input class={field} type="search" aria-label="Search contacts" placeholder="Search contacts" maxlength="200" autocomplete="off"
             bind:this={searchField} bind:value={search} oninput={() => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 190) }} />

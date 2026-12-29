@@ -6,7 +6,7 @@
   import Attachments from './Attachments.svelte'
   import Summary from './Summary.svelte'
   import Icon from '../Icon.svelte'
-  let {message, view, inline = false, darkSignal = 0, command, onbodykey, onunsubscribe} = $props()
+  let {message, view, inline = false, darkSignal = 0, command, onbodykey, onframescroll, onunsubscribe} = $props()
   let info = $state(null)
   let metaError = $state('')
   let loading = $state(false)
@@ -142,5 +142,5 @@
 {:else if !info && loading}
   <p role="status" class="grid min-h-40 place-content-center text-sm text-zinc-400">Loading message body…</p>
 {:else if info}
-  <BodyFrame url={currentURL} {dark} {inline} {onbodykey} translated={bodyLoaded}/>
+  <BodyFrame url={currentURL} {dark} {inline} {onbodykey} {onframescroll} translated={bodyLoaded}/>
 {/if}

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 export const fullTime = value => new Date(value).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'})
+export const hasSyncTime = value => value && !value.startsWith('0001')
 export function relativeTime(value) {
   const date = new Date(value)
   const minutes = Math.floor((Date.now() - date) / 60000)

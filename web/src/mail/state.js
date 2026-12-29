@@ -46,6 +46,56 @@ export function updateRowRead(row, update) {
   const members = row.Members.map(m => m === member ? {...m, Read: update.read, Revision: update.revision ?? m.Revision} : m)
   return {...row, Members: members, Unread: members.some(m => !m.Read), LatestMessage: updateRead(row.LatestMessage, update)}
 }
+function newestFirst(a, b) {
+  return Date.parse(b.Latest) - Date.parse(a.Latest) || b.RootID.length - a.RootID.length || b.RootID.localeCompare(a.RootID)
+}
+
+// The first page may include unread threads older than its cursor. Merge older
+// pages by date so that day headings remain contiguous.
+export function mailPageRows(first, older) {
+  return older.length ? [...first, ...older].sort(newestFirst) : first
+}
+
+export function retainOlderRows(previous, older, updated, cursor) {
+  const [Latest, RootID] = cursor.split('_')
+  const seen = new Set(updated.map(row => row.RootID))
+  const result = []
+  for (const row of older) {
+    if (!seen.has(row.RootID)) result.push(row)
+    seen.add(row.RootID)
+  }
+  // New arrivals can displace an already loaded conversation below page one.
+  for (const row of previous) {
+    if (!seen.has(row.RootID) && newestFirst(row, {Latest, RootID}) >= 0) result.push(row)
+  }
+  return result
+}
+
+// Keep the scroll position for each source (a conversation and its iframes
+// can all scroll). Ignore elastic overscroll and height changes that clamp the
+// scroll position when the reader gains room during the collapse animation.
+export function scrollReveal() {
+  let positions = new WeakMap()
+  let hidden = false
+  function reset() {
+    positions = new WeakMap()
+    hidden = false
+    return hidden
+  }
+  function read(node, {threshold = 56, reserve = 0, hold = false} = {}) {
+    const max = Math.max(0, node.scrollHeight - node.clientHeight)
+    const top = Math.min(max, Math.max(0, node.scrollTop))
+    const previous = positions.get(node) || {top: 0, travel: 0}
+    const delta = top - Math.min(previous.top, max)
+    const travel = delta && Math.sign(delta) !== Math.sign(previous.travel) ? delta : previous.travel + delta
+    if (hold || top <= 2 || hidden && travel < -5) hidden = false
+    else if (!hidden && travel > 18 && top >= threshold && max >= reserve + threshold) hidden = true
+    positions.set(node, {top, travel: hold || top <= 2 ? 0 : travel})
+    return hidden
+  }
+  return {read, reset}
+}
+
 export function selectedState(rows, selected) {
   const members = rows.flatMap(row => row.Members)
   const count = members.filter(member => {
@@ -124,6 +174,17 @@ export function readTracker(limit = 2000) {
 export function mailReaderPath({threadID, messageID, scope}) {
   if (threadID) return `/t/${threadID}?src=${encodeURIComponent(scope)}`
   return messageID ? `/messages/${messageID}` : ''
+}
+
+export const swipeActionWidth = 88
+
+export function mailSwipe(offset, width) {
+  const distance = Math.min(Math.abs(offset), width)
+  return {
+    offset: Math.sign(offset) * distance,
+    reveal: distance >= 32,
+    commit: distance >= Math.min(width, Math.max(swipeActionWidth + 40, width * .54)),
+  }
 }
 
 export function mailGesture(kind, row, parent) {
