@@ -6,6 +6,7 @@
   import Body from './Body.svelte'
   import Assistant from './Assistant.svelte'
   import DraftAttachment from './DraftAttachment.svelte'
+  import SendButton from './SendButton.svelte'
   import {attachmentName, composeIsModal, composeShortcut, finishFilename, formatAttachmentSize, needsReminder, signatureBlock, withoutTextSignature} from './compose.js'
 
   let {initial,close} = $props()
@@ -14,7 +15,8 @@
   let closeGuard = $state(), mounted = $state(false), narrow = $state(false), coveringDialog = $state(false)
   let opener, serial = 0, draggingFiles = $state(false)
   let dirty = $state(false), busy = $state(''), status = $state(''), problem = $state(view.Error || '')
-  let sendMode = $state('later'), when = $state(''), reminder = $state(false), files = $state([])
+  let scheduled = $state(false), when = $state(''), reminder = $state(''), files = $state([])
+  let sendAt = $state()
   let excluded = $state([]), signature = $state(view.AutoSignature), previous = '', timer, revision=0
   let sig = $derived(view.Signatures?.[view.From.trim().toLowerCase()])
   let allowed = $derived(sig && !(sig.apply === 'first' && ['reply','reply_all'].includes(view.Kind)))
@@ -25,7 +27,7 @@
     revision++
     dirty = true
     status = ''
-    reminder = false
+    reminder = ''
     clearTimeout(timer)
     if (view.Autosave) timer = setTimeout(() => save(true),3000)
   }
@@ -141,19 +143,25 @@
       if (data) compose(data)
     } catch (error) {toast(error.message)}
   }
-  async function send(skip=false) {
+  async function schedule() {
+    reminder = ''
+    scheduled = true
+    await tick()
+    sendAt?.focus()
+  }
+  async function send(mode = scheduled ? 'schedule' : 'later', skip = false) {
     if (busy) return
+    reminder = ''
     if (!view.To.trim()) {problem='Add at least one recipient.';return}
-    if (sendMode==='schedule' && !(new Date(when).getTime()>Date.now())) {problem='Select a future date and time.';return}
-    if (!skip && needsReminder(view,hasFiles)) {reminder = true;return}
+    if (mode==='schedule' && !(new Date(when).getTime()>Date.now())) {problem='Select a future date and time.';return}
+    if (!skip && needsReminder(view,hasFiles)) {reminder = mode;return}
     clearTimeout(timer)
-    reminder=false
     busy='Sending…'
     problem=''
     try {
       const form = request()
-      form.set('send_mode',sendMode)
-      if (sendMode==='schedule') form.set('send_at',new Date(when).toISOString())
+      form.set('send_mode',mode)
+      if (mode==='schedule') form.set('send_at',new Date(when).toISOString())
       const result = await post('/compose',form)
       if (result?.Error) {
         reconcile(result)
@@ -218,7 +226,7 @@
     if (event.defaultPrevented || event.isComposing || closeGuard?.open) return
     if (event.key === 'Escape') {
       event.preventDefault()
-      if (reminder) reminder = false
+      if (reminder) reminder = ''
       else dismiss()
       return
     }
@@ -338,16 +346,18 @@
     </fieldset>
     {#if problem}<p class="mx-3 mb-2 text-red-400" role="alert">{problem}</p>{/if}
     {#if reminder}<div role="alert" class="flex items-center gap-2 border-t border-zinc-700 p-3 text-amber-300">
-      Did you forget an attachment? <button type="button" class="underline" onclick={() => send(true)}>Send anyway</button>
-      <button type="button" onclick={() => reminder=false}>Cancel</button>
+      Did you forget an attachment? <button type="button" class="underline" onclick={() => send(reminder, true)}>Send anyway</button>
+      <button type="button" onclick={() => reminder=''}>Cancel</button>
     </div>{/if}
     <footer class="flex shrink-0 flex-wrap items-center gap-2 border-t border-zinc-800 p-3">
-      <button class="flex items-center gap-1.5 rounded-md bg-indigo-600 px-4 py-2 font-semibold text-white hover:bg-indigo-500" disabled={!!busy}><Icon name="paper-airplane"/>{busy==='Sending…'?busy:sendMode==='schedule'?'Schedule':'Send'}</button>
-      <select aria-label="Send options" class="min-w-0 rounded bg-zinc-800 py-2 text-xs" bind:value={sendMode} disabled={!!busy}>
-        <option value="later">Undo for {view.UndoSendDelay}s</option><option value="now">Send now</option><option value="schedule">Schedule…</option>
-      </select>
-      {#if sendMode==='schedule'}<input class="workspace-field text-xs" type="datetime-local" aria-label="Send at" bind:value={when} required>{/if}
-      <button type="button" class="ml-auto rounded-md border border-zinc-700 px-3 py-2 hover:bg-zinc-800" disabled={!!busy} onclick={() => save()}>Save draft</button>
+      {#if scheduled}
+        <div class="flex w-full items-center gap-2">
+          <input class="workspace-field min-w-0 flex-1" type="datetime-local" aria-label="Send at" bind:value={when} bind:this={sendAt} disabled={!!busy} required>
+          <button type="button" class="grid size-11 place-items-center rounded-lg hover:bg-zinc-800" aria-label="Cancel schedule" disabled={!!busy} onclick={() => {scheduled=false; reminder=''; problem=''}}><Icon name="x-mark"/></button>
+        </div>
+      {/if}
+      <button type="button" class="min-h-11 rounded-lg border border-zinc-700 px-3 hover:bg-zinc-800 md:min-h-9" disabled={!!busy} onclick={() => save()}>Save draft</button>
+      <SendButton {busy} {scheduled} delay={view.UndoSendDelay} {schedule} sendNow={() => send('now')}/>
     </footer>
   </form>
 </dialog>
@@ -365,6 +375,9 @@
 <style>
   .composer {position:fixed;inset:0;z-index:60;margin:auto;width:100%;height:100dvh;max-width:none;max-height:none}
   .composer::backdrop {background:rgb(9 9 11 / .55)}
+  @media (width < 48rem) {
+    .composer {padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+  }
   .chip {display:flex;align-items:center;gap:.45rem;background:var(--color-zinc-800);padding:.38rem .55rem;border-radius:.45rem}
   @media(min-width:768px) {
     .modal {width:min(54rem,95vw);height:min(48rem,91dvh);border-radius:.85rem}

@@ -5,6 +5,7 @@ import {testMail} from './mail.mjs'
 import {testProviderSearch} from './provider-search.mjs'
 import {testWorkspaces} from './workspaces.mjs'
 import {testSettings} from './settings.mjs'
+import {testSendButton} from './send.mjs'
 
 const baseURL = process.argv[2]
 const browser = await chromium.launch({args:['--disable-gpu']})
@@ -81,7 +82,8 @@ try {
   await button('Preview').click()
   await shown('Example')
   await button('Hide').click()
-  await page.getByLabel('Send options').selectOption('schedule')
+  await button('Send options').click()
+  await page.getByRole('menuitem',{name:'Schedule send'}).click()
   await page.getByLabel('Send at').fill('2099-01-03T10:00')
   await button('Schedule').click()
   await expect(field('subject')).toHaveCount(0)
@@ -96,6 +98,7 @@ try {
   await button('Close message').click()
   await button('Save draft and close').click()
   await expect(composer).toHaveCount(0)
+  await testSendButton(page)
 
   await page.goto('/messages/'+process.argv[3])
   await page.getByText('Planning session',{exact:true}).click()
@@ -123,11 +126,12 @@ try {
   await page.setViewportSize({width:390,height:844})
   const withStatus = async route => {
     const response = await route.fetch()
-    const app = await response.json()
-    app.Statuses = [{Account: 'Personal', State: 'ok', LastSync: new Date(Date.now() - 5 * 60000).toISOString()}]
-    await route.fulfill({response, json:app})
+    const statuses = [{Account: 'Personal', State: 'ok', LastSync: new Date(Date.now() - 5 * 60000).toISOString()}]
+    const json = response.url().endsWith('/app') ? {...await response.json(), Statuses:statuses} : statuses
+    await route.fulfill({response, json})
   }
   await page.route('**/app', withStatus)
+  await page.route('**/health', withStatus)
   await page.goto('/')
   await shown('Browser test')
   await page.unroute('**/app', withStatus)
@@ -148,6 +152,7 @@ try {
   await expect(button('About mimux')).toBeHidden()
   await button('Show mail navigation').click()
   await expect(drawer.locator('time')).toContainText('5m')
+  await page.unroute('**/health', withStatus)
   await expect(drawer.getByRole('button',{name:'Sign out'})).toBeVisible()
   await drawer.getByRole('button',{name:'About mimux'}).click()
   await expect(page.getByRole('dialog',{name:'About mimux'})).toBeVisible()

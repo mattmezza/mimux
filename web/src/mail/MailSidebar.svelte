@@ -21,8 +21,13 @@
     try { updateSaved((await post(`/search/saved/${id}/delete`, {})).Saved) } catch (error) { toast(error.message) }
   }
 </script>
-<svelte:window onkeydown={e => { if (open && e.key === 'Escape') { e.preventDefault(); close() } }}/>
-{#if open}<button class="fixed inset-0 z-40 bg-zinc-950/60 md:hidden" aria-label="Close mail navigation" onclick={close}></button>{/if}
+<svelte:window onkeydown={e => {
+  if (open && e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog:modal')) {
+    e.preventDefault()
+    close()
+  }
+}}/>
+{#if open}<button class="fixed inset-0 z-40 bg-black/45 md:hidden" aria-label="Close mail navigation" onclick={close}></button>{/if}
 <aside aria-label="Mail navigation" class="fixed bottom-0 left-0 top-0 z-50 flex w-72 max-w-full shrink-0 flex-col overflow-y-auto border-r border-zinc-800 bg-zinc-900 transition-transform max-md:pt-[env(safe-area-inset-top)] max-md:pb-[env(safe-area-inset-bottom)] max-md:pl-[env(safe-area-inset-left)] md:static md:z-auto md:w-56 md:translate-x-0 {open ? 'translate-x-0' : '-translate-x-full max-md:invisible'} {collapsed ? 'md:hidden' : ''}"
   ontouchstart={e => touchStart = e.touches[0]?.clientX || 0} ontouchend={e => { if (open && e.changedTouches[0]?.clientX - touchStart < -60) close() }}>
   <div class="flex items-center gap-2 px-3 pt-3 md:hidden">
