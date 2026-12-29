@@ -6,6 +6,8 @@
   let scale = 1
   let fit = 1
   let lastURL = ''
+  // The server adds this class for plain text and strips it from authored HTML.
+  const plainText = doc => doc?.body?.querySelector(':scope > pre.mimux-plain')
   function zoom(value) {
     const doc = frame?.contentDocument
     if (!doc?.body) return
@@ -20,6 +22,8 @@
   function fitWidth() {
     const doc = frame?.contentDocument
     if (!doc?.body || !frame.clientWidth) return
+    const plain = plainText(doc)
+    if (plain) plain.style.fontSize = getComputedStyle(frame).getPropertyValue('--app-plain-message-size')
     zoom(1)
     fit = Math.min(1, frame.clientWidth / doc.documentElement.scrollWidth)
     if (fit < 1) zoom(fit)
@@ -71,6 +75,14 @@
     frame.contentWindow?.location.replace(url)
   })
   $effect(() => { documentInFrame?.documentElement.classList.toggle('mimux-dark', dark) })
+  $effect(() => {
+    if (!plainText(documentInFrame)) return
+    const settings = new MutationObserver(fitWidth)
+    settings.observe(document.documentElement, {attributeFilter: ['data-font-size']})
+    const mobile = matchMedia('(width < 48rem)')
+    mobile.addEventListener('change', fitWidth)
+    return () => { settings.disconnect(); mobile.removeEventListener('change', fitWidth) }
+  })
   $effect(() => {
     if (!frame || !window.ResizeObserver) return
     let width = frame.clientWidth

@@ -10,6 +10,8 @@
   let leaf = $state('')
   let shape = $state('')
   let theme = $state(localStorage.getItem('mimux.theme') || 'system')
+  let fontFamily = $state(document.documentElement.dataset.fontFamily || 'inter')
+  let fontSize = $state(document.documentElement.dataset.fontSize || 'default')
   let icon = $derived('/icon.svg?' + new URLSearchParams({ bg: background, accent: mark, leaf, shape }))
   $effect(() => {
     const appearance = data.Appearance
@@ -38,11 +40,28 @@
       document.documentElement.style.colorScheme = resolved
     }
   }
+
+  function applyTypography(key, value) {
+    document.documentElement.dataset[key] = value
+    try { localStorage.setItem('mimux.' + key, value) }
+    catch { /* The preference still applies to this page. */ }
+  }
 </script>
 
-<div class="max-w-56">
-  <Field label="App theme" value={theme} options={options([['system', 'System'], ['dark', 'Dark'], ['light', 'Light']])}
-    onchange={selectTheme} help="Applies immediately in this browser." />
+<div class="space-y-2">
+  <div class="grid gap-3 sm:grid-cols-3">
+    <Field label="App theme" value={theme} options={options([['system', 'System'], ['dark', 'Dark'], ['light', 'Light']])}
+      onchange={selectTheme} />
+    <Field label="Font family" value={fontFamily} options={options([['inter', 'Inter'], ['geist', 'Geist']])} onchange={(event) => {
+      fontFamily = event.currentTarget.value
+      applyTypography('fontFamily', fontFamily)
+    }} />
+    <Field label="Font size" value={fontSize} options={options([['smaller', 'Smaller'], ['default', 'Default'], ['larger', 'Larger'], ['largest', 'Largest']])} onchange={(event) => {
+      fontSize = event.currentTarget.value
+      applyTypography('fontSize', fontSize)
+    }} />
+  </div>
+  <p class="text-xs text-zinc-400">These preferences apply immediately in this browser.</p>
 </div>
 <fieldset class="space-y-3 border-t border-zinc-800 pt-4">
   <legend class="pr-3 text-sm font-medium">Accent color</legend>

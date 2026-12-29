@@ -291,6 +291,9 @@ sender and subject in the clear unless you run it yourself.
   takes effect immediately — no restart. Removing an account also deletes its
   downloaded folders/messages from the app; re-adding an account with the same
   name reattaches any mail still on the server on the next sync.
+- **Adjust text in Settings → Appearance.** Choose Inter or Geist and set the
+  font size for this browser. Changes apply immediately. Text starts larger on
+  mobile, and the fonts are served by your mimux instance.
 - **Single-user by design.** One admin user, created by the first-run wizard.
   Don't expose it to the internet without HTTPS and a strong password.
 - **Privacy defaults:** remote images and all external resources in emails are

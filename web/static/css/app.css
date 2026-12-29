@@ -1,8 +1,13 @@
 @import "tailwindcss" source(none);
+@import "./fonts.css";
 @source "../../src";
 @source "../../index.html";
 
-:root { color-scheme: dark; }
+:root {
+  color-scheme: dark;
+  --app-font-scale: calc(var(--app-viewport-font-scale, 1) * var(--app-preferred-font-scale, 1));
+  --app-plain-message-size: calc(var(--app-plain-message-base, .875rem) * var(--app-preferred-font-scale, 1));
+}
 button:not(:disabled), summary, select { cursor: pointer; }
 button:disabled { opacity: .6; }
 dialog { margin: auto; color: inherit; }
@@ -11,9 +16,40 @@ dialog::backdrop { background: rgb(9 9 11 / .55); }
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
 
-@theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", monospace;
+@theme static {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", monospace;
+  --text-xs: calc(.75rem * var(--app-font-scale));
+  --text-sm: calc(.875rem * var(--app-font-scale));
+  --text-base: calc(1rem * var(--app-font-scale));
+  --text-lg: calc(1.125rem * var(--app-font-scale));
+  --text-xl: calc(1.25rem * var(--app-font-scale));
+  --text-2xl: calc(1.5rem * var(--app-font-scale));
+}
+
+:root[data-font-family="geist"] {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, "SF Mono", monospace;
+}
+
+:root[data-font-size="smaller"] { --app-preferred-font-scale: .94; }
+:root[data-font-size="larger"] { --app-preferred-font-scale: 1.09; }
+:root[data-font-size="largest"] { --app-preferred-font-scale: 1.18; }
+
+:where(time, kbd, .tabular-nums, input[type="number"]) {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (width < 48rem) {
+  :root {
+    --app-viewport-font-scale: 1.1;
+    --app-plain-message-base: 1rem;
+  }
+  /* iOS zooms the viewport when focusing a control below 16px. */
+  :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="button"], [type="submit"], [type="reset"], [type="hidden"]), select, textarea) {
+    font-size: max(1rem, var(--text-sm));
+  }
 }
 
 /* zinc-750: between 700 and 800, used for row hovers per design system */
