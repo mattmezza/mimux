@@ -90,6 +90,9 @@
   }
   function end(event) {
     if (tracking?.id !== event.pointerId) return
+    // A touch starts with implicit capture on the original child. Taking
+    // capture on the row releases the child and bubbles its lost event here.
+    if (event.type === 'lostpointercapture' && event.target !== event.currentTarget) return
     const width = tracking.width
     const release = drag
     tracking = null
