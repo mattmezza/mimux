@@ -7,7 +7,7 @@
 
   let {row, prefs, unified = false, href, active = false, editing = false, terms = [], sub = false,
     selected = false, mixed = false, selecting = false, selectable = true, expanded = false, open, focus, toggle, select, star,
-    menu, gesture, prefetch, swipeOpen = 0, onreveal, arriving = false, departing = false} = $props()
+    menu, gesture, prefetch, swipeOpen = 0, onreveal, arriving = () => false, departing = () => false} = $props()
   let msg = $derived(row.LatestMessage)
   let avatars = $derived(prefs.ShowAvatar !== false)
   let showCheckbox = $derived(selecting || selected || mixed || !avatars)
@@ -32,7 +32,7 @@
     return actionLabels[mailGesture(kind, row).kind]
   }
   function rowTransition(node, enabled) {
-    return enabled && motion() ? slide(node, {duration: 170}) : {duration: 0}
+    return enabled() && motion() ? slide(node, {duration: 170}) : {duration: 0}
   }
 
   function click(event) {

@@ -845,7 +845,7 @@
   {const checked = $derived(selectedState([row], selection))}
   <MailRow {row} {prefs} {href} unified={!!list?.Unified} active={focused === key || (parent ? messageID : threadID || messageID) === row.RootID} editing={href.startsWith('/compose')} terms={searching ? list?.Terms : []} sub={!!parent} selected={checked.checked} mixed={checked.mixed} selecting={selection.size > 0 || selectionMode} selectable={canSelect()}
     swipeOpen={swipeRow?.key === key ? swipeRow.direction : 0} onreveal={direction => revealSwipe(key, direction)}
-    arriving={arrivingRows.has(row.RootID)} departing={departingRows.has(row.RootID)}
+    arriving={() => arrivingRows.has(row.RootID)} departing={() => departingRows.has(row.RootID)}
     expanded={disclosure[row.RootID]?.open} open={() => openRow(row, !!parent)} focus={() => focused = key} toggle={() => toggleThread(row.RootID)} select={event => select(key, row, event)} star={() => gesture('star', item)} menu={event => showMenu(event, item)} gesture={kind => gesture(kind, item)} {prefetch}/>
 {/snippet}
 
